@@ -28,6 +28,7 @@ export function Room({ code, name, onLeave }: Props) {
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
+  const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
   const [invitedFriendIds, setInvitedFriendIds] = useState<string[]>([])
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialMessage, setSocialMessage] = useState<string | null>(null)
@@ -43,6 +44,32 @@ export function Room({ code, name, onLeave }: Props) {
   useEffect(() => {
     if (room.roomRemoved) stopAllMedia()
   }, [room.roomRemoved, stopAllMedia])
+
+  useEffect(() => {
+    if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
+    let cancelled = false
+    getFriends()
+      .then((overview) => {
+        if (cancelled) return
+        setFriends(overview.friends)
+        setFriendsLoaded(true)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setSocialError(e instanceof Error ? e.message : 'Arkadaş listesi alınamadı.')
+      })
+    return () => { cancelled = true }
+  }, [state?.roomId])
+
+  useEffect(() => {
+    const handleNotificationsUpdated = (event: Event) => {
+      const update = (event as CustomEvent<{ friends: Friend[] }>).detail
+      if (!update) return
+      setFriends(update.friends)
+      setFriendsLoaded(true)
+    }
+    window.addEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
+    return () => window.removeEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
+  }, [])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const inviteUrl = `${location.origin}/?oda=${code}`
@@ -71,6 +98,7 @@ export function Room({ code, name, onLeave }: Props) {
     try {
       const overview = await getFriends()
       setFriends(overview.friends)
+      setFriendsLoaded(true)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Arkadaş listesi alınamadı.')
     } finally {
@@ -115,6 +143,15 @@ export function Room({ code, name, onLeave }: Props) {
     try {
       const result = await sendFriendRequest(username, friendCode)
       setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
+      if (result.accepted) {
+        try {
+          const overview = await getFriends()
+          setFriends(overview.friends)
+          setFriendsLoaded(true)
+        } catch (e) {
+          setSocialError(e instanceof Error ? `Arkadaş oldunuz ancak liste yenilenemedi: ${e.message}` : 'Arkadaş oldunuz ancak liste yenilenemedi.')
+        }
+      }
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Arkadaşlık isteği gönderilemedi.')
     }
@@ -342,6 +379,8 @@ export function Room({ code, name, onLeave }: Props) {
               onKick={(connectionId) => void kickMember(connectionId)}
               onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
               onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
+              friendIds={friends.map((friend) => friend.id)}
+              friendsLoaded={friendsLoaded}
               canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
               onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
             />

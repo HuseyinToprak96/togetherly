@@ -90,6 +90,8 @@ export function PeopleList({
   onKick,
   onToggleModerator,
   onAddFriend,
+  friendIds,
+  friendsLoaded,
   canReport,
   onReport,
 }: {
@@ -100,13 +102,16 @@ export function PeopleList({
   onKick: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onAddFriend: (username: string, friendCode?: string) => void
+  friendIds: string[]
+  friendsLoaded: boolean
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
 }) {
   return (
     <div className="people">
       {members.map((m) => {
-        const canAddFriend = m.connectionId !== me
+        const alreadyFriend = Boolean(m.accountId && friendIds.includes(m.accountId))
+        const canAddFriend = m.connectionId !== me && !alreadyFriend && (!m.accountId || friendsLoaded)
         const profile = (
           <>
             <span className="person-avatar" style={{ background: colorFor(m.displayName) }}>

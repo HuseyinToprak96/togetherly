@@ -154,6 +154,7 @@ export function Notifications({ onEnterRoom }: Props) {
       announcedIds.current.add(`room:${roomId}`)
       void refresh()
     })
+    connection.on('friendshipUpdated', () => void refresh())
     connection.onreconnecting(() => !cancelled && setConnected(false))
     connection.onreconnected(() => {
       if (cancelled) return

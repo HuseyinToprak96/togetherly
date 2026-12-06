@@ -89,6 +89,7 @@ public sealed class FriendsController(
         if (await db.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{accountId:N}/{targetIdResolved:N}") is not null)
         {
             await AcceptRequestAsync(accountId, targetIdResolved);
+            await NotifyFriendshipUpdatedAsync(accountId, targetIdResolved);
             return Ok(new { accepted = true });
         }
 
@@ -119,6 +120,7 @@ public sealed class FriendsController(
             return NotFound(new { detail = "Arkadaşlık isteği bulunamadı." });
 
         await AcceptRequestAsync(accountId, requesterId);
+        await NotifyFriendshipUpdatedAsync(accountId, requesterId);
         return NoContent();
     }
 
@@ -153,6 +155,13 @@ public sealed class FriendsController(
             [$"sentFriendRequests/{accountId:N}/{requesterId:N}"] = null,
             [$"sentFriendRequests/{requesterId:N}/{accountId:N}"] = null
         });
+    }
+
+    private async Task NotifyFriendshipUpdatedAsync(Guid firstAccountId, Guid secondAccountId)
+    {
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(firstAccountId)).SendAsync("friendshipUpdated"),
+            hub.Clients.Group(RoomHub.AccountGroup(secondAccountId)).SendAsync("friendshipUpdated"));
     }
 
     private bool TryGetAccountId(out Guid accountId) =>
