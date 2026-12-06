@@ -84,6 +84,8 @@ builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
 builder.Services.AddSingleton<RoomPresence>();
+builder.Services.AddScoped<RoomUsageService>();
+builder.Services.AddHostedService<RoomLifecycleService>();
 
 var oembedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
 oembedHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Togetherly/1.0");

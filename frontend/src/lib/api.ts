@@ -10,8 +10,14 @@ export type RoomInfo = {
   ownerAccountId?: string | null
   canInvite?: boolean
   canKick?: boolean
+  isOneToOne?: boolean
 }
 export type RoomSummary = RoomInfo & { createdAt: string; memberCount?: number }
+export type RoomCreateOptions = {
+  isPublic?: boolean
+  isOneToOne?: boolean
+  invitedFriendAccountId?: string
+}
 export type Account = {
   id: string
   email: string
@@ -75,8 +81,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
-export const createRoom = (hostName: string, name?: string) =>
-  request<RoomInfo>('/api/rooms', { method: 'POST', body: JSON.stringify({ hostName, name: name || null }) })
+export const createRoom = (hostName: string, name?: string, options: RoomCreateOptions = {}) =>
+  request<RoomInfo>('/api/rooms', {
+    method: 'POST',
+    body: JSON.stringify({ hostName, name: name || null, ...options }),
+  })
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
 export const getCurrentAccount = () => request<Account>('/api/auth/me')

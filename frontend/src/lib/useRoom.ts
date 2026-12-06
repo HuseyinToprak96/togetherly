@@ -16,6 +16,8 @@ export function useRoom(code: string, displayName: string) {
   const [countdown, setCountdown] = useState<Countdown | null>(null)
   const [roomDeleted, setRoomDeleted] = useState(false)
   const [roomRemoved, setRoomRemoved] = useState(false)
+  const [roomClosed, setRoomClosed] = useState(false)
+  const [roomExpired, setRoomExpired] = useState(false)
   const connectionRef = useRef<HubConnection | null>(null)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const roomRef = useRef<RoomState | null>(null)
@@ -44,6 +46,14 @@ export function useRoom(code: string, displayName: string) {
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
+    connection.on('roomClosed', () => {
+      setRoomClosed(true)
+      void connection.stop()
+    })
+    connection.on('memberExpired', () => {
+      setRoomExpired(true)
+      void connection.stop()
+    })
     connection.on('removedFromRoom', () => {
       setRoomRemoved(true)
       void connection.stop()
@@ -107,6 +117,8 @@ export function useRoom(code: string, displayName: string) {
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
       setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
+      leave: () => invoke('LeaveRoom'),
+      extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number }>('ExtendMyTime'),
       signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
       updatePlayback: (playing: boolean, position: number) => {
         const current = roomRef.current
@@ -125,7 +137,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

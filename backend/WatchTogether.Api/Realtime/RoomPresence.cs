@@ -13,20 +13,27 @@ public sealed record LiveMember(
     bool CanInvite = false,
     bool CanKick = false,
     bool IsRoomOwner = false,
-    string? FriendCode = null);
+    string? FriendCode = null,
+    long? ExpiresAt = null,
+    int ExtensionsUsedToday = 0);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false);
 
-public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube)
+public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne)
 {
     public Guid Id { get; } = id;
     public bool IsPublic { get; } = isPublic;
     public bool CanUseYouTube { get; } = canUseYouTube;
+    public Guid? OwnerAccountId { get; } = ownerAccountId;
+    public bool IsOneToOne { get; } = isOneToOne;
     public object Sync { get; } = new();
     public Dictionary<string, LiveMember> Members { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
     public QueueItemDto? CurrentItem { get; set; }
+    public bool IsClosed { get; set; }
+    public LiveMember? DisconnectedOwner { get; set; }
+    public long? OwnerReconnectUntil { get; set; }
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -48,9 +55,12 @@ public sealed class RoomPresence
 {
     private readonly ConcurrentDictionary<Guid, LiveRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, Guid> _connections = new();
+    private readonly ConcurrentDictionary<Guid, RoomClosure> _pendingClosures = new();
 
-    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube) =>
-        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube));
+    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne) =>
+        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube, ownerAccountId, isOneToOne));
+
+    public IReadOnlyCollection<RoomClosure> PendingClosures => _pendingClosures.Values.ToArray();
 
     public LiveRoom? ForConnection(string connectionId) =>
         _connections.TryGetValue(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
@@ -63,7 +73,92 @@ public sealed class RoomPresence
     public int GetMemberCount(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return 0;
-        lock (room.Sync) return room.Members.Count;
+        lock (room.Sync) return room.IsClosed ? 0 : room.Members.Count;
+    }
+
+    public RoomClosure? RequestClose(LiveRoom room, Guid ownerAccountId)
+    {
+        lock (room.Sync)
+        {
+            if (!room.IsPublic || room.OwnerAccountId != ownerAccountId) return null;
+            if (_pendingClosures.TryGetValue(room.Id, out var pending)) return pending;
+            room.IsClosed = true;
+            var connections = room.Members.Keys.ToArray();
+            foreach (var connection in connections) _connections.TryRemove(connection, out _);
+            room.Members.Clear();
+            room.DisconnectedOwner = null;
+            room.OwnerReconnectUntil = null;
+            var closure = new RoomClosure(room.Id, ownerAccountId, connections);
+            _pendingClosures[room.Id] = closure;
+            return closure;
+        }
+    }
+
+    public void CompleteClose(Guid roomId) => _pendingClosures.TryRemove(roomId, out _);
+
+    public bool TryGetReconnectOwner(LiveRoom room, Guid accountId, long now, out LiveMember owner)
+    {
+        lock (room.Sync)
+        {
+            if (room.DisconnectedOwner is { } disconnected &&
+                disconnected.AccountId == accountId &&
+                room.OwnerReconnectUntil > now)
+            {
+                owner = disconnected;
+                room.DisconnectedOwner = null;
+                room.OwnerReconnectUntil = null;
+                return true;
+            }
+        }
+        owner = default!;
+        return false;
+    }
+
+    public IReadOnlyList<ExpiredLiveMember> ExpireDueMembers(long now)
+    {
+        var expiredMembers = new List<ExpiredLiveMember>();
+        foreach (var room in _rooms.Values)
+        {
+            Guid? expiredOwner = null;
+            lock (room.Sync)
+            {
+                if (room.IsClosed) continue;
+                if (room.DisconnectedOwner is { } disconnectedOwner &&
+                    room.OwnerReconnectUntil <= now)
+                {
+                    expiredOwner = disconnectedOwner.AccountId;
+                }
+                else
+                {
+                    expiredOwner = room.Members.Values
+                        .Where(member => member.IsRoomOwner && member.ExpiresAt is { } expiry && expiry <= now)
+                        .Select(member => member.AccountId)
+                        .FirstOrDefault();
+                }
+
+                if (expiredOwner is null)
+                {
+                    foreach (var member in room.Members.Values
+                                 .Where(member => member.ExpiresAt is { } expiry && expiry <= now)
+                                 .ToArray())
+                    {
+                        room.Members.Remove(member.ConnectionId);
+                        _connections.TryRemove(member.ConnectionId, out _);
+                        LiveMember? newHost = null;
+                        if (member.IsHost && room.Members.Count > 0)
+                        {
+                            var first = room.Members.Values.First();
+                            newHost = first with { IsHost = true };
+                            room.Members[first.ConnectionId] = newHost;
+                        }
+                        expiredMembers.Add(new ExpiredLiveMember(room, member, newHost));
+                    }
+                }
+            }
+
+            if (expiredOwner is { } ownerId) RequestClose(room, ownerId);
+        }
+        return expiredMembers;
     }
 
     public bool AreAccountsInRoom(Guid roomId, Guid firstAccountId, Guid secondAccountId)
@@ -89,6 +184,10 @@ public sealed class RoomPresence
                     .Select(member => member.ConnectionId));
             }
         }
+
         return connections;
     }
 }
+
+public sealed record RoomClosure(Guid RoomId, Guid OwnerAccountId, IReadOnlyList<string> ConnectionIds);
+public sealed record ExpiredLiveMember(LiveRoom Room, LiveMember Member, LiveMember? NewHost);

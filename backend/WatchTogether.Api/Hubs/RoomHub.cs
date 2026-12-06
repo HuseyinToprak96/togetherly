@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Hubs;
 
@@ -23,10 +24,15 @@ public sealed record RoomSnapshot(
     string? Category,
     Guid? OwnerAccountId,
     bool CanInvite,
-    bool CanKick);
+    bool CanKick,
+    bool IsOneToOne);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 
-public sealed class RoomHub(IRoomService rooms, RoomPresence presence, ModerationService moderation) : Hub
+public sealed class RoomHub(
+    IRoomService rooms,
+    RoomPresence presence,
+    RoomUsageService usage,
+    ModerationService moderation) : Hub
 {
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
@@ -71,15 +77,53 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence, Moderatio
         var previous = presence.Untrack(Context.ConnectionId);
         if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
 
-        var live = presence.GetOrCreate(room.Id, room.IsPublic, room.CanUseYouTube);
+        var live = presence.GetOrCreate(room.Id, room.IsPublic, room.CanUseYouTube, room.OwnerAccountId, room.IsOneToOne);
+        lock (live.Sync)
+        {
+            if (live.IsClosed)
+                throw new HubException("Bu oda kapatıldı.");
+        }
+        var reconnectingOwner = accountId is { } reconnectingAccountId &&
+            presence.TryGetReconnectOwner(live, reconnectingAccountId, LiveRoom.Now(), out var restoredOwner)
+                ? restoredOwner
+                : null;
+        var dailyUsage = (FirebaseDailyRoomUsageRecord?)null;
+        if (room.IsPublic && accountId is { } publicAccountId)
+        {
+            try
+            {
+                dailyUsage = reconnectingOwner is null
+                    ? await usage.RecordPublicJoinAsync(publicAccountId)
+                    : await usage.GetTodayUsageAsync(publicAccountId);
+            }
+            catch (RoomUsageLimitException exception)
+            {
+                throw new HubException(exception.Message);
+            }
+        }
+
         LiveMember member;
         ChatMessage notice;
         lock (live.Sync)
         {
+            if (live.IsClosed)
+                throw new HubException("Bu oda kapatıldı.");
+            if (live.IsOneToOne && live.Members.Count >= 2 &&
+                !live.Members.Values.Any(existing => existing.AccountId == accountId))
+                throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
+            if (reconnectingOwner is not null)
+            {
+                foreach (var existing in live.Members.Values.Where(existing => existing.IsHost).ToArray())
+                    live.Members[existing.ConnectionId] = existing with { IsHost = false };
+            }
+            var expiresAt = reconnectingOwner?.ExpiresAt ??
+                (room.IsPublic ? LiveRoom.Now() + (room.OwnerAccountId == accountId ? 4_000_000L : 500_000L) : null);
             member = new LiveMember(
-                Context.ConnectionId, name, false, false, live.Members.Count == 0,
+                Context.ConnectionId, name, false, false, reconnectingOwner is not null || live.Members.Count == 0,
                 accountId, room.CanInvite, room.CanKick, accountId is { } account && room.OwnerAccountId == account,
-                Context.User?.FindFirstValue("friend_code"));
+                Context.User?.FindFirstValue("friend_code"),
+                expiresAt,
+                reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0);
             live.Members[Context.ConnectionId] = member;
             notice = SystemMessage($"{name} odaya katıldı");
             live.AddChat(notice);
@@ -95,8 +139,68 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence, Moderatio
             return new RoomSnapshot(
                 room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                 room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
-                room.IsPublic, room.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick);
+                room.IsPublic, room.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick,
+                room.IsOneToOne);
         }
+    }
+
+    public async Task<object> ExtendMyTime()
+    {
+        var (live, me) = Current();
+        if (!live.IsPublic || me.AccountId is not { } accountId || me.ExpiresAt is not { } expiresAt)
+            throw new HubException("Bu oda için süre uzatılamaz.");
+        if (expiresAt <= LiveRoom.Now())
+            throw new HubException("Oda süren doldu.");
+
+        FirebaseDailyRoomUsageRecord dailyUsage;
+        try
+        {
+            dailyUsage = await usage.RecordTimeExtensionAsync(accountId);
+        }
+        catch (RoomUsageLimitException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+
+        LiveMember updated;
+        lock (live.Sync)
+        {
+            if (live.IsClosed ||
+                !live.Members.TryGetValue(Context.ConnectionId, out var current) ||
+                current.ExpiresAt is not { } currentExpiry ||
+                currentExpiry <= LiveRoom.Now())
+                throw new HubException("Oda süren doldu.");
+            updated = current with
+            {
+                ExpiresAt = currentExpiry + 500_000L,
+                ExtensionsUsedToday = dailyUsage.TimeExtensions
+            };
+            live.Members[Context.ConnectionId] = updated;
+        }
+        await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
+        return new { expiresAt = updated.ExpiresAt!.Value, extensionsUsedToday = updated.ExtensionsUsedToday };
+    }
+
+    public async Task LeaveRoom()
+    {
+        var (live, me) = Current();
+        if (live.IsPublic && me.IsRoomOwner && me.AccountId is { } ownerAccountId)
+        {
+            var closure = presence.RequestClose(live, ownerAccountId);
+            if (closure is not null)
+            {
+                if (!await rooms.CloseOwnedPublicRoomAsync(ownerAccountId, live.Id))
+                    throw new HubException("Herkese açık oda kapatılamadı.");
+                await Clients.Group(Group(live.Id)).SendAsync("roomClosed");
+                foreach (var connectionId in closure.ConnectionIds)
+                    await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
+                presence.CompleteClose(live.Id);
+            }
+            return;
+        }
+
+        var previous = presence.Untrack(Context.ConnectionId);
+        if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
     }
 
     public async Task SendChat(string text)
@@ -278,8 +382,24 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence, Moderatio
 
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
-        var live = presence.Untrack(Context.ConnectionId);
-        if (live is not null) await LeaveAsync(live, Context.ConnectionId);
+        var live = presence.ForConnection(Context.ConnectionId);
+        if (live is not null)
+        {
+            lock (live.Sync)
+            {
+                if (live.IsPublic &&
+                    live.Members.TryGetValue(Context.ConnectionId, out var member) &&
+                    member.IsRoomOwner &&
+                    !live.Members.Values.Any(other =>
+                        other.ConnectionId != Context.ConnectionId && other.AccountId == member.AccountId))
+                {
+                    live.DisconnectedOwner = member;
+                    live.OwnerReconnectUntil = LiveRoom.Now() + 120_000L;
+                }
+            }
+            live = presence.Untrack(Context.ConnectionId);
+            if (live is not null) await LeaveAsync(live, Context.ConnectionId);
+        }
         await base.OnDisconnectedAsync(exception);
     }
 
@@ -336,6 +456,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence, Moderatio
         var live = presence.ForConnection(Context.ConnectionId) ?? throw new HubException("Önce odaya katılmalısın.");
         lock (live.Sync)
         {
+            if (live.IsClosed) throw new HubException("Bu oda kapatıldı.");
             return live.Members.TryGetValue(Context.ConnectionId, out var me) ? (live, me) : throw new HubException("Önce odaya katılmalısın.");
         }
     }

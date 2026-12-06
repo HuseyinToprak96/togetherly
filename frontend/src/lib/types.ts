@@ -9,6 +9,8 @@ export type Member = {
   canKick?: boolean
   isRoomOwner?: boolean
   friendCode?: string | null
+  expiresAt?: number | null
+  extensionsUsedToday?: number
 }
 
 export type QueueItem = {
@@ -45,6 +47,7 @@ export type RoomSnapshot = {
   ownerAccountId: string | null
   canInvite: boolean
   canKick: boolean
+  isOneToOne: boolean
 }
 
 export type Countdown = { startsAt: number; by: string }

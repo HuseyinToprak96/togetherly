@@ -45,6 +45,8 @@ public sealed class FirebaseRoomRecord
     public Guid? OwnerAccountId { get; set; }
     public bool IsPublic { get; set; }
     public string? Category { get; set; }
+    public bool IsOneToOne { get; set; }
+    public bool IsClosed { get; set; }
     public bool PrivateAccessOnly { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<Guid> InvitedAccountIds { get; set; } = [];
@@ -53,4 +55,10 @@ public sealed class FirebaseRoomRecord
     public List<FirebaseRoomPermission> Permissions { get; set; } = [];
     public List<RoomMemberDto> Members { get; set; } = [];
     public List<QueueItemDto> Queue { get; set; } = [];
+}
+
+public sealed class FirebaseDailyRoomUsageRecord
+{
+    public int PublicRoomJoins { get; set; }
+    public int TimeExtensions { get; set; }
 }

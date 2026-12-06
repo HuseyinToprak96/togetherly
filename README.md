@@ -1,14 +1,14 @@
 # togetherly
 
-Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet et veya sesli/görüntülü konuş. Public odalara misafir olarak katılabilir; üyelikle özel odalar açıp arkadaşlarını davet edebilirsin.
+Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet et veya sesli/görüntülü konuş. Odalar sekmesinde Public Odalar ve Özel Odalar arasında geçiş yap; public odalara misafir olarak katılabilir, üyelikle açık oda veya tek arkadaşla sınırlı özel oda oluşturabilirsin.
 
 ## Kullanıcı için 3 adım
 
 1. Dört public odadan birine adını yazarak hemen katıl. Arkadaş eklemek için ücretsiz misafir profili oluştur; özel oda açmak için üyelik gerekir.
-2. Kullanıcı adıyla veya arkadaş koduyla arkadaş ekle. Özel oda bağlantısına sahip olan herkes arkadaşlık gerekmeksizin odaya katılabilir.
+2. Kullanıcı adıyla veya arkadaş koduyla arkadaş ekle. Açık odalar herkesin katılımına açıktır; tek arkadaşla sınırlı özel odalarda yalnızca kurucu ve seçilen arkadaş bulunabilir.
 3. YouTube'da arayıp **Oynat** ile hemen başlat veya **＋** ile sıraya ekle. İşin bitince arama panelini kapatabilirsin.
 
-Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Sohbet ve sıra herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar. Üyelik sayfasında kendi odalarını seçebilir veya silebilirsin.
+Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Public odalarda katılımcı süresi 500 saniye, kurucu süresi 4000 saniyedir; her uzatma 500 saniye ekler. Hesap başına Türkiye saatiyle günde 10 uzatma ve 20 public oda katılımı vardır. Kurucunun süresi biter veya kurucu ayrılırsa açık oda kapanır; bağlantı kopmasında yeniden bağlanmak için 2 dakika tanınır.
 
 Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Bildirimler düğmesinden bekleyen istekleri kabul edebilir veya davet edilen odaya doğrudan geçebilirsin; bağlantı kesilirse bildirim listesi düzenli olarak yenilenir.
 
@@ -57,7 +57,8 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 5. Render'da **New → Blueprint** ile depoyu bağla. `Firebase__DatabaseUrl` için Firebase'in Realtime Database URL'sini, `Firebase__ServiceAccountJsonBase64` için base64 çıktısını Render'ın gizli environment alanlarına gir. `YouTube__ApiKey` değerini de ekleyip deploy et. Firebase servis hesabı anahtarını sohbete veya Git deposuna koyma.
 
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
-- Public odalar misafirlere açıktır. Özel oda bağlantısı oda daveti niteliğindedir; arkadaşlık veya üyelik olmadan bağlantıyı bilen kişiler odaya katılabilir. Oda oluşturmak ve oda yönetmek için üyelik gerekir.
+- Sabit dört public oda ve üyelerin oluşturduğu açık odalar Public Odalar sekmesinde listelenir. Açık odalarda üye başına 500 saniye, kurucuya 4000 saniye verilir; +500 saniye uzatmalar günlük 10 ile, public oda katılımları günlük 20 ile sınırlıdır (Türkiye saati). Kurucu odadan ayrılırsa veya süresi biterse oda kapanır; beklenmedik bağlantı kesintisinde 2 dakikalık yeniden bağlanma süresi vardır.
+- Özel Odalar sekmesinde tek arkadaş seçilerek oda oluşturulabilir. Bu odalarda kurucu ve seçilmiş arkadaş dışında kimse odaya katılamaz; oda bağlantısı bu sınırı aşamaz. Önceden oluşturulmuş davetli özel odalarda, davet veya oda bağlantısı erişimi sürer.
 - Kullanıcı adları büyük/küçük harfe duyarsız ve benzersizdir. Eski hesaplarda çakışma varsa giriş yaptıktan sonra lobi benzersiz ad seçmeni ister.
 - Public oda kamerası hem arayüzde hem sunucuda engellenir; kamera yalnızca özel odalarda açılabilir. YouTube oynatma public odalarda yalnızca Şarkı Dinle odasında kullanılabilir.
 - Banlar hesap kimliklerine uygulanır ve tüm public odalara erişimi süre boyunca engeller. Admin en fazla 24 saat, ban yetkisi verilen kullanıcılar en fazla 60 dakika ban verebilir. E-postasız misafir profili yeni bir profil oluşturarak banı aşabilir.

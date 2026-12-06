@@ -1,6 +1,12 @@
 ﻿namespace WatchTogether.Application.Contracts;
 
-public record CreateRoomRequest(string? Name, string HostName, Guid? OwnerAccountId = null);
+public record CreateRoomRequest(
+    string? Name,
+    string HostName,
+    Guid? OwnerAccountId = null,
+    bool IsPublic = false,
+    bool IsOneToOne = false,
+    Guid? InvitedFriendAccountId = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(
@@ -14,7 +20,8 @@ public record RoomDto(
     Guid? OwnerAccountId = null,
     bool CanInvite = false,
     bool CanKick = false,
-    bool CanUseYouTube = true);
+    bool CanUseYouTube = true,
+    bool IsOneToOne = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -22,7 +29,8 @@ public record RoomSummaryDto(
     DateTime CreatedAt,
     bool IsPublic = false,
     string? Category = null,
-    int MemberCount = 0);
+    int MemberCount = 0,
+    bool IsOneToOne = false);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);
@@ -54,6 +62,7 @@ public interface IRoomService
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();
     Task<IReadOnlyList<RoomSummaryDto>> GetOwnedRoomsAsync(Guid accountId);
     Task<bool> DeleteOwnedAsync(Guid accountId, Guid roomId);
+    Task<bool> CloseOwnedPublicRoomAsync(Guid accountId, Guid roomId);
     Task<IReadOnlyList<RoomInviteDto>> GetInvitationsAsync(Guid accountId);
     Task<bool> InviteFriendAsync(Guid roomId, Guid inviterAccountId, Guid friendAccountId);
     Task<bool> SetPermissionsAsync(Guid roomId, Guid ownerAccountId, Guid memberAccountId, bool canInvite, bool canKick);

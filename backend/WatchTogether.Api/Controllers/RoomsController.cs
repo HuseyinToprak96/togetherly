@@ -10,7 +10,11 @@ namespace WatchTogether.Api.Controllers;
 
 [ApiController]
 [Route("api/rooms")]
-public sealed class RoomsController(IRoomService rooms, RoomPresence presence, IHubContext<RoomHub> hub) : ControllerBase
+public sealed class RoomsController(
+    IRoomService rooms,
+    RoomPresence presence,
+    RoomUsageService usage,
+    IHubContext<RoomHub> hub) : ControllerBase
 {
     [Authorize]
     [HttpPost]
@@ -22,7 +26,21 @@ public sealed class RoomsController(IRoomService rooms, RoomPresence presence, I
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Özel oda oluşturmak için üye hesabı gerekli." });
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Özel oda oluşturmadan önce benzersiz bir kullanıcı adı seç." });
-        var room = await rooms.CreateAsync(request with { OwnerAccountId = ownerId });
+        RoomDto room;
+        try
+        {
+            room = await rooms.CreateAsync(request with { OwnerAccountId = ownerId });
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { detail = exception.Message });
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { detail = exception.Message });
+        }
+        if (request.InvitedFriendAccountId is { } friendAccountId)
+            await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
         return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
     }
 
@@ -77,6 +95,19 @@ public sealed class RoomsController(IRoomService rooms, RoomPresence presence, I
             (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique))
             return Conflict(new { detail = "Odaya katılmadan önce benzersiz bir kullanıcı adı seç." });
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        var existing = await rooms.GetByCodeAsync(code, accountId);
+        if (existing is null) return NotFound();
+        if (existing.IsPublic && accountId is { } publicAccountId)
+        {
+            try
+            {
+                await usage.RecordPublicJoinAsync(publicAccountId);
+            }
+            catch (RoomUsageLimitException exception)
+            {
+                return StatusCode(StatusCodes.Status429TooManyRequests, new { detail = exception.Message });
+            }
+        }
         return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();
     }
 

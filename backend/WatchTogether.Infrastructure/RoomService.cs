@@ -21,7 +21,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     public async Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null)
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        return room is null || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
+        return room is null || room.IsClosed || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
     }
 
     public async Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null)
@@ -32,20 +32,45 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             return null;
 
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        if (room is null || accountId is { } memberId && room.KickedAccountIds.Contains(memberId))
+        if (room is null ||
+            room.IsClosed ||
+            accountId is { } memberId && room.KickedAccountIds.Contains(memberId) ||
+            room.IsOneToOne && !CanAccess(room, accountId))
             return null;
         return ToDto(room, accountId);
     }
 
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
     {
+        if (request.IsPublic && request.IsOneToOne)
+            throw new ArgumentException("Herkese açık oda tek kişilik özel oda olarak oluşturulamaz.");
+        if (request.IsOneToOne &&
+            (request.OwnerAccountId is null ||
+             request.InvitedFriendAccountId is null ||
+             request.InvitedFriendAccountId == request.OwnerAccountId))
+            throw new ArgumentException("Tek kişilik özel oda için arkadaş seçmelisin.");
+        if (!request.IsOneToOne && request.InvitedFriendAccountId is not null)
+            throw new ArgumentException("Arkadaş yalnızca tek kişilik özel odaya eklenebilir.");
+
+        FirebaseAccountRecord? inviter = null;
+        if (request.InvitedFriendAccountId is { } friendId)
+        {
+            if (await db.GetAsync<bool>($"friendships/{request.OwnerAccountId:N}/{friendId:N}") != true)
+                throw new UnauthorizedAccessException("Seçilen kişi arkadaş listende değil.");
+            inviter = await db.GetAsync<FirebaseAccountRecord>($"accounts/{request.OwnerAccountId:N}");
+            if (inviter is null) throw new UnauthorizedAccessException("Oda kurucusu bulunamadı.");
+        }
+
         var host = Clean(request.HostName, 30, "Misafir");
         var room = new FirebaseRoomRecord
         {
             Id = Guid.NewGuid(),
             Name = Clean(request.Name, 60, $"{host} odası"),
             OwnerAccountId = request.OwnerAccountId,
-            PrivateAccessOnly = true,
+            IsPublic = request.IsPublic,
+            IsOneToOne = request.IsOneToOne,
+            PrivateAccessOnly = !request.IsPublic,
+            InvitedAccountIds = request.InvitedFriendAccountId is { } invitedId ? [invitedId] : [],
             MemberAccountIds = request.OwnerAccountId is { } accountId ? [accountId] : [],
             Members = [new RoomMemberDto(Guid.NewGuid(), host)]
         };
@@ -61,6 +86,12 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             };
             if (room.OwnerAccountId is { } ownerId)
                 updates[$"ownerRooms/{ownerId:N}/{room.Id:N}"] = true;
+            if (request.InvitedFriendAccountId is { } friendAccountId && inviter is not null)
+            {
+                updates[$"roomInvites/{friendAccountId:N}/{room.Id:N}"] = new FirebaseRoomInviteRecord(
+                    room.Id, room.Name, room.JoinCode, inviter.DisplayName,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            }
 
             try
             {
@@ -80,15 +111,23 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var room = await GetByCodeAsync(code, accountId);
         if (room is null) return null;
 
+        var joined = false;
         try
         {
             var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(room.Id), current =>
             {
+                joined = !current.IsClosed &&
+                    (!current.IsOneToOne ||
+                    accountId is { } joiningAccount &&
+                    (joiningAccount == current.OwnerAccountId || current.InvitedAccountIds.Contains(joiningAccount)) &&
+                    (current.MemberAccountIds.Count < 2 || current.MemberAccountIds.Contains(joiningAccount)));
+                if (!joined) return current;
                 current.Members.Add(new RoomMemberDto(Guid.NewGuid(), Clean(request.DisplayName, 30, "Misafir")));
                 if (accountId is { } id && !current.MemberAccountIds.Contains(id))
                     current.MemberAccountIds.Add(id);
                 return current;
             });
+            if (!joined) return null;
             if (accountId is { } joinedAccountId)
                 await db.DeleteAsync($"roomInvites/{joinedAccountId:N}/{room.Id:N}");
             return ToDto(updated, accountId);
@@ -102,11 +141,19 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     public async Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync()
     {
         var rooms = new List<RoomSummaryDto>(PublicRoomDefinitions.Length);
+        var roomIds = new HashSet<Guid>();
         foreach (var definition in PublicRoomDefinitions)
         {
             var room = await EnsurePublicRoomAsync(definition);
             rooms.Add(ToSummary(room));
+            roomIds.Add(room.Id);
         }
+        var allRooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
+        var dynamicRooms = allRooms?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseRoomRecord>();
+        rooms.AddRange(dynamicRooms
+            .Where(room => room.IsPublic && !room.IsClosed && roomIds.Add(room.Id))
+            .Select(ToSummary)
+            .OrderByDescending(room => room.CreatedAt));
         return rooms;
     }
 
@@ -119,7 +166,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             .Select(x => Guid.ParseExact(x.Key, "N"))
             .ToArray();
         var records = await Task.WhenAll(ids.Select(id => db.GetAsync<FirebaseRoomRecord>(RoomPath(id))));
-        var ownedRooms = records.OfType<FirebaseRoomRecord>().ToList();
+        var ownedRooms = records.OfType<FirebaseRoomRecord>().Where(room => !room.IsClosed).ToList();
         foreach (var room in ownedRooms.Where(room => !room.IsPublic && room.OwnerAccountId == accountId && !room.PrivateAccessOnly))
         {
             await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(room.Id), current =>
@@ -173,7 +220,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         {
             updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
             {
-                allowed = !room.IsPublic &&
+                allowed = !room.IsPublic && !room.IsOneToOne && !room.IsClosed &&
                     (room.OwnerAccountId == inviterAccountId ||
                      room.Permissions.Any(permission => permission.AccountId == inviterAccountId && permission.CanInvite));
                 if (!allowed) return room;
@@ -267,7 +314,14 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
         {
-            if (room.KickedAccountIds.Contains(accountId))
+            if (room.IsClosed ||
+                room.KickedAccountIds.Contains(accountId) ||
+                room.IsOneToOne &&
+                accountId != room.OwnerAccountId &&
+                !room.InvitedAccountIds.Contains(accountId) ||
+                room.IsOneToOne &&
+                !room.MemberAccountIds.Contains(accountId) &&
+                room.MemberAccountIds.Count >= 2)
                 throw new UnauthorizedAccessException("Bu özel odaya katılma iznin yok.");
             if (!room.MemberAccountIds.Contains(accountId))
                 room.MemberAccountIds.Add(accountId);
@@ -288,6 +342,26 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         };
         updates[$"ownerRooms/{accountId:N}/{roomId:N}"] = null;
         await db.PatchRootAsync(updates);
+        return true;
+    }
+
+    public async Task<bool> CloseOwnedPublicRoomAsync(Guid accountId, Guid roomId)
+    {
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
+        if (room is null || room.OwnerAccountId != accountId || !room.IsPublic) return false;
+
+        await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), current =>
+        {
+            if (current.OwnerAccountId != accountId || !current.IsPublic)
+                throw new UnauthorizedAccessException("Bu herkese açık odayı kapatamazsın.");
+            current.IsClosed = true;
+            return current;
+        });
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"joinCodes/{room.JoinCode}"] = null,
+            [$"ownerRooms/{accountId:N}/{roomId:N}"] = null
+        });
         return true;
     }
 
@@ -399,6 +473,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
 
     private static bool CanAccess(FirebaseRoomRecord room, Guid? accountId)
     {
+        if (room.IsClosed) return false;
         if (room.IsPublic || (!room.PrivateAccessOnly && room.OwnerAccountId is null)) return true;
         return accountId is { } id &&
             !room.KickedAccountIds.Contains(id) &&
@@ -409,7 +484,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         !room.IsPublic || room.JoinCode == YouTubePublicRoomCode;
 
     private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
-        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category);
+        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category, IsOneToOne: room.IsOneToOne);
 
     private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
     {
@@ -420,8 +495,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return new RoomDto(
             room.Id, room.Name, room.JoinCode, room.Members, room.Queue.OrderBy(item => item.Position).ToArray(),
             room.IsPublic, room.Category, room.OwnerAccountId,
-            isOwner || permissions?.CanInvite == true,
+            !room.IsOneToOne && (isOwner || permissions?.CanInvite == true),
             isOwner || permissions?.CanKick == true,
-            CanUseYouTube(room));
+            CanUseYouTube(room),
+            room.IsOneToOne);
     }
 }

@@ -36,14 +36,22 @@ export function Room({ code, name, onLeave }: Props) {
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportReason, setReportReason] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
+  const [extendBusy, setExtendBusy] = useState(false)
+  const [clockNow, setClockNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
   }, [room.roomDeleted, onLeave])
 
   useEffect(() => {
-    if (room.roomRemoved) stopAllMedia()
-  }, [room.roomRemoved, stopAllMedia])
+    if (room.roomRemoved || room.roomClosed || room.roomExpired) stopAllMedia()
+  }, [room.roomRemoved, room.roomClosed, room.roomExpired, stopAllMedia])
+
+  useEffect(() => {
+    if (!state?.isPublic) return
+    const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [state?.isPublic])
 
   useEffect(() => {
     if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
@@ -77,6 +85,25 @@ export function Room({ code, name, onLeave }: Props) {
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
   const isOwner = me?.isRoomOwner === true
+  const remainingSeconds = state?.isPublic && me?.expiresAt
+    ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
+    : null
+  const leaveRoom = () => {
+    void room.leave().catch(() => undefined).finally(() => {
+      stopAllMedia()
+      onLeave()
+    })
+  }
+  const extendTime = async () => {
+    setExtendBusy(true)
+    try {
+      await room.extendTime()
+    } catch {
+      // The room hook displays the server's error.
+    } finally {
+      setExtendBusy(false)
+    }
+  }
 
   const share = async () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
@@ -193,6 +220,15 @@ export function Room({ code, name, onLeave }: Props) {
     )
   }
 
+  if (room.roomClosed || room.roomExpired) {
+    return (
+      <main className="loading-screen">
+        <p>{room.roomClosed ? 'Oda kurucusu odayı kapattı.' : 'Bu odadaki süren doldu.'}</p>
+        <button className="secondary-button" onClick={onLeave}>Ana sayfaya dön</button>
+      </main>
+    )
+  }
+
   if (!state) {
     return (
       <main className="loading-screen">
@@ -234,11 +270,24 @@ export function Room({ code, name, onLeave }: Props) {
               {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
             </button>
           ) : null}
-          <button className="ghost-button" onClick={onLeave}>
+          <button className="ghost-button" onClick={leaveRoom}>
             Ayrıl
           </button>
         </div>
       </header>
+      {remainingSeconds !== null && (
+        <div className="room-lease-bar">
+          <span>Kalan süre <strong>{Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</strong></span>
+          <span>Bugün uzatıldı: {me?.extensionsUsedToday ?? 0}/10</span>
+          <button
+            className="secondary-button"
+            disabled={extendBusy || remainingSeconds === 0 || (me?.extensionsUsedToday ?? 0) >= 10}
+            onClick={() => void extendTime()}
+          >
+            {extendBusy ? 'Uzatılıyor…' : '+500 sn uzat'}
+          </button>
+        </div>
+      )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
       {room.error && (
         <div className="banner error" onClick={room.clearError}>

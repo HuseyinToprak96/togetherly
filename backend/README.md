@@ -1,6 +1,6 @@
 # Togetherly backend
 
-ASP.NET Core 10 API: public/private oda yönetimi, arkadaşlıklar, davetler, oda izinleri, sıra (queue), canlı oynatma senkronu, sohbet ve WebRTC sinyalleşmesi. Veriler Firebase Realtime Database'de saklanır; derlenmiş frontend `wwwroot` içinden sunulur.
+ASP.NET Core 10 API: public/private oda yönetimi, arkadaşlıklar, davetler, oda izinleri, süreli public oda üyeliği, sıra (queue), canlı oynatma senkronu, sohbet ve WebRTC sinyalleşmesi. Veriler Firebase Realtime Database'de saklanır; derlenmiş frontend `wwwroot` içinden sunulur.
 
 ## Çalıştırma
 
@@ -16,8 +16,9 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 ## REST
 
 - `GET /health`
-- `GET /api/rooms/public` — sabit public odalar; misafir erişimi açık
-- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi" }` — oturum açmış hesapla özel oda oluşturur
+- `GET /api/rooms/public` — sabit ve kullanıcıların oluşturduğu açık public odalar; misafir erişimi açık
+- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi", "isPublic": true }` — açık public oda oluşturur
+- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi", "isOneToOne": true, "invitedFriendAccountId": "<friend-id>" }` — seçilmiş bir arkadaşla sınırlı özel oda oluşturur
 - `GET /api/rooms/{id}`, `GET /api/rooms/by-code/{code}`
 - `GET/POST /api/rooms/{roomId}/queue`, `DELETE /api/rooms/{roomId}/queue/{itemId}`
 - `POST /api/auth/register`, `POST /api/auth/login` — üyelik ve giriş
@@ -32,11 +33,11 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 ## SignalR hub: `/hubs/room`
 
-İstemci → sunucu: `JoinRoom(code, displayName)` (oda anlık görüntüsü döner), `SendChat`, `AddToQueue(url)`, `PlayYouTubeNow(videoId, title, author)` (sıraya eklemeden oynat), `RemoveFromQueue`, `PlayItem`, `UpdatePlayback({itemId, playing, position})`, `Next(currentItemId)`, `StartCountdown`, `SetMedia(mic, cam)`, `KickMember(targetConnectionId)`, `Signal(targetConnectionId, payload)`.
+İstemci → sunucu: `JoinRoom(code, displayName)` (oda anlık görüntüsü döner), `LeaveRoom`, `ExtendMyTime` (+500 saniye), `SendChat`, `AddToQueue(url)`, `PlayYouTubeNow(videoId, title, author)` (sıraya eklemeden oynat), `RemoveFromQueue`, `PlayItem`, `UpdatePlayback({itemId, playing, position})`, `Next(currentItemId)`, `StartCountdown`, `SetMedia(mic, cam)`, `KickMember(targetConnectionId)`, `Signal(targetConnectionId, payload)`.
 
-Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `permissionsChanged`, `removedFromRoom`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
+Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `memberExpired`, `roomClosed`, `permissionsChanged`, `removedFromRoom`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
 
-Özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu, mevcut üyeler ve davet edilen hesaplar katılabilir. Oda kurucusu moderatörlere davet ve üye çıkarma izinlerini verebilir. Public odalar misafirler için açıktır.
+Tek arkadaşla sınırlı özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Açık public odalar misafirlere açıktır. Public oda katılımı hesap başına Türkiye günüyle 20, süre uzatma 10 defadır. Katılımcılar 500 saniye, kurucu 4000 saniye alır; uzatmalar 500 saniyedir. Kurucu süresi dolarsa veya kurucu bilerek ayrılırsa oda kapanır; kurucu bağlantısı beklenmedik biçimde kesilirse 2 dakikalık yeniden bağlanma süresi tanınır.
 
 Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemciler sunucu saat farkını hesaba katarak beklenen konumu hesaplar ve sapmayı düzeltir. Canlı durum (kimler çevrimiçi, oynatma, son 100 mesaj) bellektedir; üyelikler, odalar ve video sırası Firebase Realtime Database'dedir.
 

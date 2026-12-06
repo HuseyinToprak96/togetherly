@@ -39,6 +39,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
 
 export function Lobby({ initialCode, onEnter }: Props) {
   const [activeTab, setActiveTab] = useState<'rooms' | 'profile'>('rooms')
+  const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [code, setCode] = useState(initialCode ?? '')
   const [invited, setInvited] = useState<RoomInfo | null>(null)
@@ -53,6 +54,8 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const [accountName, setAccountName] = useState('')
   const [newUsername, setNewUsername] = useState('')
   const [roomName, setRoomName] = useState('')
+  const [createType, setCreateType] = useState<'open' | 'oneToOne'>('open')
+  const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
@@ -224,7 +227,11 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const create = (e?: FormEvent) => {
     e?.preventDefault()
     void run(async () => {
-      const room = await createRoom(remember(), roomName.trim() || undefined)
+      if (createType === 'oneToOne' && !selectedFriendId) throw new Error('Özel oda için arkadaşlarından birini seç.')
+      const options = createType === 'open'
+        ? { isPublic: true }
+        : { isOneToOne: true, invitedFriendAccountId: selectedFriendId }
+      const room = await createRoom(remember(), roomName.trim() || undefined, options)
       onEnter(room.joinCode, name.trim())
     })
   }
@@ -417,108 +424,88 @@ export function Lobby({ initialCode, onEnter }: Props) {
       <div className="lobby-content">
       {activeTab === 'rooms' ? (
       <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
-      <section className="public-rooms-card">
-        <div className="public-rooms-heading">
-          <div>
-            <p className="eyebrow">HERKESE AÇIK</p>
-            <h2>Public odalar</h2>
-          </div>
-          <span>{publicRooms.length}</span>
-        </div>
-        {publicRooms.length === 0 ? (
-          <p className="account-empty">Public odalar yükleniyor…</p>
-        ) : (
-          <div className="public-room-list">
-            {publicRooms.map((room) => (
-              <article className={`public-room ${PUBLIC_ROOM_THEMES[room.category ?? '']?.className ?? 'topic-default'}`} key={room.id}>
-                <div className="public-room-icon" aria-hidden="true">
-                  {PUBLIC_ROOM_THEMES[room.category ?? '']?.icon ?? '☻'}
-                </div>
-                <div className="public-room-info">
-                  <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
-                  <strong>{room.name}</strong>
-                  <span className="public-room-count">
-                    <i aria-hidden="true" />
-                    {room.memberCount ?? 0} kişi içeride
-                  </span>
-                </div>
-                <button
-                  className="secondary-button public-room-join"
-                  disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}
-                  onClick={() => void run(async () => {
-                    const publicRoom = await getRoom(room.joinCode)
-                    const profile = await ensureGuestProfile(remember())
-                    onEnter(publicRoom.joinCode, profile.displayName)
-                  })}
-                >
-                  Katıl
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-      {invited ? (
-        <section className="lobby-card">
+      <nav className="room-section-tabs" role="tablist" aria-label="Oda türü">
+        <button
+          className={roomSection === 'public' ? 'active' : ''}
+          role="tab"
+          aria-selected={roomSection === 'public'}
+          onClick={() => setRoomSection('public')}
+        >
+          Public Odalar
+        </button>
+        <button
+          className={roomSection === 'private' ? 'active' : ''}
+          role="tab"
+          aria-selected={roomSection === 'private'}
+          onClick={() => setRoomSection('private')}
+        >
+          Özel Odalar
+        </button>
+      </nav>
+
+      {invited && (
+        <section className="lobby-card room-invitation-card">
           <p className="eyebrow">DAVET EDİLDİN</p>
           <h1>{invited.name}</h1>
-          <p className="lobby-sub">Benzersiz kullanıcı adını yaz ve katıl. Arkadaşlık gerekmez.</p>
-          <form onSubmit={join} className="lobby-form">
-            <label>
+          <p className="lobby-sub">Odaya katılmak için davet bağlantısını kullan.</p>
+          {!account && (
+            <label className="room-guest-name">
               Kullanıcı adın
-              <input autoFocus value={account?.displayName ?? name} disabled={Boolean(account)} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
+              <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
             </label>
-            <button className="primary-button big" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}>
-              {busy ? 'Bekle…' : 'Odaya katıl →'}
-            </button>
-          </form>
-          <button className="link-button" onClick={() => { setInvited(null); history.replaceState(null, '', '/') }}>
-            Public odalara dön
-          </button>
-          {error && <p className="form-error">{error}</p>}
-        </section>
-      ) : (
-        <section className="room-actions-card" aria-label="Oda işlemleri">
-          <button
-            type="button"
-            className="room-create-trigger"
-            aria-expanded={showCreateForm}
-            onClick={() => {
-              setShowCreateForm((open) => !open)
-              setError(null)
-            }}
-          >
-            <span className="room-create-plus" aria-hidden="true">+</span>
-            <span>Oda Oluştur</span>
-          </button>
-          {showCreateForm && (
-            <div className="room-create-form">
-              {account && !account.isGuest && account.usernameUnique ? (
-                <form onSubmit={create} className="room-create-fields">
-                  <label>
-                    Oda adı <span>(isteğe bağlı)</span>
-                    <input value={roomName} maxLength={60} onChange={(e) => setRoomName(e.target.value)} placeholder="ör. Cuma film gecesi" />
-                  </label>
-                  <button className="primary-button" disabled={busy || accountLoading}>
-                    {busy ? 'Bekle…' : 'Oda oluştur'}
-                  </button>
-                </form>
-              ) : (
-                <div className="room-create-guidance">
-                  <p>
-                    {account?.isGuest
-                      ? 'Özel oda oluşturmak için üye hesabı gerekli.'
-                      : account
-                        ? 'Özel oda oluşturmadan önce benzersiz bir kullanıcı adı seç.'
-                        : 'Özel oda oluşturmak için ücretsiz üyelik gerekli.'}
-                  </p>
-                  <button className="ghost-button" onClick={() => { setActiveTab('profile'); setShowCreateForm(false) }}>
-                    Profilim'e git
-                  </button>
-                </div>
-              )}
-            </div>
           )}
+          <button className="primary-button big" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)} onClick={() => void join()}>
+            {busy ? 'Bekle…' : 'Odaya katıl →'}
+          </button>
+          <button className="link-button" onClick={() => { setInvited(null); history.replaceState(null, '', '/') }}>
+            Daveti kapat
+          </button>
+        </section>
+      )}
+
+      {roomSection === 'public' ? (
+        <>
+          <section className="public-rooms-card">
+            <div className="public-rooms-heading">
+              <div>
+                <p className="eyebrow">HERKESE AÇIK</p>
+                <h2>Public odalar</h2>
+              </div>
+              <span>{publicRooms.length}</span>
+            </div>
+            {publicRooms.length === 0 ? (
+              <p className="account-empty">Public odalar yükleniyor…</p>
+            ) : (
+              <div className="public-room-list">
+                {publicRooms.map((room) => (
+                  <article className={`public-room ${PUBLIC_ROOM_THEMES[room.category ?? '']?.className ?? 'topic-default'}`} key={room.id}>
+                    <div className="public-room-icon" aria-hidden="true">
+                      {PUBLIC_ROOM_THEMES[room.category ?? '']?.icon ?? '☻'}
+                    </div>
+                    <div className="public-room-info">
+                      <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
+                      <strong>{room.name}</strong>
+                      <span className="public-room-count">
+                        <i aria-hidden="true" />
+                        {room.memberCount ?? 0} kişi içeride
+                      </span>
+                    </div>
+                    <button
+                      className="secondary-button public-room-join"
+                      disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}
+                      onClick={() => void run(async () => {
+                        const publicRoom = await getRoom(room.joinCode)
+                        const profile = await ensureGuestProfile(remember())
+                        onEnter(publicRoom.joinCode, profile.displayName)
+                      })}
+                    >
+                      Katıl
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
           {!account && !accountLoading && (
             <label className="room-guest-name">
               Kullanıcı adın
@@ -526,72 +513,139 @@ export function Lobby({ initialCode, onEnter }: Props) {
             </label>
           )}
           <form onSubmit={join} className="join-row lobby-join-row">
-            <span>Oda koduyla katıl</span>
+            <span>Davet koduyla katıl</span>
             <div>
-              <input value={code} autoCapitalize="characters" maxLength={8} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="PUB001 veya davet kodu" />
+              <input value={code} autoCapitalize="characters" maxLength={8} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Oda kodu" />
               <button className="secondary-button" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}>
                 Katıl
               </button>
             </div>
           </form>
           {error && <p className="form-error">{error}</p>}
-        </section>
-      )}
-      {account && roomInvitations.length > 0 && (
-        <section className="account-card">
-          <div className="account-room-heading">
-            <h3>Oda davetlerin</h3>
-            <span>{roomInvitations.length}</span>
-          </div>
-          <div className="owned-room-list">
-            {roomInvitations.map((invite) => (
-              <article className="owned-room" key={invite.roomId}>
-                <div className="owned-room-info">
-                  <strong>{invite.roomName}</strong>
-                  <small>{invite.invitedBy} davet etti</small>
-                </div>
-                <button className="secondary-button" disabled={!account.usernameUnique} onClick={() => onEnter(invite.joinCode, account.displayName)}>
-                  Katıl
-                </button>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-      {account && !account.isGuest && (
-        <section className="account-card">
-          <div className="account-room-heading">
-            <h3>Oluşturduğun odalar</h3>
-            <span>{ownedRooms.length}</span>
-          </div>
-          {ownedRooms.length === 0 ? (
-            <p className="account-empty">Henüz odan yok. Yukarıdan yeni oda oluştur; burada listelensin.</p>
-          ) : (
-            <div className="owned-room-list">
-              {ownedRooms.map((room) => (
-                <article className="owned-room" key={room.id}>
-                  <div className="owned-room-info">
-                    <strong>{room.name}</strong>
-                    <small>Davet kodu · {room.joinCode}</small>
+        </>
+      ) : (
+        <>
+          <section className="room-actions-card" aria-label="Özel oda oluştur">
+            <button
+              type="button"
+              className="room-create-trigger"
+              aria-expanded={showCreateForm}
+              onClick={() => {
+                setShowCreateForm((open) => !open)
+                setError(null)
+              }}
+            >
+              <span className="room-create-plus" aria-hidden="true">+</span>
+              <span>Oda Oluştur</span>
+            </button>
+            {showCreateForm && (
+              <div className="room-create-form">
+                {account && !account.isGuest && account.usernameUnique ? (
+                  <form onSubmit={create} className="room-create-fields room-create-fields-stacked">
+                    <label>
+                      Oda türü
+                      <select value={createType} onChange={(event) => setCreateType(event.target.value as 'open' | 'oneToOne')}>
+                        <option value="open">Herkese açık oda</option>
+                        <option value="oneToOne">Tek arkadaşla özel oda</option>
+                      </select>
+                    </label>
+                    {createType === 'oneToOne' && (
+                      <label>
+                        Davet edilecek arkadaş
+                        <select value={selectedFriendId} onChange={(event) => setSelectedFriendId(event.target.value)} required>
+                          <option value="">Arkadaş seç</option>
+                          {friends.map((friend) => <option key={friend.id} value={friend.id}>{friend.displayName}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    <label>
+                      Oda adı <span>(isteğe bağlı)</span>
+                      <input value={roomName} maxLength={60} onChange={(e) => setRoomName(e.target.value)} placeholder="ör. Cuma film gecesi" />
+                    </label>
+                    <p className="room-create-note">
+                      {createType === 'open'
+                        ? 'Herkes Public Odalar sekmesinden katılabilir. Katılımcılar sürelerini uzatabilir; kurucunun süresi bittiğinde oda kapanır.'
+                        : 'Yalnızca sen ve seçtiğin arkadaşın katılabilir. Başka davetler ve oda bağlantıları kabul edilmez.'}
+                    </p>
+                    <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
+                      {busy ? 'Bekle…' : 'Oda oluştur'}
+                    </button>
+                  </form>
+                ) : (
+                  <div className="room-create-guidance">
+                    <p>
+                      {account?.isGuest
+                        ? 'Oda oluşturmak için ücretsiz üye hesabı gerekli.'
+                        : account
+                          ? 'Oda oluşturmadan önce benzersiz bir kullanıcı adı seç.'
+                          : 'Oda oluşturmak için ücretsiz üyelik gerekli.'}
+                    </p>
+                    <button className="ghost-button" onClick={() => { setActiveTab('profile'); setShowCreateForm(false) }}>
+                      Profilim'e git
+                    </button>
                   </div>
-                  <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
-                    Gir
-                  </button>
-                  <button
-                    className="delete-room-button"
-                    disabled={roomAction !== null}
-                    aria-label={`${room.name} odasını sil`}
-                    title="Odayı sil"
-                    onClick={() => void removeRoom(room)}
-                  >
-                    {roomAction === room.id ? '…' : 'Sil'}
-                  </button>
-                </article>
-              ))}
-            </div>
+                )}
+              </div>
+            )}
+          </section>
+          {account && roomInvitations.length > 0 && (
+            <section className="account-card">
+              <div className="account-room-heading">
+                <h3>Oda davetlerin</h3>
+                <span>{roomInvitations.length}</span>
+              </div>
+              <div className="owned-room-list">
+                {roomInvitations.map((invite) => (
+                  <article className="owned-room" key={invite.roomId}>
+                    <div className="owned-room-info">
+                      <strong>{invite.roomName}</strong>
+                      <small>{invite.invitedBy} davet etti</small>
+                    </div>
+                    <button className="secondary-button" disabled={!account.usernameUnique} onClick={() => onEnter(invite.joinCode, account.displayName)}>
+                      Katıl
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </section>
           )}
-          {authError && <p className="form-error">{authError}</p>}
-        </section>
+          {account && !account.isGuest && (
+            <section className="account-card">
+              <div className="account-room-heading">
+                <h3>Özel odaların</h3>
+                <span>{ownedRooms.filter((room) => !room.isPublic).length}</span>
+              </div>
+              {ownedRooms.filter((room) => !room.isPublic).length === 0 ? (
+                <p className="account-empty">Henüz özel odan yok. Oda oluştururken türünü seçebilirsin.</p>
+              ) : (
+                <div className="owned-room-list">
+                  {ownedRooms.filter((room) => !room.isPublic).map((room) => (
+                    <article className="owned-room" key={room.id}>
+                      <div className="owned-room-info">
+                        <strong>{room.name}</strong>
+                        <small>{room.isOneToOne ? 'Tek arkadaşla özel oda' : `Davet kodu · ${room.joinCode}`}</small>
+                      </div>
+                      <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
+                        Gir
+                      </button>
+                      <button
+                        className="delete-room-button"
+                        disabled={roomAction !== null}
+                        aria-label={`${room.name} odasını sil`}
+                        title="Odayı sil"
+                        onClick={() => void removeRoom(room)}
+                      >
+                        {roomAction === room.id ? '…' : 'Sil'}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+              )}
+              {authError && <p className="form-error">{authError}</p>}
+            </section>
+          )}
+          {error && <p className="form-error">{error}</p>}
+        </>
       )}
       </div>
       ) : (
