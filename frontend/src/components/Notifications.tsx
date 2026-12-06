@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import {
   API_BASE,
   AUTH_TOKEN_KEY,
   acceptFriendRequest,
+  acceptRoomInvitation,
+  declineRoomInvitation,
+  getDirectMessages,
   getFriends,
   getRoomInvitations,
+  sendDirectMessage,
+  type DirectMessage,
   type FriendRequest,
   type RoomInvite,
 } from '../lib/api'
@@ -30,6 +35,13 @@ const POSITION_KEY = 'togetherly:notification-position'
 
 type Position = { x: number; y: number }
 type ActiveDrag = Position & { pointerId: number; startX: number; startY: number; moved: boolean }
+type Conversation = { friendId: string; friendName: string }
+
+function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): DirectMessage[] {
+  const messages = new Map(current.map((message) => [message.id, message]))
+  incoming.forEach((message) => messages.set(message.id, message))
+  return [...messages.values()].sort((left, right) => left.createdAt - right.createdAt)
+}
 
 function readSavedPosition(): Position | null {
   try {
@@ -88,6 +100,16 @@ export function Notifications({ onEnterRoom }: Props) {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
+  const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
+  const [conversation, setConversation] = useState<Conversation | null>(null)
+  const [messageDraft, setMessageDraft] = useState('')
+  const [messageError, setMessageError] = useState<string | null>(null)
+  const [messageBusy, setMessageBusy] = useState(false)
+  const [messagesLoading, setMessagesLoading] = useState(false)
+  const [messageHistory, setMessageHistory] = useState<{ friendId: string; messages: DirectMessage[] }>({
+    friendId: '',
+    messages: [],
+  })
   const [position, setPosition] = useState<Position | null>(readSavedPosition)
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
   const widgetRef = useRef<HTMLDivElement>(null)
@@ -96,6 +118,66 @@ export function Notifications({ onEnterRoom }: Props) {
   const knownIds = useRef<Set<string> | null>(null)
   const announcedIds = useRef(new Set<string>())
   const refreshRef = useRef<(() => Promise<void>) | null>(null)
+  const conversationRef = useRef<Conversation | null>(null)
+  const messageToastTimer = useRef<number | null>(null)
+  const messageListRef = useRef<HTMLDivElement>(null)
+  const messages = useMemo(
+    () => conversation?.friendId === messageHistory.friendId ? messageHistory.messages : [],
+    [conversation?.friendId, messageHistory],
+  )
+
+  const openConversation = useCallback((friendId: string, friendName: string) => {
+    setMessageToast(null)
+    if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
+    setConversation({ friendId, friendName })
+    setMessageError(null)
+    setMessageDraft('')
+    setMessagesLoading(true)
+  }, [])
+
+  useEffect(() => {
+    const handleOpenConversation = (event: Event) => {
+      const detail = (event as CustomEvent<Conversation>).detail
+      if (detail?.friendId && detail?.friendName) openConversation(detail.friendId, detail.friendName)
+    }
+    window.addEventListener('togetherly:open-direct-message', handleOpenConversation)
+    return () => window.removeEventListener('togetherly:open-direct-message', handleOpenConversation)
+  }, [openConversation])
+
+  useEffect(() => {
+    conversationRef.current = conversation
+  }, [conversation])
+
+  useEffect(() => {
+    if (!conversation) {
+      return
+    }
+    let cancelled = false
+    getDirectMessages(conversation.friendId)
+      .then((history) => {
+        if (!cancelled) {
+          setMessageHistory((current) => ({
+            friendId: conversation.friendId,
+            messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], history),
+          }))
+        }
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setMessageError(e instanceof Error ? e.message : 'Mesajlar yüklenemedi.')
+      })
+      .finally(() => {
+        if (!cancelled) setMessagesLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [conversation])
+
+  useEffect(() => {
+    messageListRef.current?.scrollTo({ top: messageListRef.current.scrollHeight })
+  }, [messages])
+
+  useEffect(() => () => {
+    if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
+  }, [])
 
   useEffect(() => {
     const syncSession = () => {
@@ -106,6 +188,10 @@ export function Notifications({ onEnterRoom }: Props) {
         announcedIds.current.clear()
         setItems([])
         setToasts([])
+        setMessageToast(null)
+        setConversation(null)
+        setMessagesLoading(false)
+        if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
         setConnected(false)
         setError(null)
       }
@@ -192,6 +278,20 @@ export function Notifications({ onEnterRoom }: Props) {
     connection.on('roomInvitationReceived', (roomId: string) => {
       announcedIds.current.add(`room:${roomId}`)
       void refresh()
+    })
+    connection.on('directMessageReceived', (message: DirectMessage) => {
+      setMessageToast(message)
+      if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
+      messageToastTimer.current = window.setTimeout(() => {
+        setMessageToast((current) => current?.id === message.id ? null : current)
+        messageToastTimer.current = null
+      }, 5000)
+      const activeConversation = conversationRef.current
+      if (activeConversation?.friendId === message.fromAccountId)
+        setMessageHistory((current) => ({
+          friendId: activeConversation.friendId,
+          messages: mergeMessages(current.friendId === activeConversation.friendId ? current.messages : [], [message]),
+        }))
     })
     connection.on('friendshipUpdated', () => void refresh())
     connection.onreconnecting(() => !cancelled && setConnected(false))
@@ -321,6 +421,19 @@ export function Notifications({ onEnterRoom }: Props) {
 
   const handleAction = async (item: NotificationItem) => {
     if (item.kind === 'room') {
+      if (item.invite.requiresAcceptance) {
+        setActionId(item.id)
+        setError(null)
+        try {
+          await acceptRoomInvitation(item.invite.roomId)
+          await refreshRef.current?.()
+        } catch (e) {
+          setError(e instanceof Error ? e.message : 'Oda daveti kabul edilemedi.')
+          setActionId(null)
+          return
+        }
+        setActionId(null)
+      }
       setOpen(false)
       setToasts([])
       onEnterRoom(item.invite.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')
@@ -340,6 +453,40 @@ export function Notifications({ onEnterRoom }: Props) {
     }
   }
 
+  const declineRoom = async (item: NotificationItem) => {
+    if (item.kind !== 'room') return
+    setActionId(item.id)
+    setError(null)
+    try {
+      await declineRoomInvitation(item.invite.roomId)
+      dismissToast(item.id)
+      await refreshRef.current?.()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Oda daveti reddedilemedi.')
+    } finally {
+      setActionId(null)
+    }
+  }
+
+  const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!conversation || !messageDraft.trim() || messageBusy) return
+    setMessageBusy(true)
+    setMessageError(null)
+    try {
+      const message = await sendDirectMessage(conversation.friendId, messageDraft.trim())
+      setMessageHistory((current) => ({
+        friendId: conversation.friendId,
+        messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], [message]),
+      }))
+      setMessageDraft('')
+    } catch (e) {
+      setMessageError(e instanceof Error ? e.message : 'Mesaj gönderilemedi.')
+    } finally {
+      setMessageBusy(false)
+    }
+  }
+
   if (!hasSession) return null
 
   const showPopupsBelow = position ? position.y < viewport.height * 0.4 : false
@@ -355,8 +502,13 @@ export function Notifications({ onEnterRoom }: Props) {
       </div>
       <div className="notification-item-actions">
         <button className="secondary-button" disabled={actionId !== null} onClick={() => void handleAction(item)}>
-          {actionId === item.id ? 'Bekle…' : item.kind === 'friend' ? 'Kabul et' : 'Odaya git'}
+          {actionId === item.id ? 'Bekle…' : item.kind === 'friend' || item.invite.requiresAcceptance ? 'Kabul et' : 'Odaya git'}
         </button>
+        {item.kind === 'room' && item.invite.requiresAcceptance && (
+          <button className="ghost-button" disabled={actionId !== null} onClick={() => void declineRoom(item)}>
+            Reddet
+          </button>
+        )}
         {dismissible && (
           <button className="notification-dismiss" aria-label="Bildirimi kapat" onClick={() => dismissToast(item.id)}>
             ×
@@ -431,6 +583,62 @@ export function Notifications({ onEnterRoom }: Props) {
           </div>
         )}
       </div>
+      {messageToast && (
+        <button
+          className="direct-message-toast"
+          onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}
+          aria-label={`Yeni mesaj: ${messageToast.fromDisplayName}. Mesajı aç`}
+        >
+          <strong>Yeni mesaj · {messageToast.fromDisplayName}</strong>
+          <span>{messageToast.text}</span>
+          <small>Açmak için dokun</small>
+        </button>
+      )}
+      {conversation && (
+        <div
+          className="direct-message-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setConversation(null)
+          }}
+        >
+          <section className="direct-message-dialog" role="dialog" aria-modal="true" aria-label={`${conversation.friendName} ile mesajlaşma`}>
+            <header className="direct-message-heading">
+              <div>
+                <p className="eyebrow">ÖZEL MESAJ</p>
+                <h2>{conversation.friendName}</h2>
+              </div>
+              <button className="notification-dismiss" aria-label="Mesaj penceresini kapat" onClick={() => setConversation(null)}>×</button>
+            </header>
+            <div className="direct-message-list" ref={messageListRef} aria-live="polite">
+              {messagesLoading && <p className="account-empty">Mesajlar yükleniyor…</p>}
+              {!messagesLoading && messages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
+              {messages.map((message) => {
+                const ownMessage = message.fromAccountId !== conversation.friendId
+                return (
+                  <article className={`direct-message${ownMessage ? ' own' : ''}`} key={message.id}>
+                    <p>{message.text}</p>
+                    <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+                  </article>
+                )
+              })}
+            </div>
+            {messageError && <p className="form-error small">{messageError}</p>}
+            <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
+              <input
+                value={messageDraft}
+                maxLength={2000}
+                onChange={(event) => setMessageDraft(event.target.value)}
+                placeholder="Mesaj yaz…"
+                aria-label="Mesaj yaz"
+                autoComplete="off"
+              />
+              <button className="primary-button" disabled={messageBusy || !messageDraft.trim()}>
+                {messageBusy ? '…' : 'Gönder'}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
     </>
   )
 }

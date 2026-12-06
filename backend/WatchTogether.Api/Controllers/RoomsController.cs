@@ -121,6 +121,32 @@ public sealed class RoomsController(
     }
 
     [Authorize]
+    [HttpPost("invitations/{roomId:guid}/accept")]
+    public async Task<IActionResult> AcceptInvitation(Guid roomId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        if (!await rooms.AcceptInvitationAsync(roomId, accountId))
+            return NotFound(new { detail = "Kabul edilecek oda daveti bulunamadı." });
+        var acceptedRoom = await rooms.GetAsync(roomId, accountId);
+        if (acceptedRoom?.OwnerAccountId is { } ownerAccountId)
+            await hub.Clients.Group(RoomHub.AccountGroup(ownerAccountId))
+                .SendAsync("roomInvitationAccepted", roomId, accountId);
+        return NoContent();
+    }
+
+    [Authorize]
+    [HttpPost("invitations/{roomId:guid}/decline")]
+    public async Task<IActionResult> DeclineInvitation(Guid roomId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        return await rooms.DeclineInvitationAsync(roomId, accountId)
+            ? NoContent()
+            : NotFound(new { detail = "Reddedilecek oda daveti bulunamadı." });
+    }
+
+    [Authorize]
     [HttpPost("{roomId:guid}/invitations")]
     public async Task<IActionResult> Invite(Guid roomId, InviteFriendRequest request)
     {

@@ -30,7 +30,22 @@ export type AuthResponse = { token: string; account: Account }
 export type Friend = { id: string; displayName: string; friendCode: string }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
-export type RoomInvite = { roomId: string; roomName: string; joinCode: string; invitedBy: string; createdAt: string }
+export type RoomInvite = {
+  roomId: string
+  roomName: string
+  joinCode: string
+  invitedBy: string
+  createdAt: string
+  requiresAcceptance: boolean
+}
+export type DirectMessage = {
+  id: string
+  fromAccountId: string
+  toAccountId: string
+  fromDisplayName: string
+  text: string
+  createdAt: number
+}
 export type ModerationAccess = { isAdmin: boolean; canBan: boolean; maximumBanMinutes: number }
 export type ModerationReport = {
   id: string
@@ -92,6 +107,10 @@ export const getCurrentAccount = () => request<Account>('/api/auth/me')
 export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
 export const getPublicRooms = () => request<RoomSummary[]>('/api/rooms/public')
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
+export const acceptRoomInvitation = (roomId: string) =>
+  request<void>(`/api/rooms/invitations/${encodeURIComponent(roomId)}/accept`, { method: 'POST' })
+export const declineRoomInvitation = (roomId: string) =>
+  request<void>(`/api/rooms/invitations/${encodeURIComponent(roomId)}/decline`, { method: 'POST' })
 export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
 export const getFriends = () => request<FriendsOverview>('/api/friends')
@@ -104,6 +123,13 @@ export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
 export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
+export const getDirectMessages = (friendId: string) =>
+  request<DirectMessage[]>(`/api/messages/${encodeURIComponent(friendId)}`)
+export const sendDirectMessage = (friendId: string, text: string) =>
+  request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
 export const inviteFriendToRoom = (roomId: string, accountId: string) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/invitations`, { method: 'POST', body: JSON.stringify({ accountId }) })
 export const setRoomPermissions = (roomId: string, accountId: string, canInvite: boolean, canKick: boolean) =>

@@ -49,7 +49,15 @@ public record FriendDto(Guid Id, string DisplayName, string FriendCode);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
 public record AddFriendRequest(string? Username = null, string? FriendCode = null);
-public record RoomInviteDto(Guid RoomId, string RoomName, string JoinCode, string InvitedBy, DateTime CreatedAt);
+public record RoomInviteDto(
+    Guid RoomId,
+    string RoomName,
+    string JoinCode,
+    string InvitedBy,
+    DateTime CreatedAt,
+    bool RequiresAcceptance = false);
+public record DirectMessageDto(Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt);
+public record SendDirectMessageRequest(string Text);
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
 
@@ -65,6 +73,8 @@ public interface IRoomService
     Task<bool> CloseOwnedPublicRoomAsync(Guid accountId, Guid roomId);
     Task<IReadOnlyList<RoomInviteDto>> GetInvitationsAsync(Guid accountId);
     Task<bool> InviteFriendAsync(Guid roomId, Guid inviterAccountId, Guid friendAccountId);
+    Task<bool> AcceptInvitationAsync(Guid roomId, Guid accountId);
+    Task<bool> DeclineInvitationAsync(Guid roomId, Guid accountId);
     Task<bool> SetPermissionsAsync(Guid roomId, Guid ownerAccountId, Guid memberAccountId, bool canInvite, bool canKick);
     Task<bool> CanKickAsync(Guid roomId, Guid accountId);
     Task<bool> KickAccountAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId);

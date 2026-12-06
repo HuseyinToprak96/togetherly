@@ -3,10 +3,12 @@ import {
   AUTH_TOKEN_KEY,
   ApiError,
   acceptFriendRequest,
+  acceptRoomInvitation,
   changeUsername,
   createGuestProfile,
   createRoom,
   deleteMyRoom,
+  declineRoomInvitation,
   getCurrentAccount,
   getFriends,
   getModerationAccess,
@@ -189,6 +191,33 @@ export function Lobby({ initialCode, onEnter }: Props) {
     setIncomingRequests(friendOverview.incomingRequests)
     setOutgoingRequests(friendOverview.outgoingRequests)
     setRoomInvitations(invites)
+  }
+
+  const acceptRoomInvite = async (invite: RoomInvite) => {
+    if (!account) return
+    setRoomAction(invite.roomId)
+    setSocialError(null)
+    try {
+      if (invite.requiresAcceptance) await acceptRoomInvitation(invite.roomId)
+      onEnter(invite.joinCode, account.displayName)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Oda daveti kabul edilemedi.')
+    } finally {
+      setRoomAction(null)
+    }
+  }
+
+  const declineRoomInvite = async (invite: RoomInvite) => {
+    setRoomAction(invite.roomId)
+    setSocialError(null)
+    try {
+      await declineRoomInvitation(invite.roomId)
+      await refreshSocial()
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Oda daveti reddedilemedi.')
+    } finally {
+      setRoomAction(null)
+    }
   }
 
   const ensureGuestProfile = async (displayName: string): Promise<Account> => {
@@ -601,9 +630,14 @@ export function Lobby({ initialCode, onEnter }: Props) {
                       <strong>{invite.roomName}</strong>
                       <small>{invite.invitedBy} davet etti</small>
                     </div>
-                    <button className="secondary-button" disabled={!account.usernameUnique} onClick={() => onEnter(invite.joinCode, account.displayName)}>
-                      Katıl
+                    <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => void acceptRoomInvite(invite)}>
+                      {roomAction === invite.roomId ? 'Bekle…' : invite.requiresAcceptance ? 'Kabul et' : 'Katıl'}
                     </button>
+                    {invite.requiresAcceptance && (
+                      <button className="ghost-button" disabled={roomAction !== null} onClick={() => void declineRoomInvite(invite)}>
+                        Reddet
+                      </button>
+                    )}
                   </article>
                 ))}
               </div>
@@ -733,6 +767,14 @@ export function Lobby({ initialCode, onEnter }: Props) {
                 {friends.map((friend) => (
                   <article className="owned-room" key={friend.id}>
                     <div className="owned-room-info"><strong>{friend.displayName}</strong><small>Kod · {friend.friendCode}</small></div>
+                    <button
+                      className="secondary-button friend-message-button"
+                      onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
+                        detail: { friendId: friend.id, friendName: friend.displayName },
+                      }))}
+                    >
+                      Mesaj
+                    </button>
                     <button className="delete-room-button" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
                       Kaldır
                     </button>

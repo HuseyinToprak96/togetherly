@@ -90,7 +90,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             {
                 updates[$"roomInvites/{friendAccountId:N}/{room.Id:N}"] = new FirebaseRoomInviteRecord(
                     room.Id, room.Name, room.JoinCode, inviter.DisplayName,
-                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    RequiresAcceptance: request.IsOneToOne);
             }
 
             try
@@ -196,9 +197,19 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         {
             if (Guid.TryParseExact(roomKey, "N", out var roomId) &&
                 await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId)) is { } room &&
-                CanAccess(room, accountId))
+                (CanAccess(room, accountId) ||
+                 invite.RequiresAcceptance &&
+                 room.IsOneToOne &&
+                 room.InvitedAccountIds.Contains(accountId) &&
+                 !room.AcceptedAccountIds.Contains(accountId)))
             {
-                results.Add(new RoomInviteDto(room.Id, room.Name, room.JoinCode, invite.InvitedBy, DateTimeOffset.FromUnixTimeMilliseconds(invite.CreatedAt).UtcDateTime));
+                results.Add(new RoomInviteDto(
+                    room.Id,
+                    room.Name,
+                    room.JoinCode,
+                    invite.InvitedBy,
+                    DateTimeOffset.FromUnixTimeMilliseconds(invite.CreatedAt).UtcDateTime,
+                    invite.RequiresAcceptance));
             }
             else
             {
@@ -244,6 +255,63 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
         });
         return true;
+    }
+
+    public async Task<bool> AcceptInvitationAsync(Guid roomId, Guid accountId)
+    {
+        var accepted = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                if (!room.IsClosed &&
+                    room.IsOneToOne &&
+                    room.OwnerAccountId != accountId &&
+                    room.InvitedAccountIds.Contains(accountId))
+                {
+                    if (!room.AcceptedAccountIds.Contains(accountId))
+                        room.AcceptedAccountIds.Add(accountId);
+                    accepted = true;
+                }
+                return room;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+
+        if (accepted) await db.DeleteAsync($"roomInvites/{accountId:N}/{roomId:N}");
+        return accepted;
+    }
+
+    public async Task<bool> DeclineInvitationAsync(Guid roomId, Guid accountId)
+    {
+        var declined = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                if (!room.IsClosed &&
+                    room.IsOneToOne &&
+                    room.OwnerAccountId != accountId &&
+                    room.InvitedAccountIds.Contains(accountId) &&
+                    !room.AcceptedAccountIds.Contains(accountId))
+                {
+                    room.InvitedAccountIds.Remove(accountId);
+                    room.MemberAccountIds.Remove(accountId);
+                    declined = true;
+                }
+                return room;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+
+        if (declined) await db.DeleteAsync($"roomInvites/{accountId:N}/{roomId:N}");
+        return declined;
     }
 
     public async Task<bool> SetPermissionsAsync(Guid roomId, Guid ownerAccountId, Guid memberAccountId, bool canInvite, bool canKick)
@@ -477,7 +545,10 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         if (room.IsPublic || (!room.PrivateAccessOnly && room.OwnerAccountId is null)) return true;
         return accountId is { } id &&
             !room.KickedAccountIds.Contains(id) &&
-            (room.OwnerAccountId == id || room.InvitedAccountIds.Contains(id) || room.MemberAccountIds.Contains(id));
+            (room.OwnerAccountId == id ||
+             (room.IsOneToOne
+                 ? room.InvitedAccountIds.Contains(id) && room.AcceptedAccountIds.Contains(id)
+                 : room.InvitedAccountIds.Contains(id) || room.MemberAccountIds.Contains(id)));
     }
 
     private static bool CanUseYouTube(FirebaseRoomRecord room) =>

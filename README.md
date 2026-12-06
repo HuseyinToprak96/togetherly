@@ -10,9 +10,9 @@ Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet
 
 Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Public odalarda katılımcı süresi 500 saniye, kurucu süresi 4000 saniyedir; her uzatma 500 saniye ekler. Hesap başına Türkiye saatiyle günde 10 uzatma ve 20 public oda katılımı vardır. Kurucunun süresi biter veya kurucu ayrılırsa açık oda kapanır; bağlantı kopmasında yeniden bağlanmak için 2 dakika tanınır.
 
-Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Bildirimler düğmesinden bekleyen istekleri kabul edebilir veya davet edilen odaya doğrudan geçebilirsin; bağlantı kesilirse bildirim listesi düzenli olarak yenilenir.
+Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin.
 
-Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır.
+Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır. Her bire bir konuşmada en son 200 mesaj saklanır.
 
 ## Kullanılan ücretsiz servisler
 
@@ -21,7 +21,7 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 - İsteğe bağlı **ücretsiz TURN** (ör. [Metered Open Relay](https://www.metered.ca/tools/openrelay/), aylık ücretsiz kota) – katı NAT/kurumsal ağlarda ses/görüntü için. Ayar: aşağıya bakın.
 - **YouTube IFrame API** – video oynatma, ücretsiz.
 - YouTube araması için **YouTube Data API v3**: ücretsiz kotası var; arama özelliği Google API anahtarı ister (kurulum aşağıda).
-- **Firebase Realtime Database** – üyelikleri, arkadaşlıkları, oda davetlerini, izinleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
+- **Firebase Realtime Database** – üyelikleri, arkadaşlıkları, oda davetlerini, bire bir mesajları, izinleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
 - **Moderasyon** – kullanıcı raporları, süreli public-oda banları ve adminin verdiği sınırlı ban yetkileri Firebase'de saklanır.
 
 ## Geliştirme
@@ -58,11 +58,11 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
 - Sabit dört public oda ve üyelerin oluşturduğu açık odalar Public Odalar sekmesinde listelenir. Açık odalarda üye başına 500 saniye, kurucuya 4000 saniye verilir; +500 saniye uzatmalar günlük 10 ile, public oda katılımları günlük 20 ile sınırlıdır (Türkiye saati). Kurucu odadan ayrılırsa veya süresi biterse oda kapanır; beklenmedik bağlantı kesintisinde 2 dakikalık yeniden bağlanma süresi vardır.
-- Özel Odalar sekmesinde tek arkadaş seçilerek oda oluşturulabilir. Bu odalarda kurucu ve seçilmiş arkadaş dışında kimse odaya katılamaz; oda bağlantısı bu sınırı aşamaz. Önceden oluşturulmuş davetli özel odalarda, davet veya oda bağlantısı erişimi sürer.
+- Özel Odalar sekmesinde tek arkadaş seçilerek oda oluşturulabilir. Davet edilen arkadaşın önce daveti kabul etmesi gerekir. Bu odalarda kurucu ve seçilmiş arkadaş dışında kimse odaya katılamaz; oda bağlantısı bu sınırı aşamaz. Önceden oluşturulmuş davetli özel odalarda, davet veya oda bağlantısı erişimi sürer.
 - Kullanıcı adları büyük/küçük harfe duyarsız ve benzersizdir. Eski hesaplarda çakışma varsa giriş yaptıktan sonra lobi benzersiz ad seçmeni ister.
 - Public oda kamerası hem arayüzde hem sunucuda engellenir; kamera yalnızca özel odalarda açılabilir. YouTube oynatma public odalarda yalnızca Şarkı Dinle odasında kullanılabilir.
 - Banlar hesap kimliklerine uygulanır ve tüm public odalara erişimi süre boyunca engeller. Admin en fazla 24 saat, ban yetkisi verilen kullanıcılar en fazla 60 dakika ban verebilir. E-postasız misafir profili yeni bir profil oluşturarak banı aşabilir.
-- Üyelikler, misafir profilleri, benzersiz kullanıcı adları, arkadaşlıklar, davetler, oda rolleri, odalar, video kuyrukları, raporlar, banlar ve ban yetkileri Firebase Realtime Database'de saklanır. Misafir profili tarayıcıdaki oturumla ilişkilidir; tarayıcı verileri silinirse profile erişim kaybolur. O anki katılımcılar, oynatma durumu ve sohbet canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
+- Üyelikler, misafir profilleri, benzersiz kullanıcı adları, arkadaşlıklar, davetler, bire bir mesaj geçmişi, oda rolleri, odalar, video kuyrukları, raporlar, banlar ve ban yetkileri Firebase Realtime Database'de saklanır. Misafir profili tarayıcıdaki oturumla ilişkilidir; tarayıcı verileri silinirse profile erişim kaybolur. O anki katılımcılar, oynatma durumu ve oda sohbeti canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
 - Admin paneli `/admin` adresindedir. Güvenlik için admin, görünen adla değil hesap ID'siyle belirlenir. Admin hesabıyla giriş yapıp hesap ekranındaki ID'yi kopyala; Render'da `Moderation__AdminAccountIds__0` ayarına bu ID'yi ekle. Ayar boşken admin erişimi kapalıdır. Delege ban yetkileri panelden yönetilir.
 - Render servisi uygulamayı HTTPS üzerinden sunar; mikrofon/kamera erişimi için HTTPS gerekir.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.

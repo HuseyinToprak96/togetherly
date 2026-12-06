@@ -14,7 +14,13 @@ public sealed record FirebaseAccountRecord(
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
-public sealed record FirebaseRoomInviteRecord(Guid RoomId, string RoomName, string JoinCode, string InvitedBy, long CreatedAt);
+public sealed record FirebaseRoomInviteRecord(
+    Guid RoomId,
+    string RoomName,
+    string JoinCode,
+    string InvitedBy,
+    long CreatedAt,
+    bool RequiresAcceptance = false);
 public sealed record FirebaseRoomPermission(Guid AccountId, bool CanInvite, bool CanKick);
 public sealed record FirebaseModerationReportRecord(
     Guid Id,
@@ -50,11 +56,17 @@ public sealed class FirebaseRoomRecord
     public bool PrivateAccessOnly { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<Guid> InvitedAccountIds { get; set; } = [];
+    public List<Guid> AcceptedAccountIds { get; set; } = [];
     public List<Guid> MemberAccountIds { get; set; } = [];
     public List<Guid> KickedAccountIds { get; set; } = [];
     public List<FirebaseRoomPermission> Permissions { get; set; } = [];
     public List<RoomMemberDto> Members { get; set; } = [];
     public List<QueueItemDto> Queue { get; set; } = [];
+}
+
+public sealed class FirebaseDirectConversationRecord
+{
+    public List<DirectMessageDto> Messages { get; set; } = [];
 }
 
 public sealed class FirebaseDailyRoomUsageRecord
