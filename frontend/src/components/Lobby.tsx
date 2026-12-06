@@ -88,7 +88,10 @@ export function Lobby({ initialCode, onEnter }: Props) {
         })
         .catch((e: unknown) => {
           if (!cancelled) {
-            if (e instanceof ApiError && e.status === 401) localStorage.removeItem(AUTH_TOKEN_KEY)
+            if (e instanceof ApiError && e.status === 401) {
+              localStorage.removeItem(AUTH_TOKEN_KEY)
+              window.dispatchEvent(new Event('togetherly:session-changed'))
+            }
             setAccount(null)
             setOwnedRooms([])
             setFriends([])
@@ -138,25 +141,22 @@ export function Lobby({ initialCode, onEnter }: Props) {
   }, [])
 
   useEffect(() => {
-    if (!account?.id) return
-    let cancelled = false
-    const refreshInvitations = () => {
-      Promise.all([getFriends(), getRoomInvitations()])
-        .then(([overview, invites]) => {
-          if (cancelled) return
-          setFriends(overview.friends)
-          setIncomingRequests(overview.incomingRequests)
-          setOutgoingRequests(overview.outgoingRequests)
-          setRoomInvitations(invites)
-        })
-        .catch((e: Error) => { if (!cancelled) setAuthError(e.message) })
+    const handleNotificationsUpdated = (event: Event) => {
+      const update = (event as CustomEvent<{
+        friends: Friend[]
+        incomingRequests: FriendRequest[]
+        outgoingRequests: FriendRequest[]
+        roomInvitations: RoomInvite[]
+      }>).detail
+      if (!update) return
+      setFriends(update.friends)
+      setIncomingRequests(update.incomingRequests)
+      setOutgoingRequests(update.outgoingRequests)
+      setRoomInvitations(update.roomInvitations)
     }
-    const timer = window.setInterval(refreshInvitations, 20000)
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
-    }
-  }, [account?.id])
+    window.addEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
+    return () => window.removeEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
+  }, [])
 
   const remember = () => {
     const clean = name.trim()
@@ -179,6 +179,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
     }
     const result = await createGuestProfile(displayName)
     localStorage.setItem(AUTH_TOKEN_KEY, result.token)
+    window.dispatchEvent(new Event('togetherly:session-changed'))
     localStorage.setItem(NAME_KEY, result.account.displayName)
     setAccount(result.account)
     setName(result.account.displayName)
@@ -258,6 +259,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
     void action
       .then(async (result) => {
         localStorage.setItem(AUTH_TOKEN_KEY, result.token)
+        window.dispatchEvent(new Event('togetherly:session-changed'))
         localStorage.setItem(NAME_KEY, result.account.displayName)
         setAccount(result.account)
         setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
@@ -280,6 +282,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
       .catch((e: unknown) => setAuthError(e instanceof Error ? e.message : 'Çıkış yapılamadı.'))
       .finally(() => {
         localStorage.removeItem(AUTH_TOKEN_KEY)
+        window.dispatchEvent(new Event('togetherly:session-changed'))
         setAccount(null)
         setModerationAccess(null)
         setOwnedRooms([])

@@ -91,6 +91,7 @@ public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub
             return Unauthorized();
         if (!await rooms.InviteFriendAsync(roomId, accountId, request.AccountId))
             return Forbid();
+        await hub.Clients.Group(RoomHub.AccountGroup(request.AccountId)).SendAsync("roomInvitationReceived", roomId);
         return NoContent();
     }
 

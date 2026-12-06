@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Hubs;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -9,7 +11,10 @@ namespace WatchTogether.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/friends")]
-public sealed class FriendsController(FirebaseRealtimeDatabase db, UsernameRegistry usernames) : ControllerBase
+public sealed class FriendsController(
+    FirebaseRealtimeDatabase db,
+    UsernameRegistry usernames,
+    IHubContext<RoomHub> hub) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<FriendsOverviewDto>> Get()
@@ -101,6 +106,7 @@ public sealed class FriendsController(FirebaseRealtimeDatabase db, UsernameRegis
             [$"friendRequests/{targetIdResolved:N}/{accountId:N}"] = record,
             [$"sentFriendRequests/{accountId:N}/{targetIdResolved:N}"] = new FirebaseFriendRequestRecord(targetIdResolved, target.DisplayName, createdAt)
         });
+        await hub.Clients.Group(RoomHub.AccountGroup(targetIdResolved)).SendAsync("friendRequestReceived", accountId);
         return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
     }
 

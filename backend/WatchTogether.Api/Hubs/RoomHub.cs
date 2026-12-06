@@ -29,6 +29,14 @@ public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position)
 public sealed class RoomHub(IRoomService rooms, RoomPresence presence, ModerationService moderation) : Hub
 {
     private static string Group(Guid roomId) => $"room:{roomId}";
+    public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
+
+    public override async Task OnConnectedAsync()
+    {
+        if (Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(accountId));
+        await base.OnConnectedAsync();
+    }
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName)
     {

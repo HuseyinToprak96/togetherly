@@ -10,6 +10,8 @@ Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet
 
 Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Sohbet ve sıra herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar. Üyelik sayfasında kendi odalarını seçebilir veya silebilirsin.
 
+Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Bildirimler düğmesinden bekleyen istekleri kabul edebilir veya davet edilen odaya doğrudan geçebilirsin; bağlantı kesilirse bildirim listesi düzenli olarak yenilenir.
+
 Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır.
 
 ## Kullanılan ücretsiz servisler

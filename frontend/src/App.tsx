@@ -2,6 +2,7 @@
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
+import { Notifications } from './components/Notifications'
 import './App.css'
 
 type Session = { code: string; name: string }
@@ -23,41 +24,37 @@ function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  if (adminPage) {
-    return (
-      <AdminPanel
-        onClose={() => {
-          history.pushState(null, '', '/')
-          setAdminPage(false)
-          setInviteCode(null)
-        }}
-      />
-    )
-  }
-
-  if (!session) {
-    return (
-      <Lobby
-        key={inviteCode ?? 'new'}
-        initialCode={inviteCode}
-        onEnter={(code, name) => {
-          if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
-          setSession({ code, name })
-        }}
-      />
-    )
+  const enterRoom = (code: string, name: string) => {
+    if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
+    setInviteCode(code)
+    setSession({ code, name })
   }
 
   return (
-    <Room
-      code={session.code}
-      name={session.name}
-      onLeave={() => {
-        history.pushState(null, '', '/')
-        setInviteCode(null)
-        setSession(null)
-      }}
-    />
+    <>
+      {!adminPage && <Notifications onEnterRoom={enterRoom} />}
+      {adminPage ? (
+        <AdminPanel
+          onClose={() => {
+            history.pushState(null, '', '/')
+            setAdminPage(false)
+            setInviteCode(null)
+          }}
+        />
+      ) : !session ? (
+        <Lobby key={inviteCode ?? 'new'} initialCode={inviteCode} onEnter={enterRoom} />
+      ) : (
+        <Room
+          code={session.code}
+          name={session.name}
+          onLeave={() => {
+            history.pushState(null, '', '/')
+            setInviteCode(null)
+            setSession(null)
+          }}
+        />
+      )}
+    </>
   )
 }
 
