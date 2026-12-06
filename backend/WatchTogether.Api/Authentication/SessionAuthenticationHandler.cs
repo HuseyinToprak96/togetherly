@@ -18,7 +18,8 @@ public sealed class SessionAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,
     ILoggerFactory logger,
     UrlEncoder encoder,
-    FirebaseRealtimeDatabase db)
+    FirebaseRealtimeDatabase db,
+    UsernameRegistry usernames)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -42,13 +43,16 @@ public sealed class SessionAuthenticationHandler(
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{session.AccountId:N}");
         if (account is null)
             return AuthenticateResult.Fail("Hesap bulunamadı.");
+        var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
 
         var claims = new[]
         {
             new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new Claim(ClaimTypes.Name, account.DisplayName),
             new Claim(ClaimTypes.Email, account.Email),
-            new Claim("friend_code", account.FriendCode ?? "")
+            new Claim("friend_code", account.FriendCode ?? ""),
+            new Claim("is_guest", account.IsGuest.ToString()),
+            new Claim("username_unique", usernameUnique.ToString())
         };
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));

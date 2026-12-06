@@ -17,6 +17,10 @@ public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
             return Unauthorized();
+        if (bool.TryParse(User.FindFirstValue("is_guest"), out var isGuest) && isGuest)
+            return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Özel oda oluşturmak için üye hesabı gerekli." });
+        if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
+            return Conflict(new { detail = "Özel oda oluşturmadan önce benzersiz bir kullanıcı adı seç." });
         var room = await rooms.CreateAsync(request with { OwnerAccountId = ownerId });
         return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
     }
@@ -63,6 +67,9 @@ public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub
     [HttpPost("{code}/join")]
     public async Task<ActionResult<RoomDto>> Join(string code, JoinRoomRequest request)
     {
+        if (User.Identity?.IsAuthenticated == true &&
+            (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique))
+            return Conflict(new { detail = "Odaya katılmadan önce benzersiz bir kullanıcı adı seç." });
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
         return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();
     }

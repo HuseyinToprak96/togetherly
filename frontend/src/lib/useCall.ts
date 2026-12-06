@@ -19,13 +19,14 @@ type CallOptions = {
   signal: (to: string, payload: SignalPayload) => void
   onSignal: (handler: SignalHandler) => () => void
   setMedia: (mic: boolean, cam: boolean) => void
+  allowCamera: boolean
 }
 
 /**
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions) {
+export function useCall({ me, members, signal, onSignal, setMedia, allowCamera }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -162,7 +163,7 @@ export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions
     setLocalStream(new MediaStream(local.current.getTracks()))
   }
 
-  const removeTracks = (kind: 'audio' | 'video') => {
+  const removeTracks = useCallback((kind: 'audio' | 'video') => {
     for (const track of local.current.getTracks().filter((t) => t.kind === kind)) {
       track.stop()
       local.current.removeTrack(track)
@@ -173,10 +174,27 @@ export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions
       })
     }
     setLocalStream(local.current.getTracks().length ? new MediaStream(local.current.getTracks()) : null)
-  }
+  }, [])
+
+  const stopAllMedia = useCallback(() => {
+    removeTracks('audio')
+    removeTracks('video')
+    media.current = { mic: false, cam: false }
+    setMic(false)
+    setCam(false)
+  }, [removeTracks])
+
+  useEffect(() => {
+    if (allowCamera || !media.current.cam) return
+    removeTracks('video')
+    media.current = { ...media.current, cam: false }
+    setCam(false)
+    setMedia(media.current.mic, false)
+  }, [allowCamera, removeTracks, setMedia])
 
   const toggle = async (kind: 'audio' | 'video') => {
     const isMic = kind === 'audio'
+    if (!isMic && !allowCamera) return
     if (toggling.current[kind]) return
     toggling.current[kind] = true
     setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: true }))
@@ -217,6 +235,7 @@ export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions
     streams,
     toggleMic: () => void toggle('audio'),
     toggleCam: () => void toggle('video'),
+    stopAllMedia,
     clearError: () => setError(null),
   }
 }

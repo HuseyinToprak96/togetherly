@@ -17,9 +17,10 @@ public sealed record LiveMember(
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false);
 
-public sealed class LiveRoom(Guid id, bool canUseYouTube)
+public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube)
 {
     public Guid Id { get; } = id;
+    public bool IsPublic { get; } = isPublic;
     public bool CanUseYouTube { get; } = canUseYouTube;
     public object Sync { get; } = new();
     public Dictionary<string, LiveMember> Members { get; } = new();
@@ -48,8 +49,8 @@ public sealed class RoomPresence
     private readonly ConcurrentDictionary<Guid, LiveRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, Guid> _connections = new();
 
-    public LiveRoom GetOrCreate(Guid roomId, bool canUseYouTube) =>
-        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, canUseYouTube));
+    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube) =>
+        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube));
 
     public LiveRoom? ForConnection(string connectionId) =>
         _connections.TryGetValue(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
@@ -58,4 +59,30 @@ public sealed class RoomPresence
 
     public LiveRoom? Untrack(string connectionId) =>
         _connections.TryRemove(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
+
+    public bool AreAccountsInRoom(Guid roomId, Guid firstAccountId, Guid secondAccountId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return false;
+        lock (room.Sync)
+        {
+            return room.Members.Values.Any(member => member.AccountId == firstAccountId) &&
+                room.Members.Values.Any(member => member.AccountId == secondAccountId);
+        }
+    }
+
+    public IReadOnlyList<string> ConnectionsForAccount(Guid accountId, bool publicOnly)
+    {
+        var connections = new List<string>();
+        foreach (var room in _rooms.Values)
+        {
+            if (publicOnly && !room.IsPublic) continue;
+            lock (room.Sync)
+            {
+                connections.AddRange(room.Members.Values
+                    .Where(member => member.AccountId == accountId)
+                    .Select(member => member.ConnectionId));
+            }
+        }
+        return connections;
+    }
 }

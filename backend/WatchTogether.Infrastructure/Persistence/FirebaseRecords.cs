@@ -9,12 +9,33 @@ public sealed record FirebaseAccountRecord(
     string DisplayName,
     string PasswordHash,
     long CreatedAt,
-    string FriendCode = "");
+    string FriendCode = "",
+    bool IsGuest = false);
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public sealed record FirebaseRoomInviteRecord(Guid RoomId, string RoomName, string JoinCode, string InvitedBy, long CreatedAt);
 public sealed record FirebaseRoomPermission(Guid AccountId, bool CanInvite, bool CanKick);
+public sealed record FirebaseModerationReportRecord(
+    Guid Id,
+    Guid ReporterAccountId,
+    string ReporterDisplayName,
+    Guid TargetAccountId,
+    string TargetDisplayName,
+    Guid? RoomId,
+    string Reason,
+    long CreatedAt,
+    string Status,
+    Guid? ReviewedBy = null,
+    long? ReviewedAt = null);
+public sealed record FirebaseModerationBanRecord(
+    Guid Id,
+    Guid AccountId,
+    Guid CreatedBy,
+    string Reason,
+    long CreatedAt,
+    long ExpiresAt);
+public sealed record FirebaseBanModeratorRecord(Guid AccountId, Guid GrantedBy, long CreatedAt);
 
 public sealed class FirebaseRoomRecord
 {

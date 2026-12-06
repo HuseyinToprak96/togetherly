@@ -4,11 +4,11 @@ Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet
 
 ## Kullanıcı için 3 adım
 
-1. Dört public odadan birine adını yazarak hemen katıl. Özel oda ve arkadaş özellikleri için ücretsiz üye ol.
-2. Arkadaş kodunu paylaşarak arkadaş ekle. Özel odanın kurucusu arkadaşlarını davet edebilir, moderatör atayabilir ve üyeleri odadan çıkarabilir.
+1. Dört public odadan birine adını yazarak hemen katıl. Arkadaş eklemek için ücretsiz misafir profili oluştur; özel oda açmak için üyelik gerekir.
+2. Kullanıcı adıyla veya arkadaş koduyla arkadaş ekle. Özel oda bağlantısına sahip olan herkes arkadaşlık gerekmeksizin odaya katılabilir.
 3. YouTube'da arayıp **Oynat** ile hemen başlat veya **＋** ile sıraya ekle. İşin bitince arama panelini kapatabilirsin.
 
-Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Sohbet ve sıra herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar. Üyelik sayfasında kendi odalarını seçebilir veya silebilirsin.
+Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Sohbet ve sıra herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar. Üyelik sayfasında kendi odalarını seçebilir veya silebilirsin.
 
 Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır.
 
@@ -20,6 +20,7 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 - **YouTube IFrame API** – video oynatma, ücretsiz.
 - YouTube araması için **YouTube Data API v3**: ücretsiz kotası var; arama özelliği Google API anahtarı ister (kurulum aşağıda).
 - **Firebase Realtime Database** – üyelikleri, arkadaşlıkları, oda davetlerini, izinleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
+- **Moderasyon** – kullanıcı raporları, süreli public-oda banları ve adminin verdiği sınırlı ban yetkileri Firebase'de saklanır.
 
 ## Geliştirme
 
@@ -54,8 +55,12 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 5. Render'da **New → Blueprint** ile depoyu bağla. `Firebase__DatabaseUrl` için Firebase'in Realtime Database URL'sini, `Firebase__ServiceAccountJsonBase64` için base64 çıktısını Render'ın gizli environment alanlarına gir. `YouTube__ApiKey` değerini de ekleyip deploy et. Firebase servis hesabı anahtarını sohbete veya Git deposuna koyma.
 
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
-- Public odalar misafirlere açıktır. Özel odalar hesap ve oda daveti gerektirir; davet yetkisi olmayan üyeler yeni davet gönderemez.
-- Üyelikler, arkadaşlıklar, davetler, oda rolleri, odalar ve video kuyrukları Firebase Realtime Database'de saklanır. O anki katılımcılar, oynatma durumu ve sohbet canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
+- Public odalar misafirlere açıktır. Özel oda bağlantısı oda daveti niteliğindedir; arkadaşlık veya üyelik olmadan bağlantıyı bilen kişiler odaya katılabilir. Oda oluşturmak ve oda yönetmek için üyelik gerekir.
+- Kullanıcı adları büyük/küçük harfe duyarsız ve benzersizdir. Eski hesaplarda çakışma varsa giriş yaptıktan sonra lobi benzersiz ad seçmeni ister.
+- Public oda kamerası hem arayüzde hem sunucuda engellenir; kamera yalnızca özel odalarda açılabilir. YouTube oynatma public odalarda yalnızca Şarkı Dinle odasında kullanılabilir.
+- Banlar hesap kimliklerine uygulanır ve tüm public odalara erişimi süre boyunca engeller. Admin en fazla 24 saat, ban yetkisi verilen kullanıcılar en fazla 60 dakika ban verebilir. E-postasız misafir profili yeni bir profil oluşturarak banı aşabilir.
+- Üyelikler, misafir profilleri, benzersiz kullanıcı adları, arkadaşlıklar, davetler, oda rolleri, odalar, video kuyrukları, raporlar, banlar ve ban yetkileri Firebase Realtime Database'de saklanır. Misafir profili tarayıcıdaki oturumla ilişkilidir; tarayıcı verileri silinirse profile erişim kaybolur. O anki katılımcılar, oynatma durumu ve sohbet canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
+- Admin paneli `/admin` adresindedir. Güvenlik için admin, görünen adla değil hesap ID'siyle belirlenir. Admin hesabıyla giriş yapıp hesap ekranındaki ID'yi kopyala; Render'da `Moderation__AdminAccountIds__0` ayarına bu ID'yi ekle. Ayar boşken admin erişimi kapalıdır. Delege ban yetkileri panelden yönetilir.
 - Render servisi uygulamayı HTTPS üzerinden sunar; mikrofon/kamera erişimi için HTTPS gerekir.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.
 

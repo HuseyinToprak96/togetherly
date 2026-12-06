@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AUTH_TOKEN_KEY, getFriends, inviteFriendToRoom, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
+import { AUTH_TOKEN_KEY, getFriends, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { CallPanel, PeopleList } from './CallPanel'
@@ -14,7 +14,15 @@ type Props = { code: string; name: string; onLeave: () => void }
 export function Room({ code, name, onLeave }: Props) {
   const room = useRoom(code, name)
   const { room: state, status } = room
-  const call = useCall({ me: state?.you, members: state?.members ?? [], signal: room.signal, onSignal: room.onSignal, setMedia: room.setMedia })
+  const call = useCall({
+    me: state?.you,
+    members: state?.members ?? [],
+    signal: room.signal,
+    onSignal: room.onSignal,
+    setMedia: room.setMedia,
+    allowCamera: Boolean(state && !state.isPublic),
+  })
+  const { stopAllMedia } = call
   const [copied, setCopied] = useState(false)
   const [tab, setTab] = useState<'chat' | 'people'>('chat')
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
@@ -24,10 +32,17 @@ export function Room({ code, name, onLeave }: Props) {
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialMessage, setSocialMessage] = useState<string | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
+  const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
+  const [reportReason, setReportReason] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
   }, [room.roomDeleted, onLeave])
+
+  useEffect(() => {
+    if (room.roomRemoved) stopAllMedia()
+  }, [room.roomRemoved, stopAllMedia])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const inviteUrl = `${location.origin}/?oda=${code}`
@@ -90,15 +105,15 @@ export function Room({ code, name, onLeave }: Props) {
     }
   }
 
-  const addFriend = async (friendCode: string) => {
+  const addFriend = async (username: string, friendCode?: string) => {
     setSocialError(null)
     setSocialMessage(null)
     if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
-      setSocialError('Arkadaş eklemek için üye girişi yapmalısın.')
+      setSocialError('Arkadaş eklemek için misafir profilini oluştur.')
       return
     }
     try {
-      const result = await sendFriendRequest(friendCode)
+      const result = await sendFriendRequest(username, friendCode)
       setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Arkadaşlık isteği gönderilemedi.')
@@ -112,6 +127,23 @@ export function Room({ code, name, onLeave }: Props) {
       await room.kickMember(connectionId)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Kişi odadan çıkarılamadı.')
+    }
+  }
+
+  const submitReport = async () => {
+    if (!reportTarget || !state) return
+    setReportBusy(true)
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      const result = await reportMember(reportTarget.accountId, state.roomId, reportReason)
+      setSocialMessage(result.detail)
+      setReportTarget(null)
+      setReportReason('')
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Rapor gönderilemedi.')
+    } finally {
+      setReportBusy(false)
     }
   }
 
@@ -182,6 +214,26 @@ export function Room({ code, name, onLeave }: Props) {
         </div>
       )}
       {socialMessage && <div className="banner">{socialMessage}</div>}
+      {reportTarget && (
+        <section className="room-report-panel">
+          <div>
+            <p className="eyebrow">RAPORLA</p>
+            <strong>{reportTarget.displayName} hakkında ne bildirmek istersin?</strong>
+          </div>
+          <input
+            autoFocus
+            maxLength={500}
+            minLength={5}
+            value={reportReason}
+            onChange={(event) => setReportReason(event.target.value)}
+            placeholder="Rapor nedenini yaz (5-500 karakter)"
+          />
+          <button className="secondary-button" disabled={reportBusy || reportReason.trim().length < 5} onClick={() => void submitReport()}>
+            {reportBusy ? 'Gönderiliyor…' : 'Raporu gönder'}
+          </button>
+          <button className="ghost-button" disabled={reportBusy} onClick={() => { setReportTarget(null); setReportReason('') }}>Vazgeç</button>
+        </section>
+      )}
       {showInvitePanel && (
         <section className="room-invite-panel">
           <div className="room-invite-heading">
@@ -270,7 +322,7 @@ export function Room({ code, name, onLeave }: Props) {
         </section>
 
         <aside className="side-panel">
-          <CallPanel call={call} members={state.members} me={state.you} />
+          <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
           <div className="side-tabs">
             <button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>
               Sohbet
@@ -289,7 +341,9 @@ export function Room({ code, name, onLeave }: Props) {
               isOwner={isOwner}
               onKick={(connectionId) => void kickMember(connectionId)}
               onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
-              onAddFriend={(code) => void addFriend(code)}
+              onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
+              canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
+              onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
             />
           )}
         </aside>

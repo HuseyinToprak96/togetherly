@@ -1,0 +1,258 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Moderation;
+using WatchTogether.Api.Realtime;
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/moderation")]
+public sealed class ModerationController(
+    FirebaseRealtimeDatabase db,
+    ModerationService moderation,
+    RoomPresence presence,
+    IHubContext<RoomHub> hub) : ControllerBase
+{
+    [HttpGet("me")]
+    public async Task<ActionResult<ModerationAccessDto>> Me(CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var accountId)) return Unauthorized();
+        var isAdmin = moderation.IsAdmin(accountId);
+        var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
+        return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes));
+    }
+
+    [HttpPost("reports")]
+    [EnableRateLimiting("moderation-reports")]
+    public async Task<IActionResult> Report(CreateUserReportRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var reporterId)) return Unauthorized();
+        if (request.TargetAccountId == reporterId)
+            return BadRequest(new { detail = "Kendini raporlayamazsın." });
+
+        var reason = CleanReason(request.Reason);
+        if (reason is null)
+            return BadRequest(new { detail = "Rapor nedeni 5-500 karakter arasında olmalı." });
+        if (!presence.AreAccountsInRoom(request.RoomId, reporterId, request.TargetAccountId))
+            return BadRequest(new { detail = "Bu kişiyi yalnızca aynı odadayken raporlayabilirsin." });
+
+        var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{request.TargetAccountId:N}", cancellationToken);
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        var report = new FirebaseModerationReportRecord(
+            Guid.NewGuid(), reporterId, CurrentDisplayName(), target.Id, target.DisplayName,
+            request.RoomId, reason, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "open");
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"moderation/reports/{report.Id:N}"] = report
+        }, cancellationToken);
+        return Accepted(new { detail = "Rapor yönetim ekibine gönderildi." });
+    }
+
+    [HttpPost("admin/reports")]
+    public async Task<IActionResult> CreateAdminReport(CreateAdminReportRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var reporterId)) return Unauthorized();
+        if (!moderation.IsAdmin(reporterId)) return Forbid();
+        var reason = CleanReason(request.Reason);
+        if (reason is null)
+            return BadRequest(new { detail = "Rapor nedeni 5-500 karakter arasında olmalı." });
+        var target = await FindAccountByEmailAsync(request.TargetEmail, cancellationToken);
+        if (target is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
+        if (target.Id == reporterId) return BadRequest(new { detail = "Kendin hakkında rapor oluşturamazsın." });
+
+        var report = new FirebaseModerationReportRecord(
+            Guid.NewGuid(), reporterId, CurrentDisplayName(), target.Id, target.DisplayName,
+            null, reason, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "open");
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"moderation/reports/{report.Id:N}"] = report
+        }, cancellationToken);
+        return Accepted(new { detail = "Rapor oluşturuldu." });
+    }
+
+    [HttpGet("reports")]
+    public async Task<ActionResult<IReadOnlyList<ModerationReportDto>>> Reports(CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>("moderation/reports", cancellationToken);
+        return Ok((reports?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationReportRecord>())
+            .OrderBy(report => report.Status == "open" ? 0 : 1)
+            .ThenByDescending(report => report.CreatedAt)
+            .Select(ToDto)
+            .ToArray());
+    }
+
+    [HttpPatch("reports/{reportId:guid}")]
+    public async Task<IActionResult> ReviewReport(Guid reportId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var adminId)) return Unauthorized();
+        if (!moderation.IsAdmin(adminId)) return Forbid();
+        var path = $"moderation/reports/{reportId:N}";
+        if (await db.GetAsync<FirebaseModerationReportRecord>(path, cancellationToken) is null)
+            return NotFound(new { detail = "Rapor bulunamadı." });
+
+        await db.UpdateAsync<FirebaseModerationReportRecord>(path, current =>
+            current with { Status = "reviewed", ReviewedBy = adminId, ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpGet("bans")]
+    public async Task<ActionResult<IReadOnlyList<ModerationBanDto>>> Bans(CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        var bans = await db.GetAsync<Dictionary<string, FirebaseModerationBanRecord>>("moderation/bans", cancellationToken);
+        var activeBans = (bans?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationBanRecord>())
+            .Where(ban => ban.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            .ToArray();
+        var accounts = await Task.WhenAll(activeBans.Select(ban =>
+            db.GetAsync<FirebaseAccountRecord>($"accounts/{ban.AccountId:N}", cancellationToken)));
+        return Ok(activeBans.Select((ban, index) => new ModerationBanDto(
+            ban.AccountId, accounts[index]?.DisplayName ?? "Hesap bulunamadı",
+            ban.Reason, ban.CreatedAt, ban.ExpiresAt)).ToArray());
+    }
+
+    [HttpPost("bans")]
+    public async Task<IActionResult> Ban(CreateBanRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var actorId)) return Unauthorized();
+        var maximumMinutes = await moderation.MaximumBanMinutesAsync(actorId, cancellationToken);
+        if (maximumMinutes == 0) return Forbid();
+        if (request.DurationMinutes < 1 || request.DurationMinutes > maximumMinutes)
+            return BadRequest(new { detail = $"Ban süresi 1-{maximumMinutes} dakika arasında olmalı." });
+        var reason = CleanReason(request.Reason);
+        if (reason is null)
+            return BadRequest(new { detail = "Ban nedeni 5-500 karakter arasında olmalı." });
+
+        var target = await FindAccountAsync(request.TargetAccountId, request.TargetEmail, cancellationToken);
+        if (target is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
+        if (target.Id == actorId || moderation.IsAdmin(target.Id))
+            return BadRequest(new { detail = "Kendini veya başka bir admin hesabını banlayamazsın." });
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var path = $"moderation/bans/{target.Id:N}";
+        var ban = new FirebaseModerationBanRecord(
+            Guid.NewGuid(), target.Id, actorId, reason, now,
+            DateTimeOffset.UtcNow.AddMinutes(request.DurationMinutes).ToUnixTimeMilliseconds());
+        var existingBan = await db.GetAsync<FirebaseModerationBanRecord>(path, cancellationToken);
+        if (existingBan is null)
+        {
+            if (!await db.TryCreateAsync(path, ban, cancellationToken))
+                return Conflict(new { detail = "Bu hesabın zaten aktif bir banı var." });
+        }
+        else
+        {
+            var savedBan = await db.UpdateAsync<FirebaseModerationBanRecord>(path,
+                current => current.ExpiresAt > now ? current : ban, cancellationToken);
+            if (savedBan != ban)
+                return Conflict(new { detail = "Bu hesabın zaten aktif bir banı var." });
+        }
+
+        var connections = presence.ConnectionsForAccount(target.Id, publicOnly: true);
+        await Task.WhenAll(connections.Select(connectionId =>
+            hub.Clients.Client(connectionId).SendAsync("removedFromRoom", cancellationToken)));
+        return Ok(new { detail = "Ban uygulandı.", expiresAt = ban.ExpiresAt });
+    }
+
+    [HttpDelete("bans/{accountId:guid}")]
+    public async Task<IActionResult> Unban(Guid accountId, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        await db.DeleteAsync($"moderation/bans/{accountId:N}", cancellationToken);
+        return NoContent();
+    }
+
+    [HttpGet("moderators")]
+    public async Task<ActionResult<IReadOnlyList<BanModeratorDto>>> Moderators(CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        var moderators = await db.GetAsync<Dictionary<string, FirebaseBanModeratorRecord>>("moderation/moderators", cancellationToken);
+        var activeModerators = moderators?.Values.ToArray() ?? Array.Empty<FirebaseBanModeratorRecord>();
+        var accounts = await Task.WhenAll(activeModerators.Select(moderator =>
+            db.GetAsync<FirebaseAccountRecord>($"accounts/{moderator.AccountId:N}", cancellationToken)));
+        return Ok(activeModerators.Select((moderator, index) => new BanModeratorDto(
+            moderator.AccountId,
+            accounts[index]?.DisplayName ?? "Hesap bulunamadı",
+            accounts[index]?.Email ?? "",
+            moderator.CreatedAt)).ToArray());
+    }
+
+    [HttpPut("moderators")]
+    public async Task<IActionResult> SetModerator(SetBanModeratorRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var adminId)) return Unauthorized();
+        if (!moderation.IsAdmin(adminId)) return Forbid();
+        var account = await FindAccountByEmailAsync(request.Email, cancellationToken);
+        if (account is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
+        if (moderation.IsAdmin(account.Id))
+            return BadRequest(new { detail = "Admin hesabına delege ban yetkisi atanamaz." });
+
+        var path = $"moderation/moderators/{account.Id:N}";
+        if (request.Enabled)
+        {
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [path] = new FirebaseBanModeratorRecord(account.Id, adminId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            }, cancellationToken);
+        }
+        else
+        {
+            await db.DeleteAsync(path, cancellationToken);
+        }
+        return NoContent();
+    }
+
+    private bool IsAdmin() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+        moderation.IsAdmin(accountId);
+
+    private bool TryGetAccount(out Guid accountId) =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out accountId);
+
+    private string CurrentDisplayName() => User.FindFirstValue(ClaimTypes.Name) ?? "Üye";
+
+    private async Task<FirebaseAccountRecord?> FindAccountAsync(Guid? accountId, string? email, CancellationToken cancellationToken)
+    {
+        if (accountId is { } id)
+            return await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}", cancellationToken);
+        var normalizedEmail = ModerationService.NormalizeEmail(email ?? "");
+        var accountIdValue = await db.GetAsync<string>($"emailLookup/{HashEmail(normalizedEmail)}", cancellationToken);
+        return Guid.TryParseExact(accountIdValue, "N", out var resolvedId)
+            ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{resolvedId:N}", cancellationToken)
+            : null;
+    }
+
+    private Task<FirebaseAccountRecord?> FindAccountByEmailAsync(string? email, CancellationToken cancellationToken) =>
+        FindAccountAsync(null, email, cancellationToken);
+
+    private static ModerationReportDto ToDto(FirebaseModerationReportRecord report) =>
+        new(report.Id, report.ReporterDisplayName, report.TargetAccountId, report.TargetDisplayName,
+            report.RoomId, report.Reason, report.CreatedAt, report.Status);
+
+    private static string? CleanReason(string? reason)
+    {
+        var clean = reason?.Trim();
+        return clean is { Length: >= 5 and <= 500 } ? clean : null;
+    }
+
+    private static string HashEmail(string email) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));
+}
+
+public sealed record ModerationAccessDto(bool IsAdmin, bool CanBan, int MaximumBanMinutes);
+public sealed record ModerationReportDto(
+    Guid Id, string ReporterDisplayName, Guid TargetAccountId, string TargetDisplayName,
+    Guid? RoomId, string Reason, long CreatedAt, string Status);
+public sealed record ModerationBanDto(Guid AccountId, string DisplayName, string Reason, long CreatedAt, long ExpiresAt);
+public sealed record BanModeratorDto(Guid AccountId, string DisplayName, string Email, long CreatedAt);
+public sealed record CreateUserReportRequest(Guid TargetAccountId, Guid RoomId, string Reason);
+public sealed record CreateAdminReportRequest(string TargetEmail, string Reason);
+public sealed record CreateBanRequest(string? TargetEmail, int DurationMinutes, string Reason, Guid? TargetAccountId = null);
+public sealed record SetBanModeratorRequest(string Email, bool Enabled);

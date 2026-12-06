@@ -9,7 +9,7 @@ namespace WatchTogether.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/friends")]
-public sealed class FriendsController(FirebaseRealtimeDatabase db) : ControllerBase
+public sealed class FriendsController(FirebaseRealtimeDatabase db, UsernameRegistry usernames) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<FriendsOverviewDto>> Get()
@@ -45,35 +45,61 @@ public sealed class FriendsController(FirebaseRealtimeDatabase db) : ControllerB
     public async Task<IActionResult> Add(AddFriendRequest request)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        var code = new string((request.FriendCode ?? "").Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-        if (code.Length != 8) return BadRequest(new { detail = "Arkadaş kodu 8 karakter olmalı." });
+        if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
+            return Conflict(new { detail = "Arkadaş eklemeden önce benzersiz bir kullanıcı adı seç." });
+        FirebaseAccountRecord? target = null;
+        var username = request.Username?.Trim() ?? "";
+        if (username.Length > 0)
+        {
+            var lookup = await usernames.FindByDisplayNameAsync(username);
+            if (lookup.IsAmbiguous && string.IsNullOrWhiteSpace(request.FriendCode))
+                return Conflict(new { detail = "Bu kullanıcı adı birden fazla eski hesapta kayıtlı. Arkadaş kodunu kullan." });
+            target = lookup.Account;
+        }
 
-        var targetValue = await db.GetAsync<string>($"friendCodes/{code}");
-        if (!Guid.TryParseExact(targetValue, "N", out var targetId))
-            return NotFound(new { detail = "Bu arkadaş kodu bulunamadı." });
-        if (targetId == accountId)
+        if (target is null)
+        {
+            var code = new string((request.FriendCode ?? request.Username ?? "")
+                .Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
+            if (code.Length != 8)
+                return target is null && username.Length > 0
+                    ? NotFound(new { detail = "Bu kullanıcı adı bulunamadı." })
+                    : BadRequest(new { detail = "Kullanıcı adı veya 8 karakterlik arkadaş kodu gir." });
+
+            var targetValue = await db.GetAsync<string>($"friendCodes/{code}");
+            if (!Guid.TryParseExact(targetValue, "N", out var targetId))
+                return NotFound(new { detail = "Bu kullanıcı adı veya arkadaş kodu bulunamadı." });
+            target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetId:N}");
+        }
+        if (target is null)
+            return NotFound(new { detail = "Hesap bulunamadı." });
+
+        var targetIdResolved = target.Id;
+        if (targetIdResolved == accountId)
             return BadRequest(new { detail = "Kendi arkadaş kodunu ekleyemezsin." });
 
-        if (await db.GetAsync<bool>($"friendships/{accountId:N}/{targetId:N}") == true)
+        if (await db.GetAsync<bool>($"friendships/{accountId:N}/{targetIdResolved:N}") == true)
             return Conflict(new { detail = "Bu kişi zaten arkadaş listende." });
 
-        if (await db.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{accountId:N}/{targetId:N}") is not null)
+        if (await db.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{accountId:N}/{targetIdResolved:N}") is not null)
         {
-            await AcceptRequestAsync(accountId, targetId);
+            await AcceptRequestAsync(accountId, targetIdResolved);
             return Ok(new { accepted = true });
         }
 
+        if (await db.GetAsync<FirebaseFriendRequestRecord>($"sentFriendRequests/{accountId:N}/{targetIdResolved:N}") is not null)
+            return Conflict(new { detail = "Bu kişiye zaten arkadaşlık isteği gönderdin." });
+
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
-        var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetId:N}");
-        if (sender is null || target is null)
+        if (sender is null)
             return NotFound(new { detail = "Hesap bulunamadı." });
 
         var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var record = new FirebaseFriendRequestRecord(accountId, sender.DisplayName, createdAt);
         await db.PatchRootAsync(new Dictionary<string, object?>
         {
-            [$"friendRequests/{targetId:N}/{accountId:N}"] = record,
-            [$"sentFriendRequests/{accountId:N}/{targetId:N}"] = new FirebaseFriendRequestRecord(targetId, target.DisplayName, createdAt)
+            [$"friendRequests/{targetIdResolved:N}/{accountId:N}"] = record,
+            [$"sentFriendRequests/{accountId:N}/{targetIdResolved:N}"] = new FirebaseFriendRequestRecord(targetIdResolved, target.DisplayName, createdAt)
         });
         return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
     }

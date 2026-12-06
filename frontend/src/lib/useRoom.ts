@@ -44,7 +44,10 @@ export function useRoom(code: string, displayName: string) {
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
-    connection.on('removedFromRoom', () => setRoomRemoved(true))
+    connection.on('removedFromRoom', () => {
+      setRoomRemoved(true)
+      void connection.stop()
+    })
     connection.on('permissionsChanged', (accountId: string, canInvite: boolean, canKick: boolean) => {
       update((r) => {
         const members = r.members.map((member) => member.accountId === accountId ? { ...member, canInvite, canKick } : member)

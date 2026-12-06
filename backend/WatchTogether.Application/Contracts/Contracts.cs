@@ -19,13 +19,21 @@ public record RoomSummaryDto(Guid Id, string Name, string JoinCode, DateTime Cre
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);
+public record GuestSessionRequest(string DisplayName);
+public record ChangeUsernameRequest(string DisplayName);
 public record LoginRequest(string Email, string Password);
-public record AccountDto(Guid Id, string Email, string DisplayName, string FriendCode = "");
+public record AccountDto(
+    Guid Id,
+    string Email,
+    string DisplayName,
+    string FriendCode = "",
+    bool IsGuest = false,
+    bool UsernameUnique = true);
 public record AuthResponse(string Token, AccountDto Account);
 public record FriendDto(Guid Id, string DisplayName, string FriendCode);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
-public record AddFriendRequest(string FriendCode);
+public record AddFriendRequest(string? Username = null, string? FriendCode = null);
 public record RoomInviteDto(Guid RoomId, string RoomName, string JoinCode, string InvitedBy, DateTime CreatedAt);
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);

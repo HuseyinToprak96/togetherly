@@ -12,12 +12,32 @@ export type RoomInfo = {
   canKick?: boolean
 }
 export type RoomSummary = RoomInfo & { createdAt: string }
-export type Account = { id: string; email: string; displayName: string; friendCode: string }
+export type Account = {
+  id: string
+  email: string
+  displayName: string
+  friendCode: string
+  isGuest: boolean
+  usernameUnique: boolean
+}
 export type AuthResponse = { token: string; account: Account }
 export type Friend = { id: string; displayName: string; friendCode: string }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
 export type RoomInvite = { roomId: string; roomName: string; joinCode: string; invitedBy: string; createdAt: string }
+export type ModerationAccess = { isAdmin: boolean; canBan: boolean; maximumBanMinutes: number }
+export type ModerationReport = {
+  id: string
+  reporterDisplayName: string
+  targetAccountId: string
+  targetDisplayName: string
+  roomId: string | null
+  reason: string
+  createdAt: number
+  status: string
+}
+export type ModerationBan = { accountId: string; displayName: string; reason: string; createdAt: number; expiresAt: number }
+export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 
 export class ApiError extends Error {
   readonly status: number
@@ -34,19 +54,24 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = localStorage.getItem(AUTH_TOKEN_KEY)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
+  const contentType = response.headers.get('Content-Type')?.toLowerCase() ?? ''
+  const isJson = contentType.includes('application/json') || contentType.includes('+json')
   if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null)
+    const body: unknown = isJson ? await response.json().catch(() => null) : null
     const detail = typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : null
     const fallback = response.status === 401
       ? 'Bu işlem için üye girişi yapmalısın.'
       : response.status === 403
         ? 'Bu işlem için yetkin yok veya arkadaşlık koşulu karşılanmadı.'
         : response.status === 404
-          ? 'Oda bulunamadı veya özel odaya erişim davetin yok; giriş yapıp tekrar dene.'
+          ? 'Oda kodu bulunamadı veya oda artık mevcut değil.'
           : 'Sunucuya ulaşılamadı. Biraz sonra tekrar dene.'
     throw new ApiError(detail ?? fallback, response.status)
   }
   if (response.status === 204) return undefined as T
+  if (!isJson) {
+    throw new ApiError('Sunucudan beklenmeyen yanıt alındı. API servisi eski olabilir veya yanlış adrese yönleniyor.', response.status)
+  }
   return response.json() as Promise<T>
 }
 
@@ -61,8 +86,11 @@ export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invita
 export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
 export const getFriends = () => request<FriendsOverview>('/api/friends')
-export const sendFriendRequest = (friendCode: string) =>
-  request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', { method: 'POST', body: JSON.stringify({ friendCode }) })
+export const sendFriendRequest = (username: string, friendCode?: string) =>
+  request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
+    method: 'POST',
+    body: JSON.stringify({ username, friendCode }),
+  })
 export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
 export const removeFriend = (accountId: string) =>
@@ -74,9 +102,43 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
     method: 'PUT',
     body: JSON.stringify({ accountId, canInvite, canKick }),
   })
+export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
+export const reportMember = (targetAccountId: string, roomId: string, reason: string) =>
+  request<{ detail: string }>('/api/moderation/reports', {
+    method: 'POST',
+    body: JSON.stringify({ targetAccountId, roomId, reason }),
+  })
+export const getModerationReports = () => request<ModerationReport[]>('/api/moderation/reports')
+export const createAdminReport = (targetEmail: string, reason: string) =>
+  request<{ detail: string }>('/api/moderation/admin/reports', {
+    method: 'POST',
+    body: JSON.stringify({ targetEmail, reason }),
+  })
+export const reviewModerationReport = (reportId: string) =>
+  request<void>(`/api/moderation/reports/${encodeURIComponent(reportId)}`, { method: 'PATCH' })
+export const getModerationBans = () => request<ModerationBan[]>('/api/moderation/bans')
+export const banAccount = (targetEmail: string, durationMinutes: number, reason: string, targetAccountId?: string) =>
+  request<{ detail: string; expiresAt: number }>('/api/moderation/bans', {
+    method: 'POST',
+    body: JSON.stringify({ targetEmail, targetAccountId, durationMinutes, reason }),
+  })
+export const revokeBan = (accountId: string) =>
+  request<void>(`/api/moderation/bans/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
+export const getBanModerators = () => request<BanModerator[]>('/api/moderation/moderators')
+export const setBanModerator = (email: string, enabled: boolean) =>
+  request<void>('/api/moderation/moderators', {
+    method: 'PUT',
+    body: JSON.stringify({ email, enabled }),
+  })
 
 export const registerAccount = (email: string, password: string, displayName: string) =>
   request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName }) })
+
+export const createGuestProfile = (displayName: string) =>
+  request<AuthResponse>('/api/auth/guest', { method: 'POST', body: JSON.stringify({ displayName }) })
+
+export const changeUsername = (displayName: string) =>
+  request<Account>('/api/auth/username', { method: 'PUT', body: JSON.stringify({ displayName }) })
 
 export const loginAccount = (email: string, password: string) =>
   request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })

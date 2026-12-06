@@ -3,10 +3,13 @@ import {
   AUTH_TOKEN_KEY,
   ApiError,
   acceptFriendRequest,
+  changeUsername,
+  createGuestProfile,
   createRoom,
   deleteMyRoom,
   getCurrentAccount,
   getFriends,
+  getModerationAccess,
   getMyRooms,
   getPublicRooms,
   getRoom,
@@ -19,6 +22,7 @@ import {
   type Account,
   type Friend,
   type FriendRequest,
+  type ModerationAccess,
   type RoomInfo,
   type RoomInvite,
   type RoomSummary,
@@ -29,17 +33,20 @@ type Props = { initialCode: string | null; onEnter: (code: string, name: string)
 const NAME_KEY = 'togetherly:name'
 
 export function Lobby({ initialCode, onEnter }: Props) {
+  const [activeTab, setActiveTab] = useState<'rooms' | 'profile'>('rooms')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [code, setCode] = useState(initialCode ?? '')
   const [invited, setInvited] = useState<RoomInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [account, setAccount] = useState<Account | null>(null)
+  const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountMode, setAccountMode] = useState<'login' | 'register'>('register')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [accountName, setAccountName] = useState('')
+  const [newUsername, setNewUsername] = useState('')
   const [roomName, setRoomName] = useState('')
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
@@ -50,11 +57,12 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const [friends, setFriends] = useState<Friend[]>([])
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([])
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([])
-  const [friendCode, setFriendCode] = useState('')
+  const [friendUsername, setFriendUsername] = useState('')
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialMessage, setSocialMessage] = useState<string | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
+  const [accountIdCopied, setAccountIdCopied] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -64,6 +72,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
         .then(async (currentAccount) => {
           if (cancelled) return
           setAccount(currentAccount)
+          if (!currentAccount.usernameUnique) setNewUsername(currentAccount.displayName)
           setName((currentName) => currentName || currentAccount.displayName)
           try {
             const [rooms, friendOverview, invites] = await Promise.all([getMyRooms(), getFriends(), getRoomInvitations()])
@@ -96,6 +105,15 @@ export function Lobby({ initialCode, onEnter }: Props) {
 
     return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    if (!account) return
+    getModerationAccess()
+      .then((access) => { if (!cancelled) setModerationAccess(access) })
+      .catch((e: unknown) => { if (!cancelled) setAuthError(e instanceof Error ? e.message : 'Yetkiler alınamadı.') })
+    return () => { cancelled = true }
+  }, [account])
 
   useEffect(() => {
     let cancelled = false
@@ -146,9 +164,36 @@ export function Lobby({ initialCode, onEnter }: Props) {
     return clean
   }
 
+  const refreshSocial = async () => {
+    const [friendOverview, invites] = await Promise.all([getFriends(), getRoomInvitations()])
+    setFriends(friendOverview.friends)
+    setIncomingRequests(friendOverview.incomingRequests)
+    setOutgoingRequests(friendOverview.outgoingRequests)
+    setRoomInvitations(invites)
+  }
+
+  const ensureGuestProfile = async (displayName: string): Promise<Account> => {
+    if (account) {
+      if (!account.usernameUnique) throw new Error('Kullanıcı adını değiştirip tekrar dene.')
+      return account
+    }
+    const result = await createGuestProfile(displayName)
+    localStorage.setItem(AUTH_TOKEN_KEY, result.token)
+    localStorage.setItem(NAME_KEY, result.account.displayName)
+    setAccount(result.account)
+    setName(result.account.displayName)
+    setOwnedRooms([])
+    try {
+      await refreshSocial()
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Arkadaş bilgileri alınamadı.')
+    }
+    return result.account
+  }
+
   const run = async (action: () => Promise<void>) => {
     setError(null)
-    if (!name.trim()) return setError('Önce adını yaz — arkadaşların seni böyle görecek.')
+    if (!name.trim()) return setError('Önce kullanıcı adını yaz.')
     setBusy(true)
     try {
       await action()
@@ -173,8 +218,34 @@ export function Lobby({ initialCode, onEnter }: Props) {
       const clean = code.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase()
       if (clean.length < 6 || clean.length > 8) throw new Error('Davet kodu 6-8 karakter olmalı.')
       const room = await getRoom(clean)
-      onEnter(room.joinCode, remember())
+      const profile = await ensureGuestProfile(remember())
+      onEnter(room.joinCode, profile.displayName)
     })
+  }
+
+  const startGuestProfile = () => {
+    setAuthError(null)
+    setAuthBusy(true)
+    void ensureGuestProfile(remember())
+      .catch((e: unknown) => setAuthError(e instanceof Error ? e.message : 'Misafir profili oluşturulamadı.'))
+      .finally(() => setAuthBusy(false))
+  }
+
+  const updateUsername = (e: FormEvent) => {
+    e.preventDefault()
+    setSocialError(null)
+    setSocialMessage(null)
+    setSocialBusy('username')
+    void changeUsername(newUsername)
+      .then((updated) => {
+        setAccount(updated)
+        setName(updated.displayName)
+        localStorage.setItem(NAME_KEY, updated.displayName)
+        setNewUsername('')
+        setSocialMessage('Kullanıcı adın güncellendi.')
+      })
+      .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Kullanıcı adı değiştirilemedi.'))
+      .finally(() => setSocialBusy(null))
   }
 
   const authenticate = (e: FormEvent) => {
@@ -187,7 +258,9 @@ export function Lobby({ initialCode, onEnter }: Props) {
     void action
       .then(async (result) => {
         localStorage.setItem(AUTH_TOKEN_KEY, result.token)
+        localStorage.setItem(NAME_KEY, result.account.displayName)
         setAccount(result.account)
+        setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
         setName(result.account.displayName)
         setPassword('')
         try {
@@ -208,6 +281,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
       .finally(() => {
         localStorage.removeItem(AUTH_TOKEN_KEY)
         setAccount(null)
+        setModerationAccess(null)
         setOwnedRooms([])
         setFriends([])
         setIncomingRequests([])
@@ -216,22 +290,14 @@ export function Lobby({ initialCode, onEnter }: Props) {
       })
   }
 
-  const refreshSocial = async () => {
-    const [friendOverview, invites] = await Promise.all([getFriends(), getRoomInvitations()])
-    setFriends(friendOverview.friends)
-    setIncomingRequests(friendOverview.incomingRequests)
-    setOutgoingRequests(friendOverview.outgoingRequests)
-    setRoomInvitations(invites)
-  }
-
   const addFriend = (e: FormEvent) => {
     e.preventDefault()
     setSocialError(null)
     setSocialMessage(null)
     setSocialBusy('friend')
-    void sendFriendRequest(friendCode)
+    void sendFriendRequest(friendUsername)
       .then(async (result) => {
-        setFriendCode('')
+        setFriendUsername('')
         setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
         await refreshSocial()
       })
@@ -277,6 +343,17 @@ export function Lobby({ initialCode, onEnter }: Props) {
     }
   }
 
+  const copyAccountId = async () => {
+    if (!account) return
+    try {
+      await navigator.clipboard.writeText(account.id)
+      setAccountIdCopied(true)
+      window.setTimeout(() => setAccountIdCopied(false), 2000)
+    } catch {
+      setSocialError('Hesap ID’si kopyalanamadı. ID’yi seçip elle kopyala.')
+    }
+  }
+
   const removeRoom = async (room: RoomSummary) => {
     if (!window.confirm(`“${room.name}” odası ve oda sırası silinsin mi?`)) return
     setRoomAction(room.id)
@@ -296,44 +373,70 @@ export function Lobby({ initialCode, onEnter }: Props) {
       <header className="lobby-brand">
         <span className="brand-mark">◒</span> togetherly
       </header>
+      <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
+        <button
+          id="rooms-tab"
+          className={`lobby-tab${activeTab === 'rooms' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'rooms'}
+          aria-controls="rooms-panel"
+          onClick={() => setActiveTab('rooms')}
+        >
+          Odalar
+        </button>
+        <button
+          id="profile-tab"
+          className={`lobby-tab${activeTab === 'profile' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'profile'}
+          aria-controls="profile-panel"
+          onClick={() => setActiveTab('profile')}
+        >
+          Profilim
+        </button>
+      </nav>
+      <div className="lobby-content">
+      {activeTab === 'rooms' ? (
+      <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
       <section className="lobby-card">
         {invited ? (
           <>
             <p className="eyebrow">DAVET EDİLDİN</p>
             <h1>{invited.name}</h1>
-            <p className="lobby-sub">Adını yaz ve odaya katıl.</p>
+            <p className="lobby-sub">Benzersiz kullanıcı adını yaz ve katıl. Arkadaşlık gerekmez.</p>
           </>
         ) : (
           <>
             <p className="eyebrow">PUBLIC ODALAR · ÖZEL ODALAR</p>
             <h1>Birlikte izle, dinle ve sohbet et.</h1>
-            <p className="lobby-sub">Public odalara hemen katıl. Arkadaşlarınla özel oda açmak için ücretsiz üye ol.</p>
+            <p className="lobby-sub">Public odalara hemen katıl. Arkadaş eklemek için misafir profili, özel oda açmak için ücretsiz üyelik kullan.</p>
           </>
         )}
 
         <form onSubmit={invited ? join : create} className="lobby-form">
           <label>
-            Adın
-            <input autoFocus value={name} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
+            Kullanıcı adın
+            <input autoFocus value={account?.displayName ?? name} disabled={Boolean(account)} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
           </label>
-          {!invited && account && (
+          {!invited && account && !account.isGuest && (
             <label>
               Özel oda adı (isteğe bağlı)
               <input value={roomName} maxLength={60} onChange={(e) => setRoomName(e.target.value)} placeholder="ör. Cuma film gecesi" />
             </label>
           )}
-          <button className="primary-button big" disabled={busy || (!invited && !account)}>
-            {busy ? 'Bekle…' : invited ? 'Odaya katıl →' : account ? 'Özel oda oluştur →' : 'Özel oda için üye ol'}
+          <button className="primary-button big" disabled={busy || accountLoading || (invited && Boolean(account && !account.usernameUnique)) || (!invited && (!account || account.isGuest || !account.usernameUnique))}>
+            {busy ? 'Bekle…' : invited ? 'Odaya katıl →' : account && !account.usernameUnique ? 'Kullanıcı adını düzelt' : account && !account.isGuest ? 'Özel oda oluştur →' : 'Özel oda için üye ol'}
           </button>
         </form>
-        {!invited && !account && <p className="account-empty">Üye girişi yaptığında özel oda açabilir, arkadaş ekleyebilir ve davet alabilirsin.</p>}
+        {!invited && account?.isGuest && <p className="account-empty">Oda bağlantısına arkadaş olman gerekmeden katılabilirsin. Özel oda oluşturmak için üye olmalısın.</p>}
+        {!invited && !account && <p className="account-empty">Oda bağlantısıyla arkadaş olmadan katılabilir, misafir profiliyle arkadaş ekleyebilirsin. Özel oda için üyelik gerekir.</p>}
 
         {!invited && (
           <form onSubmit={join} className="join-row">
             <span>veya public oda / davet kodu ile katıl</span>
             <div>
               <input value={code} autoCapitalize="characters" maxLength={8} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="PUB001 veya kod" />
-              <button className="secondary-button" disabled={busy}>
+              <button className="secondary-button" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}>
                 Katıl
               </button>
             </div>
@@ -369,10 +472,11 @@ export function Lobby({ initialCode, onEnter }: Props) {
                 </div>
                 <button
                   className="secondary-button"
-                  disabled={busy}
+                  disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}
                   onClick={() => void run(async () => {
                     const publicRoom = await getRoom(room.joinCode)
-                    onEnter(publicRoom.joinCode, remember())
+                    const profile = await ensureGuestProfile(remember())
+                    onEnter(publicRoom.joinCode, profile.displayName)
                   })}
                 >
                   Katıl
@@ -382,6 +486,65 @@ export function Lobby({ initialCode, onEnter }: Props) {
           </div>
         )}
       </section>
+      {account && roomInvitations.length > 0 && (
+        <section className="account-card">
+          <div className="account-room-heading">
+            <h3>Oda davetlerin</h3>
+            <span>{roomInvitations.length}</span>
+          </div>
+          <div className="owned-room-list">
+            {roomInvitations.map((invite) => (
+              <article className="owned-room" key={invite.roomId}>
+                <div className="owned-room-info">
+                  <strong>{invite.roomName}</strong>
+                  <small>{invite.invitedBy} davet etti</small>
+                </div>
+                <button className="secondary-button" disabled={!account.usernameUnique} onClick={() => onEnter(invite.joinCode, account.displayName)}>
+                  Katıl
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+      {account && !account.isGuest && (
+        <section className="account-card">
+          <div className="account-room-heading">
+            <h3>Oluşturduğun odalar</h3>
+            <span>{ownedRooms.length}</span>
+          </div>
+          {ownedRooms.length === 0 ? (
+            <p className="account-empty">Henüz odan yok. Yukarıdan yeni oda oluştur; burada listelensin.</p>
+          ) : (
+            <div className="owned-room-list">
+              {ownedRooms.map((room) => (
+                <article className="owned-room" key={room.id}>
+                  <div className="owned-room-info">
+                    <strong>{room.name}</strong>
+                    <small>Davet kodu · {room.joinCode}</small>
+                  </div>
+                  <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
+                    Gir
+                  </button>
+                  <button
+                    className="delete-room-button"
+                    disabled={roomAction !== null}
+                    aria-label={`${room.name} odasını sil`}
+                    title="Odayı sil"
+                    onClick={() => void removeRoom(room)}
+                  >
+                    {roomAction === room.id ? '…' : 'Sil'}
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+          {authError && <p className="form-error">{authError}</p>}
+        </section>
+      )}
+      </div>
+      ) : (
+      <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
 
       <section className="account-card">
         {accountLoading ? (
@@ -390,11 +553,35 @@ export function Lobby({ initialCode, onEnter }: Props) {
           <>
             <div className="account-heading">
               <div>
-                <p className="eyebrow">ÜYELİĞİN</p>
+                <p className="eyebrow">{account.isGuest ? 'MİSAFİR PROFİLİ' : 'ÜYELİĞİN'}</p>
                 <h2>Merhaba, {account.displayName}</h2>
-                <p className="account-email">{account.email}</p>
+                {!account.isGuest && <p className="account-email">{account.email}</p>}
+                {!account.isGuest && <p className="account-id">Hesap ID: <code>{account.id}</code> <button className="account-id-copy" onClick={() => void copyAccountId()}>{accountIdCopied ? 'Kopyalandı' : 'Kopyala'}</button></p>}
+                {account.isGuest &&                 <p className="account-email">Misafir profili bu tarayıcıda saklanır. Tarayıcı verileri silinirse erişim kaybolur.</p>}
               </div>
-              <button className="ghost-button" onClick={signOut}>Çıkış yap</button>
+              <div className="account-header-actions">
+                {moderationAccess?.canBan && <a className="secondary-button" href="/admin">Yönetim paneli</a>}
+                {!account.isGuest && <button className="ghost-button" onClick={signOut}>Çıkış yap</button>}
+              </div>
+              {!account.usernameUnique && (
+                <>
+                  <p className="form-error">Bu ad daha önce birden fazla hesapta kullanılmış. Arkadaş eklemek ve odaya katılmak için benzersiz bir kullanıcı adı seç.</p>
+                  <form className="friend-add-form" onSubmit={updateUsername}>
+                    <input
+                      value={newUsername}
+                      maxLength={30}
+                      minLength={2}
+                      required
+                      onChange={(e) => setNewUsername(e.target.value)}
+                      placeholder="Yeni benzersiz kullanıcı adı"
+                      aria-label="Yeni benzersiz kullanıcı adı"
+                    />
+                    <button className="secondary-button" disabled={socialBusy !== null || newUsername.trim().length < 2}>
+                      {socialBusy === 'username' ? 'Kaydediliyor…' : 'Kullanıcı adını güncelle'}
+                    </button>
+                  </form>
+                </>
+              )}
             </div>
             <div className="friend-code-row">
               <div>
@@ -406,41 +593,19 @@ export function Lobby({ initialCode, onEnter }: Props) {
               </button>
             </div>
 
-            {roomInvitations.length > 0 && (
-              <>
-                <div className="account-room-heading">
-                  <h3>Oda davetlerin</h3>
-                  <span>{roomInvitations.length}</span>
-                </div>
-                <div className="owned-room-list">
-                  {roomInvitations.map((invite) => (
-                    <article className="owned-room" key={invite.roomId}>
-                      <div className="owned-room-info">
-                        <strong>{invite.roomName}</strong>
-                        <small>{invite.invitedBy} davet etti</small>
-                      </div>
-                      <button className="secondary-button" onClick={() => onEnter(invite.joinCode, account.displayName)}>
-                        Katıl
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              </>
-            )}
-
             <div className="account-room-heading">
               <h3>Arkadaşların</h3>
               <span>{friends.length}</span>
             </div>
             <form className="friend-add-form" onSubmit={addFriend}>
               <input
-                value={friendCode}
-                maxLength={8}
-                onChange={(e) => setFriendCode(e.target.value.toUpperCase())}
-                placeholder="Arkadaş kodu (8 karakter)"
-                aria-label="Arkadaş kodu"
+                value={friendUsername}
+                maxLength={30}
+                onChange={(e) => setFriendUsername(e.target.value)}
+                placeholder="Kullanıcı adı veya arkadaş kodu"
+                aria-label="Kullanıcı adı veya arkadaş kodu"
               />
-              <button className="secondary-button" disabled={socialBusy !== null || friendCode.trim().length !== 8}>
+              <button className="secondary-button" disabled={!account.usernameUnique || socialBusy !== null || friendUsername.trim().length < 2}>
                 {socialBusy === 'friend' ? 'Gönderiliyor…' : 'Arkadaş ekle'}
               </button>
             </form>
@@ -478,37 +643,6 @@ export function Lobby({ initialCode, onEnter }: Props) {
             {socialMessage && <p className="social-message">{socialMessage}</p>}
             {socialError && <p className="form-error">{socialError}</p>}
 
-            <div className="account-room-heading">
-              <h3>Oluşturduğun odalar</h3>
-              <span>{ownedRooms.length}</span>
-            </div>
-            {ownedRooms.length === 0 ? (
-              <p className="account-empty">Henüz odan yok. Yukarıdan yeni oda oluştur; burada listelensin.</p>
-            ) : (
-              <div className="owned-room-list">
-                {ownedRooms.map((room) => (
-                  <article className="owned-room" key={room.id}>
-                    <div className="owned-room-info">
-                      <strong>{room.name}</strong>
-                      <small>Davet kodu · {room.joinCode}</small>
-                    </div>
-                    <button className="secondary-button" disabled={roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
-                      Gir
-                    </button>
-                    <button
-                      className="delete-room-button"
-                      disabled={roomAction !== null}
-                      aria-label={`${room.name} odasını sil`}
-                      title="Odayı sil"
-                      onClick={() => void removeRoom(room)}
-                    >
-                      {roomAction === room.id ? '…' : 'Sil'}
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-            {authError && <p className="form-error">{authError}</p>}
           </>
         ) : (
           <>
@@ -516,13 +650,16 @@ export function Lobby({ initialCode, onEnter }: Props) {
               <div>
                 <p className="eyebrow">ODALARINI KAYDET</p>
                 <h2>{accountMode === 'register' ? 'Üye ol' : 'Üye girişi'}</h2>
-                <p className="account-email">Özel oda oluştur, arkadaş ekle ve gelen oda davetlerini burada gör.</p>
+                <p className="account-email">Özel oda oluştur ve odalarını kaydet. Arkadaş eklemek için misafir profili de kullanabilirsin.</p>
               </div>
+              <button className="secondary-button" disabled={authBusy || name.trim().length < 2} onClick={startGuestProfile}>
+                {authBusy ? 'Bekle…' : 'Misafir profili oluştur ve arkadaş ekle'}
+              </button>
             </div>
             <form className="account-form" onSubmit={authenticate}>
               {accountMode === 'register' && (
                 <label>
-                  Görünecek adın
+                  Kullanıcı adın (benzersiz)
                   <input value={accountName} maxLength={30} minLength={2} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe" />
                 </label>
               )}
@@ -545,8 +682,11 @@ export function Lobby({ initialCode, onEnter }: Props) {
           </>
         )}
       </section>
+      </div>
+      )}
+      </div>
 
-      <section className="lobby-features">
+      {activeTab === 'rooms' && <section className="lobby-features">
         <div>
           <strong>🎬 Senkron YouTube</strong>
           <span>YouTube'dan bulduğun videolar herkesin ekranında aynı anda oynar.</span>
@@ -559,7 +699,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
           <strong>💬 Sohbet & sıra</strong>
           <span>Videoları sıraya ekleyin; sıradaki otomatik başlar.</span>
         </div>
-      </section>
+      </section>}
     </main>
   )
 }

@@ -28,7 +28,13 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         var normalized = NormalizeCode(code);
         var roomId = await db.GetAsync<string>($"joinCodes/{normalized}");
-        return Guid.TryParseExact(roomId, "N", out var id) ? await GetAsync(id, accountId) : null;
+        if (!Guid.TryParseExact(roomId, "N", out var id))
+            return null;
+
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
+        if (room is null || accountId is { } memberId && room.KickedAccountIds.Contains(memberId))
+            return null;
+        return ToDto(room, accountId);
     }
 
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
@@ -261,7 +267,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
         {
-            if (!CanAccess(room, accountId))
+            if (room.KickedAccountIds.Contains(accountId))
                 throw new UnauthorizedAccessException("Bu özel odaya katılma iznin yok.");
             if (!room.MemberAccountIds.Contains(accountId))
                 room.MemberAccountIds.Add(accountId);

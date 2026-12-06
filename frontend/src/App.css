@@ -27,9 +27,15 @@ input::placeholder { color: #5f5e66; }
 /* Lobby */
 .lobby { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 20px 40px; background: radial-gradient(circle at 50% -10%, #2b3317, transparent 55%), var(--bg); color: var(--ink); }
 .lobby-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; align-self: flex-start; max-width: 1100px; width: 100%; margin: 0 auto; }
-.lobby-card { width: min(520px, 100%); margin-top: 9vh; padding: 36px; border: 1px solid var(--line); border-radius: 18px; background: #16171c; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
+.lobby-tabs { display: flex; width: min(720px, 100%); gap: 8px; margin: 28px auto 16px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #16171c; }
+.lobby-tab { flex: 1; min-height: 42px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 600; }
+.lobby-tab:hover { color: var(--ink); background: #202127; }
+.lobby-tab.active { color: #24261e; background: var(--lime); }
+.lobby-tab:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.lobby-content { width: min(720px, 100%); }
+.lobby-card { width: min(520px, 100%); margin: 0 auto; padding: 36px; border: 1px solid var(--line); border-radius: 18px; background: #16171c; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
 .lobby-card h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.02; }
-.account-card { width: min(520px, 100%); margin-top: 16px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: #16171c; }
+.account-card { width: 100%; margin-top: 16px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: #16171c; }
 .public-rooms-card { width: min(720px, 100%); margin-top: 16px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: #16171c; }
 .public-rooms-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .public-rooms-heading h2 { font-size: 22px; }
@@ -41,8 +47,14 @@ input::placeholder { color: #5f5e66; }
 .public-room-info strong { overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .public-room-info small { color: var(--muted); font-size: 11px; }
 .account-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.account-header-actions { display: flex; align-items: center; gap: 8px; }
 .account-heading h2 { font-size: 22px; }
 .account-email { margin: 7px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.account-id { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 7px 0 0; color: var(--dim); font-size: 10px; }
+.account-id code, .admin-account-id code { color: #b7b6bc; font-family: 'DM Mono', monospace; overflow-wrap: anywhere; }
+.account-id-copy { border: 0; padding: 2px 4px; color: var(--lime); background: transparent; font-size: 10px; }
+.admin-account-id { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-size: 11px; }
+.admin-account-id code { display: inline-block; }
 .account-form { display: grid; gap: 12px; margin-top: 18px; }
 .account-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .account-room-heading { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
@@ -73,7 +85,7 @@ input::placeholder { color: #5f5e66; }
 .join-row > span { display: block; margin-bottom: 9px; color: var(--muted); font-size: 12px; }
 .join-row div { display: flex; gap: 8px; }
 .join-row input { flex: 1; letter-spacing: .3em; font-family: 'DM Mono', monospace; }
-.lobby-features { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 18px; margin-top: 44px; }
+.lobby-features { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 18px; width: min(720px, 100%); margin: 44px auto 0; }
 .lobby-features div { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .lobby-features span { color: var(--muted); line-height: 1.45; }
 
@@ -95,6 +107,21 @@ input::placeholder { color: #5f5e66; }
 .banner.error { color: #ffd9d9; background: #4a2023; cursor: pointer; }
 .banner span { margin-left: 10px; opacity: .7; }
 .room-invite-panel { max-width: 1100px; margin: 16px auto 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
+.room-report-panel { display: flex; align-items: center; gap: 10px; max-width: 1100px; margin: 12px auto; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
+.room-report-panel > div { flex: 1; min-width: 190px; }
+.room-report-panel strong { color: #dedde1; font-size: 13px; }
+.room-report-panel input { flex: 1; }
+.admin-panel { width: min(850px, 100%); margin-top: 32px; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: #16171c; }
+.admin-panel h1 { font-size: clamp(28px, 5vw, 38px); }
+.admin-close { margin-left: auto; }
+.admin-section { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line); }
+.admin-section h2 { display: flex; align-items: center; gap: 8px; font-size: 19px; }
+.admin-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.admin-item:first-of-type { margin-top: 12px; }
+.admin-item p { margin: 7px 0 0; color: #c6c5ca; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.admin-item-actions { display: flex; flex: none; gap: 8px; }
+select { min-width: 0; border: 1px solid var(--line); border-radius: 9px; padding: 11px 12px; color: var(--ink); background: #17181d; font: inherit; }
+select:focus { outline: 1px solid #6f7450; }
 .room-invite-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .room-invite-heading h2 { font-size: 20px; }
 .room-invite-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
@@ -245,12 +272,17 @@ input::placeholder { color: #5f5e66; }
   .main-column { padding: 16px 12px 40px; }
   .player-card { border-radius: 10px; }
   .youtube-result img, .youtube-result-placeholder { width: 76px; height: 44px; }
-  .lobby-card { padding: 26px 20px; margin-top: 5vh; }
+  .lobby-card { padding: 26px 20px; }
   .lobby-features { grid-template-columns: 1fr; }
   .public-room-list, .room-invite-list { grid-template-columns: 1fr; }
   .public-rooms-card, .account-card { padding: 20px; }
   .room-invite-panel { margin: 12px; padding: 16px; }
   .friend-add-form { flex-direction: column; }
+  .room-report-panel { align-items: stretch; flex-direction: column; margin: 12px; }
+  .admin-panel { margin-top: 20px; padding: 20px; }
+  .admin-item { align-items: flex-start; flex-direction: column; }
+  .admin-item-actions { flex-wrap: wrap; }
+  .account-header-actions { align-items: flex-end; flex-direction: column; }
   .person { flex-wrap: wrap; }
   .member-action { margin-left: 45px; }
   .external-text { font-size: 13px; }

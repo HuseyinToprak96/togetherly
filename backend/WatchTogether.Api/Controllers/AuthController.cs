@@ -16,7 +16,10 @@ namespace WatchTogether.Api.Controllers;
 [ApiController]
 [Route("api/auth")]
 [EnableRateLimiting("account-auth")]
-public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<Account> passwordHasher) : ControllerBase
+public sealed class AuthController(
+    FirebaseRealtimeDatabase db,
+    IPasswordHasher<Account> passwordHasher,
+    UsernameRegistry usernames) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -39,6 +42,11 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         var emailPath = $"emailLookup/{HashEmail(normalizedEmail)}";
         if (!await db.TryCreateAsync(emailPath, account.Id.ToString("N")))
             return Conflict(new { detail = "Bu e-posta adresi zaten kayıtlı." });
+        if (!await usernames.TryClaimAsync(displayName, account.Id))
+        {
+            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
+        }
 
         try
         {
@@ -50,9 +58,38 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         catch
         {
             await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            await usernames.ReleaseAsync(displayName, account.Id);
             throw;
         }
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord)));
+    }
+
+    [HttpPost("guest")]
+    public async Task<ActionResult<AuthResponse>> CreateGuestSession(GuestSessionRequest request)
+    {
+        var displayName = request.DisplayName.Trim();
+        if (!UsernameRegistry.IsValid(displayName))
+            return BadRequest(new { detail = "Kullanıcı adı 2-30 karakter arasında olmalı." });
+
+        var account = new FirebaseAccountRecord(
+            Guid.NewGuid(), "", "", displayName, "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), IsGuest: true);
+        if (!await usernames.TryClaimAsync(displayName, account.Id))
+            return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
+
+        try
+        {
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"accounts/{account.Id:N}"] = account
+            });
+        }
+        catch
+        {
+            await usernames.ReleaseAsync(displayName, account.Id);
+            throw;
+        }
+
+        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account)));
     }
 
     [HttpPost("login")]
@@ -67,7 +104,8 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         if (account is null || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
 
-        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account)));
+        var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
+        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique));
     }
 
     [Authorize]
@@ -77,7 +115,41 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
-        return account is null ? Unauthorized() : Ok(ToDto(await EnsureFriendCodeAsync(account)));
+        if (account is null) return Unauthorized();
+        var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
+        return Ok(ToDto(await EnsureFriendCodeAsync(account), usernameUnique));
+    }
+
+    [Authorize]
+    [HttpPut("username")]
+    public async Task<ActionResult<AccountDto>> ChangeUsername(ChangeUsernameRequest request)
+    {
+        var displayName = request.DisplayName.Trim();
+        if (!UsernameRegistry.IsValid(displayName))
+            return BadRequest(new { detail = "Kullanıcı adı 2-30 karakter arasında olmalı." });
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
+        if (account is null) return Unauthorized();
+        if (!await usernames.TryClaimAsync(displayName, accountId))
+            return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
+
+        FirebaseAccountRecord updated;
+        try
+        {
+            updated = await db.UpdateAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", current =>
+                current with { DisplayName = displayName });
+        }
+        catch
+        {
+            await usernames.ReleaseAsync(displayName, accountId);
+            throw;
+        }
+
+        if (!UsernameRegistry.AreEquivalent(account.DisplayName, displayName))
+            await usernames.ReleaseAsync(account.DisplayName, accountId);
+        return Ok(ToDto(updated));
     }
 
     [Authorize]
@@ -92,7 +164,7 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         return NoContent();
     }
 
-    private async Task<AuthResponse> CreateSessionAsync(FirebaseAccountRecord account)
+    private async Task<AuthResponse> CreateSessionAsync(FirebaseAccountRecord account, bool usernameUnique = true)
     {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         await db.PatchRootAsync(new Dictionary<string, object?>
@@ -101,7 +173,7 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
                 account.Id,
                 DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds())
         });
-        return new AuthResponse(token, ToDto(account));
+        return new AuthResponse(token, ToDto(account, usernameUnique));
     }
 
     private static FirebaseAccountRecord ToRecord(Account account) => new(
@@ -155,7 +227,8 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         throw new InvalidOperationException("Arkadaş kodu oluşturulamadı. Lütfen tekrar dene.");
     }
 
-    private static AccountDto ToDto(FirebaseAccountRecord account) => new(account.Id, account.Email, account.DisplayName, account.FriendCode);
+    private static AccountDto ToDto(FirebaseAccountRecord account, bool usernameUnique = true) =>
+        new(account.Id, account.Email, account.DisplayName, account.FriendCode, account.IsGuest, usernameUnique);
 
     private static string HashEmail(string email) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));

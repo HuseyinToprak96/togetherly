@@ -25,7 +25,7 @@ function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'vid
   return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
 }
 
-export function CallPanel({ call, members, me }: { call: Call; members: Member[]; me: string }) {
+export function CallPanel({ call, members, me, allowCamera }: { call: Call; members: Member[]; me: string; allowCamera: boolean }) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
 
@@ -43,9 +43,15 @@ export function CallPanel({ call, members, me }: { call: Call; members: Member[]
           <span>{call.mic ? '🎙️' : '🔇'}</span>
           {call.micBusy ? 'İzin isteniyor…' : call.mic ? 'Mikrofon açık · Kapat' : 'Mikrofon kapalı · Aç'}
         </button>
-        <button className={`call-button ${call.cam ? 'on' : ''}`} onClick={call.toggleCam} disabled={call.camBusy} aria-pressed={call.cam} title={call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
+        <button
+          className={`call-button ${call.cam ? 'on' : ''}`}
+          onClick={call.toggleCam}
+          disabled={!allowCamera || call.camBusy}
+          aria-pressed={call.cam}
+          title={!allowCamera ? 'Kamera public odalarda kapalı' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
+        >
           <span>{call.cam ? '📹' : '📷'}</span>
-          {call.camBusy ? 'İzin isteniyor…' : call.cam ? 'Kamera açık · Kapat' : 'Kamerayı aç'}
+          {!allowCamera ? 'Kamera public odalarda kapalı' : call.camBusy ? 'İzin isteniyor…' : call.cam ? 'Kamera açık · Kapat' : 'Kamerayı aç'}
         </button>
       </div>
       {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
@@ -84,6 +90,8 @@ export function PeopleList({
   onKick,
   onToggleModerator,
   onAddFriend,
+  canReport,
+  onReport,
 }: {
   members: Member[]
   me: string
@@ -91,12 +99,14 @@ export function PeopleList({
   isOwner: boolean
   onKick: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
-  onAddFriend: (friendCode: string) => void
+  onAddFriend: (username: string, friendCode?: string) => void
+  canReport: boolean
+  onReport: (accountId: string, displayName: string) => void
 }) {
   return (
     <div className="people">
       {members.map((m) => {
-        const friendCode = m.connectionId !== me ? m.friendCode : undefined
+        const canAddFriend = m.connectionId !== me
         const profile = (
           <>
             <span className="person-avatar" style={{ background: colorFor(m.displayName) }}>
@@ -114,13 +124,13 @@ export function PeopleList({
 
         return (
           <div className="person" key={m.connectionId}>
-            {friendCode ? (
+            {canAddFriend ? (
               <button
                 type="button"
                 className="person-profile-button"
-                title="Arkadaşlık isteği göndermek için tıkla"
+                title="Kullanıcı adına arkadaşlık isteği göndermek için tıkla"
                 aria-label={`${m.displayName} kişisini arkadaş olarak ekle`}
-                onClick={() => onAddFriend(friendCode)}
+                onClick={() => onAddFriend(m.displayName, m.friendCode ?? undefined)}
               >
                 {profile}
                 <span className="person-add-hint">+ Ekle</span>
@@ -137,6 +147,11 @@ export function PeopleList({
                 onClick={() => { if (m.accountId) onToggleModerator(m.accountId, !(m.canInvite || m.canKick)) }}
               >
                 {m.canInvite || m.canKick ? 'Yetkiyi al' : 'Moderatör yap'}
+              </button>
+            )}
+            {canReport && m.accountId && m.connectionId !== me && (
+              <button className="member-action" onClick={() => { if (m.accountId) onReport(m.accountId, m.displayName) }}>
+                Raporla
               </button>
             )}
             {canKick && m.connectionId !== me && !m.isRoomOwner && (

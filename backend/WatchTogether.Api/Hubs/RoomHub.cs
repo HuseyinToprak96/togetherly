@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 
@@ -25,15 +26,25 @@ public sealed record RoomSnapshot(
     bool CanKick);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 
-public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
+public sealed class RoomHub(IRoomService rooms, RoomPresence presence, ModerationService moderation) : Hub
 {
     private static string Group(Guid roomId) => $"room:{roomId}";
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName)
     {
         var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+        if (accountId is not null)
+        {
+            var usernameIsUnique = bool.TryParse(Context.User?.FindFirstValue("username_unique"), out var usernameUnique) &&
+                usernameUnique;
+            if (!usernameIsUnique)
+                throw new HubException("Odaya katılmadan önce benzersiz bir kullanıcı adı seç.");
+        }
         var room = await rooms.GetByCodeAsync(code ?? "", accountId)
             ?? throw new HubException("Oda bulunamadı veya bu özel odaya erişim iznin yok.");
+        if (room.IsPublic && accountId is { } publicRoomAccountId &&
+            await moderation.IsBannedAsync(publicRoomAccountId, Context.ConnectionAborted))
+            throw new HubException("Bu hesabın public odalara erişimi geçici olarak kısıtlandı.");
         if (accountId is { } memberAccountId && !room.IsPublic)
         {
             try
@@ -52,7 +63,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         var previous = presence.Untrack(Context.ConnectionId);
         if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
 
-        var live = presence.GetOrCreate(room.Id, room.CanUseYouTube);
+        var live = presence.GetOrCreate(room.Id, room.IsPublic, room.CanUseYouTube);
         LiveMember member;
         ChatMessage notice;
         lock (live.Sync)
@@ -203,6 +214,8 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task SetMedia(bool mic, bool cam)
     {
         var (live, me) = Current();
+        if (live.IsPublic && cam)
+            throw new HubException("Kamera public odalarda kapalı.");
         LiveMember updated;
         lock (live.Sync)
         {
@@ -248,6 +261,8 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task Signal(string targetConnectionId, JsonElement payload)
     {
         var (live, me) = Current();
+        if (live.IsPublic && ContainsVideoSdp(payload))
+            throw new HubException("Kamera public odalarda kapalı.");
         bool sameRoom;
         lock (live.Sync) sameRoom = live.Members.ContainsKey(targetConnectionId);
         if (sameRoom) await Clients.Client(targetConnectionId).SendAsync("signal", me.ConnectionId, payload);
@@ -322,6 +337,14 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         if (!live.CanUseYouTube)
             throw new HubException("YouTube oynatma yalnızca Şarkı Dinle odasında kullanılabilir.");
     }
+
+    private static bool ContainsVideoSdp(JsonElement payload) =>
+        payload.ValueKind == JsonValueKind.Object &&
+        payload.TryGetProperty("description", out var description) &&
+        description.ValueKind == JsonValueKind.Object &&
+        description.TryGetProperty("sdp", out var sdp) &&
+        sdp.ValueKind == JsonValueKind.String &&
+        sdp.GetString()!.Split('\n').Any(line => line.TrimEnd('\r').StartsWith("m=video ", StringComparison.Ordinal));
 
     private static ChatMessage SystemMessage(string text) => new(Guid.NewGuid().ToString("N"), "", "", text, LiveRoom.Now(), true);
 }

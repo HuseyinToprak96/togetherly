@@ -5,6 +5,7 @@ using Google.Apis.Auth.OAuth2;
 using System.Text;
 using System.Threading.RateLimiting;
 using WatchTogether.Api.Authentication;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Application.Providers;
@@ -46,6 +47,16 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(5),
                 QueueLimit = 0
             }));
+    options.AddPolicy("moderation-reports", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                AutoReplenishment = true,
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"];
@@ -70,6 +81,8 @@ builder.Services.AddHttpClient<FirebaseRealtimeDatabase>();
 
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
+builder.Services.AddScoped<UsernameRegistry>();
+builder.Services.AddScoped<ModerationService>();
 builder.Services.AddSingleton<RoomPresence>();
 
 var oembedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
