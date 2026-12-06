@@ -643,34 +643,44 @@ export function Lobby({ initialCode, onEnter }: Props) {
               </div>
             </section>
           )}
-          {account && !account.isGuest && (
+          {account && (
             <section className="account-card">
               <div className="account-room-heading">
-                <h3>Özel odaların</h3>
+                <h3>Özel odalar</h3>
                 <span>{ownedRooms.filter((room) => !room.isPublic).length}</span>
               </div>
               {ownedRooms.filter((room) => !room.isPublic).length === 0 ? (
-                <p className="account-empty">Henüz özel odan yok. Oda oluştururken türünü seçebilirsin.</p>
+                <p className="account-empty">
+                  {account.isGuest ? 'Davet edildiğin özel odalar burada görünür.' : 'Henüz özel odan yok. Oda oluştururken türünü seçebilirsin.'}
+                </p>
               ) : (
                 <div className="owned-room-list">
                   {ownedRooms.filter((room) => !room.isPublic).map((room) => (
                     <article className="owned-room" key={room.id}>
                       <div className="owned-room-info">
                         <strong>{room.name}</strong>
-                        <small>{room.isOneToOne ? 'Tek arkadaşla özel oda' : `Davet kodu · ${room.joinCode}`}</small>
+                        <small>
+                          {room.isOneToOne && !room.isOwner
+                            ? 'Sana davet edildi'
+                            : room.isOneToOne
+                              ? 'Tek arkadaşla özel oda'
+                              : `Davet kodu · ${room.joinCode}`}
+                        </small>
                       </div>
                       <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
                         Gir
                       </button>
-                      <button
-                        className="delete-room-button"
-                        disabled={roomAction !== null}
-                        aria-label={`${room.name} odasını sil`}
-                        title="Odayı sil"
-                        onClick={() => void removeRoom(room)}
-                      >
-                        {roomAction === room.id ? '…' : 'Sil'}
-                      </button>
+                      {room.isOwner && (
+                        <button
+                          className="delete-room-button"
+                          disabled={roomAction !== null}
+                          aria-label={`${room.name} odasını sil`}
+                          title="Odayı sil"
+                          onClick={() => void removeRoom(room)}
+                        >
+                          {roomAction === room.id ? '…' : 'Sil'}
+                        </button>
+                      )}
                     </article>
                   ))}
                 </div>

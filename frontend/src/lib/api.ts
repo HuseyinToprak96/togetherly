@@ -12,7 +12,7 @@ export type RoomInfo = {
   canKick?: boolean
   isOneToOne?: boolean
 }
-export type RoomSummary = RoomInfo & { createdAt: string; memberCount?: number }
+export type RoomSummary = RoomInfo & { createdAt: string; memberCount?: number; isOwner?: boolean }
 export type RoomCreateOptions = {
   isPublic?: boolean
   isOneToOne?: boolean

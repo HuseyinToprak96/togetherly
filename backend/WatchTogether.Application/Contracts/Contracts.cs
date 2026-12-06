@@ -30,7 +30,8 @@ public record RoomSummaryDto(
     bool IsPublic = false,
     string? Category = null,
     int MemberCount = 0,
-    bool IsOneToOne = false);
+    bool IsOneToOne = false,
+    bool IsOwner = false);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);
