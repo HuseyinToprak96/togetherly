@@ -645,7 +645,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
                     <p className="room-create-note">
                       {createType === 'open'
                         ? 'Herkes Public Odalar sekmesinden katılabilir. Günlük 20 ücretsiz katılım ve 10 ücretsiz süre uzatma hakkından sonra her işlem 1 altın. Kurucunun süresi bittiğinde oda kapanır.'
-                        : 'Oluşturma bedeli 10 altın. Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
+                        : 'Oda oluşturmak ücretsizdir. Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
                     </p>
                     <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
                       {busy ? 'Bekle…' : 'Oda oluştur'}
@@ -802,7 +802,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
                 {!account.isGuest && <strong>{walletOverview?.balance ?? account.goldBalance ?? 0} <span>altın</span></strong>}
               </div>
               <p className="gold-wallet-copy">
-                Üyelikte 100 altın hediye edilir. Özel oda oluşturma 10 altın; günlük ücretsiz katılım ve süre uzatma hakları bittikten sonra her işlem 1 altındır.
+                Üyelikte 100 altın hediye edilir. Oda oluşturmak ücretsizdir; günlük ücretsiz katılım ve süre uzatma hakları bittikten sonra her işlem 1 altındır.
               </p>
               {account.isGuest ? (
                 <p className="account-empty">Altın kazanmak ve satın almak için ücretsiz üyelik oluştur.</p>

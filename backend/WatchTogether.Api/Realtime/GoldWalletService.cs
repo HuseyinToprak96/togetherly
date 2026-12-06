@@ -52,34 +52,6 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         return wallet.Balance;
     }
 
-    public async Task<bool> TrySpendAsync(Guid accountId, int amount, string transactionId, string description)
-    {
-        if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
-        await EnsureWalletAsync(accountId);
-        var enoughBalance = true;
-        var wallet = await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
-        {
-            if (current.Transactions.TryGetValue(transactionId, out var existing))
-            {
-                EnsureSameTransaction(existing, "debit", -amount);
-                enoughBalance = true;
-                return current;
-            }
-
-            if (current.Balance < amount)
-            {
-                enoughBalance = false;
-                return current;
-            }
-
-            current.Balance -= amount;
-            current.Transactions[transactionId] = NewTransaction("debit", -amount, description);
-            enoughBalance = true;
-            return current;
-        });
-        return enoughBalance && (wallet.Transactions.ContainsKey(transactionId) || wallet.Balance >= amount);
-    }
-
     public async Task<FirebaseDailyRoomUsageRecord?> GetTodayUsageAsync(Guid accountId)
     {
         var wallet = await database.GetAsync<FirebaseWalletRecord>(WalletPath(accountId));

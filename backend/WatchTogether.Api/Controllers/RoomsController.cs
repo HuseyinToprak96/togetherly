@@ -14,7 +14,6 @@ public sealed class RoomsController(
     IRoomService rooms,
     RoomPresence presence,
     RoomUsageService usage,
-    GoldWalletService wallet,
     IHubContext<RoomHub> hub) : ControllerBase
 {
     [Authorize]
@@ -27,11 +26,6 @@ public sealed class RoomsController(
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Özel oda oluşturmak için üye hesabı gerekli." });
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Özel oda oluşturmadan önce benzersiz bir kullanıcı adı seç." });
-        var creationTransactionId = request.IsPublic ? null : $"room-create:{Guid.NewGuid():N}";
-        if (creationTransactionId is not null &&
-            !await wallet.TrySpendAsync(ownerId, 10, creationTransactionId, "Özel oda oluşturma"))
-            return StatusCode(StatusCodes.Status402PaymentRequired, new { detail = "Özel oda oluşturmak için 10 altın gerekli. Bakiyen yetersiz." });
-
         RoomDto room;
         try
         {
@@ -39,21 +33,11 @@ public sealed class RoomsController(
         }
         catch (ArgumentException exception)
         {
-            if (creationTransactionId is not null)
-                await wallet.CreditAsync(ownerId, 10, $"refund:{creationTransactionId}", "Başarısız oda oluşturma iadesi");
             return BadRequest(new { detail = exception.Message });
         }
         catch (UnauthorizedAccessException exception)
         {
-            if (creationTransactionId is not null)
-                await wallet.CreditAsync(ownerId, 10, $"refund:{creationTransactionId}", "Başarısız oda oluşturma iadesi");
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = exception.Message });
-        }
-        catch
-        {
-            if (creationTransactionId is not null)
-                await wallet.CreditAsync(ownerId, 10, $"refund:{creationTransactionId}", "Başarısız oda oluşturma iadesi");
-            throw;
         }
         if (request.InvitedFriendAccountId is { } friendAccountId)
             await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);

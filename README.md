@@ -27,7 +27,7 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 
 ## Altın cüzdanı ve ödemeler
 
-Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Özel oda oluşturma 10 altın; Türkiye saatiyle günlük 20 ücretsiz public oda katılımı ve 10 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
+Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Oda oluşturmak ücretsizdir ve üyelik gerektirir. Türkiye saatiyle günlük 20 ücretsiz public oda katılımı ve 10 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
 
 Satın alma paketleri:
 
