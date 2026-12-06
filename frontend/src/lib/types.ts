@@ -1,0 +1,32 @@
+﻿export type Member = { connectionId: string; displayName: string; mic: boolean; cam: boolean; isHost: boolean }
+
+export type QueueItem = {
+  id: string
+  url: string
+  title: string
+  author?: string | null
+  thumbnailUrl?: string | null
+  provider: string
+  position: number
+  addedBy: string
+  played: boolean
+}
+
+/** `source: 'local'` marks optimistic updates made by this tab so the player does not re-apply them. */
+export type Playback = { itemId: string | null; playing: boolean; position: number; updatedAt: number; source?: 'local' }
+
+export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean }
+
+export type RoomSnapshot = {
+  roomId: string
+  name: string
+  joinCode: string
+  you: string
+  members: Member[]
+  queue: QueueItem[]
+  playback: Playback
+  chat: ChatMessage[]
+  serverTime: number
+}
+
+export type Countdown = { startsAt: number; by: string }

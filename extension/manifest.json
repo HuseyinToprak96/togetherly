@@ -1,0 +1,27 @@
+﻿{
+  "manifest_version": 3,
+  "name": "Togetherly Sync",
+  "version": "1.0.0",
+  "description": "Netflix, Disney+, Max ve Prime Video sekmelerini Togetherly odasıyla senkron oynatır. Hesap bilgisi ya da video verisi okumaz.",
+  "permissions": ["tabs"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Togetherly Sync" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.netflix.com/*", "https://www.disneyplus.com/*", "https://www.max.com/*", "https://play.max.com/*", "https://www.primevideo.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.netflix.com/*"],
+      "js": ["netflix-main.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["http://localhost/*", "http://127.0.0.1/*", "https://*.onrender.com/*", "https://*.azurewebsites.net/*"],
+      "js": ["app-bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

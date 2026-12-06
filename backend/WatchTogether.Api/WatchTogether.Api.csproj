@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WatchTogether.Domain\WatchTogether.Domain.csproj" />
+    <ProjectReference Include="..\WatchTogether.Application\WatchTogether.Application.csproj" />
+    <ProjectReference Include="..\WatchTogether.Infrastructure\WatchTogether.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

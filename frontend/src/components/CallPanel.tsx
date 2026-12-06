@@ -1,0 +1,95 @@
+﻿import { useEffect, useRef } from 'react'
+import { colorFor, initials } from '../lib/people'
+import type { Member } from '../lib/types'
+import type { useCall } from '../lib/useCall'
+
+type Call = ReturnType<typeof useCall>
+
+function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
+  const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (el.srcObject !== stream) el.srcObject = stream
+    // Remote tracks often arrive (or unmute) after srcObject is set, which leaves the element paused.
+    const tryPlay = () => void el.play().catch(() => undefined)
+    const tracks = stream.getTracks()
+    tryPlay()
+    stream.addEventListener('addtrack', tryPlay)
+    tracks.forEach((t) => t.addEventListener('unmute', tryPlay))
+    return () => {
+      stream.removeEventListener('addtrack', tryPlay)
+      tracks.forEach((t) => t.removeEventListener('unmute', tryPlay))
+    }
+  }, [stream])
+  return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
+}
+
+export function CallPanel({ call, members, me }: { call: Call; members: Member[]; me: string }) {
+  const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
+  const inCall = members.filter((m) => m.mic || m.cam).length
+
+  return (
+    <div className="call-panel">
+      <div className="call-buttons">
+        <button className={`call-button ${call.mic ? 'on' : ''}`} onClick={call.toggleMic} title="Mikrofonu aç/kapat">
+          <span>{call.mic ? '🎙️' : '🔇'}</span>
+          {call.mic ? 'Mikrofon açık' : 'Mikrofonu aç'}
+        </button>
+        <button className={`call-button ${call.cam ? 'on' : ''}`} onClick={call.toggleCam} title="Kamerayı aç/kapat">
+          <span>{call.cam ? '📹' : '📷'}</span>
+          {call.cam ? 'Kamera açık' : 'Kamerayı aç'}
+        </button>
+      </div>
+      {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
+      {call.error && (
+        <p className="form-error small" onClick={call.clearError}>
+          {call.error}
+        </p>
+      )}
+      {tiles.length > 0 && (
+        <div className={`video-grid count-${Math.min(tiles.length, 4)}`}>
+          {tiles.map((m) => {
+            const stream = m.connectionId === me ? call.localStream! : call.streams[m.connectionId]
+            return (
+              <div className={`video-tile ${m.connectionId === me ? 'self' : ''}`} key={m.connectionId}>
+                <MediaElement stream={stream} kind="video" />
+                <span className="tile-name">
+                  {m.mic ? '🎙️' : '🔇'} {m.connectionId === me ? 'Sen' : m.displayName}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {Object.entries(call.streams).map(([id, stream]) => (
+        <MediaElement key={id} stream={stream} kind="audio" />
+      ))}
+    </div>
+  )
+}
+
+export function PeopleList({ members, me }: { members: Member[]; me: string }) {
+  return (
+    <div className="people">
+      {members.map((m) => (
+        <div className="person" key={m.connectionId}>
+          <span className="person-avatar" style={{ background: colorFor(m.displayName) }}>
+            {initials(m.displayName)}
+          </span>
+          <span className="person-name">
+            <strong>
+              {m.displayName}
+              {m.connectionId === me && ' (sen)'}
+            </strong>
+            <small>{m.isHost ? 'oda sahibi' : 'izliyor'}</small>
+          </span>
+          <span className="person-media">
+            {m.mic && <i title="Mikrofon açık">🎙️</i>}
+            {m.cam && <i title="Kamera açık">📹</i>}
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}

@@ -1,0 +1,6 @@
+**/bin
+**/obj
+**/node_modules
+frontend/dist
+backend/WatchTogether.Api/wwwroot
+extension

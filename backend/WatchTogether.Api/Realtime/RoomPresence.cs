@@ -1,0 +1,47 @@
+﻿using System.Collections.Concurrent;
+
+namespace WatchTogether.Api.Realtime;
+
+public sealed record LiveMember(string ConnectionId, string DisplayName, bool Mic, bool Cam, bool IsHost);
+public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
+public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false);
+
+public sealed class LiveRoom(Guid id)
+{
+    public Guid Id { get; } = id;
+    public object Sync { get; } = new();
+    public Dictionary<string, LiveMember> Members { get; } = new();
+    public List<ChatMessage> Chat { get; } = new();
+    public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
+
+    public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    public double CurrentPosition()
+    {
+        var p = Playback;
+        return p.Playing ? p.Position + (Now() - p.UpdatedAt) / 1000d : p.Position;
+    }
+
+    public void AddChat(ChatMessage message)
+    {
+        Chat.Add(message);
+        if (Chat.Count > 100) Chat.RemoveRange(0, Chat.Count - 100);
+    }
+}
+
+/// <summary>In-memory live state (who is online, playback position, recent chat). Queue lives in the database.</summary>
+public sealed class RoomPresence
+{
+    private readonly ConcurrentDictionary<Guid, LiveRoom> _rooms = new();
+    private readonly ConcurrentDictionary<string, Guid> _connections = new();
+
+    public LiveRoom GetOrCreate(Guid roomId) => _rooms.GetOrAdd(roomId, id => new LiveRoom(id));
+
+    public LiveRoom? ForConnection(string connectionId) =>
+        _connections.TryGetValue(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
+
+    public void Track(string connectionId, Guid roomId) => _connections[connectionId] = roomId;
+
+    public LiveRoom? Untrack(string connectionId) =>
+        _connections.TryRemove(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
+}

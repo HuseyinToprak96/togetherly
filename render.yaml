@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: togetherly
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: YouTube__ApiKey
+        sync: false

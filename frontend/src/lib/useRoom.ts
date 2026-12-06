@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
+import { API_BASE, errorMessage } from './api'
+import type { ChatMessage, Countdown, Member, Playback, QueueItem, RoomSnapshot } from './types'
+
+export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
+export type SignalHandler = (from: string, payload: SignalPayload) => void
+export type SignalPayload = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+
+type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
+
+export function useRoom(code: string, displayName: string) {
+  const [room, setRoom] = useState<RoomState | null>(null)
+  const [status, setStatus] = useState<ConnectionStatus>('connecting')
+  const [error, setError] = useState<string | null>(null)
+  const [countdown, setCountdown] = useState<Countdown | null>(null)
+  const connectionRef = useRef<HubConnection | null>(null)
+  const signalHandlers = useRef(new Set<SignalHandler>())
+  const roomRef = useRef<RoomState | null>(null)
+
+  useEffect(() => {
+    roomRef.current = room
+  }, [room])
+
+  useEffect(() => {
+    let cancelled = false
+    const connection = new HubConnectionBuilder()
+      .withUrl(`${API_BASE}/hubs/room`)
+      .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
+      .configureLogging(LogLevel.Warning)
+      .build()
+    connectionRef.current = connection
+
+    const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
+    connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
+    connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
+    connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
+    connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
+    connection.on('playback', (playback: Playback) => update((r) => ({ ...r, playback })))
+    connection.on('chat', (message: ChatMessage) => update((r) => ({ ...r, chat: [...r.chat.slice(-199), message] })))
+    connection.on('countdown', (c: Countdown) => setCountdown(c))
+    connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
+
+    const join = async () => {
+      const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName)
+      if (cancelled) return
+      const { serverTime, ...rest } = snapshot
+      setRoom({ ...rest, serverOffset: serverTime - Date.now() })
+      setStatus('online')
+      setError(null)
+    }
+
+    connection.onreconnecting(() => setStatus('reconnecting'))
+    connection.onreconnected(() => void join().catch((e) => setError(errorMessage(e))))
+    connection.onclose(() => !cancelled && setStatus('offline'))
+
+    connection
+      .start()
+      .then(() => (cancelled ? undefined : join()))
+      .catch((e) => {
+        if (cancelled) return
+        setStatus('offline')
+        setError(errorMessage(e))
+      })
+
+    return () => {
+      cancelled = true
+      connectionRef.current = null
+      void connection.stop()
+    }
+  }, [code, displayName])
+
+  const invoke = useCallback(async <T = void,>(method: string, ...args: unknown[]): Promise<T | undefined> => {
+    const connection = connectionRef.current
+    if (!connection) return undefined
+    try {
+      return await connection.invoke<T>(method, ...args)
+    } catch (e) {
+      setError(errorMessage(e))
+      throw e
+    }
+  }, [])
+
+  const actions = useMemo(
+    () => ({
+      sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
+      addToQueue: (url: string) => invoke<QueueItem>('AddToQueue', url),
+      removeFromQueue: (id: string) => invoke('RemoveFromQueue', id).catch(() => undefined),
+      playItem: (id: string) => invoke('PlayItem', id).catch(() => undefined),
+      next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
+      startCountdown: () => invoke('StartCountdown').catch(() => undefined),
+      setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
+      signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
+      updatePlayback: (playing: boolean, position: number) => {
+        const current = roomRef.current
+        if (!current?.playback.itemId) return
+        const playback: Playback = { itemId: current.playback.itemId, playing, position, updatedAt: Date.now() + current.serverOffset, source: 'local' }
+        setRoom((r) => (r ? { ...r, playback } : r))
+        void invoke('UpdatePlayback', { itemId: playback.itemId, playing, position }).catch(() => undefined)
+      },
+      onSignal: (handler: SignalHandler) => {
+        signalHandlers.current.add(handler)
+        return () => void signalHandlers.current.delete(handler)
+      },
+      clearError: () => setError(null),
+      clearCountdown: () => setCountdown(null),
+    }),
+    [invoke],
+  )
+
+  return { room, status, error, countdown, ...actions }
+}
+
+export type RoomApi = ReturnType<typeof useRoom>

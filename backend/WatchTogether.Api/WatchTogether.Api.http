@@ -1,0 +1,12 @@
+﻿@WatchTogether.Api_HostAddress = http://localhost:5287
+
+GET {{WatchTogether.Api_HostAddress}}/health
+
+###
+
+POST {{WatchTogether.Api_HostAddress}}/api/rooms
+Content-Type: application/json
+
+{ "name": "Film gecesi", "hostName": "Arda" }
+
+###
