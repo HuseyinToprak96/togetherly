@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using WatchTogether.Api.Authentication;
+using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
