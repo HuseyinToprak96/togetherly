@@ -374,7 +374,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
   }
 
   const unfriend = async (friend: Friend) => {
-    if (!window.confirm(`${friend.displayName} arkadaş listesinden çıkarılsın mı?`)) return
+    if (!window.confirm(`${friend.displayName} arkadaş listesinden çıkarılsın mı? Aranızdaki 1'e 1 özel odalar silinir.`)) return
     setSocialBusy(friend.id)
     setSocialError(null)
     try {

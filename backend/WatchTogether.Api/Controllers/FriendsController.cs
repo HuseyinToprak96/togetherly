@@ -132,7 +132,7 @@ public sealed class FriendsController(
         if (await db.GetAsync<bool>($"friendships/{accountId:N}/{friendId:N}") != true)
             return NotFound(new { detail = "Bu kişi arkadaş listende değil." });
 
-        await db.PatchRootAsync(new Dictionary<string, object?>
+        var updates = new Dictionary<string, object?>
         {
             [$"friendships/{accountId:N}/{friendId:N}"] = null,
             [$"friendships/{friendId:N}/{accountId:N}"] = null,
@@ -140,8 +140,55 @@ public sealed class FriendsController(
             [$"friendRequests/{friendId:N}/{accountId:N}"] = null,
             [$"sentFriendRequests/{accountId:N}/{friendId:N}"] = null,
             [$"sentFriendRequests/{friendId:N}/{accountId:N}"] = null
-        });
+        };
+        var deletedRoomIds = await AddOneToOneRoomDeletionsAsync(updates, accountId, friendId);
+        await db.PatchRootAsync(updates);
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("friendshipUpdated"),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendshipUpdated"),
+            Task.WhenAll(deletedRoomIds.Select(roomId =>
+                hub.Clients.Group($"room:{roomId}").SendAsync("roomDeleted"))));
         return NoContent();
+    }
+
+    private async Task<List<Guid>> AddOneToOneRoomDeletionsAsync(
+        Dictionary<string, object?> updates,
+        Guid firstAccountId,
+        Guid secondAccountId)
+    {
+        var firstRoomsTask = db.GetAsync<Dictionary<string, bool>>($"ownerRooms/{firstAccountId:N}");
+        var secondRoomsTask = db.GetAsync<Dictionary<string, bool>>($"ownerRooms/{secondAccountId:N}");
+        await Task.WhenAll(firstRoomsTask, secondRoomsTask);
+
+        var firstRoomIds = (await firstRoomsTask)?.Keys.AsEnumerable() ?? Enumerable.Empty<string>();
+        var secondRoomIds = (await secondRoomsTask)?.Keys.AsEnumerable() ?? Enumerable.Empty<string>();
+        var roomIds = firstRoomIds
+            .Concat(secondRoomIds)
+            .Where(key => Guid.TryParseExact(key, "N", out _))
+            .Select(key => Guid.ParseExact(key, "N"))
+            .Distinct()
+            .ToArray();
+        var rooms = await Task.WhenAll(roomIds.Select(roomId =>
+            db.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}")));
+        var deletedRoomIds = new List<Guid>();
+
+        foreach (var room in rooms.OfType<FirebaseRoomRecord>())
+        {
+            var belongsToPair = room.IsOneToOne &&
+                ((room.OwnerAccountId == firstAccountId && room.InvitedAccountIds.Contains(secondAccountId)) ||
+                 (room.OwnerAccountId == secondAccountId && room.InvitedAccountIds.Contains(firstAccountId)));
+            if (!belongsToPair) continue;
+
+            deletedRoomIds.Add(room.Id);
+            updates[$"rooms/{room.Id:N}"] = null;
+            updates[$"joinCodes/{room.JoinCode}"] = null;
+            updates[$"ownerRooms/{firstAccountId:N}/{room.Id:N}"] = null;
+            updates[$"ownerRooms/{secondAccountId:N}/{room.Id:N}"] = null;
+            updates[$"roomInvites/{firstAccountId:N}/{room.Id:N}"] = null;
+            updates[$"roomInvites/{secondAccountId:N}/{room.Id:N}"] = null;
+        }
+
+        return deletedRoomIds;
     }
 
     private async Task AcceptRequestAsync(Guid accountId, Guid requesterId)
