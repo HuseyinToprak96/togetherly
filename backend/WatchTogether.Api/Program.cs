@@ -62,7 +62,9 @@ if (string.IsNullOrWhiteSpace(serviceAccountBase64))
 
 var serviceAccountJson = Encoding.UTF8.GetString(Convert.FromBase64String(serviceAccountBase64));
 var firebaseCredential = GoogleCredential.FromJson(serviceAccountJson)
-    .CreateScoped("https://www.googleapis.com/auth/firebase.database");
+    .CreateScoped(
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/firebase.database");
 builder.Services.AddSingleton(firebaseCredential);
 builder.Services.AddHttpClient<FirebaseRealtimeDatabase>();
 
