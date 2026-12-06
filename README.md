@@ -22,7 +22,24 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 - **YouTube IFrame API** – video oynatma, ücretsiz.
 - YouTube araması için **YouTube Data API v3**: ücretsiz kotası var; arama özelliği Google API anahtarı ister (kurulum aşağıda).
 - **Firebase Realtime Database** – üyelikleri, arkadaşlıkları, oda davetlerini, bire bir mesajları, izinleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
+- **iyzico Checkout Form** – altın paketleri için barındırılan ödeme sayfası; ödeme yalnızca sunucu iyzico'dan başarıyla doğruladıktan sonra cüzdana eklenir.
 - **Moderasyon** – kullanıcı raporları, süreli public-oda banları ve adminin verdiği sınırlı ban yetkileri Firebase'de saklanır.
+
+## Altın cüzdanı ve ödemeler
+
+Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Özel oda oluşturma 10 altın; Türkiye saatiyle günlük 20 ücretsiz public oda katılımı ve 10 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
+
+Satın alma paketleri:
+
+| Altın | Fiyat |
+|---:|---:|
+| 100 | ₺200 |
+| 300 | ₺500 |
+| 500 | ₺800 |
+| 1.000 | ₺1.500 |
+| 2.000 | ₺3.000 |
+
+Canlı ödeme için Render servisinde `Iyzico__ApiKey`, `Iyzico__SecretKey`, `Iyzico__CallbackUrl` ve `Iyzico__ReturnUrl` gizli ortam değişkenlerini tanımla. Callback adresi `https://<site-adresi>/api/payments/iyzico/callback`, dönüş adresi `https://<site-adresi>/` olmalı. Test ortamı için `Iyzico__BaseUrl=https://sandbox-api.iyzipay.com`; canlıya geçerken iyzico hesabının canlı anahtarlarıyla `https://api.iyzipay.com` kullan. Anahtarları kaynak koda veya sohbete koyma. Ürün arayüzü ödeme öncesi iyzico'nun istediği fatura/kimlik bilgilerini toplar; kimlik numarası Togetherly'de saklanmaz.
 
 ## Geliştirme
 
@@ -54,7 +71,7 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\Downloads\firebase-service-account.json"))
    ```
 
-5. Render'da **New → Blueprint** ile depoyu bağla. `Firebase__DatabaseUrl` için Firebase'in Realtime Database URL'sini, `Firebase__ServiceAccountJsonBase64` için base64 çıktısını Render'ın gizli environment alanlarına gir. `YouTube__ApiKey` değerini de ekleyip deploy et. Firebase servis hesabı anahtarını sohbete veya Git deposuna koyma.
+5. Render'da **New → Blueprint** ile depoyu bağla. `Firebase__DatabaseUrl` için Firebase'in Realtime Database URL'sini, `Firebase__ServiceAccountJsonBase64` için base64 çıktısını Render'ın gizli environment alanlarına gir. `YouTube__ApiKey` ve iyzico ortam değişkenlerini de ekleyip deploy et. Firebase ve iyzico gizli anahtarlarını sohbete veya Git deposuna koyma.
 
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
 - Sabit dört public oda ve üyelerin oluşturduğu açık odalar Public Odalar sekmesinde listelenir. Açık odalarda üye başına 500 saniye, kurucuya 4000 saniye verilir; +500 saniye uzatmalar günlük 10 ile, public oda katılımları günlük 20 ile sınırlıdır (Türkiye saati). Kurucu odadan ayrılırsa veya süresi biterse oda kapanır; beklenmedik bağlantı kesintisinde 2 dakikalık yeniden bağlanma süresi vardır.

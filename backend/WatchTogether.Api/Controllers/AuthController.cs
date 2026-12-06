@@ -19,7 +19,8 @@ namespace WatchTogether.Api.Controllers;
 public sealed class AuthController(
     FirebaseRealtimeDatabase db,
     IPasswordHasher<Account> passwordHasher,
-    UsernameRegistry usernames) : ControllerBase
+    UsernameRegistry usernames,
+    GoldWalletService wallet) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -52,7 +53,8 @@ public sealed class AuthController(
         {
             await db.PatchRootAsync(new Dictionary<string, object?>
             {
-                [$"accounts/{account.Id:N}"] = accountRecord
+                [$"accounts/{account.Id:N}"] = accountRecord,
+                [$"wallets/{account.Id:N}"] = GoldWalletService.CreateWelcomeWallet()
             });
         }
         catch
@@ -104,6 +106,7 @@ public sealed class AuthController(
         if (account is null || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
 
+        if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique));
     }
@@ -116,8 +119,9 @@ public sealed class AuthController(
             return Unauthorized();
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (account is null) return Unauthorized();
+        if (!account.IsGuest) await wallet.EnsureWalletAsync(accountId);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
-        return Ok(ToDto(await EnsureFriendCodeAsync(account), usernameUnique));
+        return Ok(ToDto(await EnsureFriendCodeAsync(account), usernameUnique, await wallet.GetBalanceAsync(accountId)));
     }
 
     [Authorize]
@@ -132,6 +136,7 @@ public sealed class AuthController(
 
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (account is null) return Unauthorized();
+        if (!account.IsGuest) await wallet.EnsureWalletAsync(accountId);
         if (!await usernames.TryClaimAsync(displayName, accountId))
             return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
 
@@ -149,7 +154,7 @@ public sealed class AuthController(
 
         if (!UsernameRegistry.AreEquivalent(account.DisplayName, displayName))
             await usernames.ReleaseAsync(account.DisplayName, accountId);
-        return Ok(ToDto(updated));
+        return Ok(ToDto(updated, goldBalance: await wallet.GetBalanceAsync(accountId)));
     }
 
     [Authorize]
@@ -173,7 +178,7 @@ public sealed class AuthController(
                 account.Id,
                 DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds())
         });
-        return new AuthResponse(token, ToDto(account, usernameUnique));
+        return new AuthResponse(token, ToDto(account, usernameUnique, await wallet.GetBalanceAsync(account.Id)));
     }
 
     private static FirebaseAccountRecord ToRecord(Account account) => new(
@@ -227,8 +232,8 @@ public sealed class AuthController(
         throw new InvalidOperationException("Arkadaş kodu oluşturulamadı. Lütfen tekrar dene.");
     }
 
-    private static AccountDto ToDto(FirebaseAccountRecord account, bool usernameUnique = true) =>
-        new(account.Id, account.Email, account.DisplayName, account.FriendCode, account.IsGuest, usernameUnique);
+    private static AccountDto ToDto(FirebaseAccountRecord account, bool usernameUnique = true, int goldBalance = 0) =>
+        new(account.Id, account.Email, account.DisplayName, account.FriendCode, account.IsGuest, usernameUnique, goldBalance);
 
     private static string HashEmail(string email) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));

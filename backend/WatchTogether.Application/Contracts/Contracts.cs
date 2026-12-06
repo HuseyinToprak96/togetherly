@@ -44,7 +44,8 @@ public record AccountDto(
     string DisplayName,
     string FriendCode = "",
     bool IsGuest = false,
-    bool UsernameUnique = true);
+    bool UsernameUnique = true,
+    int GoldBalance = 0);
 public record AuthResponse(string Token, AccountDto Account);
 public record FriendDto(Guid Id, string DisplayName, string FriendCode);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);

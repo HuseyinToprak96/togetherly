@@ -25,8 +25,11 @@ export type Account = {
   friendCode: string
   isGuest: boolean
   usernameUnique: boolean
+  goldBalance: number
 }
 export type AuthResponse = { token: string; account: Account }
+export type GoldPackage = { id: string; gold: number; price: number }
+export type WalletOverview = { balance: number; packages: GoldPackage[] }
 export type Friend = { id: string; displayName: string; friendCode: string }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
@@ -104,6 +107,19 @@ export const createRoom = (hostName: string, name?: string, options: RoomCreateO
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
 export const getCurrentAccount = () => request<Account>('/api/auth/me')
+export const getWallet = () => request<WalletOverview>('/api/wallet')
+export const startGoldCheckout = (details: {
+  packageId: string
+  firstName: string
+  lastName: string
+  identityNumber: string
+  phone: string
+  address: string
+  city: string
+}) => request<{ paymentUrl: string }>('/api/payments/checkout', {
+  method: 'POST',
+  body: JSON.stringify(details),
+})
 export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
 export const getPublicRooms = () => request<RoomSummary[]>('/api/rooms/public')
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')

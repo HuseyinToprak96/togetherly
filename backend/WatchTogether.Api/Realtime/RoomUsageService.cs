@@ -5,19 +5,22 @@ namespace WatchTogether.Api.Realtime;
 
 public sealed class RoomUsageLimitException(string message) : Exception(message) { }
 
-public sealed class RoomUsageService(FirebaseRealtimeDatabase database)
+public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWalletService wallet)
 {
     private const int DailyPublicJoinLimit = 20;
     private const int DailyTimeExtensionLimit = 10;
 
-    public Task<FirebaseDailyRoomUsageRecord> RecordPublicJoinAsync(Guid accountId) =>
-        IncrementAsync(accountId, DailyPublicJoinLimit, extendTime: false);
+    public async Task<FirebaseDailyRoomUsageRecord> RecordPublicJoinAsync(Guid accountId) =>
+        await wallet.RecordDailyUsageAsync(accountId, DailyPublicJoinLimit, extendTime: false)
+        ?? await IncrementAsync(accountId, DailyPublicJoinLimit, extendTime: false);
 
-    public Task<FirebaseDailyRoomUsageRecord> RecordTimeExtensionAsync(Guid accountId) =>
-        IncrementAsync(accountId, DailyTimeExtensionLimit, extendTime: true);
+    public async Task<FirebaseDailyRoomUsageRecord> RecordTimeExtensionAsync(Guid accountId) =>
+        await wallet.RecordDailyUsageAsync(accountId, DailyTimeExtensionLimit, extendTime: true)
+        ?? await IncrementAsync(accountId, DailyTimeExtensionLimit, extendTime: true);
 
     public async Task<FirebaseDailyRoomUsageRecord> GetTodayUsageAsync(Guid accountId) =>
-        await database.GetAsync<FirebaseDailyRoomUsageRecord>($"dailyRoomUsage/{accountId:N}/{TurkeyDay()}") ?? new();
+        await wallet.GetTodayUsageAsync(accountId)
+        ?? await database.GetAsync<FirebaseDailyRoomUsageRecord>($"dailyRoomUsage/{accountId:N}/{TurkeyDay()}") ?? new();
 
     private async Task<FirebaseDailyRoomUsageRecord> IncrementAsync(Guid accountId, int limit, bool extendTime)
     {
@@ -32,8 +35,8 @@ public sealed class RoomUsageService(FirebaseRealtimeDatabase database)
                     if (count >= limit)
                     {
                         var detail = extendTime
-                            ? "Bugünkü 10 süre uzatma hakkını kullandın."
-                            : "Bugünkü 20 herkese açık oda katılım hakkını kullandın.";
+                            ? "Bugünkü 10 ücretsiz süre uzatma hakkını kullandın."
+                            : "Bugünkü 20 ücretsiz herkese açık oda katılım hakkını kullandın.";
                         throw new RoomUsageLimitException(detail);
                     }
 

@@ -16,18 +16,22 @@ import {
   getPublicRooms,
   getRoom,
   getRoomInvitations,
+  getWallet,
   loginAccount,
   logoutAccount,
   removeFriend,
   registerAccount,
   sendFriendRequest,
+  startGoldCheckout,
   type Account,
   type Friend,
   type FriendRequest,
+  type GoldPackage,
   type ModerationAccess,
   type RoomInfo,
   type RoomInvite,
   type RoomSummary,
+  type WalletOverview,
 } from '../lib/api'
 
 type Props = { initialCode: string | null; onEnter: (code: string, name: string) => void }
@@ -74,6 +78,20 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
   const [accountIdCopied, setAccountIdCopied] = useState(false)
+  const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
+  const [walletError, setWalletError] = useState<string | null>(null)
+  const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
+  const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
+  const [paymentNotice] = useState<string | null>(() => {
+    const paymentResult = new URLSearchParams(location.search).get('odeme')
+    const notices: Record<string, string> = {
+      basarili: 'Ödeme tamamlandı. Altın bakiyen güncellendi.',
+      basarisiz: 'Ödeme tamamlanamadı. Kartından ücret çekilmediyse tekrar deneyebilirsin.',
+      beklemede: 'Ödeme iyzico tarafından inceleniyor. Onaylanırsa altınların bakiyene eklenecek.',
+    }
+    return paymentResult ? notices[paymentResult] ?? 'Ödeme sonucu alınamadı.' : null
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -128,6 +146,28 @@ export function Lobby({ initialCode, onEnter }: Props) {
       .catch((e: unknown) => { if (!cancelled) setAuthError(e instanceof Error ? e.message : 'Yetkiler alınamadı.') })
     return () => { cancelled = true }
   }, [account])
+
+  useEffect(() => {
+    if (new URLSearchParams(location.search).has('odeme'))
+      history.replaceState(null, '', location.pathname)
+  }, [])
+
+  const accountId = account?.id
+  const isGuestAccount = account?.isGuest ?? false
+  useEffect(() => {
+    let cancelled = false
+    if (!accountId || isGuestAccount) return
+    getWallet()
+      .then((overview) => {
+        if (cancelled) return
+        setWalletOverview(overview)
+        setAccount((current) => current?.id === accountId ? { ...current, goldBalance: overview.balance } : current)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setWalletError(e instanceof Error ? e.message : 'Altın bakiyesi alınamadı.')
+      })
+    return () => { cancelled = true }
+  }, [accountId, isGuestAccount])
 
   useEffect(() => {
     let cancelled = false
@@ -299,6 +339,17 @@ export function Lobby({ initialCode, onEnter }: Props) {
       })
       .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Kullanıcı adı değiştirilemedi.'))
       .finally(() => setSocialBusy(null))
+  }
+
+  const purchaseGold = (e: FormEvent) => {
+    e.preventDefault()
+    if (!selectedGoldPackage) return
+    setWalletError(null)
+    setCheckoutBusy(true)
+    void startGoldCheckout({ packageId: selectedGoldPackage.id, ...buyer })
+      .then(({ paymentUrl }) => { window.location.assign(paymentUrl) })
+      .catch((e: unknown) => setWalletError(e instanceof Error ? e.message : 'Ödeme başlatılamadı.'))
+      .finally(() => setCheckoutBusy(false))
   }
 
   const authenticate = (e: FormEvent) => {
@@ -593,8 +644,8 @@ export function Lobby({ initialCode, onEnter }: Props) {
                     </label>
                     <p className="room-create-note">
                       {createType === 'open'
-                        ? 'Herkes Public Odalar sekmesinden katılabilir. Katılımcılar sürelerini uzatabilir; kurucunun süresi bittiğinde oda kapanır.'
-                        : 'Yalnızca sen ve seçtiğin arkadaşın katılabilir. Başka davetler ve oda bağlantıları kabul edilmez.'}
+                        ? 'Herkes Public Odalar sekmesinden katılabilir. Günlük 20 ücretsiz katılım ve 10 ücretsiz süre uzatma hakkından sonra her işlem 1 altın. Kurucunun süresi bittiğinde oda kapanır.'
+                        : 'Oluşturma bedeli 10 altın. Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
                     </p>
                     <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
                       {busy ? 'Bekle…' : 'Oda oluştur'}
@@ -741,6 +792,59 @@ export function Lobby({ initialCode, onEnter }: Props) {
                 {friendCodeCopied ? 'Kopyalandı' : 'Kodu kopyala'}
               </button>
             </div>
+
+            <section className="gold-wallet-card" aria-label="Altın bakiyesi">
+              <div className="gold-wallet-heading">
+                <div>
+                  <p className="eyebrow">CÜZDAN</p>
+                  <h3>{account.isGuest ? 'Altın cüzdanı üyeler için' : 'Altın bakiyen'}</h3>
+                </div>
+                {!account.isGuest && <strong>{walletOverview?.balance ?? account.goldBalance ?? 0} <span>altın</span></strong>}
+              </div>
+              <p className="gold-wallet-copy">
+                Üyelikte 100 altın hediye edilir. Özel oda oluşturma 10 altın; günlük ücretsiz katılım ve süre uzatma hakları bittikten sonra her işlem 1 altındır.
+              </p>
+              {account.isGuest ? (
+                <p className="account-empty">Altın kazanmak ve satın almak için ücretsiz üyelik oluştur.</p>
+              ) : (
+                <>
+                  <div className="gold-package-list">
+                    {(walletOverview?.packages ?? []).map((pack) => (
+                      <button
+                        key={pack.id}
+                        className={`gold-package${selectedGoldPackage?.id === pack.id ? ' selected' : ''}`}
+                        type="button"
+                        onClick={() => setSelectedGoldPackage((current) => current?.id === pack.id ? null : pack)}
+                      >
+                        <strong>{pack.gold.toLocaleString('tr-TR')} altın</strong>
+                        <span>₺{pack.price.toLocaleString('tr-TR')}</span>
+                      </button>
+                    ))}
+                  </div>
+                  {selectedGoldPackage && (
+                    <form className="gold-checkout-form" onSubmit={purchaseGold}>
+                      <p className="gold-checkout-title">
+                        {selectedGoldPackage.gold.toLocaleString('tr-TR')} altın · ₺{selectedGoldPackage.price.toLocaleString('tr-TR')}
+                      </p>
+                      <div className="gold-checkout-fields">
+                        <label>Ad<input value={buyer.firstName} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, firstName: e.target.value })} /></label>
+                        <label>Soyad<input value={buyer.lastName} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, lastName: e.target.value })} /></label>
+                        <label>T.C. kimlik no<input value={buyer.identityNumber} inputMode="numeric" maxLength={11} minLength={11} pattern="[0-9]{11}" required onChange={(e) => setBuyer({ ...buyer, identityNumber: e.target.value.replace(/\D/g, '') })} /></label>
+                        <label>Telefon<input value={buyer.phone} type="tel" maxLength={20} required onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })} placeholder="+90 5xx xxx xx xx" /></label>
+                        <label className="gold-checkout-wide">Fatura adresi<input value={buyer.address} maxLength={200} minLength={10} required onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} /></label>
+                        <label>Şehir<input value={buyer.city} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, city: e.target.value })} /></label>
+                      </div>
+                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran Togetherly’de saklanmaz.</p>
+                      <button className="primary-button" disabled={checkoutBusy}>
+                        {checkoutBusy ? 'Ödeme sayfası açılıyor…' : 'iyzico ile güvenli öde'}
+                      </button>
+                    </form>
+                  )}
+                  {paymentNotice && <p className="social-message">{paymentNotice}</p>}
+                  {walletError && <p className="form-error">{walletError}</p>}
+                </>
+              )}
+            </section>
 
             <div className="account-room-heading">
               <h3>Arkadaşların</h3>

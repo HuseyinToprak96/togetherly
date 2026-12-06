@@ -14,3 +14,13 @@ services:
         sync: false
       - key: YouTube__ApiKey
         sync: false
+      - key: Iyzico__ApiKey
+        sync: false
+      - key: Iyzico__SecretKey
+        sync: false
+      - key: Iyzico__BaseUrl
+        value: https://sandbox-api.iyzipay.com
+      - key: Iyzico__CallbackUrl
+        sync: false
+      - key: Iyzico__ReturnUrl
+        sync: false

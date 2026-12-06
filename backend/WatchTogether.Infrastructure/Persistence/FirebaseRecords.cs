@@ -74,3 +74,12 @@ public sealed class FirebaseDailyRoomUsageRecord
     public int PublicRoomJoins { get; set; }
     public int TimeExtensions { get; set; }
 }
+
+public sealed class FirebaseWalletRecord
+{
+    public int Balance { get; set; }
+    public Dictionary<string, FirebaseWalletTransactionRecord> Transactions { get; set; } = new();
+    public Dictionary<string, FirebaseDailyRoomUsageRecord> DailyUsage { get; set; } = new();
+}
+
+public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt);

@@ -104,6 +104,25 @@ input::placeholder { color: #5f5e66; }
 .friend-code-row > div { display: flex; flex-direction: column; gap: 4px; }
 .friend-code-row small, .account-list-label { color: var(--muted); font-size: 11px; }
 .friend-code-row strong { color: var(--lime); font-family: 'DM Mono', monospace; font-size: 16px; letter-spacing: .12em; }
+.gold-wallet-card { margin-top: 16px; padding: 16px; border: 1px solid rgba(215,243,107,.18); border-radius: 12px; background: linear-gradient(145deg, rgba(215,243,107,.07), #17181d 60%); }
+.gold-wallet-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.gold-wallet-heading .eyebrow { margin-bottom: 5px; }
+.gold-wallet-heading h3 { font-size: 17px; }
+.gold-wallet-heading > strong { color: var(--lime); font-size: 22px; white-space: nowrap; }
+.gold-wallet-heading > strong span { color: var(--muted); font-size: 11px; font-weight: 500; }
+.gold-wallet-copy { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.gold-package-list { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; margin-top: 14px; }
+.gold-package { display: grid; gap: 5px; min-width: 0; padding: 10px 7px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #202127; text-align: center; }
+.gold-package:hover, .gold-package.selected { border-color: rgba(215,243,107,.65); background: #292b22; }
+.gold-package strong { color: var(--lime); font-size: 12px; }
+.gold-package span { color: #d7d6db; font-size: 12px; }
+.gold-checkout-form { display: grid; gap: 11px; margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #111216; }
+.gold-checkout-title { margin: 0; color: var(--lime); font-size: 13px; font-weight: 650; }
+.gold-checkout-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.gold-checkout-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.gold-checkout-fields input { width: 100%; padding: 10px 11px; font-size: 13px; }
+.gold-checkout-fields .gold-checkout-wide { grid-column: 1 / -1; }
+.gold-checkout-disclosure { margin: 0; color: var(--dim); font-size: 10px; line-height: 1.45; }
 .friend-add-form { display: flex; gap: 8px; margin-top: 10px; }
 .friend-add-form input { flex: 1; min-width: 0; text-transform: uppercase; }
 .friend-request-list, .friend-list { margin-top: 14px; }
@@ -351,6 +370,9 @@ select:focus { outline: 1px solid #6f7450; }
   .lobby-card { padding: 26px 20px; }
   .lobby-features { grid-template-columns: 1fr; }
   .public-room-list, .room-invite-list { grid-template-columns: 1fr; }
+  .gold-package-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gold-checkout-fields { grid-template-columns: 1fr; }
+  .gold-checkout-fields .gold-checkout-wide { grid-column: auto; }
   .public-rooms-card, .account-card { padding: 20px; }
   .room-actions-card { padding: 12px; }
   .room-create-fields { align-items: stretch; flex-direction: column; }

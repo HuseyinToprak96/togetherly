@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Moderation;
+using WatchTogether.Api.Payments;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Application.Providers;
@@ -24,6 +25,7 @@ builder.Services.AddAuthentication("Session")
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 256 * 1024);
 builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8));
+builder.Services.AddHttpClient<IyzicoCheckoutClient>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -84,6 +86,7 @@ builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
 builder.Services.AddSingleton<RoomPresence>();
+builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<RoomUsageService>();
 builder.Services.AddHostedService<RoomLifecycleService>();
 
