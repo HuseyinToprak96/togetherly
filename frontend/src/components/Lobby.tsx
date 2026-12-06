@@ -53,6 +53,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const [accountName, setAccountName] = useState('')
   const [newUsername, setNewUsername] = useState('')
   const [roomName, setRoomName] = useState('')
+  const [showCreateForm, setShowCreateForm] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
   const [ownedRooms, setOwnedRooms] = useState<RoomSummary[]>([])
@@ -416,58 +417,6 @@ export function Lobby({ initialCode, onEnter }: Props) {
       <div className="lobby-content">
       {activeTab === 'rooms' ? (
       <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
-      <section className="lobby-card">
-        {invited ? (
-          <>
-            <p className="eyebrow">DAVET EDİLDİN</p>
-            <h1>{invited.name}</h1>
-            <p className="lobby-sub">Benzersiz kullanıcı adını yaz ve katıl. Arkadaşlık gerekmez.</p>
-          </>
-        ) : (
-          <>
-            <p className="eyebrow">PUBLIC ODALAR · ÖZEL ODALAR</p>
-            <h1>Birlikte izle, dinle ve sohbet et.</h1>
-            <p className="lobby-sub">Public odalara hemen katıl. Arkadaş eklemek için misafir profili, özel oda açmak için ücretsiz üyelik kullan.</p>
-          </>
-        )}
-
-        <form onSubmit={invited ? join : create} className="lobby-form">
-          <label>
-            Kullanıcı adın
-            <input autoFocus value={account?.displayName ?? name} disabled={Boolean(account)} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
-          </label>
-          {!invited && account && !account.isGuest && (
-            <label>
-              Özel oda adı (isteğe bağlı)
-              <input value={roomName} maxLength={60} onChange={(e) => setRoomName(e.target.value)} placeholder="ör. Cuma film gecesi" />
-            </label>
-          )}
-          <button className="primary-button big" disabled={busy || accountLoading || (invited && Boolean(account && !account.usernameUnique)) || (!invited && (!account || account.isGuest || !account.usernameUnique))}>
-            {busy ? 'Bekle…' : invited ? 'Odaya katıl →' : account && !account.usernameUnique ? 'Kullanıcı adını düzelt' : account && !account.isGuest ? 'Özel oda oluştur →' : 'Özel oda için üye ol'}
-          </button>
-        </form>
-        {!invited && account?.isGuest && <p className="account-empty">Oda bağlantısına arkadaş olman gerekmeden katılabilirsin. Özel oda oluşturmak için üye olmalısın.</p>}
-        {!invited && !account && <p className="account-empty">Oda bağlantısıyla arkadaş olmadan katılabilir, misafir profiliyle arkadaş ekleyebilirsin. Özel oda için üyelik gerekir.</p>}
-
-        {!invited && (
-          <form onSubmit={join} className="join-row">
-            <span>veya public oda / davet kodu ile katıl</span>
-            <div>
-              <input value={code} autoCapitalize="characters" maxLength={8} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="PUB001 veya kod" />
-              <button className="secondary-button" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}>
-                Katıl
-              </button>
-            </div>
-          </form>
-        )}
-        {invited && (
-          <button className="link-button" onClick={() => { setInvited(null); history.replaceState(null, '', '/') }}>
-            Bunun yerine yeni oda oluştur
-          </button>
-        )}
-        {error && <p className="form-error">{error}</p>}
-      </section>
-
       <section className="public-rooms-card">
         <div className="public-rooms-heading">
           <div>
@@ -476,7 +425,6 @@ export function Lobby({ initialCode, onEnter }: Props) {
           </div>
           <span>{publicRooms.length}</span>
         </div>
-        <p className="account-empty">Katılmadan önce odaların konusunu ve içerideki kişi sayısını görebilirsin.</p>
         {publicRooms.length === 0 ? (
           <p className="account-empty">Public odalar yükleniyor…</p>
         ) : (
@@ -510,6 +458,85 @@ export function Lobby({ initialCode, onEnter }: Props) {
           </div>
         )}
       </section>
+      {invited ? (
+        <section className="lobby-card">
+          <p className="eyebrow">DAVET EDİLDİN</p>
+          <h1>{invited.name}</h1>
+          <p className="lobby-sub">Benzersiz kullanıcı adını yaz ve katıl. Arkadaşlık gerekmez.</p>
+          <form onSubmit={join} className="lobby-form">
+            <label>
+              Kullanıcı adın
+              <input autoFocus value={account?.displayName ?? name} disabled={Boolean(account)} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
+            </label>
+            <button className="primary-button big" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}>
+              {busy ? 'Bekle…' : 'Odaya katıl →'}
+            </button>
+          </form>
+          <button className="link-button" onClick={() => { setInvited(null); history.replaceState(null, '', '/') }}>
+            Public odalara dön
+          </button>
+          {error && <p className="form-error">{error}</p>}
+        </section>
+      ) : (
+        <section className="room-actions-card" aria-label="Oda işlemleri">
+          <button
+            type="button"
+            className="room-create-trigger"
+            aria-expanded={showCreateForm}
+            onClick={() => {
+              setShowCreateForm((open) => !open)
+              setError(null)
+            }}
+          >
+            <span className="room-create-plus" aria-hidden="true">+</span>
+            <span>Oda Oluştur</span>
+          </button>
+          {showCreateForm && (
+            <div className="room-create-form">
+              {account && !account.isGuest && account.usernameUnique ? (
+                <form onSubmit={create} className="room-create-fields">
+                  <label>
+                    Oda adı <span>(isteğe bağlı)</span>
+                    <input value={roomName} maxLength={60} onChange={(e) => setRoomName(e.target.value)} placeholder="ör. Cuma film gecesi" />
+                  </label>
+                  <button className="primary-button" disabled={busy || accountLoading}>
+                    {busy ? 'Bekle…' : 'Oda oluştur'}
+                  </button>
+                </form>
+              ) : (
+                <div className="room-create-guidance">
+                  <p>
+                    {account?.isGuest
+                      ? 'Özel oda oluşturmak için üye hesabı gerekli.'
+                      : account
+                        ? 'Özel oda oluşturmadan önce benzersiz bir kullanıcı adı seç.'
+                        : 'Özel oda oluşturmak için ücretsiz üyelik gerekli.'}
+                  </p>
+                  <button className="ghost-button" onClick={() => { setActiveTab('profile'); setShowCreateForm(false) }}>
+                    Profilim'e git
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+          {!account && !accountLoading && (
+            <label className="room-guest-name">
+              Kullanıcı adın
+              <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
+            </label>
+          )}
+          <form onSubmit={join} className="join-row lobby-join-row">
+            <span>Oda koduyla katıl</span>
+            <div>
+              <input value={code} autoCapitalize="characters" maxLength={8} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="PUB001 veya davet kodu" />
+              <button className="secondary-button" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}>
+                Katıl
+              </button>
+            </div>
+          </form>
+          {error && <p className="form-error">{error}</p>}
+        </section>
+      )}
       {account && roomInvitations.length > 0 && (
         <section className="account-card">
           <div className="account-room-heading">

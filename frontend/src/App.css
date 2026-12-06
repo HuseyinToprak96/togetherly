@@ -53,6 +53,19 @@ input::placeholder { color: #5f5e66; }
 .public-room-count { display: inline-flex; align-items: center; gap: 6px; color: #c5c4ca; font-size: 11px; }
 .public-room-count i { width: 7px; height: 7px; border-radius: 50%; background: var(--room-accent); box-shadow: 0 0 8px var(--room-accent); }
 .public-room-join { padding: 9px 12px; }
+.room-actions-card { display: grid; gap: 12px; width: min(720px, 100%); margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #16171c; }
+.room-create-trigger { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 7px 12px; border: 1px solid rgba(215,243,107,.25); border-radius: 12px; color: var(--ink); background: #23251e; font-size: 14px; font-weight: 650; text-align: left; }
+.room-create-trigger:hover { border-color: rgba(215,243,107,.55); background: #292b22; }
+.room-create-plus { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; color: #24261e; background: var(--lime); font-size: 24px; font-weight: 400; line-height: 1; }
+.room-create-form { padding: 14px; border: 1px solid var(--line); border-radius: 11px; background: #111216; }
+.room-create-fields { display: flex; align-items: flex-end; gap: 10px; }
+.room-create-fields label, .room-guest-name { display: grid; flex: 1; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.room-create-fields label span { color: var(--dim); font-size: 11px; font-weight: 400; }
+.room-create-fields input, .room-guest-name input { width: 100%; padding: 10px 12px; }
+.room-create-fields .primary-button { min-height: 42px; }
+.room-create-guidance { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.room-create-guidance p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.lobby-join-row { margin: 0; padding: 0; border: 0; }
 .account-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .account-header-actions { display: flex; align-items: center; gap: 8px; }
 .account-heading h2 { font-size: 22px; }
@@ -310,6 +323,9 @@ select:focus { outline: 1px solid #6f7450; }
   .lobby-features { grid-template-columns: 1fr; }
   .public-room-list, .room-invite-list { grid-template-columns: 1fr; }
   .public-rooms-card, .account-card { padding: 20px; }
+  .room-actions-card { padding: 12px; }
+  .room-create-fields { align-items: stretch; flex-direction: column; }
+  .room-create-guidance { align-items: flex-start; flex-direction: column; }
   .room-invite-panel { margin: 12px; padding: 16px; }
   .friend-add-form { flex-direction: column; }
   .room-report-panel { align-items: stretch; flex-direction: column; margin: 12px; }
