@@ -209,6 +209,10 @@ input::placeholder { color: #5f5e66; }
 .person-name { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .person-name strong { color: #d5d4d8; font-size: 13px; font-weight: 500; }
 .person-name small { color: #77767d; font-size: 11px; }
+.person-profile-button { display: flex; flex: 1; align-items: center; gap: 11px; min-width: 0; padding: 0; border: 0; color: inherit; background: transparent; text-align: left; cursor: pointer; }
+.person-profile-button:hover .person-name strong { color: var(--lime); }
+.person-profile-button:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; border-radius: 6px; }
+.person-add-hint { flex: none; color: var(--lime); font-size: 11px; white-space: nowrap; }
 .person-media i { font-style: normal; font-size: 13px; margin-left: 3px; }
 .member-action { flex: none; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; color: #d7d6da; background: #202127; font-size: 10px; }
 .member-action:hover { border-color: #565760; background: #292a31; }

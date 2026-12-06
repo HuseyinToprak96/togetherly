@@ -93,6 +93,10 @@ export function Room({ code, name, onLeave }: Props) {
   const addFriend = async (friendCode: string) => {
     setSocialError(null)
     setSocialMessage(null)
+    if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
+      setSocialError('Arkadaş eklemek için üye girişi yapmalısın.')
+      return
+    }
     try {
       const result = await sendFriendRequest(friendCode)
       setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
@@ -283,7 +287,6 @@ export function Room({ code, name, onLeave }: Props) {
               me={state.you}
               canKick={state.canKick}
               isOwner={isOwner}
-              canAddFriends={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
               onKick={(connectionId) => void kickMember(connectionId)}
               onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
               onAddFriend={(code) => void addFriend(code)}
