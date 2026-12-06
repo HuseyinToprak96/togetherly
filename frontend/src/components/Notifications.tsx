@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import {
   API_BASE,
@@ -26,6 +26,40 @@ type SocialUpdate = {
 const SESSION_CHANGED_EVENT = 'togetherly:session-changed'
 const SOCIAL_UPDATED_EVENT = 'togetherly:notifications-updated'
 const DISPLAY_NAME_KEY = 'togetherly:name'
+const POSITION_KEY = 'togetherly:notification-position'
+
+type Position = { x: number; y: number }
+type ActiveDrag = Position & { pointerId: number; startX: number; startY: number; moved: boolean }
+
+function readSavedPosition(): Position | null {
+  try {
+    const saved = localStorage.getItem(POSITION_KEY)
+    if (!saved) return null
+    const position: unknown = JSON.parse(saved)
+    if (
+      typeof position === 'object' &&
+      position !== null &&
+      'x' in position &&
+      'y' in position &&
+      typeof position.x === 'number' &&
+      Number.isFinite(position.x) &&
+      typeof position.y === 'number' &&
+      Number.isFinite(position.y)
+    ) {
+      return { x: position.x, y: position.y }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+function clampPosition(position: Position, width: number, height: number): Position {
+  return {
+    x: Math.min(Math.max(0, position.x), Math.max(0, window.innerWidth - width)),
+    y: Math.min(Math.max(0, position.y), Math.max(0, window.innerHeight - height)),
+  }
+}
 
 function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[]): NotificationItem[] {
   return [
@@ -54,6 +88,11 @@ export function Notifications({ onEnterRoom }: Props) {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
+  const [position, setPosition] = useState<Position | null>(readSavedPosition)
+  const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  const widgetRef = useRef<HTMLDivElement>(null)
+  const activeDrag = useRef<ActiveDrag | null>(null)
+  const suppressClick = useRef(false)
   const knownIds = useRef<Set<string> | null>(null)
   const announcedIds = useRef(new Set<string>())
   const refreshRef = useRef<(() => Promise<void>) | null>(null)
@@ -195,6 +234,91 @@ export function Notifications({ onEnterRoom }: Props) {
 
   const dismissToast = (id: string) => setToasts((current) => current.filter((item) => item.id !== id))
 
+  useEffect(() => {
+    const updateViewport = () => setViewport({ width: window.innerWidth, height: window.innerHeight })
+    window.addEventListener('resize', updateViewport)
+    return () => window.removeEventListener('resize', updateViewport)
+  }, [])
+
+  useEffect(() => {
+    if (!position) return
+    const keepInBounds = () => {
+      const widget = widgetRef.current
+      if (!widget) return
+      const next = clampPosition(position, widget.offsetWidth, widget.offsetHeight)
+      if (next.x !== position.x || next.y !== position.y) {
+        setPosition(next)
+        localStorage.setItem(POSITION_KEY, JSON.stringify(next))
+      }
+    }
+    keepInBounds()
+    window.addEventListener('resize', keepInBounds)
+    return () => window.removeEventListener('resize', keepInBounds)
+  }, [position])
+
+  const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !widgetRef.current) return
+    suppressClick.current = false
+    const bounds = widgetRef.current.getBoundingClientRect()
+    activeDrag.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: bounds.left,
+      y: bounds.top,
+      moved: false,
+    }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = activeDrag.current
+    const widget = widgetRef.current
+    if (!drag || drag.pointerId !== event.pointerId || !widget) return
+    const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY)
+    if (!drag.moved && distance < 4) return
+    drag.moved = true
+    event.preventDefault()
+    setPosition(clampPosition({
+      x: drag.x + event.clientX - drag.startX,
+      y: drag.y + event.clientY - drag.startY,
+    }, widget.offsetWidth, widget.offsetHeight))
+  }
+
+  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = activeDrag.current
+    const widget = widgetRef.current
+    if (!drag || drag.pointerId !== event.pointerId || !widget) return
+    if (drag.moved) {
+      const next = clampPosition({
+        x: drag.x + event.clientX - drag.startX,
+        y: drag.y + event.clientY - drag.startY,
+      }, widget.offsetWidth, widget.offsetHeight)
+      setPosition(next)
+      localStorage.setItem(POSITION_KEY, JSON.stringify(next))
+      suppressClick.current = true
+      window.setTimeout(() => { suppressClick.current = false }, 500)
+    }
+    activeDrag.current = null
+  }
+
+  const nudgeWidget = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const offsets: Record<string, Position> = {
+      ArrowLeft: { x: -20, y: 0 },
+      ArrowRight: { x: 20, y: 0 },
+      ArrowUp: { x: 0, y: -20 },
+      ArrowDown: { x: 0, y: 20 },
+    }
+    const offset = offsets[event.key]
+    const widget = widgetRef.current
+    if (!offset || !widget) return
+    event.preventDefault()
+    const bounds = widget.getBoundingClientRect()
+    const next = clampPosition({ x: bounds.left + offset.x, y: bounds.top + offset.y }, widget.offsetWidth, widget.offsetHeight)
+    setPosition(next)
+    localStorage.setItem(POSITION_KEY, JSON.stringify(next))
+  }
+
   const handleAction = async (item: NotificationItem) => {
     if (item.kind === 'room') {
       setOpen(false)
@@ -218,6 +342,11 @@ export function Notifications({ onEnterRoom }: Props) {
 
   if (!hasSession) return null
 
+  const showPopupsBelow = position ? position.y < viewport.height * 0.4 : false
+  const widgetY = position?.y ?? viewport.height - 68
+  const popupSpace = showPopupsBelow ? viewport.height - widgetY - 72 : widgetY - 72
+  const popupMaxHeight = Math.max(120, Math.min(560, viewport.height * 0.7, popupSpace))
+
   const renderItem = (item: NotificationItem, dismissible = false) => (
     <article className="notification-item" key={item.id}>
       <div className="notification-item-copy">
@@ -239,20 +368,43 @@ export function Notifications({ onEnterRoom }: Props) {
 
   return (
     <>
-      <div className="notification-widget">
+      <div
+        className={`notification-widget${showPopupsBelow ? ' notification-below' : ''}${position && position.x < viewport.width / 2 ? ' notification-align-left' : ''}`}
+        ref={widgetRef}
+        style={position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}
+      >
+        <button
+          className="notification-drag-handle"
+          aria-label="Bildirimlerin konumunu değiştirmek için sürükleyin veya ok tuşlarını kullanın"
+          title="Taşımak için sürükle veya ok tuşlarını kullan"
+          onKeyDown={nudgeWidget}
+          onPointerDown={startDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+        >
+          <span aria-hidden="true">⠿</span>
+        </button>
         <button
           className="notification-bell"
           aria-label={`Bildirimler, ${items.length} bekleyen`}
           aria-expanded={open}
           aria-controls="notification-panel"
-          onClick={() => setOpen((value) => !value)}
+          onClick={(event) => {
+            if (suppressClick.current) {
+              event.preventDefault()
+              suppressClick.current = false
+              return
+            }
+            setOpen((value) => !value)
+          }}
         >
           <span aria-hidden="true">♢</span>
           <span>Bildirimler</span>
           {items.length > 0 && <span className="notification-count">{items.length}</span>}
         </button>
         {open && (
-          <section className="notification-panel" id="notification-panel" aria-label="Bildirimler">
+          <section className="notification-panel" id="notification-panel" aria-label="Bildirimler" style={{ maxHeight: popupMaxHeight }}>
             <header className="notification-heading">
               <div>
                 <p className="eyebrow">GELENLER</p>
@@ -273,12 +425,12 @@ export function Notifications({ onEnterRoom }: Props) {
             {error && <p className="form-error">{error}</p>}
           </section>
         )}
+        {toasts.length > 0 && !open && (
+          <div className="notification-toasts" aria-live="polite" aria-label="Yeni bildirimler" style={{ maxHeight: popupMaxHeight }}>
+            {toasts.map((item) => renderItem(item, true))}
+          </div>
+        )}
       </div>
-      {toasts.length > 0 && !open && (
-        <div className="notification-toasts" aria-live="polite" aria-label="Yeni bildirimler">
-          {toasts.map((item) => renderItem(item, true))}
-        </div>
-      )}
     </>
   )
 }

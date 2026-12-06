@@ -77,7 +77,10 @@ input::placeholder { color: #5f5e66; }
 .friend-request-list, .friend-list { margin-top: 14px; }
 .account-list-label { margin: 0; }
 .social-message { margin: 12px 0 0; color: var(--lime); font-size: 13px; }
-.notification-widget { position: fixed; right: 20px; bottom: 20px; z-index: 20; }
+.notification-widget { position: fixed; right: 20px; bottom: 20px; z-index: 20; display: flex; align-items: center; gap: 5px; }
+.notification-drag-handle { display: grid; place-items: center; width: 34px; height: 44px; border: 1px solid rgba(215,243,107,.2); border-radius: 12px; color: var(--muted); background: #23251e; box-shadow: 0 8px 26px rgba(0,0,0,.35); cursor: grab; touch-action: none; user-select: none; }
+.notification-drag-handle:active { cursor: grabbing; }
+.notification-drag-handle span { font-size: 19px; line-height: 1; }
 .notification-bell { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 0 15px; border: 1px solid rgba(215,243,107,.3); border-radius: 24px; color: var(--ink); background: #23251e; box-shadow: 0 8px 26px rgba(0,0,0,.35); font-size: 13px; font-weight: 600; }
 .notification-bell > span:first-child { color: var(--lime); font-size: 20px; }
 .notification-count { display: grid; place-items: center; min-width: 21px; height: 21px; padding: 0 5px; border-radius: 12px; color: #24261e; background: var(--lime); font-size: 11px; }
@@ -95,7 +98,10 @@ input::placeholder { color: #5f5e66; }
 .notification-item-actions .secondary-button { padding: 8px 10px; font-size: 11px; }
 .notification-dismiss { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 7px; color: var(--muted); background: transparent; font-size: 20px; line-height: 1; }
 .notification-dismiss:hover { color: var(--ink); background: #292a31; }
-.notification-toasts { position: fixed; right: 20px; bottom: 82px; z-index: 19; display: grid; width: min(390px, calc(100vw - 24px)); gap: 8px; }
+.notification-toasts { position: absolute; right: 0; bottom: 60px; display: grid; width: min(390px, calc(100vw - 24px)); max-height: 70vh; gap: 8px; overflow-y: auto; }
+.notification-below .notification-panel { top: 60px; bottom: auto; }
+.notification-below .notification-toasts { top: 60px; bottom: auto; }
+.notification-align-left .notification-panel, .notification-align-left .notification-toasts { right: auto; left: 0; }
 .notification-toasts .notification-item { padding: 14px; border: 1px solid rgba(215,243,107,.25); border-radius: 12px; background: #202127; box-shadow: 0 12px 34px rgba(0,0,0,.4); }
 .lobby-sub { margin: 14px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .lobby-form { display: flex; flex-direction: column; gap: 14px; }
@@ -309,8 +315,6 @@ select:focus { outline: 1px solid #6f7450; }
   .member-action { margin-left: 45px; }
   .external-text { font-size: 13px; }
   .notification-widget { right: 12px; bottom: 12px; }
-  .notification-panel { right: 0; }
-  .notification-toasts { right: 12px; bottom: 70px; }
   .notification-toasts .notification-item { align-items: flex-start; flex-wrap: wrap; }
   .notification-item-actions { margin-left: auto; }
 }
