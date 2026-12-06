@@ -111,7 +111,9 @@ public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub
     public async Task<ActionResult<QueueItemDto>> AddQueue(Guid roomId, AddQueueItemRequest request)
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        var room = await rooms.GetAsync(roomId, accountId);
+        if (room is null) return NotFound();
+        if (!room.CanUseYouTube) return Forbid();
         return await rooms.AddQueueAsync(roomId, request) is { } item ? Ok(item) : NotFound();
     }
 

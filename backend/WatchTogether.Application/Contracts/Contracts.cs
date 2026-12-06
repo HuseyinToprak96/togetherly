@@ -13,7 +13,8 @@ public record RoomDto(
     string? Category = null,
     Guid? OwnerAccountId = null,
     bool CanInvite = false,
-    bool CanKick = false);
+    bool CanKick = false,
+    bool CanUseYouTube = true);
 public record RoomSummaryDto(Guid Id, string Name, string JoinCode, DateTime CreatedAt, bool IsPublic = false, string? Category = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);

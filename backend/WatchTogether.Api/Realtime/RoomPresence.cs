@@ -17,9 +17,10 @@ public sealed record LiveMember(
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false);
 
-public sealed class LiveRoom(Guid id)
+public sealed class LiveRoom(Guid id, bool canUseYouTube)
 {
     public Guid Id { get; } = id;
+    public bool CanUseYouTube { get; } = canUseYouTube;
     public object Sync { get; } = new();
     public Dictionary<string, LiveMember> Members { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
@@ -47,7 +48,8 @@ public sealed class RoomPresence
     private readonly ConcurrentDictionary<Guid, LiveRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, Guid> _connections = new();
 
-    public LiveRoom GetOrCreate(Guid roomId) => _rooms.GetOrAdd(roomId, id => new LiveRoom(id));
+    public LiveRoom GetOrCreate(Guid roomId, bool canUseYouTube) =>
+        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, canUseYouTube));
 
     public LiveRoom? ForConnection(string connectionId) =>
         _connections.TryGetValue(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;

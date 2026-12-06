@@ -212,47 +212,57 @@ export function Room({ code, name, onLeave }: Props) {
 
       <div className="workspace">
         <section className="main-column">
-          <div className="player-card">
-            <Player
-              item={current}
-              playback={state.playback}
-              serverOffset={state.serverOffset}
-              onLocalChange={room.updatePlayback}
-              onEnded={handleEnded}
-              onCountdown={room.startCountdown}
-            />
-            {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
-          </div>
-          {current && (
-            <div className="now-row">
-              <div>
-                <p className="eyebrow">ŞİMDİ OYNATILIYOR</p>
-                <h2>{current.title}</h2>
+          {state.canUseYouTube ? (
+            <>
+              <div className="player-card">
+                <Player
+                  item={current}
+                  playback={state.playback}
+                  serverOffset={state.serverOffset}
+                  onLocalChange={room.updatePlayback}
+                  onEnded={handleEnded}
+                  onCountdown={room.startCountdown}
+                />
+                {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
               </div>
-              <button className="ghost-button" onClick={() => next(current.id)}>
-                Sonraki ⏭
-              </button>
-            </div>
-          )}
+              {current && (
+                <div className="now-row">
+                  <div>
+                    <p className="eyebrow">ŞİMDİ OYNATILIYOR</p>
+                    <h2>{current.title}</h2>
+                  </div>
+                  <button className="ghost-button" onClick={() => next(current.id)}>
+                    Sonraki ⏭
+                  </button>
+                </div>
+              )}
 
-          {showYouTubeSearch ? (
-            <YouTubeSearch
-              onAdd={async (url) => await addToQueue(url)}
-              onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
-              onClose={() => setShowYouTubeSearch(false)}
-            />
+              {showYouTubeSearch ? (
+                <YouTubeSearch
+                  onAdd={async (url) => await addToQueue(url)}
+                  onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
+                  onClose={() => setShowYouTubeSearch(false)}
+                />
+              ) : (
+                <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
+                  ▶ <span>YouTube'da video ara</span>
+                </button>
+              )}
+
+              <div className="section-heading">
+                <h2>
+                  Sıra <span>{state.queue.length}</span>
+                </h2>
+              </div>
+              <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
+            </>
           ) : (
-            <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
-              ▶ <span>YouTube'da video ara</span>
-            </button>
+            <section className="room-purpose-card">
+              <p className="eyebrow">{state.category ?? 'GENEL ODA'}</p>
+              <h2>{state.name}</h2>
+              <p>Bu odada sohbet edebilir ve mikrofonunu veya kameranı açabilirsin.</p>
+            </section>
           )}
-
-          <div className="section-heading">
-            <h2>
-              Sıra <span>{state.queue.length}</span>
-            </h2>
-          </div>
-          <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
         </section>
 
         <aside className="side-panel">

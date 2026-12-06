@@ -18,6 +18,7 @@ public sealed record RoomSnapshot(
     IEnumerable<ChatMessage> Chat,
     long ServerTime,
     bool IsPublic,
+    bool CanUseYouTube,
     string? Category,
     Guid? OwnerAccountId,
     bool CanInvite,
@@ -51,7 +52,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         var previous = presence.Untrack(Context.ConnectionId);
         if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
 
-        var live = presence.GetOrCreate(room.Id);
+        var live = presence.GetOrCreate(room.Id, room.CanUseYouTube);
         LiveMember member;
         ChatMessage notice;
         lock (live.Sync)
@@ -75,7 +76,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
             return new RoomSnapshot(
                 room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                 room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
-                room.IsPublic, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick);
+                room.IsPublic, room.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick);
         }
     }
 
@@ -92,6 +93,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task<QueueItemDto> AddToQueue(string url)
     {
         var (live, me) = Current();
+        EnsureMediaEnabled(live);
         var item = await rooms.AddQueueAsync(live.Id, new AddQueueItemRequest(url, null, null, me.DisplayName))
             ?? throw new HubException("Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
         await BroadcastQueue(live);
@@ -117,6 +119,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task PlayYouTubeNow(string videoId, string title, string? author)
     {
         var (live, me) = Current();
+        EnsureMediaEnabled(live);
         if (videoId is null || videoId.Length != 11 || !videoId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
             throw new HubException("YouTube videosu geçersiz.");
 
@@ -145,6 +148,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task RemoveFromQueue(Guid itemId)
     {
         var (live, _) = Current();
+        EnsureMediaEnabled(live);
         var wasCurrent = live.Playback.ItemId == itemId;
         if (wasCurrent) await AdvanceAsync(live, itemId, markPlayed: false);
         await rooms.RemoveQueueAsync(live.Id, itemId);
@@ -154,6 +158,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task PlayItem(Guid itemId)
     {
         var (live, _) = Current();
+        EnsureMediaEnabled(live);
         var queue = await rooms.GetQueueAsync(live.Id);
         var item = queue.FirstOrDefault(x => x.Id == itemId);
         if (item is null) return;
@@ -169,6 +174,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task UpdatePlayback(PlaybackUpdate update)
     {
         var (live, _) = Current();
+        EnsureMediaEnabled(live);
         lock (live.Sync)
         {
             if (update.ItemId != live.Playback.ItemId) return;
@@ -181,6 +187,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public async Task Next(Guid currentItemId)
     {
         var (live, _) = Current();
+        EnsureMediaEnabled(live);
         if (live.Playback.ItemId != currentItemId) return;
         await AdvanceAsync(live, currentItemId, markPlayed: true);
         await BroadcastQueue(live);
@@ -308,6 +315,12 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         {
             return live.Members.TryGetValue(Context.ConnectionId, out var me) ? (live, me) : throw new HubException("Önce odaya katılmalısın.");
         }
+    }
+
+    private static void EnsureMediaEnabled(LiveRoom live)
+    {
+        if (!live.CanUseYouTube)
+            throw new HubException("YouTube oynatma yalnızca Şarkı Dinle odasında kullanılabilir.");
     }
 
     private static ChatMessage SystemMessage(string text) => new(Guid.NewGuid().ToString("N"), "", "", text, LiveRoom.Now(), true);

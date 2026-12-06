@@ -8,11 +8,13 @@ namespace WatchTogether.Infrastructure;
 
 public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers) : IRoomService
 {
+    private const string YouTubePublicRoomCode = "PUB003";
+
     private static readonly (Guid Id, string Code, string Name, string Category)[] PublicRoomDefinitions =
     [
         (Guid.Parse("c0000000-0000-0000-0000-000000000001"), "PUB001", "Derdini Anlat", "Dertleşme"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000002"), "PUB002", "İlişkiler", "İlişkiler"),
-        (Guid.Parse("c0000000-0000-0000-0000-000000000003"), "PUB003", "Şarkı Dinle", "Müzik"),
+        (Guid.Parse("c0000000-0000-0000-0000-000000000003"), YouTubePublicRoomCode, "Şarkı Dinle", "Müzik"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000004"), "PUB004", "Şarkı Söyle", "Müzik")
     ];
 
@@ -294,9 +296,10 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         if (!Uri.TryCreate(request.Url?.Trim(), UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             return null;
-        if (await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId)) is null) return null;
-
         var url = uri.ToString();
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
+        if (room is null || !CanUseYouTube(room)) return null;
+
         var provider = providers.FirstOrDefault(x => request.Provider is not null &&
                 x.Provider.ToString().Equals(request.Provider, StringComparison.OrdinalIgnoreCase))
             ?? providers.FirstOrDefault(x => x.CanHandle(url));
@@ -396,6 +399,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             (room.OwnerAccountId == id || room.InvitedAccountIds.Contains(id) || room.MemberAccountIds.Contains(id));
     }
 
+    private static bool CanUseYouTube(FirebaseRoomRecord room) =>
+        !room.IsPublic || room.JoinCode == YouTubePublicRoomCode;
+
     private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
         new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category);
 
@@ -409,6 +415,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             room.Id, room.Name, room.JoinCode, room.Members, room.Queue.OrderBy(item => item.Position).ToArray(),
             room.IsPublic, room.Category, room.OwnerAccountId,
             isOwner || permissions?.CanInvite == true,
-            isOwner || permissions?.CanKick == true);
+            isOwner || permissions?.CanKick == true,
+            CanUseYouTube(room));
     }
 }

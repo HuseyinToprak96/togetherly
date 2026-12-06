@@ -40,6 +40,7 @@ export type RoomSnapshot = {
   chat: ChatMessage[]
   serverTime: number
   isPublic: boolean
+  canUseYouTube: boolean
   category: string | null
   ownerAccountId: string | null
   canInvite: boolean
