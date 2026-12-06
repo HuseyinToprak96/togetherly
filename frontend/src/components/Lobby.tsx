@@ -31,6 +31,11 @@ import {
 type Props = { initialCode: string | null; onEnter: (code: string, name: string) => void }
 
 const NAME_KEY = 'togetherly:name'
+const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = {
+  Dertleşme: { className: 'topic-support', icon: '☁' },
+  İlişkiler: { className: 'topic-relationships', icon: '♡' },
+  Müzik: { className: 'topic-music', icon: '♫' },
+}
 
 export function Lobby({ initialCode, onEnter }: Props) {
   const [activeTab, setActiveTab] = useState<'rooms' | 'profile'>('rooms')
@@ -134,10 +139,20 @@ export function Lobby({ initialCode, onEnter }: Props) {
 
   useEffect(() => {
     let cancelled = false
-    getPublicRooms()
-      .then((rooms) => !cancelled && setPublicRooms(rooms))
-      .catch((e: Error) => !cancelled && setError(e.message))
-    return () => { cancelled = true }
+    let timer = 0
+    const refresh = () => {
+      getPublicRooms()
+        .then((rooms) => !cancelled && setPublicRooms(rooms))
+        .catch((e: Error) => !cancelled && setError(e.message))
+        .finally(() => {
+          if (!cancelled) timer = window.setTimeout(refresh, 10000)
+        })
+    }
+    void refresh()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [])
 
   useEffect(() => {
@@ -461,20 +476,26 @@ export function Lobby({ initialCode, onEnter }: Props) {
           </div>
           <span>{publicRooms.length}</span>
         </div>
-        <p className="account-empty">İsmini yazıp herhangi bir odaya katıl. Mikrofon ve kamera isteğe bağlıdır.</p>
+        <p className="account-empty">Katılmadan önce odaların konusunu ve içerideki kişi sayısını görebilirsin.</p>
         {publicRooms.length === 0 ? (
           <p className="account-empty">Public odalar yükleniyor…</p>
         ) : (
           <div className="public-room-list">
             {publicRooms.map((room) => (
-              <article className="public-room" key={room.id}>
-                <div className="public-room-icon">{room.category === 'Müzik' ? '♫' : '☻'}</div>
+              <article className={`public-room ${PUBLIC_ROOM_THEMES[room.category ?? '']?.className ?? 'topic-default'}`} key={room.id}>
+                <div className="public-room-icon" aria-hidden="true">
+                  {PUBLIC_ROOM_THEMES[room.category ?? '']?.icon ?? '☻'}
+                </div>
                 <div className="public-room-info">
+                  <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
                   <strong>{room.name}</strong>
-                  <small>{room.category}</small>
+                  <span className="public-room-count">
+                    <i aria-hidden="true" />
+                    {room.memberCount ?? 0} kişi içeride
+                  </span>
                 </div>
                 <button
-                  className="secondary-button"
+                  className="secondary-button public-room-join"
                   disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}
                   onClick={() => void run(async () => {
                     const publicRoom = await getRoom(room.joinCode)

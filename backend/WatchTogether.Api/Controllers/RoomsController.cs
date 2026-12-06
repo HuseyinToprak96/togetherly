@@ -9,7 +9,7 @@ namespace WatchTogether.Api.Controllers;
 
 [ApiController]
 [Route("api/rooms")]
-public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub) : ControllerBase
+public sealed class RoomsController(IRoomService rooms, RoomPresence presence, IHubContext<RoomHub> hub) : ControllerBase
 {
     [Authorize]
     [HttpPost]
@@ -26,8 +26,13 @@ public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub
     }
 
     [HttpGet("public")]
-    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public() =>
-        Ok(await rooms.GetPublicRoomsAsync());
+    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public()
+    {
+        var publicRooms = await rooms.GetPublicRoomsAsync();
+        return Ok(publicRooms
+            .Select(room => room with { MemberCount = presence.GetMemberCount(room.Id) })
+            .ToArray());
+    }
 
     [Authorize]
     [HttpGet("mine")]

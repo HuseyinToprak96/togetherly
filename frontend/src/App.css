@@ -40,12 +40,19 @@ input::placeholder { color: #5f5e66; }
 .public-rooms-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .public-rooms-heading h2 { font-size: 22px; }
 .public-rooms-heading > span { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; color: #292a24; background: var(--lime); font-size: 11px; }
-.public-room-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-.public-room { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 11px; background: #1b1c21; }
-.public-room-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 10px; color: #292a24; background: var(--lime); font-size: 20px; }
-.public-room-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
-.public-room-info strong { overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.public-room-info small { color: var(--muted); font-size: 11px; }
+.public-room-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.public-room { --room-accent: #b7b6bc; --room-glow: rgba(183,182,188,.1); --room-border: rgba(183,182,188,.24); display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-width: 0; min-height: 112px; padding: 15px; border: 1px solid var(--room-border); border-radius: 14px; background: linear-gradient(135deg, var(--room-glow), #1b1c21 72%); transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.public-room:hover { transform: translateY(-2px); border-color: var(--room-accent); box-shadow: 0 10px 24px rgba(0,0,0,.2); }
+.public-room.topic-support { --room-accent: #b7a3ff; --room-glow: rgba(142,112,255,.14); --room-border: rgba(183,163,255,.32); }
+.public-room.topic-relationships { --room-accent: #ff91b5; --room-glow: rgba(255,97,153,.13); --room-border: rgba(255,145,181,.32); }
+.public-room.topic-music { --room-accent: #75d8e8; --room-glow: rgba(71,190,211,.13); --room-border: rgba(117,216,232,.32); }
+.public-room-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--room-border); border-radius: 13px; color: var(--room-accent); background: var(--room-glow); font-size: 25px; }
+.public-room-info { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 4px; }
+.public-room-info strong { max-width: 100%; overflow: hidden; color: var(--ink); font-size: 15px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.public-room-category { color: var(--room-accent); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.public-room-count { display: inline-flex; align-items: center; gap: 6px; color: #c5c4ca; font-size: 11px; }
+.public-room-count i { width: 7px; height: 7px; border-radius: 50%; background: var(--room-accent); box-shadow: 0 0 8px var(--room-accent); }
+.public-room-join { padding: 9px 12px; }
 .account-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .account-header-actions { display: flex; align-items: center; gap: 8px; }
 .account-heading h2 { font-size: 22px; }

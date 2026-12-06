@@ -11,7 +11,7 @@ export type RoomInfo = {
   canInvite?: boolean
   canKick?: boolean
 }
-export type RoomSummary = RoomInfo & { createdAt: string }
+export type RoomSummary = RoomInfo & { createdAt: string; memberCount?: number }
 export type Account = {
   id: string
   email: string

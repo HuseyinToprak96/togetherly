@@ -60,6 +60,12 @@ public sealed class RoomPresence
     public LiveRoom? Untrack(string connectionId) =>
         _connections.TryRemove(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
 
+    public int GetMemberCount(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return 0;
+        lock (room.Sync) return room.Members.Count;
+    }
+
     public bool AreAccountsInRoom(Guid roomId, Guid firstAccountId, Guid secondAccountId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return false;
