@@ -8,17 +8,25 @@ namespace WatchTogether.Infrastructure;
 
 public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers) : IRoomService
 {
-    public async Task<RoomDto?> GetAsync(Guid id)
+    private static readonly (Guid Id, string Code, string Name, string Category)[] PublicRoomDefinitions =
+    [
+        (Guid.Parse("c0000000-0000-0000-0000-000000000001"), "PUB001", "Derdini Anlat", "Dertleşme"),
+        (Guid.Parse("c0000000-0000-0000-0000-000000000002"), "PUB002", "İlişkiler", "İlişkiler"),
+        (Guid.Parse("c0000000-0000-0000-0000-000000000003"), "PUB003", "Şarkı Dinle", "Müzik"),
+        (Guid.Parse("c0000000-0000-0000-0000-000000000004"), "PUB004", "Şarkı Söyle", "Müzik")
+    ];
+
+    public async Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null)
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        return room is null ? null : ToDto(room);
+        return room is null || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
     }
 
-    public async Task<RoomDto?> GetByCodeAsync(string code)
+    public async Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null)
     {
         var normalized = NormalizeCode(code);
         var roomId = await db.GetAsync<string>($"joinCodes/{normalized}");
-        return Guid.TryParseExact(roomId, "N", out var id) ? await GetAsync(id) : null;
+        return Guid.TryParseExact(roomId, "N", out var id) ? await GetAsync(id, accountId) : null;
     }
 
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
@@ -29,6 +37,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             Id = Guid.NewGuid(),
             Name = Clean(request.Name, 60, $"{host} odası"),
             OwnerAccountId = request.OwnerAccountId,
+            PrivateAccessOnly = true,
+            MemberAccountIds = request.OwnerAccountId is { } accountId ? [accountId] : [],
             Members = [new RoomMemberDto(Guid.NewGuid(), host)]
         };
 
@@ -47,7 +57,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             try
             {
                 await db.PatchRootAsync(updates);
-                return ToDto(room);
+                return ToDto(room, room.OwnerAccountId);
             }
             catch
             {
@@ -57,9 +67,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         }
     }
 
-    public async Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request)
+    public async Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null)
     {
-        var room = await GetByCodeAsync(code);
+        var room = await GetByCodeAsync(code, accountId);
         if (room is null) return null;
 
         try
@@ -67,14 +77,29 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(room.Id), current =>
             {
                 current.Members.Add(new RoomMemberDto(Guid.NewGuid(), Clean(request.DisplayName, 30, "Misafir")));
+                if (accountId is { } id && !current.MemberAccountIds.Contains(id))
+                    current.MemberAccountIds.Add(id);
                 return current;
             });
-            return ToDto(updated);
+            if (accountId is { } joinedAccountId)
+                await db.DeleteAsync($"roomInvites/{joinedAccountId:N}/{room.Id:N}");
+            return ToDto(updated, accountId);
         }
         catch (KeyNotFoundException)
         {
             return null;
         }
+    }
+
+    public async Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync()
+    {
+        var rooms = new List<RoomSummaryDto>(PublicRoomDefinitions.Length);
+        foreach (var definition in PublicRoomDefinitions)
+        {
+            var room = await EnsurePublicRoomAsync(definition);
+            rooms.Add(ToSummary(room));
+        }
+        return rooms;
     }
 
     public async Task<IReadOnlyList<RoomSummaryDto>> GetOwnedRoomsAsync(Guid accountId)
@@ -86,10 +111,161 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             .Select(x => Guid.ParseExact(x.Key, "N"))
             .ToArray();
         var records = await Task.WhenAll(ids.Select(id => db.GetAsync<FirebaseRoomRecord>(RoomPath(id))));
-        return records.OfType<FirebaseRoomRecord>()
-            .Select(room => new RoomSummaryDto(room.Id, room.Name, room.JoinCode, room.CreatedAt))
+        var ownedRooms = records.OfType<FirebaseRoomRecord>().ToList();
+        foreach (var room in ownedRooms.Where(room => !room.IsPublic && room.OwnerAccountId == accountId && !room.PrivateAccessOnly))
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(room.Id), current =>
+            {
+                if (current.OwnerAccountId == accountId && !current.IsPublic)
+                {
+                    current.PrivateAccessOnly = true;
+                    if (!current.MemberAccountIds.Contains(accountId))
+                        current.MemberAccountIds.Add(accountId);
+                }
+                return current;
+            });
+        }
+        return ownedRooms
+            .Select(ToSummary)
             .OrderByDescending(room => room.CreatedAt)
             .ToArray();
+    }
+
+    public async Task<IReadOnlyList<RoomInviteDto>> GetInvitationsAsync(Guid accountId)
+    {
+        var invites = await db.GetAsync<Dictionary<string, FirebaseRoomInviteRecord>>($"roomInvites/{accountId:N}");
+        if (invites is null) return [];
+
+        var results = new List<RoomInviteDto>();
+        foreach (var (roomKey, invite) in invites)
+        {
+            if (Guid.TryParseExact(roomKey, "N", out var roomId) &&
+                await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId)) is { } room &&
+                CanAccess(room, accountId))
+            {
+                results.Add(new RoomInviteDto(room.Id, room.Name, room.JoinCode, invite.InvitedBy, DateTimeOffset.FromUnixTimeMilliseconds(invite.CreatedAt).UtcDateTime));
+            }
+            else
+            {
+                await db.DeleteAsync($"roomInvites/{accountId:N}/{roomKey}");
+            }
+        }
+        return results.OrderByDescending(invite => invite.CreatedAt).ToArray();
+    }
+
+    public async Task<bool> InviteFriendAsync(Guid roomId, Guid inviterAccountId, Guid friendAccountId)
+    {
+        if (inviterAccountId == friendAccountId ||
+            await db.GetAsync<bool>($"friendships/{inviterAccountId:N}/{friendAccountId:N}") != true)
+            return false;
+
+        var allowed = false;
+        FirebaseRoomRecord? updated = null;
+        try
+        {
+            updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                allowed = !room.IsPublic &&
+                    (room.OwnerAccountId == inviterAccountId ||
+                     room.Permissions.Any(permission => permission.AccountId == inviterAccountId && permission.CanInvite));
+                if (!allowed) return room;
+                if (!room.InvitedAccountIds.Contains(friendAccountId))
+                    room.InvitedAccountIds.Add(friendAccountId);
+                room.KickedAccountIds.Remove(friendAccountId);
+                return room;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+
+        if (!allowed || updated is null) return false;
+        var inviter = await db.GetAsync<FirebaseAccountRecord>($"accounts/{inviterAccountId:N}");
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"roomInvites/{friendAccountId:N}/{roomId:N}"] = new FirebaseRoomInviteRecord(
+                roomId, updated.Name, updated.JoinCode, inviter?.DisplayName ?? "Bir arkadaşın",
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+        });
+        return true;
+    }
+
+    public async Task<bool> SetPermissionsAsync(Guid roomId, Guid ownerAccountId, Guid memberAccountId, bool canInvite, bool canKick)
+    {
+        if (ownerAccountId == memberAccountId) return false;
+        var updated = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                updated = false;
+                if (room.OwnerAccountId != ownerAccountId || !room.MemberAccountIds.Contains(memberAccountId))
+                    return room;
+
+                room.Permissions.RemoveAll(permission => permission.AccountId == memberAccountId);
+                if (canInvite || canKick)
+                    room.Permissions.Add(new FirebaseRoomPermission(memberAccountId, canInvite, canKick));
+                updated = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+        return updated;
+    }
+
+    public async Task<bool> CanKickAsync(Guid roomId, Guid accountId)
+    {
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
+        return room is not null && (room.OwnerAccountId == accountId ||
+            room.Permissions.Any(permission => permission.AccountId == accountId && permission.CanKick));
+    }
+
+    public async Task<bool> KickAccountAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId)
+    {
+        if (targetAccountId == actorAccountId) return false;
+        var changed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                changed = false;
+                var canKick = room.OwnerAccountId == actorAccountId ||
+                    room.Permissions.Any(permission => permission.AccountId == actorAccountId && permission.CanKick);
+                if (!canKick || room.OwnerAccountId == targetAccountId) return room;
+                room.MemberAccountIds.Remove(targetAccountId);
+                room.InvitedAccountIds.Remove(targetAccountId);
+                if (!room.KickedAccountIds.Contains(targetAccountId))
+                    room.KickedAccountIds.Add(targetAccountId);
+                room.Permissions.RemoveAll(permission => permission.AccountId == targetAccountId);
+                changed = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+
+        if (changed)
+            await db.DeleteAsync($"roomInvites/{targetAccountId:N}/{roomId:N}");
+        return changed;
+    }
+
+    public async Task RegisterMemberAsync(Guid roomId, Guid accountId)
+    {
+        await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+        {
+            if (!CanAccess(room, accountId))
+                throw new UnauthorizedAccessException("Bu özel odaya katılma iznin yok.");
+            if (!room.MemberAccountIds.Contains(accountId))
+                room.MemberAccountIds.Add(accountId);
+            return room;
+        });
+        await db.DeleteAsync($"roomInvites/{accountId:N}/{roomId:N}");
     }
 
     public async Task<bool> DeleteOwnedAsync(Guid accountId, Guid roomId)
@@ -188,6 +364,51 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     private static string Clean(string? value, int max, string fallback) => string.IsNullOrWhiteSpace(value) ? fallback : Truncate(value.Trim(), max);
     private static string Truncate(string value, int max) => value.Length <= max ? value : value[..max];
 
-    private static RoomDto ToDto(FirebaseRoomRecord room) =>
-        new(room.Id, room.Name, room.JoinCode, room.Members, room.Queue.OrderBy(item => item.Position).ToArray());
+    private async Task<FirebaseRoomRecord> EnsurePublicRoomAsync((Guid Id, string Code, string Name, string Category) definition)
+    {
+        var existing = await db.GetAsync<FirebaseRoomRecord>(RoomPath(definition.Id));
+        if (existing is not null) return existing;
+
+        var room = new FirebaseRoomRecord
+        {
+            Id = definition.Id,
+            JoinCode = definition.Code,
+            Name = definition.Name,
+            IsPublic = true,
+            Category = definition.Category,
+            PrivateAccessOnly = false
+        };
+        var roomId = room.Id.ToString("N");
+        if (!await db.TryCreateAsync($"joinCodes/{room.JoinCode}", roomId) &&
+            await db.GetAsync<string>($"joinCodes/{room.JoinCode}") != roomId)
+            throw new InvalidOperationException($"Public room code {room.JoinCode} is already in use.");
+
+        if (await db.TryCreateAsync(RoomPath(room.Id), room)) return room;
+        return await db.GetAsync<FirebaseRoomRecord>(RoomPath(room.Id))
+            ?? throw new InvalidOperationException($"Could not create public room {room.Name}.");
+    }
+
+    private static bool CanAccess(FirebaseRoomRecord room, Guid? accountId)
+    {
+        if (room.IsPublic || (!room.PrivateAccessOnly && room.OwnerAccountId is null)) return true;
+        return accountId is { } id &&
+            !room.KickedAccountIds.Contains(id) &&
+            (room.OwnerAccountId == id || room.InvitedAccountIds.Contains(id) || room.MemberAccountIds.Contains(id));
+    }
+
+    private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
+        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category);
+
+    private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
+    {
+        var permissions = accountId is { } id
+            ? room.Permissions.FirstOrDefault(permission => permission.AccountId == id)
+            : null;
+        var isOwner = accountId is { } account && room.OwnerAccountId == account;
+        return new RoomDto(
+            room.Id, room.Name, room.JoinCode, room.Members, room.Queue.OrderBy(item => item.Position).ToArray(),
+            room.IsPublic, room.Category, room.OwnerAccountId,
+            isOwner || permissions?.CanInvite == true,
+            isOwner || permissions?.CanKick == true);
+    }
 }

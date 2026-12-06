@@ -8,9 +8,13 @@ public sealed record FirebaseAccountRecord(
     string NormalizedEmail,
     string DisplayName,
     string PasswordHash,
-    long CreatedAt);
+    long CreatedAt,
+    string FriendCode = "");
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt);
+public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
+public sealed record FirebaseRoomInviteRecord(Guid RoomId, string RoomName, string JoinCode, string InvitedBy, long CreatedAt);
+public sealed record FirebaseRoomPermission(Guid AccountId, bool CanInvite, bool CanKick);
 
 public sealed class FirebaseRoomRecord
 {
@@ -18,7 +22,14 @@ public sealed class FirebaseRoomRecord
     public string Name { get; set; } = "";
     public string JoinCode { get; set; } = "";
     public Guid? OwnerAccountId { get; set; }
+    public bool IsPublic { get; set; }
+    public string? Category { get; set; }
+    public bool PrivateAccessOnly { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public List<Guid> InvitedAccountIds { get; set; } = [];
+    public List<Guid> MemberAccountIds { get; set; } = [];
+    public List<Guid> KickedAccountIds { get; set; } = [];
+    public List<FirebaseRoomPermission> Permissions { get; set; } = [];
     public List<RoomMemberDto> Members { get; set; } = [];
     public List<QueueItemDto> Queue { get; set; } = [];
 }

@@ -24,10 +24,14 @@ public sealed class SessionAuthenticationHandler(
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var authorization = Request.Headers["Authorization"].ToString();
-        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        var token = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? authorization["Bearer ".Length..].Trim()
+            : Request.Path.StartsWithSegments("/hubs/room")
+                ? Request.Query["access_token"].ToString()
+                : "";
+        if (string.IsNullOrWhiteSpace(token))
             return AuthenticateResult.NoResult();
 
-        var token = authorization["Bearer ".Length..].Trim();
         if (token.Length < 32)
             return AuthenticateResult.Fail("Oturum geçersiz.");
 
@@ -43,7 +47,8 @@ public sealed class SessionAuthenticationHandler(
         {
             new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
             new Claim(ClaimTypes.Name, account.DisplayName),
-            new Claim(ClaimTypes.Email, account.Email)
+            new Claim(ClaimTypes.Email, account.Email),
+            new Claim("friend_code", account.FriendCode ?? "")
         };
         var identity = new ClaimsIdentity(claims, Scheme.Name);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));

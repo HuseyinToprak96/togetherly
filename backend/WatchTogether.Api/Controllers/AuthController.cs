@@ -18,6 +18,8 @@ namespace WatchTogether.Api.Controllers;
 [EnableRateLimiting("account-auth")]
 public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<Account> passwordHasher) : ControllerBase
 {
+    private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request)
     {
@@ -50,7 +52,7 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
             await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
             throw;
         }
-        return Ok(await CreateSessionAsync(accountRecord));
+        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord)));
     }
 
     [HttpPost("login")]
@@ -65,7 +67,7 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         if (account is null || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
 
-        return Ok(await CreateSessionAsync(account));
+        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account)));
     }
 
     [Authorize]
@@ -75,7 +77,7 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
-        return account is null ? Unauthorized() : Ok(ToDto(account));
+        return account is null ? Unauthorized() : Ok(ToDto(await EnsureFriendCodeAsync(account)));
     }
 
     [Authorize]
@@ -112,10 +114,48 @@ public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<
         Email = record.Email,
         NormalizedEmail = record.NormalizedEmail,
         DisplayName = record.DisplayName,
+        FriendCode = record.FriendCode,
         PasswordHash = record.PasswordHash
     };
 
-    private static AccountDto ToDto(FirebaseAccountRecord account) => new(account.Id, account.Email, account.DisplayName);
+    private async Task<FirebaseAccountRecord> EnsureFriendCodeAsync(FirebaseAccountRecord account)
+    {
+        if (!string.IsNullOrWhiteSpace(account.FriendCode))
+            return account;
+
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var code = new string(Enumerable.Range(0, 8)
+                .Select(_ => FriendCodeAlphabet[RandomNumberGenerator.GetInt32(FriendCodeAlphabet.Length)])
+                .ToArray());
+            var codePath = $"friendCodes/{code}";
+            if (!await db.TryCreateAsync(codePath, account.Id.ToString("N")))
+                continue;
+
+            FirebaseAccountRecord updated;
+            try
+            {
+                updated = await db.UpdateAsync<FirebaseAccountRecord>($"accounts/{account.Id:N}", current =>
+                    string.IsNullOrWhiteSpace(current.FriendCode) ? current with { FriendCode = code } : current);
+            }
+            catch
+            {
+                await db.DeleteIfEqualAsync(codePath, account.Id.ToString("N"));
+                throw;
+            }
+
+            if (updated.FriendCode != code)
+            {
+                await db.DeleteIfEqualAsync(codePath, account.Id.ToString("N"));
+                return updated;
+            }
+            return updated;
+        }
+
+        throw new InvalidOperationException("Arkadaş kodu oluşturulamadı. Lütfen tekrar dene.");
+    }
+
+    private static AccountDto ToDto(FirebaseAccountRecord account) => new(account.Id, account.Email, account.DisplayName, account.FriendCode);
 
     private static string HashEmail(string email) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));

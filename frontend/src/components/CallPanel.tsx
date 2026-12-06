@@ -76,7 +76,25 @@ export function CallPanel({ call, members, me }: { call: Call; members: Member[]
   )
 }
 
-export function PeopleList({ members, me }: { members: Member[]; me: string }) {
+export function PeopleList({
+  members,
+  me,
+  canKick,
+  isOwner,
+  canAddFriends,
+  onKick,
+  onToggleModerator,
+  onAddFriend,
+}: {
+  members: Member[]
+  me: string
+  canKick: boolean
+  isOwner: boolean
+  canAddFriends: boolean
+  onKick: (connectionId: string) => void
+  onToggleModerator: (accountId: string, enabled: boolean) => void
+  onAddFriend: (friendCode: string) => void
+}) {
   return (
     <div className="people">
       {members.map((m) => (
@@ -89,12 +107,31 @@ export function PeopleList({ members, me }: { members: Member[]; me: string }) {
               {m.displayName}
               {m.connectionId === me && ' (sen)'}
             </strong>
-            <small>{m.isHost ? 'oda sahibi' : 'izliyor'}</small>
+            <small>{m.isRoomOwner ? 'oda kurucusu' : m.canInvite || m.canKick ? 'moderatör' : m.isHost ? 'oturum sunucusu' : 'izliyor'}</small>
           </span>
           <span className="person-media">
             {m.mic && <i title="Mikrofon açık">🎙️</i>}
             {m.cam && <i title="Kamera açık">📹</i>}
           </span>
+          {canAddFriends && m.connectionId !== me && m.friendCode && (
+            <button className="member-action" onClick={() => { if (m.friendCode) onAddFriend(m.friendCode) }}>
+              Arkadaş ekle
+            </button>
+          )}
+          {isOwner && m.accountId && !m.isRoomOwner && (
+            <button
+              className="member-action"
+              title={m.canInvite || m.canKick ? 'Moderatör izinlerini kaldır' : 'Davet edebilir ve üyeleri odadan çıkarabilir'}
+              onClick={() => { if (m.accountId) onToggleModerator(m.accountId, !(m.canInvite || m.canKick)) }}
+            >
+              {m.canInvite || m.canKick ? 'Yetkiyi al' : 'Moderatör yap'}
+            </button>
+          )}
+          {canKick && m.connectionId !== me && !m.isRoomOwner && (
+            <button className="member-action danger" onClick={() => onKick(m.connectionId)}>
+              Çıkar
+            </button>
+          )}
         </div>
       ))}
     </div>

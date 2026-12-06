@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { AUTH_TOKEN_KEY, getFriends, inviteFriendToRoom, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { CallPanel, PeopleList } from './CallPanel'
@@ -17,6 +18,12 @@ export function Room({ code, name, onLeave }: Props) {
   const [copied, setCopied] = useState(false)
   const [tab, setTab] = useState<'chat' | 'people'>('chat')
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
+  const [showInvitePanel, setShowInvitePanel] = useState(false)
+  const [friends, setFriends] = useState<Friend[]>([])
+  const [invitedFriendIds, setInvitedFriendIds] = useState<string[]>([])
+  const [socialError, setSocialError] = useState<string | null>(null)
+  const [socialMessage, setSocialMessage] = useState<string | null>(null)
+  const [socialBusy, setSocialBusy] = useState<string | null>(null)
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -26,6 +33,8 @@ export function Room({ code, name, onLeave }: Props) {
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
+  const me = state?.members.find((member) => member.connectionId === state.you)
+  const isOwner = me?.isRoomOwner === true
 
   const share = async () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
@@ -38,6 +47,78 @@ export function Room({ code, name, onLeave }: Props) {
   }
 
   const handleEnded = useCallback((itemId: string) => void next(itemId), [next])
+
+  const openInvites = async () => {
+    setShowInvitePanel((open) => !open)
+    if (showInvitePanel) return
+    setSocialError(null)
+    setSocialBusy('friends')
+    try {
+      const overview = await getFriends()
+      setFriends(overview.friends)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Arkadaş listesi alınamadı.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
+  const inviteFriend = async (friend: Friend) => {
+    if (!state) return
+    setSocialBusy(friend.id)
+    setSocialError(null)
+    try {
+      await inviteFriendToRoom(state.roomId, friend.id)
+      setInvitedFriendIds((ids) => [...ids, friend.id])
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Davet gönderilemedi.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
+  const changeModerator = async (accountId: string, enabled: boolean) => {
+    if (!state) return
+    setSocialBusy(accountId)
+    setSocialError(null)
+    try {
+      await setRoomPermissions(state.roomId, accountId, enabled, enabled)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Yetki değiştirilemedi.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
+  const addFriend = async (friendCode: string) => {
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      const result = await sendFriendRequest(friendCode)
+      setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Arkadaşlık isteği gönderilemedi.')
+    }
+  }
+
+  const kickMember = async (connectionId: string) => {
+    if (!window.confirm('Bu kişiyi odadan çıkarmak istiyor musun?')) return
+    setSocialError(null)
+    try {
+      await room.kickMember(connectionId)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Kişi odadan çıkarılamadı.')
+    }
+  }
+
+  if (room.roomRemoved) {
+    return (
+      <main className="loading-screen">
+        <p>Oda yöneticisi seni odadan çıkardı.</p>
+        <button className="secondary-button" onClick={onLeave}>Ana sayfaya dön</button>
+      </main>
+    )
+  }
 
   if (!state) {
     return (
@@ -71,9 +152,15 @@ export function Room({ code, name, onLeave }: Props) {
           </span>
         </div>
         <div className="top-actions">
-          <button className="share-button" onClick={share}>
-            {copied ? '✓ Link kopyalandı' : `🔗 Davet et · ${state.joinCode}`}
-          </button>
+          {state.isPublic ? (
+            <button className="share-button" onClick={share}>
+              {copied ? '✓ Link kopyalandı' : '🔗 Oda linki'}
+            </button>
+          ) : state.canInvite ? (
+            <button className="share-button" onClick={() => void openInvites()}>
+              {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
+            </button>
+          ) : null}
           <button className="ghost-button" onClick={onLeave}>
             Ayrıl
           </button>
@@ -84,6 +171,43 @@ export function Room({ code, name, onLeave }: Props) {
         <div className="banner error" onClick={room.clearError}>
           {room.error} <span>✕</span>
         </div>
+      )}
+      {socialError && (
+        <div className="banner error" onClick={() => setSocialError(null)}>
+          {socialError} <span>✕</span>
+        </div>
+      )}
+      {socialMessage && <div className="banner">{socialMessage}</div>}
+      {showInvitePanel && (
+        <section className="room-invite-panel">
+          <div className="room-invite-heading">
+            <div>
+              <p className="eyebrow">ÖZEL ODA</p>
+              <h2>Arkadaşlarını davet et</h2>
+            </div>
+            <button className="ghost-button" onClick={() => setShowInvitePanel(false)}>Kapat</button>
+          </div>
+          {socialBusy === 'friends' ? (
+            <p className="account-empty">Arkadaş listen yükleniyor…</p>
+          ) : friends.length === 0 ? (
+            <p className="account-empty">Henüz arkadaşın yok. Lobi bölümünden arkadaş ekleyebilirsin.</p>
+          ) : (
+            <div className="room-invite-list">
+              {friends.map((friend) => (
+                <div className="room-invite-row" key={friend.id}>
+                  <strong>{friend.displayName}</strong>
+                  <button
+                    className="secondary-button"
+                    disabled={socialBusy !== null || invitedFriendIds.includes(friend.id)}
+                    onClick={() => void inviteFriend(friend)}
+                  >
+                    {invitedFriendIds.includes(friend.id) ? 'Davet edildi' : socialBusy === friend.id ? 'Gönderiliyor…' : 'Davet et'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       <div className="workspace">
@@ -141,7 +265,20 @@ export function Room({ code, name, onLeave }: Props) {
               Kişiler <span className="online-count">{state.members.length}</span>
             </button>
           </div>
-          {tab === 'chat' ? <Chat messages={state.chat} me={state.you} onSend={room.sendChat} /> : <PeopleList members={state.members} me={state.you} />}
+          {tab === 'chat' ? (
+            <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
+          ) : (
+            <PeopleList
+              members={state.members}
+              me={state.you}
+              canKick={state.canKick}
+              isOwner={isOwner}
+              canAddFriends={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
+              onKick={(connectionId) => void kickMember(connectionId)}
+              onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
+              onAddFriend={(code) => void addFriend(code)}
+            />
+          )}
         </aside>
       </div>
     </main>

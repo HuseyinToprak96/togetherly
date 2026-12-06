@@ -1,4 +1,15 @@
-﻿export type Member = { connectionId: string; displayName: string; mic: boolean; cam: boolean; isHost: boolean }
+export type Member = {
+  connectionId: string
+  displayName: string
+  mic: boolean
+  cam: boolean
+  isHost: boolean
+  accountId?: string | null
+  canInvite?: boolean
+  canKick?: boolean
+  isRoomOwner?: boolean
+  friendCode?: string | null
+}
 
 export type QueueItem = {
   id: string
@@ -28,6 +39,11 @@ export type RoomSnapshot = {
   playback: Playback
   chat: ChatMessage[]
   serverTime: number
+  isPublic: boolean
+  category: string | null
+  ownerAccountId: string | null
+  canInvite: boolean
+  canKick: boolean
 }
 
 export type Countdown = { startsAt: number; by: string }

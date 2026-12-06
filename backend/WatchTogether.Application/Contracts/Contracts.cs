@@ -3,23 +3,47 @@
 public record CreateRoomRequest(string? Name, string HostName, Guid? OwnerAccountId = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
-public record RoomDto(Guid Id, string Name, string JoinCode, IEnumerable<RoomMemberDto> Members, IEnumerable<QueueItemDto> Queue);
-public record RoomSummaryDto(Guid Id, string Name, string JoinCode, DateTime CreatedAt);
+public record RoomDto(
+    Guid Id,
+    string Name,
+    string JoinCode,
+    IEnumerable<RoomMemberDto> Members,
+    IEnumerable<QueueItemDto> Queue,
+    bool IsPublic = false,
+    string? Category = null,
+    Guid? OwnerAccountId = null,
+    bool CanInvite = false,
+    bool CanKick = false);
+public record RoomSummaryDto(Guid Id, string Name, string JoinCode, DateTime CreatedAt, bool IsPublic = false, string? Category = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);
 public record LoginRequest(string Email, string Password);
-public record AccountDto(Guid Id, string Email, string DisplayName);
+public record AccountDto(Guid Id, string Email, string DisplayName, string FriendCode = "");
 public record AuthResponse(string Token, AccountDto Account);
+public record FriendDto(Guid Id, string DisplayName, string FriendCode);
+public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
+public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
+public record AddFriendRequest(string FriendCode);
+public record RoomInviteDto(Guid RoomId, string RoomName, string JoinCode, string InvitedBy, DateTime CreatedAt);
+public record InviteFriendRequest(Guid AccountId);
+public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
 
 public interface IRoomService
 {
-    Task<RoomDto?> GetAsync(Guid id);
-    Task<RoomDto?> GetByCodeAsync(string code);
+    Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null);
+    Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null);
     Task<RoomDto> CreateAsync(CreateRoomRequest request);
-    Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request);
+    Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
+    Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();
     Task<IReadOnlyList<RoomSummaryDto>> GetOwnedRoomsAsync(Guid accountId);
     Task<bool> DeleteOwnedAsync(Guid accountId, Guid roomId);
+    Task<IReadOnlyList<RoomInviteDto>> GetInvitationsAsync(Guid accountId);
+    Task<bool> InviteFriendAsync(Guid roomId, Guid inviterAccountId, Guid friendAccountId);
+    Task<bool> SetPermissionsAsync(Guid roomId, Guid ownerAccountId, Guid memberAccountId, bool canInvite, bool canKick);
+    Task<bool> CanKickAsync(Guid roomId, Guid accountId);
+    Task<bool> KickAccountAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId);
+    Task RegisterMemberAsync(Guid roomId, Guid accountId);
     Task<IReadOnlyList<QueueItemDto>> GetQueueAsync(Guid roomId);
     Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request);
     Task<bool> RemoveQueueAsync(Guid roomId, Guid itemId);

@@ -1,6 +1,6 @@
 # Togetherly backend
 
-ASP.NET Core 10 API: oda yönetimi, sıra (queue), canlı oynatma senkronu, sohbet ve WebRTC sinyalleşmesi. Üyelikler, odalar ve kuyruk Firebase Realtime Database'de saklanır; derlenmiş frontend `wwwroot` içinden sunulur.
+ASP.NET Core 10 API: public/private oda yönetimi, arkadaşlıklar, davetler, oda izinleri, sıra (queue), canlı oynatma senkronu, sohbet ve WebRTC sinyalleşmesi. Veriler Firebase Realtime Database'de saklanır; derlenmiş frontend `wwwroot` içinden sunulur.
 
 ## Çalıştırma
 
@@ -16,20 +16,27 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 ## REST
 
 - `GET /health`
-- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi" }` (`name` isteğe bağlı)
+- `GET /api/rooms/public` — sabit public odalar; misafir erişimi açık
+- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi" }` — oturum açmış hesapla özel oda oluşturur
 - `GET /api/rooms/{id}`, `GET /api/rooms/by-code/{code}`
 - `GET/POST /api/rooms/{roomId}/queue`, `DELETE /api/rooms/{roomId}/queue/{itemId}`
 - `POST /api/auth/register`, `POST /api/auth/login` — üyelik ve giriş
 - `GET /api/auth/me`, `POST /api/auth/logout` — Bearer oturumu
 - `GET /api/rooms/mine`, `DELETE /api/rooms/{roomId}` — kullanıcının odaları ve oda silme
+- `GET /api/friends`, `POST /api/friends/requests`, `POST /api/friends/requests/{accountId}/accept`, `DELETE /api/friends/{accountId}` — arkadaş kodu ve karşılıklı istek/kabul akışı
+- `GET /api/rooms/invitations` — gelen oda davetleri
+- `POST /api/rooms/{roomId}/invitations` — kurucu veya davet yetkili moderatör tarafından arkadaş daveti
+- `PUT /api/rooms/{roomId}/permissions` — yalnızca kurucu, odadaki üyeye davet/çıkarma yetkisi atayabilir
 - `GET /api/config/ice` — WebRTC ICE sunucuları (`Ice:Servers` ayarından)
 - `GET /api/youtube/search?q=...` — YouTube Data API v3'te gömülebilir videoları arar; sunucu `YouTube:ApiKey` ayarını kullanır. IP başına 20 istek/dakika.
 
 ## SignalR hub: `/hubs/room`
 
-İstemci → sunucu: `JoinRoom(code, displayName)` (oda anlık görüntüsü döner), `SendChat`, `AddToQueue(url)`, `PlayYouTubeNow(videoId, title, author)` (sıraya eklemeden oynat), `RemoveFromQueue`, `PlayItem`, `UpdatePlayback({itemId, playing, position})`, `Next(currentItemId)`, `StartCountdown`, `SetMedia(mic, cam)`, `Signal(targetConnectionId, payload)`.
+İstemci → sunucu: `JoinRoom(code, displayName)` (oda anlık görüntüsü döner), `SendChat`, `AddToQueue(url)`, `PlayYouTubeNow(videoId, title, author)` (sıraya eklemeden oynat), `RemoveFromQueue`, `PlayItem`, `UpdatePlayback({itemId, playing, position})`, `Next(currentItemId)`, `StartCountdown`, `SetMedia(mic, cam)`, `KickMember(targetConnectionId)`, `Signal(targetConnectionId, payload)`.
 
-Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
+Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `permissionsChanged`, `removedFromRoom`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
+
+Özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu, mevcut üyeler ve davet edilen hesaplar katılabilir. Oda kurucusu moderatörlere davet ve üye çıkarma izinlerini verebilir. Public odalar misafirler için açıktır.
 
 Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemciler sunucu saat farkını hesaba katarak beklenen konumu hesaplar ve sapmayı düzeltir. Canlı durum (kimler çevrimiçi, oynatma, son 100 mesaj) bellektedir; üyelikler, odalar ve video sırası Firebase Realtime Database'dedir.
 

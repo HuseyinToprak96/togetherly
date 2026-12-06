@@ -3,7 +3,17 @@ using WatchTogether.Application.Contracts;
 
 namespace WatchTogether.Api.Realtime;
 
-public sealed record LiveMember(string ConnectionId, string DisplayName, bool Mic, bool Cam, bool IsHost);
+public sealed record LiveMember(
+    string ConnectionId,
+    string DisplayName,
+    bool Mic,
+    bool Cam,
+    bool IsHost,
+    Guid? AccountId = null,
+    bool CanInvite = false,
+    bool CanKick = false,
+    bool IsRoomOwner = false,
+    string? FriendCode = null);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false);
 

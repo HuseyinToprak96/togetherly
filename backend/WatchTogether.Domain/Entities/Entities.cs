@@ -7,6 +7,8 @@ public class Room
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string JoinCode { get; set; } = "";
+    public bool IsPublic { get; set; }
+    public string? Category { get; set; }
     public Guid? OwnerAccountId { get; set; }
     public Account? OwnerAccount { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -20,6 +22,7 @@ public class Account
     public string Email { get; set; } = "";
     public string NormalizedEmail { get; set; } = "";
     public string DisplayName { get; set; } = "";
+    public string FriendCode { get; set; } = "";
     public string PasswordHash { get; set; } = "";
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public ICollection<AccountSession> Sessions { get; set; } = new List<AccountSession>();

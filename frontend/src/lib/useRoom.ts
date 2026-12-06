@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, errorMessage } from './api'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage } from './api'
 import type { ChatMessage, Countdown, Member, Playback, QueueItem, RoomSnapshot } from './types'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
@@ -15,6 +15,7 @@ export function useRoom(code: string, displayName: string) {
   const [error, setError] = useState<string | null>(null)
   const [countdown, setCountdown] = useState<Countdown | null>(null)
   const [roomDeleted, setRoomDeleted] = useState(false)
+  const [roomRemoved, setRoomRemoved] = useState(false)
   const connectionRef = useRef<HubConnection | null>(null)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const roomRef = useRef<RoomState | null>(null)
@@ -26,7 +27,7 @@ export function useRoom(code: string, displayName: string) {
   useEffect(() => {
     let cancelled = false
     const connection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/room`)
+      .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Warning)
       .build()
@@ -43,6 +44,14 @@ export function useRoom(code: string, displayName: string) {
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
+    connection.on('removedFromRoom', () => setRoomRemoved(true))
+    connection.on('permissionsChanged', (accountId: string, canInvite: boolean, canKick: boolean) => {
+      update((r) => {
+        const members = r.members.map((member) => member.accountId === accountId ? { ...member, canInvite, canKick } : member)
+        const me = members.find((member) => member.connectionId === r.you)
+        return { ...r, members, canInvite: me?.canInvite ?? r.canInvite, canKick: me?.canKick ?? r.canKick }
+      })
+    })
 
     const join = async () => {
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName)
@@ -94,6 +103,7 @@ export function useRoom(code: string, displayName: string) {
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
       setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
+      kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
       updatePlayback: (playing: boolean, position: number) => {
         const current = roomRef.current
@@ -112,7 +122,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, roomDeleted, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

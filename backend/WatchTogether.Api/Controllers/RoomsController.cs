@@ -11,13 +11,19 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/rooms")]
 public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub) : ControllerBase
 {
+    [Authorize]
     [HttpPost]
     public async Task<ActionResult<RoomDto>> Create(CreateRoomRequest request)
     {
-        Guid? ownerId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
+            return Unauthorized();
         var room = await rooms.CreateAsync(request with { OwnerAccountId = ownerId });
         return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
     }
+
+    [HttpGet("public")]
+    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public() =>
+        Ok(await rooms.GetPublicRoomsAsync());
 
     [Authorize]
     [HttpGet("mine")]
@@ -41,26 +47,79 @@ public sealed class RoomsController(IRoomService rooms, IHubContext<RoomHub> hub
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<RoomDto>> Get(Guid id) =>
-        await rooms.GetAsync(id) is { } room ? Ok(room) : NotFound();
+    public async Task<ActionResult<RoomDto>> Get(Guid id)
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        return await rooms.GetAsync(id, accountId) is { } room ? Ok(room) : NotFound();
+    }
 
     [HttpGet("by-code/{code}")]
-    public async Task<ActionResult<RoomDto>> GetByCode(string code) =>
-        await rooms.GetByCodeAsync(code) is { } room ? Ok(room) : NotFound();
+    public async Task<ActionResult<RoomDto>> GetByCode(string code)
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        return await rooms.GetByCodeAsync(code, accountId) is { } room ? Ok(room) : NotFound();
+    }
 
     [HttpPost("{code}/join")]
-    public async Task<ActionResult<RoomDto>> Join(string code, JoinRoomRequest request) =>
-        await rooms.JoinAsync(code, request) is { } room ? Ok(room) : NotFound();
+    public async Task<ActionResult<RoomDto>> Join(string code, JoinRoomRequest request)
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();
+    }
+
+    [Authorize]
+    [HttpGet("invitations")]
+    public async Task<ActionResult<IReadOnlyList<RoomInviteDto>>> Invitations()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        return Ok(await rooms.GetInvitationsAsync(accountId));
+    }
+
+    [Authorize]
+    [HttpPost("{roomId:guid}/invitations")]
+    public async Task<IActionResult> Invite(Guid roomId, InviteFriendRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        if (!await rooms.InviteFriendAsync(roomId, accountId, request.AccountId))
+            return Forbid();
+        return NoContent();
+    }
+
+    [Authorize]
+    [HttpPut("{roomId:guid}/permissions")]
+    public async Task<IActionResult> SetPermissions(Guid roomId, SetRoomPermissionsRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        if (!await rooms.SetPermissionsAsync(roomId, accountId, request.AccountId, request.CanInvite, request.CanKick))
+            return Forbid();
+        await hub.Clients.Group($"room:{roomId}").SendAsync(
+            "permissionsChanged", request.AccountId, request.CanInvite, request.CanKick);
+        return NoContent();
+    }
 
     [HttpGet("{roomId:guid}/queue")]
-    public async Task<ActionResult<IEnumerable<QueueItemDto>>> Queue(Guid roomId) =>
-        await rooms.GetAsync(roomId) is { } room ? Ok(room.Queue) : NotFound();
+    public async Task<ActionResult<IEnumerable<QueueItemDto>>> Queue(Guid roomId)
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        return await rooms.GetAsync(roomId, accountId) is { } room ? Ok(room.Queue) : NotFound();
+    }
 
     [HttpPost("{roomId:guid}/queue")]
-    public async Task<ActionResult<QueueItemDto>> AddQueue(Guid roomId, AddQueueItemRequest request) =>
-        await rooms.AddQueueAsync(roomId, request) is { } item ? Ok(item) : NotFound();
+    public async Task<ActionResult<QueueItemDto>> AddQueue(Guid roomId, AddQueueItemRequest request)
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        return await rooms.AddQueueAsync(roomId, request) is { } item ? Ok(item) : NotFound();
+    }
 
     [HttpDelete("{roomId:guid}/queue/{itemId:guid}")]
-    public async Task<IActionResult> RemoveQueue(Guid roomId, Guid itemId) =>
-        await rooms.RemoveQueueAsync(roomId, itemId) ? NoContent() : NotFound();
+    public async Task<IActionResult> RemoveQueue(Guid roomId, Guid itemId)
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        return await rooms.RemoveQueueAsync(roomId, itemId) ? NoContent() : NotFound();
+    }
 }

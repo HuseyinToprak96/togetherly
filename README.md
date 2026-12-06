@@ -1,11 +1,11 @@
 # togetherly
 
-YouTube videolarını arkadaşlarınla **aynı anda** izle; istersen **sesli veya görüntülü** konuş. İstersen üye olmadan oda aç; üyelikle kendi odalarını kaydet, daha sonra listenden tekrar aç veya sil.
+Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet et veya sesli/görüntülü konuş. Public odalara misafir olarak katılabilir; üyelikle özel odalar açıp arkadaşlarını davet edebilirsin.
 
 ## Kullanıcı için 3 adım
 
-1. İstersen üye ol; oluşturduğun odalar lobiye kaydedilir. Üye olmadan da devam edebilirsin.
-2. Adını yaz, **Yeni oda oluştur**'a bas; davet bağlantısını paylaş veya 6 haneli kodu arkadaşlarına gönder.
+1. Dört public odadan birine adını yazarak hemen katıl. Özel oda ve arkadaş özellikleri için ücretsiz üye ol.
+2. Arkadaş kodunu paylaşarak arkadaş ekle. Özel odanın kurucusu arkadaşlarını davet edebilir, moderatör atayabilir ve üyeleri odadan çıkarabilir.
 3. YouTube'da arayıp **Oynat** ile hemen başlat veya **＋** ile sıraya ekle. İşin bitince arama panelini kapatabilirsin.
 
 Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Sohbet ve sıra herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar. Üyelik sayfasında kendi odalarını seçebilir veya silebilirsin.
@@ -19,7 +19,7 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 - İsteğe bağlı **ücretsiz TURN** (ör. [Metered Open Relay](https://www.metered.ca/tools/openrelay/), aylık ücretsiz kota) – katı NAT/kurumsal ağlarda ses/görüntü için. Ayar: aşağıya bakın.
 - **YouTube IFrame API** – video oynatma, ücretsiz.
 - YouTube araması için **YouTube Data API v3**: ücretsiz kotası var; arama özelliği Google API anahtarı ister (kurulum aşağıda).
-- **Firebase Realtime Database** – üyelikleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
+- **Firebase Realtime Database** – üyelikleri, arkadaşlıkları, oda davetlerini, izinleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
 
 ## Geliştirme
 
@@ -54,7 +54,8 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 5. Render'da **New → Blueprint** ile depoyu bağla. `Firebase__DatabaseUrl` için Firebase'in Realtime Database URL'sini, `Firebase__ServiceAccountJsonBase64` için base64 çıktısını Render'ın gizli environment alanlarına gir. `YouTube__ApiKey` değerini de ekleyip deploy et. Firebase servis hesabı anahtarını sohbete veya Git deposuna koyma.
 
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
-- Üyelikler, odalar, oda sahipliği ve video kuyrukları Firebase Realtime Database'de saklanır. O anki katılımcılar, oynatma durumu ve sohbet canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
+- Public odalar misafirlere açıktır. Özel odalar hesap ve oda daveti gerektirir; davet yetkisi olmayan üyeler yeni davet gönderemez.
+- Üyelikler, arkadaşlıklar, davetler, oda rolleri, odalar ve video kuyrukları Firebase Realtime Database'de saklanır. O anki katılımcılar, oynatma durumu ve sohbet canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
 - Render servisi uygulamayı HTTPS üzerinden sunar; mikrofon/kamera erişimi için HTTPS gerekir.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.
 

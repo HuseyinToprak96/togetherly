@@ -1,11 +1,27 @@
 ﻿using System.Text.Json;
+using System.Security.Claims;
 using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 
 namespace WatchTogether.Api.Hubs;
 
-public sealed record RoomSnapshot(Guid RoomId, string Name, string JoinCode, string You, IEnumerable<LiveMember> Members, IEnumerable<QueueItemDto> Queue, QueueItemDto? CurrentItem, PlaybackState Playback, IEnumerable<ChatMessage> Chat, long ServerTime);
+public sealed record RoomSnapshot(
+    Guid RoomId,
+    string Name,
+    string JoinCode,
+    string You,
+    IEnumerable<LiveMember> Members,
+    IEnumerable<QueueItemDto> Queue,
+    QueueItemDto? CurrentItem,
+    PlaybackState Playback,
+    IEnumerable<ChatMessage> Chat,
+    long ServerTime,
+    bool IsPublic,
+    string? Category,
+    Guid? OwnerAccountId,
+    bool CanInvite,
+    bool CanKick);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 
 public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
@@ -14,18 +30,36 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName)
     {
-        var room = await rooms.GetByCodeAsync(code ?? "") ?? throw new HubException("Oda bulunamadı. Davet kodunu kontrol et.");
-        var name = string.IsNullOrWhiteSpace(displayName) ? "Misafir" : displayName.Trim()[..Math.Min(displayName.Trim().Length, 30)];
+        var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+        var room = await rooms.GetByCodeAsync(code ?? "", accountId)
+            ?? throw new HubException("Oda bulunamadı veya bu özel odaya erişim iznin yok.");
+        if (accountId is { } memberAccountId && !room.IsPublic)
+        {
+            try
+            {
+                await rooms.RegisterMemberAsync(room.Id, memberAccountId);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw new HubException("Bu özel odaya katılma iznin yok.");
+            }
+        }
+        var authenticatedName = Context.User?.FindFirstValue(ClaimTypes.Name);
+        var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
+        var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
 
         var previous = presence.Untrack(Context.ConnectionId);
-        if (previous is not null) await LeaveAsync(previous);
+        if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
 
         var live = presence.GetOrCreate(room.Id);
         LiveMember member;
         ChatMessage notice;
         lock (live.Sync)
         {
-            member = new LiveMember(Context.ConnectionId, name, false, false, live.Members.Count == 0);
+            member = new LiveMember(
+                Context.ConnectionId, name, false, false, live.Members.Count == 0,
+                accountId, room.CanInvite, room.CanKick, accountId is { } account && room.OwnerAccountId == account,
+                Context.User?.FindFirstValue("friend_code"));
             live.Members[Context.ConnectionId] = member;
             notice = SystemMessage($"{name} odaya katıldı");
             live.AddChat(notice);
@@ -38,7 +72,10 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         lock (live.Sync)
         {
             live.CurrentItem ??= room.Queue.FirstOrDefault(x => x.Id == live.Playback.ItemId);
-            return new RoomSnapshot(room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(), room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now());
+            return new RoomSnapshot(
+                room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
+                room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
+                room.IsPublic, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick);
         }
     }
 
@@ -168,6 +205,38 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
     }
 
+    public async Task KickMember(string targetConnectionId)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } actorAccountId || !await rooms.CanKickAsync(live.Id, actorAccountId))
+            throw new HubException("Odadaki kişileri çıkarma yetkin yok.");
+
+        LiveMember? target;
+        lock (live.Sync)
+            live.Members.TryGetValue(targetConnectionId, out target);
+        if (target is null) return;
+        if (target.IsRoomOwner)
+            throw new HubException("Oda kurucusu odadan çıkarılamaz.");
+        if (target.AccountId is { } targetAccountId)
+        {
+            if (!await rooms.KickAccountAsync(live.Id, actorAccountId, targetAccountId))
+                throw new HubException("Bu kişiyi odadan çıkarma yetkin yok.");
+        }
+
+        string[] connectionIds;
+        lock (live.Sync)
+            connectionIds = target.AccountId is { } accountId
+                ? live.Members.Values.Where(member => member.AccountId == accountId).Select(member => member.ConnectionId).ToArray()
+                : [targetConnectionId];
+
+        foreach (var connectionId in connectionIds)
+        {
+            await Clients.Client(connectionId).SendAsync("removedFromRoom");
+            var targetRoom = presence.Untrack(connectionId);
+            if (targetRoom is not null) await LeaveAsync(targetRoom, connectionId);
+        }
+    }
+
     /// <summary>Relays WebRTC offers/answers/ICE candidates between two members of the same room.</summary>
     public async Task Signal(string targetConnectionId, JsonElement payload)
     {
@@ -180,18 +249,18 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var live = presence.Untrack(Context.ConnectionId);
-        if (live is not null) await LeaveAsync(live);
+        if (live is not null) await LeaveAsync(live, Context.ConnectionId);
         await base.OnDisconnectedAsync(exception);
     }
 
-    private async Task LeaveAsync(LiveRoom live)
+    private async Task LeaveAsync(LiveRoom live, string connectionId)
     {
         LiveMember? removed;
         LiveMember? newHost = null;
         ChatMessage? notice = null;
         lock (live.Sync)
         {
-            if (!live.Members.Remove(Context.ConnectionId, out removed)) return;
+            if (!live.Members.Remove(connectionId, out removed)) return;
             if (removed.IsHost && live.Members.Count > 0)
             {
                 var first = live.Members.Values.First();
@@ -201,7 +270,7 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
             notice = SystemMessage($"{removed.DisplayName} odadan ayrıldı");
             live.AddChat(notice);
         }
-        await Groups.RemoveFromGroupAsync(Context.ConnectionId, Group(live.Id));
+        await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);
