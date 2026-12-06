@@ -10,7 +10,7 @@ Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet
 
 Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Public odalarda katılımcı süresi 500 saniye, kurucu süresi 4000 saniyedir; her uzatma 500 saniye ekler. Hesap başına Türkiye saatiyle günde 10 uzatma ve 20 public oda katılımı vardır. Kurucunun süresi biter veya kurucu ayrılırsa açık oda kapanır; bağlantı kopmasında yeniden bağlanmak için 2 dakika tanınır.
 
-Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin.
+Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Arkadaşlıktan çıkarıldığında o kişiyle paylaşılan tek kişilik özel odalar da silinir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin.
 
 Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır. Her bire bir konuşmada en son 200 mesaj saklanır.
 
