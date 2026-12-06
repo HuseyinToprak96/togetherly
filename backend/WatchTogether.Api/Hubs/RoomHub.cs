@@ -5,7 +5,7 @@ using WatchTogether.Application.Contracts;
 
 namespace WatchTogether.Api.Hubs;
 
-public sealed record RoomSnapshot(Guid RoomId, string Name, string JoinCode, string You, IEnumerable<LiveMember> Members, IEnumerable<QueueItemDto> Queue, PlaybackState Playback, IEnumerable<ChatMessage> Chat, long ServerTime);
+public sealed record RoomSnapshot(Guid RoomId, string Name, string JoinCode, string You, IEnumerable<LiveMember> Members, IEnumerable<QueueItemDto> Queue, QueueItemDto? CurrentItem, PlaybackState Playback, IEnumerable<ChatMessage> Chat, long ServerTime);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 
 public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
@@ -37,7 +37,8 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
 
         lock (live.Sync)
         {
-            return new RoomSnapshot(room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(), room.Queue, live.Playback, live.Chat.ToList(), LiveRoom.Now());
+            live.CurrentItem ??= room.Queue.FirstOrDefault(x => x.Id == live.Playback.ItemId);
+            return new RoomSnapshot(room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(), room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now());
         }
     }
 
@@ -64,11 +65,44 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
             if (live.Playback.ItemId is null)
             {
                 live.Playback = new PlaybackState(item.Id, true, 0, LiveRoom.Now());
+                live.CurrentItem = item;
                 startNow = true;
             }
         }
-        if (startNow) await BroadcastPlayback(live);
+        if (startNow)
+        {
+            await BroadcastCurrentItem(live);
+            await BroadcastPlayback(live);
+        }
         return item;
+    }
+
+    public async Task PlayYouTubeNow(string videoId, string title, string? author)
+    {
+        var (live, me) = Current();
+        if (videoId is null || videoId.Length != 11 || !videoId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
+            throw new HubException("YouTube videosu geçersiz.");
+
+        title = string.IsNullOrWhiteSpace(title) ? "YouTube videosu" : title.Trim()[..Math.Min(title.Trim().Length, 200)];
+        author = string.IsNullOrWhiteSpace(author) ? null : author.Trim()[..Math.Min(author.Trim().Length, 100)];
+        var item = new QueueItemDto(
+            Guid.NewGuid(),
+            $"https://www.youtube.com/watch?v={videoId}",
+            title,
+            author,
+            $"https://i.ytimg.com/vi/{videoId}/hqdefault.jpg",
+            "YouTube",
+            -1,
+            me.DisplayName,
+            false);
+
+        lock (live.Sync)
+        {
+            live.CurrentItem = item;
+            live.Playback = new PlaybackState(item.Id, true, 0, LiveRoom.Now());
+        }
+        await BroadcastCurrentItem(live);
+        await BroadcastPlayback(live);
     }
 
     public async Task RemoveFromQueue(Guid itemId)
@@ -84,8 +118,14 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
     {
         var (live, _) = Current();
         var queue = await rooms.GetQueueAsync(live.Id);
-        if (queue.All(x => x.Id != itemId)) return;
-        lock (live.Sync) live.Playback = new PlaybackState(itemId, true, 0, LiveRoom.Now());
+        var item = queue.FirstOrDefault(x => x.Id == itemId);
+        if (item is null) return;
+        lock (live.Sync)
+        {
+            live.CurrentItem = item;
+            live.Playback = new PlaybackState(itemId, true, 0, LiveRoom.Now());
+        }
+        await BroadcastCurrentItem(live);
         await BroadcastPlayback(live);
     }
 
@@ -172,12 +212,16 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         if (markPlayed) await rooms.MarkPlayedAsync(live.Id, currentItemId);
         var queue = await rooms.GetQueueAsync(live.Id);
         var current = queue.FirstOrDefault(x => x.Id == currentItemId);
-        var next = current is null ? null : queue.FirstOrDefault(x => x.Position > current.Position);
+        var next = current is null
+            ? queue.FirstOrDefault(x => !x.Played)
+            : queue.FirstOrDefault(x => x.Position > current.Position);
         lock (live.Sync)
         {
             if (live.Playback.ItemId != currentItemId) return;
+            live.CurrentItem = next;
             live.Playback = next is null ? new PlaybackState(null, false, 0, LiveRoom.Now()) : new PlaybackState(next.Id, true, 0, LiveRoom.Now());
         }
+        await BroadcastCurrentItem(live);
         await BroadcastPlayback(live);
     }
 
@@ -185,6 +229,8 @@ public sealed class RoomHub(IRoomService rooms, RoomPresence presence) : Hub
         await Clients.Group(Group(live.Id)).SendAsync("queue", await rooms.GetQueueAsync(live.Id));
 
     private Task BroadcastPlayback(LiveRoom live) => Clients.Group(Group(live.Id)).SendAsync("playback", live.Playback);
+
+    private Task BroadcastCurrentItem(LiveRoom live) => Clients.Group(Group(live.Id)).SendAsync("currentItem", live.CurrentItem);
 
     private (LiveRoom Room, LiveMember Me) Current()
     {

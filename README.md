@@ -1,14 +1,14 @@
 # togetherly
 
-YouTube videolarını arkadaşlarınla **aynı anda** izle; istersen **sesli veya görüntülü** konuş. Kayıt yok: oda aç → davet bağlantısını paylaş → YouTube'da ara → birlikte izle.
+YouTube videolarını arkadaşlarınla **aynı anda** izle; istersen **sesli veya görüntülü** konuş. İstersen üye olmadan oda aç; üyelikle kendi odalarını kaydet, daha sonra listenden tekrar aç veya sil.
 
 ## Kullanıcı için 3 adım
 
-1. Adını yaz, **Yeni oda oluştur**'a bas.
-2. **Davet et** butonuyla linki kopyala ve arkadaşlarına gönder (ya da 6 haneli kodu söyle).
-3. YouTube aramasından video bulup **＋** düğmesiyle sıraya ekle. Oda katılımcılarının oynatımı senkron tutulur.
+1. İstersen üye ol; oluşturduğun odalar lobiye kaydedilir. Üye olmadan da devam edebilirsin.
+2. Adını yaz, **Yeni oda oluştur**'a bas; davet bağlantısını paylaş veya 6 haneli kodu arkadaşlarına gönder.
+3. YouTube'da arayıp **Oynat** ile hemen başlat veya **＋** ile sıraya ekle. İşin bitince arama panelini kapatabilirsin.
 
-Sağ panelden **Mikrofonu aç** / **Kamerayı aç** ile sohbete katıl. Sohbet ve sıra (playlist) herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar.
+Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Sohbet ve sıra herkesle paylaşılır; bir içerik bitince sıradaki otomatik başlar. Üyelik sayfasında kendi odalarını seçebilir veya silebilirsin.
 
 Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır.
 
@@ -19,6 +19,7 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 - İsteğe bağlı **ücretsiz TURN** (ör. [Metered Open Relay](https://www.metered.ca/tools/openrelay/), aylık ücretsiz kota) – katı NAT/kurumsal ağlarda ses/görüntü için. Ayar: aşağıya bakın.
 - **YouTube IFrame API** – video oynatma, ücretsiz.
 - YouTube araması için **YouTube Data API v3**: ücretsiz kotası var; arama özelliği Google API anahtarı ister (kurulum aşağıda).
+- **Firebase Realtime Database** – üyelikleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
 
 ## Geliştirme
 
@@ -42,11 +43,18 @@ npm run dev
 Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak yayınlar.
 
 1. Projeyi bir GitHub deposuna yükle.
-2. Render'da **New → Blueprint** ile bu depoyu bağla; `render.yaml` servisi oluşturur.
-3. Render'ın istediği `YouTube__ApiKey` değerini güvenli alana gir ve deploy et. Anahtarı kaynak koda veya `render.yaml` dosyasına koyma.
+2. Firebase Console'da bir proje oluştur veya mevcut Google Cloud projesini Firebase'e ekle; **Realtime Database** oluştur ve veritabanı URL'sini kopyala.
+3. Google Cloud IAM'de uygulama için servis hesabı oluştur, **Firebase Realtime Database Admin** rolünü ver ve JSON anahtarı indir. Bu anahtar tam veritabanı erişimi sağlar; kaynak koda veya tarayıcıya koyma. Veritabanı kurallarını herkese açık okuma/yazmaya açma. Sunucu erişimi [Firebase'in REST kimlik doğrulama yönergelerine](https://firebase.google.com/docs/database/rest/auth) göre Google OAuth servis hesabıyla yapılır.
+4. JSON anahtarını PowerShell'de base64'e çevir ve çıktıyı güvenli biçimde kopyala:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\Downloads\firebase-service-account.json"))
+   ```
+
+5. Render'da **New → Blueprint** ile depoyu bağla. `Firebase__DatabaseUrl` için Firebase'in Realtime Database URL'sini, `Firebase__ServiceAccountJsonBase64` için base64 çıktısını Render'ın gizli environment alanlarına gir. `YouTube__ApiKey` değerini de ekleyip deploy et. Firebase servis hesabı anahtarını sohbete veya Git deposuna koyma.
 
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
-- Odalar ve anlık sıra/sohbet bellekte tutulur; servis uykuya geçtiğinde veya yeniden başlatıldığında oturumlar silinir. Bu nedenle ücretsiz kurulum sürekli açık ya da kalıcı depolamalı değildir.
+- Üyelikler, odalar, oda sahipliği ve video kuyrukları Firebase Realtime Database'de saklanır. O anki katılımcılar, oynatma durumu ve sohbet canlı oturum belleğindedir; servis yeniden başladığında canlı oturum sona erer.
 - Render servisi uygulamayı HTTPS üzerinden sunar; mikrofon/kamera erişimi için HTTPS gerekir.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.
 
@@ -62,11 +70,13 @@ Ice__Servers__1__Username=<metered-kullanıcı-adı>
 Ice__Servers__1__Credential=<metered-şifre>
 ```
 
-Yerel geliştirme için API anahtarı yalnızca API sunucusunun ortam değişkenine verilir (istemciye koyma):
+Yerel geliştirme için Firebase ayarları ve YouTube API anahtarı yalnızca API sunucusunun ortam değişkenlerine verilir (istemciye koyma):
 
 ```powershell
 # Windows yerel geliştirme: bu terminalde API'yi başlatmadan önce çalıştır
 $env:YouTube__ApiKey = "GOOGLE_API_ANAHTARIN"
+$env:Firebase__DatabaseUrl = "https://<veritabani-adin>.firebasedatabase.app"
+$env:Firebase__ServiceAccountJsonBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\Downloads\firebase-service-account.json"))
 dotnet run --project backend/WatchTogether.Api
 ```
 

@@ -1,6 +1,10 @@
-﻿using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.RateLimiting;
+﻿using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
+using Google.Apis.Auth.OAuth2;
+using System.Text;
 using System.Threading.RateLimiting;
+using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Application.Providers;
@@ -14,6 +18,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddAuthentication("Session")
+    .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>("Session", _ => { });
+builder.Services.AddAuthorization();
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 256 * 1024);
 builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8));
 builder.Services.AddRateLimiter(options =>
@@ -29,16 +36,38 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+    options.AddPolicy("account-auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                AutoReplenishment = true,
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0
+            }));
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"];
 builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
-var connection = builder.Configuration.GetConnectionString("DefaultConnection");
-if (!string.IsNullOrWhiteSpace(connection)) builder.Services.AddDbContext<WatchTogetherDbContext>(o => o.UseSqlServer(connection));
-else builder.Services.AddDbContext<WatchTogetherDbContext>(o => o.UseInMemoryDatabase("WatchTogether"));
+var firebaseUrl = builder.Configuration["Firebase:DatabaseUrl"];
+if (string.IsNullOrWhiteSpace(firebaseUrl) ||
+    !Uri.TryCreate(firebaseUrl, UriKind.Absolute, out var databaseUri) ||
+    databaseUri.Scheme != Uri.UriSchemeHttps)
+    throw new InvalidOperationException("Set Firebase:DatabaseUrl to your HTTPS Realtime Database URL.");
+var serviceAccountBase64 = builder.Configuration["Firebase:ServiceAccountJsonBase64"];
+if (string.IsNullOrWhiteSpace(serviceAccountBase64))
+    throw new InvalidOperationException("Set Firebase:ServiceAccountJsonBase64 to the base64-encoded service account JSON.");
+
+var serviceAccountJson = Encoding.UTF8.GetString(Convert.FromBase64String(serviceAccountBase64));
+var firebaseCredential = GoogleCredential.FromJson(serviceAccountJson)
+    .CreateScoped("https://www.googleapis.com/auth/firebase.database");
+builder.Services.AddSingleton(firebaseCredential);
+builder.Services.AddHttpClient<FirebaseRealtimeDatabase>();
 
 builder.Services.AddScoped<IRoomService, RoomService>();
+builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddSingleton<RoomPresence>();
 
 var oembedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
@@ -55,13 +84,10 @@ builder.Services.AddSingleton<IMediaProvider>(new PatternMediaProvider(MediaProv
 
 var app = builder.Build();
 
-using (var scope = app.Services.CreateScope())
-{
-    scope.ServiceProvider.GetRequiredService<WatchTogetherDbContext>().Database.EnsureCreated();
-}
-
 app.UseCors();
 app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 app.UseDefaultFiles();
 app.UseStaticFiles();

@@ -152,7 +152,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       <div className="player-empty">
         <div className="empty-icon">▶</div>
         <h3>Henüz bir şey oynatılmıyor</h3>
-        <p>YouTube aramasından bir video bulup sıraya ekle. Oda katılımcılarının ekranında senkron oynatılır.</p>
+        <p>YouTube aramasından bir videoyu hemen oynatabilir ya da sıraya ekleyebilirsin. Oda katılımcılarının ekranında senkron oynatılır.</p>
       </div>
     )
   }

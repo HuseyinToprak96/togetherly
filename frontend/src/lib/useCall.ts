@@ -28,6 +28,7 @@ type CallOptions = {
 export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
+  const [busy, setBusy] = useState({ mic: false, cam: false })
   const [error, setError] = useState<string | null>(null)
   const [streams, setStreams] = useState<Record<string, MediaStream>>({})
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
@@ -36,6 +37,7 @@ export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions
   const iceServers = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }])
   const membersRef = useRef(members)
   const media = useRef({ mic: false, cam: false })
+  const toggling = useRef({ audio: false, video: false })
 
   useEffect(() => {
     void getIceServers().then((servers) => (iceServers.current = servers))
@@ -175,34 +177,41 @@ export function useCall({ me, members, signal, onSignal, setMedia }: CallOptions
 
   const toggle = async (kind: 'audio' | 'video') => {
     const isMic = kind === 'audio'
+    if (toggling.current[kind]) return
+    toggling.current[kind] = true
+    setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: true }))
     const on = isMic ? media.current.mic : media.current.cam
     setError(null)
-    if (on) {
-      removeTracks(kind)
-    } else {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setError('Kamera/mikrofon için site HTTPS üzerinden açılmalı.')
-        return
-      }
-      try {
+    try {
+      if (on) {
+        removeTracks(kind)
+      } else {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          setError('Kamera/mikrofon için site HTTPS üzerinden açılmalı.')
+          return
+        }
         const stream = await navigator.mediaDevices.getUserMedia(
           isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' } },
         )
         stream.getTracks().forEach(addTrack)
-      } catch {
-        setError(isMic ? 'Mikrofon izni verilmedi. Tarayıcının adres çubuğundan izin ver.' : 'Kamera izni verilmedi ya da kamera kullanımda.')
-        return
       }
+      media.current = isMic ? { ...media.current, mic: !on } : { ...media.current, cam: !on }
+      setMic(media.current.mic)
+      setCam(media.current.cam)
+      setMedia(media.current.mic, media.current.cam)
+    } catch {
+      setError(isMic ? 'Mikrofon izni verilmedi. Tarayıcının adres çubuğundan izin ver.' : 'Kamera izni verilmedi ya da kamera kullanımda.')
+    } finally {
+      toggling.current[kind] = false
+      setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: false }))
     }
-    media.current = isMic ? { ...media.current, mic: !on } : { ...media.current, cam: !on }
-    setMic(media.current.mic)
-    setCam(media.current.cam)
-    setMedia(media.current.mic, media.current.cam)
   }
 
   return {
     mic,
     cam,
+    micBusy: busy.mic,
+    camBusy: busy.cam,
     error,
     localStream,
     streams,

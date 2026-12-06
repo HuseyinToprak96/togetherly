@@ -8,5 +8,9 @@ services:
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      - key: Firebase__DatabaseUrl
+        sync: false
+      - key: Firebase__ServiceAccountJsonBase64
+        sync: false
       - key: YouTube__ApiKey
         sync: false

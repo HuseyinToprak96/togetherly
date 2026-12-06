@@ -32,13 +32,20 @@ export function CallPanel({ call, members, me }: { call: Call; members: Member[]
   return (
     <div className="call-panel">
       <div className="call-buttons">
-        <button className={`call-button ${call.mic ? 'on' : ''}`} onClick={call.toggleMic} title="Mikrofonu aç/kapat">
+        <button
+          className={`call-button microphone ${call.mic ? 'on' : ''}`}
+          onClick={call.toggleMic}
+          disabled={call.micBusy}
+          aria-pressed={call.mic}
+          aria-label={call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+          title={call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+        >
           <span>{call.mic ? '🎙️' : '🔇'}</span>
-          {call.mic ? 'Mikrofon açık' : 'Mikrofonu aç'}
+          {call.micBusy ? 'İzin isteniyor…' : call.mic ? 'Mikrofon açık · Kapat' : 'Mikrofon kapalı · Aç'}
         </button>
-        <button className={`call-button ${call.cam ? 'on' : ''}`} onClick={call.toggleCam} title="Kamerayı aç/kapat">
+        <button className={`call-button ${call.cam ? 'on' : ''}`} onClick={call.toggleCam} disabled={call.camBusy} aria-pressed={call.cam} title={call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
           <span>{call.cam ? '📹' : '📷'}</span>
-          {call.cam ? 'Kamera açık' : 'Kamerayı aç'}
+          {call.camBusy ? 'İzin isteniyor…' : call.cam ? 'Kamera açık · Kapat' : 'Kamerayı aç'}
         </button>
       </div>
       {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}

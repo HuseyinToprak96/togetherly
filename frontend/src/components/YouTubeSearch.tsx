@@ -1,13 +1,18 @@
 import { useState, type FormEvent } from 'react'
 import { searchYouTube, type YouTubeSearchResult } from '../lib/api'
 
-type Props = { onAdd: (url: string) => Promise<unknown> }
+type Props = {
+  onAdd: (url: string) => Promise<unknown>
+  onPlayNow: (result: YouTubeSearchResult) => Promise<unknown>
+  onClose: () => void
+}
 
-export function YouTubeSearch({ onAdd }: Props) {
+export function YouTubeSearch({ onAdd, onPlayNow, onClose }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<YouTubeSearchResult[]>([])
   const [searching, setSearching] = useState(false)
   const [addingId, setAddingId] = useState<string | null>(null)
+  const [playingId, setPlayingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [searched, setSearched] = useState(false)
 
@@ -43,8 +48,26 @@ export function YouTubeSearch({ onAdd }: Props) {
     }
   }
 
+  const playNow = async (result: YouTubeSearchResult) => {
+    setPlayingId(result.videoId)
+    setError(null)
+    try {
+      await onPlayNow(result)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Video oynatılamadı.')
+    } finally {
+      setPlayingId(null)
+    }
+  }
+
   return (
     <section className="youtube-search">
+      <div className="youtube-search-heading">
+        <strong>YouTube'da ara</strong>
+        {(searched || results.length > 0 || error) && (
+          <button type="button" className="youtube-search-close" onClick={onClose}>Kapat ×</button>
+        )}
+      </div>
       <form className="youtube-search-form" onSubmit={search}>
         <span className="youtube-search-icon" aria-hidden="true">▶</span>
         <input
@@ -75,15 +98,28 @@ export function YouTubeSearch({ onAdd }: Props) {
                 <strong title={result.title}>{result.title}</strong>
                 <small>{result.channelTitle}</small>
               </span>
-              <button
-                className="queue-action"
-                title="Odaya ekle"
-                aria-label={`Odaya ekle: ${result.title}`}
-                disabled={addingId !== null}
-                onClick={() => void add(result)}
-              >
-                {addingId === result.videoId ? '…' : '＋'}
-              </button>
+              <span className="youtube-result-actions">
+                <button
+                  type="button"
+                  className="search-play-button"
+                  title="Sıraya eklemeden şimdi oynat"
+                  aria-label={`Şimdi oynat: ${result.title}`}
+                  disabled={addingId !== null || playingId !== null}
+                  onClick={() => void playNow(result)}
+                >
+                  {playingId === result.videoId ? '…' : '▶ Oynat'}
+                </button>
+                <button
+                  type="button"
+                  className="queue-action"
+                  title="Sıraya ekle"
+                  aria-label={`Sıraya ekle: ${result.title}`}
+                  disabled={addingId !== null || playingId !== null}
+                  onClick={() => void add(result)}
+                >
+                  {addingId === result.videoId ? '…' : '＋'}
+                </button>
+              </span>
             </article>
           ))}
         </div>

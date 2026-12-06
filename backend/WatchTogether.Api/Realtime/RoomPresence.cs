@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using WatchTogether.Application.Contracts;
 
 namespace WatchTogether.Api.Realtime;
 
@@ -13,6 +14,7 @@ public sealed class LiveRoom(Guid id)
     public Dictionary<string, LiveMember> Members { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
+    public QueueItemDto? CurrentItem { get; set; }
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 

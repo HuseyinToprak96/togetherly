@@ -14,6 +14,7 @@ export function useRoom(code: string, displayName: string) {
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
   const [countdown, setCountdown] = useState<Countdown | null>(null)
+  const [roomDeleted, setRoomDeleted] = useState(false)
   const connectionRef = useRef<HubConnection | null>(null)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const roomRef = useRef<RoomState | null>(null)
@@ -36,10 +37,12 @@ export function useRoom(code: string, displayName: string) {
     connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
     connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
+    connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
     connection.on('playback', (playback: Playback) => update((r) => ({ ...r, playback })))
     connection.on('chat', (message: ChatMessage) => update((r) => ({ ...r, chat: [...r.chat.slice(-199), message] })))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
+    connection.on('roomDeleted', () => setRoomDeleted(true))
 
     const join = async () => {
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName)
@@ -85,6 +88,7 @@ export function useRoom(code: string, displayName: string) {
     () => ({
       sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
       addToQueue: (url: string) => invoke<QueueItem>('AddToQueue', url),
+      playYouTubeNow: (videoId: string, title: string, author: string) => invoke('PlayYouTubeNow', videoId, title, author),
       removeFromQueue: (id: string) => invoke('RemoveFromQueue', id).catch(() => undefined),
       playItem: (id: string) => invoke('PlayItem', id).catch(() => undefined),
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
@@ -108,7 +112,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, ...actions }
+  return { room, status, error, countdown, roomDeleted, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

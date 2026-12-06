@@ -1,0 +1,51 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.Extensions.Options;
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Authentication;
+
+public static class SessionTokens
+{
+    public static string Hash(string token) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+}
+
+public sealed class SessionAuthenticationHandler(
+    IOptionsMonitor<AuthenticationSchemeOptions> options,
+    ILoggerFactory logger,
+    UrlEncoder encoder,
+    FirebaseRealtimeDatabase db)
+    : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+{
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
+    {
+        var authorization = Request.Headers["Authorization"].ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return AuthenticateResult.NoResult();
+
+        var token = authorization["Bearer ".Length..].Trim();
+        if (token.Length < 32)
+            return AuthenticateResult.Fail("Oturum geçersiz.");
+
+        var session = await db.GetAsync<FirebaseSessionRecord>($"sessions/{SessionTokens.Hash(token)}");
+        if (session is null || session.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            return AuthenticateResult.Fail("Oturum sona ermiş. Yeniden giriş yap.");
+
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{session.AccountId:N}");
+        if (account is null)
+            return AuthenticateResult.Fail("Hesap bulunamadı.");
+
+        var claims = new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, account.Id.ToString()),
+            new Claim(ClaimTypes.Name, account.DisplayName),
+            new Claim(ClaimTypes.Email, account.Email)
+        };
+        var identity = new ClaimsIdentity(claims, Scheme.Name);
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
+    }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { CallPanel, PeopleList } from './CallPanel'
@@ -16,11 +16,16 @@ export function Room({ code, name, onLeave }: Props) {
   const call = useCall({ me: state?.you, members: state?.members ?? [], signal: room.signal, onSignal: room.onSignal, setMedia: room.setMedia })
   const [copied, setCopied] = useState(false)
   const [tab, setTab] = useState<'chat' | 'people'>('chat')
+  const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
 
-  const current = state?.queue.find((q) => q.id === state.playback.itemId) ?? null
+  useEffect(() => {
+    if (room.roomDeleted) onLeave()
+  }, [room.roomDeleted, onLeave])
+
+  const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const inviteUrl = `${location.origin}/?oda=${code}`
 
-  const { addToQueue, next, clearCountdown } = room
+  const { addToQueue, playYouTubeNow, next, clearCountdown } = room
 
   const share = async () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
@@ -106,7 +111,17 @@ export function Room({ code, name, onLeave }: Props) {
             </div>
           )}
 
-          <YouTubeSearch onAdd={async (url) => await addToQueue(url)} />
+          {showYouTubeSearch ? (
+            <YouTubeSearch
+              onAdd={async (url) => await addToQueue(url)}
+              onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
+              onClose={() => setShowYouTubeSearch(false)}
+            />
+          ) : (
+            <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
+              ▶ <span>YouTube'da video ara</span>
+            </button>
+          )}
 
           <div className="section-heading">
             <h2>

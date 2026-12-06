@@ -1,0 +1,122 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using WatchTogether.Api.Authentication;
+using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Controllers;
+
+[ApiController]
+[Route("api/auth")]
+[EnableRateLimiting("account-auth")]
+public sealed class AuthController(FirebaseRealtimeDatabase db, IPasswordHasher<Account> passwordHasher) : ControllerBase
+{
+    [HttpPost("register")]
+    public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+        var displayName = request.DisplayName.Trim();
+        if (email.Length > 254 || !new EmailAddressAttribute().IsValid(email))
+            return BadRequest(new { detail = "Geçerli bir e-posta adresi gir." });
+        if (request.Password.Length is < 10 or > 128)
+            return BadRequest(new { detail = "Şifre 10-128 karakter arasında olmalı." });
+        if (displayName.Length is < 2 or > 30)
+            return BadRequest(new { detail = "Adın 2-30 karakter arasında olmalı." });
+
+        var normalizedEmail = email.ToUpperInvariant();
+        var account = new Account { Email = email, NormalizedEmail = normalizedEmail, DisplayName = displayName };
+        account.PasswordHash = passwordHasher.HashPassword(account, request.Password);
+        var accountRecord = ToRecord(account);
+        var emailPath = $"emailLookup/{HashEmail(normalizedEmail)}";
+        if (!await db.TryCreateAsync(emailPath, account.Id.ToString("N")))
+            return Conflict(new { detail = "Bu e-posta adresi zaten kayıtlı." });
+
+        try
+        {
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"accounts/{account.Id:N}"] = accountRecord
+            });
+        }
+        catch
+        {
+            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            throw;
+        }
+        return Ok(await CreateSessionAsync(accountRecord));
+    }
+
+    [HttpPost("login")]
+    public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
+    {
+        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
+        var accountId = await db.GetAsync<string>($"emailLookup/{HashEmail(normalizedEmail)}");
+        var account = Guid.TryParseExact(accountId, "N", out var id)
+            ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}")
+            : null;
+        var model = account is null ? null : ToDomain(account);
+        if (account is null || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+            return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
+
+        return Ok(await CreateSessionAsync(account));
+    }
+
+    [Authorize]
+    [HttpGet("me")]
+    public async Task<ActionResult<AccountDto>> Me()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
+        return account is null ? Unauthorized() : Ok(ToDto(account));
+    }
+
+    [Authorize]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout()
+    {
+        var authorization = Request.Headers["Authorization"].ToString();
+        var token = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? authorization["Bearer ".Length..].Trim()
+            : "";
+        await db.DeleteAsync($"sessions/{SessionTokens.Hash(token)}");
+        return NoContent();
+    }
+
+    private async Task<AuthResponse> CreateSessionAsync(FirebaseAccountRecord account)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"sessions/{SessionTokens.Hash(token)}"] = new FirebaseSessionRecord(
+                account.Id,
+                DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds())
+        });
+        return new AuthResponse(token, ToDto(account));
+    }
+
+    private static FirebaseAccountRecord ToRecord(Account account) => new(
+        account.Id, account.Email, account.NormalizedEmail, account.DisplayName, account.PasswordHash,
+        DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+    private static Account ToDomain(FirebaseAccountRecord record) => new()
+    {
+        Id = record.Id,
+        Email = record.Email,
+        NormalizedEmail = record.NormalizedEmail,
+        DisplayName = record.DisplayName,
+        PasswordHash = record.PasswordHash
+    };
+
+    private static AccountDto ToDto(FirebaseAccountRecord account) => new(account.Id, account.Email, account.DisplayName);
+
+    private static string HashEmail(string email) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));
+}

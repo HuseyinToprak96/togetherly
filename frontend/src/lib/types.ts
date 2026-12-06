@@ -24,6 +24,7 @@ export type RoomSnapshot = {
   you: string
   members: Member[]
   queue: QueueItem[]
+  currentItem: QueueItem | null
   playback: Playback
   chat: ChatMessage[]
   serverTime: number

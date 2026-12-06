@@ -1,10 +1,32 @@
 ﻿export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+export const AUTH_TOKEN_KEY = 'togetherly:token'
 
 export type RoomInfo = { id: string; name: string; joinCode: string }
+export type RoomSummary = RoomInfo & { createdAt: string }
+export type Account = { id: string; email: string; displayName: string }
+export type AuthResponse = { token: string; account: Account }
+
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, { headers: { 'Content-Type': 'application/json' }, ...init })
-  if (!response.ok) throw new Error(response.status === 404 ? 'Oda bulunamadı. Davet kodunu kontrol et.' : 'Sunucuya ulaşılamadı. Biraz sonra tekrar dene.')
+  const headers = new Headers(init?.headers)
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const token = localStorage.getItem(AUTH_TOKEN_KEY)
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null)
+    const detail = typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : null
+    throw new ApiError(detail ?? (response.status === 404 ? 'Oda bulunamadı. Davet kodunu kontrol et.' : 'Sunucuya ulaşılamadı. Biraz sonra tekrar dene.'), response.status)
+  }
+  if (response.status === 204) return undefined as T
   return response.json() as Promise<T>
 }
 
@@ -12,6 +34,16 @@ export const createRoom = (hostName: string, name?: string) =>
   request<RoomInfo>('/api/rooms', { method: 'POST', body: JSON.stringify({ hostName, name: name || null }) })
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
+export const getCurrentAccount = () => request<Account>('/api/auth/me')
+export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
+export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
+export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
+
+export const registerAccount = (email: string, password: string, displayName: string) =>
+  request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName }) })
+
+export const loginAccount = (email: string, password: string) =>
+  request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
 
 export type YouTubeSearchResult = {
   videoId: string

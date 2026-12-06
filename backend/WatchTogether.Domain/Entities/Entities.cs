@@ -7,9 +7,32 @@ public class Room
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
     public string JoinCode { get; set; } = "";
+    public Guid? OwnerAccountId { get; set; }
+    public Account? OwnerAccount { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public ICollection<RoomMember> Members { get; set; } = new List<RoomMember>();
     public ICollection<QueueItem> Queue { get; set; } = new List<QueueItem>();
+}
+
+public class Account
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Email { get; set; } = "";
+    public string NormalizedEmail { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string PasswordHash { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public ICollection<AccountSession> Sessions { get; set; } = new List<AccountSession>();
+    public ICollection<Room> Rooms { get; set; } = new List<Room>();
+}
+
+public class AccountSession
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid AccountId { get; set; }
+    public Account Account { get; set; } = null!;
+    public string TokenHash { get; set; } = "";
+    public DateTime ExpiresAt { get; set; }
 }
 
 public class RoomMember
