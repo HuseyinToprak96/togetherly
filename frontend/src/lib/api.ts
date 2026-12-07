@@ -62,6 +62,26 @@ export type ModerationReport = {
 }
 export type ModerationBan = { accountId: string; displayName: string; reason: string; createdAt: number; expiresAt: number }
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
+export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
+export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
+export type AdminAnalytics = {
+  generatedAt: number
+  registeredMembers: number
+  guestProfiles: number
+  publicRooms: number
+  privateRooms: number
+  roomOccupants: number
+  publicOccupants: number
+  privateOccupants: number
+  walletCount: number
+  goldBalance: number
+  purchased: number
+  granted: number
+  welcome: number
+  spent: number
+  daily: { date: string; members: number; guests: number; goldAdded: number; goldSpent: number }[]
+  topics: { name: string; rooms: number; occupants: number }[]
+}
 
 export class ApiError extends Error {
   readonly status: number
@@ -154,6 +174,9 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
     body: JSON.stringify({ accountId, canInvite, canKick }),
   })
 export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
+export const getAdminMembers = (search: string, page: number) =>
+  request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
+export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
 export const createRecoveryCode = (username: string) =>
   request<{ code: string; expiresAt: number; displayName: string }>('/api/moderation/admin/recovery-code', {
     method: 'POST',

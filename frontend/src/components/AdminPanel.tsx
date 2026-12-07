@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { AdminAnalytics } from './AdminAnalytics'
+import { AdminMembers } from './AdminMembers'
 import {
   banAccount,
   createAdminReport,
@@ -20,6 +22,16 @@ import {
 } from '../lib/api'
 
 type Props = { onClose: () => void }
+const sections = [
+  ['overview', 'Analizler'], ['members', 'Üyeler'], ['gold', 'Altın tanımla'],
+  ['recovery', 'Hesap kurtarma'], ['ban', 'Ban uygula'], ['bans', 'Aktif banlar'],
+  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'],
+] as const
+type Section = typeof sections[number][0]
+const getSection = (): Section => {
+  const selected = new URLSearchParams(location.search).get('section')
+  return sections.find(([key]) => key === selected)?.[0] ?? 'overview'
+}
 
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
@@ -30,6 +42,7 @@ export function AdminPanel({ onClose }: Props) {
   const [bans, setBans] = useState<ModerationBan[]>([])
   const [moderators, setModerators] = useState<BanModerator[]>([])
   const [loading, setLoading] = useState(true)
+  const [section, setSection] = useState<Section>(getSection)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -45,6 +58,23 @@ export function AdminPanel({ onClose }: Props) {
   const [goldTargetType, setGoldTargetType] = useState<'username' | 'email' | 'id'>('username')
   const [goldAmount, setGoldAmount] = useState('')
   const goldOperations = useRef(new Map<string, string>())
+
+  useEffect(() => {
+    const onPop = () => { setSection(getSection()); setRecoveryCode(null); setMessage(null); setError(null) }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  const navigate = (next: Section) => {
+    if (busy) return
+    const url = new URL(location.href)
+    url.searchParams.set('section', next)
+    history.pushState(null, '', `${url.pathname}${url.search}`)
+    setSection(next)
+    setRecoveryCode(null)
+    setMessage(null)
+    setError(null)
+  }
 
   const loadData = async (isAdmin: boolean) => {
     if (!isAdmin) return
@@ -258,9 +288,8 @@ export function AdminPanel({ onClose }: Props) {
         <button className="ghost-button admin-close" onClick={onClose}>Siteye dön</button>
       </header>
       <section className="admin-panel">
-        <p className="eyebrow">MODERASYON</p>
+        <p className="eyebrow">YÖNETİM</p>
         <h1>Yönetim paneli</h1>
-        <p className="account-empty">Banlar tüm public odalarda geçerlidir. Özel oda kurucularının oda içi yetkileri bu sistemden etkilenmez. Misafirler bu sistemle kalıcı olarak banlanamaz.</p>
         {currentAccount && (
           <div className="admin-account-id">
             <small>Giriş yapılan hesabın ID’si: <code>{currentAccount.id}</code></small>
@@ -273,9 +302,21 @@ export function AdminPanel({ onClose }: Props) {
         )}
         {access?.canBan && (
           <>
-            <section className="admin-section">
+            <nav className="admin-navigation" aria-label="Yönetim bölümleri">
+              {sections.filter(([key]) => access.isAdmin || key === 'ban').map(([key, label]) => (
+                <button key={key} className={section === key || (!access.isAdmin && key === 'ban') ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
+              ))}
+            </nav>
+            {access.isAdmin && section === 'overview' && <AdminAnalytics />}
+            {access.isAdmin && section === 'members' && <AdminMembers onAction={(action, member) => {
+              if (action === 'gold') { setGoldTargetType('id'); setGoldTarget(member.id) }
+              if (action === 'recovery') setRecoveryUsername(member.displayName)
+              if (action === 'ban') setTargetEmail(member.email)
+              navigate(action)
+            }} />}
+            {(section === 'ban' || !access.isAdmin) && <section className="admin-section">
               <h2>Ban uygula</h2>
-              <p className="account-empty">En fazla {access.maximumBanMinutes} dakika. Kişinin kayıtlı e-postasını gir.</p>
+              <p className="account-empty">Banlar public odalarda geçerlidir. Misafirler kalıcı banlanamaz. En fazla {access.maximumBanMinutes} dakika.</p>
               <form className="account-form" onSubmit={(event) => void submitBan(event)}>
                 <label>E-posta<input type="email" required value={targetEmail} onChange={(event) => setTargetEmail(event.target.value)} /></label>
                 <label>
@@ -289,11 +330,11 @@ export function AdminPanel({ onClose }: Props) {
                 <label>Neden<input required minLength={5} maxLength={500} value={banReason} onChange={(event) => setBanReason(event.target.value)} /></label>
                 <button className="primary-button" disabled={busy !== null}>{busy === 'ban' ? 'Uygulanıyor…' : 'Ban uygula'}</button>
               </form>
-            </section>
+            </section>}
 
             {access.isAdmin && (
               <>
-                <section className="admin-section">
+                {section === 'recovery' && <section className="admin-section">
                   <h2>Hesap kurtarma</h2>
                   <p className="account-empty">Kullanıcının kimliğini doğrula. Kod 15 dakika geçerli ve tek kullanımlıktır; yalnızca hesap sahibine güvenli şekilde ilet.</p>
                   <form className="account-form" onSubmit={(event) => void submitRecovery(event)}>
@@ -310,8 +351,8 @@ export function AdminPanel({ onClose }: Props) {
                       <button className="secondary-button" onClick={() => setRecoveryCode(null)}>Kodu gizle</button>
                     </div>
                   )}
-                </section>
-                <section className="admin-section">
+                </section>}
+                {section === 'gold' && <section className="admin-section">
                   <h2>Altın tanımla</h2>
                   <p className="account-empty">Kullanıcı adı, kayıtlı e-posta veya hesap ID’si ile altın ekle.</p>
                   <form className="account-form" onSubmit={(event) => void submitGold(event)}>
@@ -329,10 +370,19 @@ export function AdminPanel({ onClose }: Props) {
                     <label>Altın miktarı<input type="number" min="1" max="2147483647" step="1" required disabled={busy !== null} value={goldAmount} onChange={(event) => setGoldAmount(event.target.value)} /></label>
                     <button className="primary-button" disabled={busy !== null}>{busy === 'gold' ? 'Ekleniyor…' : 'Altın tanımla'}</button>
                   </form>
-                </section>
+                </section>}
 
-                <section className="admin-section">
+                {section === 'reports' && <section className="admin-section">
                   <h2>Raporlar <span className="online-count">{reports.filter((report) => report.status === 'open').length}</span></h2>
+                  {reports.some((report) => report.status === 'open') && (
+                    <label className="admin-report-duration">Rapordan uygulanan ban süresi
+                      <select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}>
+                        {[1, 5, 15, 60, 360, 1440].filter((minutes) => minutes <= access.maximumBanMinutes).map((minutes) => (
+                          <option key={minutes} value={minutes}>{minutes < 60 ? `${minutes} dakika` : `${minutes / 60} saat`}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   {reports.length === 0 ? <p className="account-empty">Henüz rapor yok.</p> : reports.map((report) => (
                     <article className="admin-item" key={report.id}>
                       <div className="owned-room-info">
@@ -348,18 +398,18 @@ export function AdminPanel({ onClose }: Props) {
                       )}
                     </article>
                   ))}
-                </section>
+                </section>}
 
-                <section className="admin-section">
+                {section === 'new-report' && <section className="admin-section">
                   <h2>Admin raporu oluştur</h2>
                   <form className="account-form" onSubmit={(event) => void submitReport(event)}>
                     <label>Hedef hesabın e-postası<input type="email" required value={reportEmail} onChange={(event) => setReportEmail(event.target.value)} /></label>
                     <label>Neden<input required minLength={5} maxLength={500} value={reportReason} onChange={(event) => setReportReason(event.target.value)} /></label>
                     <button className="secondary-button" disabled={busy !== null}>{busy === 'report' ? 'Kaydediliyor…' : 'Rapor oluştur'}</button>
                   </form>
-                </section>
+                </section>}
 
-                <section className="admin-section">
+                {section === 'moderators' && <section className="admin-section">
                   <h2>Ban yetkisi ver</h2>
                   <p className="account-empty">Yetki verdiğin hesaplar en fazla 60 dakika ban uygulayabilir.</p>
                   <form className="friend-add-form" onSubmit={(event) => { event.preventDefault(); void toggleModerator(moderatorEmail.trim(), true).then((success) => { if (success) setModeratorEmail('') }) }}>
@@ -372,9 +422,9 @@ export function AdminPanel({ onClose }: Props) {
                       <button className="delete-room-button" disabled={busy !== null} onClick={() => void toggleModerator(moderator.email, false)}>Yetkiyi al</button>
                     </article>
                   ))}
-                </section>
+                </section>}
 
-                <section className="admin-section">
+                {section === 'bans' && <section className="admin-section">
                   <h2>Aktif banlar</h2>
                   {bans.length === 0 ? <p className="account-empty">Aktif ban yok.</p> : bans.map((ban) => (
                     <article className="admin-item" key={ban.accountId}>
@@ -385,7 +435,7 @@ export function AdminPanel({ onClose }: Props) {
                       <button className="secondary-button" disabled={busy !== null} onClick={() => void removeBan(ban.accountId)}>Banı kaldır</button>
                     </article>
                   ))}
-                </section>
+                </section>}
               </>
             )}
           </>

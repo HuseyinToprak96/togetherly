@@ -1,0 +1,121 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using WatchTogether.Api.Moderation;
+using WatchTogether.Api.Realtime;
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/admin")]
+public sealed class AdminAnalyticsController(
+    FirebaseRealtimeDatabase db,
+    ModerationService moderation,
+    RoomPresence presence) : ControllerBase
+{
+    [HttpGet("members")]
+    public async Task<IActionResult> Members([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default)
+    {
+        if (!IsAdmin()) return Forbid();
+        if (page < 1 || (search?.Length ?? 0) > 100)
+            return BadRequest(new { detail = "Geçersiz arama veya sayfa." });
+        var accounts = await db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
+        var query = (search ?? "").Trim();
+        var matches = (accounts?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseAccountRecord>())
+            .Where(account => query.Length == 0 ||
+                (account.DisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (account.Email?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                account.Id.ToString().Contains(query, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(account => account.CreatedAt)
+            .ThenBy(account => account.Id)
+            .ToArray();
+        const int pageSize = 25;
+        var members = matches.Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
+            .Take(pageSize)
+            .Select(account => new AdminMemberDto(account.Id, account.DisplayName ?? "", account.Email ?? "", account.IsGuest, account.CreatedAt))
+            .ToArray();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { members, total = matches.Length, page, pageSize });
+    }
+
+    [HttpGet("analytics")]
+    public async Task<IActionResult> Analytics(CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        var accountsTask = db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
+        var roomsTask = db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
+        var walletsTask = db.GetAsync<Dictionary<string, FirebaseWalletRecord>>("wallets", cancellationToken);
+        await Task.WhenAll(accountsTask, roomsTask, walletsTask);
+
+        var accounts = accountsTask.Result?.Values.ToArray() ?? [];
+        var rooms = roomsTask.Result?.Values.Where(room => !room.IsClosed).ToArray() ?? [];
+        var roomSnapshots = rooms.Select(room => (Room: room, Occupants: presence.GetMemberCount(room.Id))).ToArray();
+        var wallets = walletsTask.Result?.Values.ToArray() ?? [];
+        var today = DateTimeOffset.UtcNow.Date;
+        var daily = Enumerable.Range(0, 30)
+            .Select(offset => new AdminDailyMetric(today.AddDays(offset - 29).ToString("yyyy-MM-dd")))
+            .ToArray();
+        var start = new DateTimeOffset(today.AddDays(-29), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var end = new DateTimeOffset(today.AddDays(1), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        foreach (var account in accounts)
+        {
+            if (account.CreatedAt < start || account.CreatedAt >= end) continue;
+            var index = (int)((account.CreatedAt - start) / TimeSpan.FromDays(1).TotalMilliseconds);
+            if (account.IsGuest) daily[index].Guests++;
+            else daily[index].Members++;
+        }
+
+        long purchased = 0, granted = 0, welcome = 0, spent = 0;
+        foreach (var wallet in wallets)
+        {
+            foreach (var entry in wallet.Transactions ?? [])
+            {
+                var transaction = entry.Value;
+                if (entry.Key.StartsWith("purchase:", StringComparison.Ordinal) && transaction.Amount > 0) purchased += transaction.Amount;
+                else if (entry.Key.StartsWith("admin-grant:", StringComparison.Ordinal) && transaction.Amount > 0) granted += transaction.Amount;
+                else if (entry.Key == "welcome" && transaction.Amount > 0) welcome += transaction.Amount;
+                else if (transaction.Type == "debit" && transaction.Amount < 0) spent -= (long)transaction.Amount;
+                if (transaction.CreatedAt < start || transaction.CreatedAt >= end) continue;
+                var index = (int)((transaction.CreatedAt - start) / TimeSpan.FromDays(1).TotalMilliseconds);
+                if (transaction.Amount > 0) daily[index].GoldAdded += transaction.Amount;
+                else if (transaction.Type == "debit") daily[index].GoldSpent -= (long)transaction.Amount;
+            }
+        }
+        var topics = roomSnapshots.Where(item => item.Room.IsPublic)
+            .GroupBy(item => string.IsNullOrWhiteSpace(item.Room.Category) ? "Diğer" : item.Room.Category!)
+            .Select(group => new AdminTopicMetric(group.Key, group.Count(), group.Sum(item => item.Occupants)))
+            .OrderByDescending(topic => topic.Occupants).ThenBy(topic => topic.Name).ToArray();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new
+        {
+            generatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            registeredMembers = accounts.Count(account => !account.IsGuest),
+            guestProfiles = accounts.Count(account => account.IsGuest),
+            publicRooms = rooms.Count(room => room.IsPublic),
+            privateRooms = rooms.Count(room => !room.IsPublic),
+            roomOccupants = roomSnapshots.Sum(item => item.Occupants),
+            publicOccupants = roomSnapshots.Where(item => item.Room.IsPublic).Sum(item => item.Occupants),
+            privateOccupants = roomSnapshots.Where(item => !item.Room.IsPublic).Sum(item => item.Occupants),
+            walletCount = wallets.Length,
+            goldBalance = wallets.Sum(wallet => (long)wallet.Balance),
+            purchased, granted, welcome, spent, daily, topics
+        });
+    }
+
+    private bool IsAdmin() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+        moderation.IsAdmin(accountId);
+}
+
+public sealed record AdminMemberDto(Guid Id, string DisplayName, string Email, bool IsGuest, long CreatedAt);
+public sealed record AdminTopicMetric(string Name, int Rooms, int Occupants);
+public sealed class AdminDailyMetric(string date)
+{
+    public string Date { get; } = date;
+    public int Members { get; set; }
+    public int Guests { get; set; }
+    public long GoldAdded { get; set; }
+    public long GoldSpent { get; set; }
+}
