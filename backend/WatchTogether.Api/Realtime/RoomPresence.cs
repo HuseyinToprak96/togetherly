@@ -16,7 +16,8 @@ public sealed record LiveMember(
     string? FriendCode = null,
     long? ExpiresAt = null,
     int ExtensionsUsedToday = 0,
-    string? AvatarId = null);
+    string? AvatarId = null,
+    bool IsGuest = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 

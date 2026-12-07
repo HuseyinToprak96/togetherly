@@ -4,6 +4,7 @@ import type { Member } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 
 type Call = ReturnType<typeof useCall>
+const GIFT_AMOUNTS = [25, 50, 100, 250, 500]
 
 function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
@@ -25,7 +26,19 @@ function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'vid
   return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
 }
 
-export function CallPanel({ call, members, me, allowCamera }: { call: Call; members: Member[]; me: string; allowCamera: boolean }) {
+export function CallPanel({
+  call,
+  members,
+  me,
+  allowCamera,
+  timeExtension,
+}: {
+  call: Call
+  members: Member[]
+  me: string
+  allowCamera: boolean
+  timeExtension?: { disabled: boolean; busy: boolean; title: string; onClick: () => void }
+}) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
 
@@ -42,6 +55,17 @@ export function CallPanel({ call, members, me, allowCamera }: { call: Call; memb
         >
           <span aria-hidden="true">{call.mic ? '🎙️' : '🔇'}</span>
         </button>
+        {timeExtension && (
+          <button
+            className="call-button icon-call-button time-extension-button"
+            onClick={timeExtension.onClick}
+            disabled={timeExtension.disabled}
+            aria-label={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
+            title={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
+          >
+            <span aria-hidden="true">⏱️</span>
+          </button>
+        )}
         {allowCamera && (
           <button
             className={`call-button icon-call-button ${call.cam ? 'on' : ''}`}
@@ -100,6 +124,9 @@ export function RoomPeopleGrid({
   myAccountId,
   onExtendTime,
   extendingMemberId,
+  canSendGifts,
+  onSendGift,
+  sendingGiftTo,
 }: {
   members: Member[]
   me: string
@@ -117,8 +144,12 @@ export function RoomPeopleGrid({
   myAccountId?: string | null
   onExtendTime: (connectionId: string, displayName: string) => void
   extendingMemberId: string | null
+  canSendGifts: boolean
+  onSendGift: (connectionId: string, amount: number, displayName: string) => void
+  sendingGiftTo: string | null
 }) {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
+  const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
 
   return (
     <section className="room-people-section" aria-label="Odada olan kişiler">
@@ -135,6 +166,7 @@ export function RoomPeopleGrid({
           const sameAccount = Boolean(member.accountId && myAccountId && member.accountId === myAccountId)
           const alreadyFriend = Boolean(member.accountId && friendIds.includes(member.accountId))
           const canAddFriend = !isMe && !alreadyFriend && (!member.accountId || friendsLoaded)
+          const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(member.accountId) && !member.isGuest
           const canChangeModerator = isOwner && member.accountId && !member.isRoomOwner
           const canReportMember = canReport && member.accountId && !isMe
           const canRemoveMember = canKick && !isMe && !member.isRoomOwner
@@ -142,7 +174,7 @@ export function RoomPeopleGrid({
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
             : null
           const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
-          const hasActions = canAddFriend || canChangeModerator || canReportMember || canRemoveMember || canExtendTime
+          const hasActions = canAddFriend || canSendGift || canChangeModerator || canReportMember || canRemoveMember || canExtendTime
 
           return (
             <article className={`room-person-card${selected ? ' expanded' : ''}`} key={member.connectionId}>
@@ -176,6 +208,35 @@ export function RoomPeopleGrid({
                     <button className="member-action" onClick={() => onAddFriend(member.displayName, member.friendCode ?? undefined)}>
                       Arkadaş ekle
                     </button>
+                  )}
+                  {canSendGift && (
+                    <button className="member-action" onClick={() => setGiftMemberId(giftMemberId === member.connectionId ? null : member.connectionId)}>
+                      {giftMemberId === member.connectionId ? 'Hediye seçeneklerini kapat' : '🎁 Hediye gönder'}
+                    </button>
+                  )}
+                  {canSendGift && giftMemberId === member.connectionId && (
+                    <div className="room-gift-picker">
+                      <strong>Hediye miktarı</strong>
+                      <div className="room-gift-options">
+                        {GIFT_AMOUNTS.map((amount) => {
+                          const fee = Math.floor(amount / 20)
+                          const recipientAmount = amount - fee
+                          const insufficientGold = (walletBalance ?? 0) < amount
+                          return (
+                            <button
+                              className="room-gift-option"
+                              key={amount}
+                              disabled={sendingGiftTo !== null || insufficientGold}
+                              title={insufficientGold ? 'Yetersiz altın bakiyesi.' : `${recipientAmount} altın ulaşır, ${fee} altın kesilir.`}
+                              onClick={() => onSendGift(member.connectionId, amount, member.displayName)}
+                            >
+                              <span>🎁 {amount}</span>
+                              <small>{recipientAmount} ulaşır · {fee} kesinti</small>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
                   )}
                   {canChangeModerator && member.accountId && (
                     <button

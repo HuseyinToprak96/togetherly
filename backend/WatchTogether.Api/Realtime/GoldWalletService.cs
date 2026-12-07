@@ -1,15 +1,20 @@
 using System.Globalization;
+using System.Text.Json;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
 
 public sealed record GoldPackage(string Id, int Gold, decimal Price);
 public sealed record WalletOverview(int Balance, IReadOnlyList<GoldPackage> Packages);
+public sealed record GoldGiftTransferResult(int SenderBalance, int RecipientBalance, int Amount, int Fee, int RecipientAmount);
 public sealed class GoldTransactionConflictException(string message) : Exception(message) { }
 public sealed class GoldWalletInsufficientFundsException(string message) : Exception(message) { }
+public sealed class GoldGiftTransferException(string message, Exception? innerException = null) : Exception(message, innerException) { }
 
 public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
 {
+    private static readonly HashSet<int> GiftAmounts = [25, 50, 100, 250, 500];
+
     public static IReadOnlyList<GoldPackage> Packages { get; } =
     [
         new("gold-100", 100, 200m),
@@ -74,6 +79,114 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
             return current;
         });
         return wallet.Balance;
+    }
+
+    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount)
+    {
+        if (senderId == recipientId)
+            throw new InvalidOperationException("Kendine hediye gönderemezsin.");
+        if (!GiftAmounts.Contains(amount))
+            throw new InvalidOperationException("Hediye miktarı geçersiz.");
+
+        var fee = amount / 20;
+        var recipientAmount = amount - fee;
+        var giftId = Guid.NewGuid().ToString("N");
+        var senderTransactionId = $"gift-send:{giftId}";
+        var recipientTransactionId = $"gift-receive:{giftId}";
+        int senderBalance;
+        try
+        {
+            senderBalance = await DebitAsync(
+                senderId,
+                amount,
+                senderTransactionId,
+                $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)");
+        }
+        catch (Exception exception) when (IsWalletPersistenceFailure(exception))
+        {
+            try
+            {
+                senderBalance = await DebitAsync(
+                    senderId,
+                    amount,
+                    senderTransactionId,
+                    $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)");
+            }
+            catch (Exception retryException) when (IsWalletPersistenceFailure(retryException))
+            {
+                throw new GoldGiftTransferException(
+                    $"Hediye gönderiminin durumu doğrulanamadı. İşlem numarası: {giftId}.",
+                    new AggregateException(exception, retryException));
+            }
+        }
+
+        try
+        {
+            var recipientBalance = await CreditAsync(
+                recipientId,
+                recipientAmount,
+                recipientTransactionId,
+                "Oda hediyesi");
+            return new GoldGiftTransferResult(senderBalance, recipientBalance, amount, fee, recipientAmount);
+        }
+        catch (Exception exception) when (IsWalletPersistenceFailure(exception))
+        {
+            try
+            {
+                var recipientBalance = await CreditAsync(
+                    recipientId,
+                    recipientAmount,
+                    recipientTransactionId,
+                    "Oda hediyesi");
+                return new GoldGiftTransferResult(senderBalance, recipientBalance, amount, fee, recipientAmount);
+            }
+            catch (Exception retryException) when (IsWalletPersistenceFailure(retryException))
+            {
+                FirebaseWalletRecord? recipientWallet;
+                try
+                {
+                    recipientWallet = await database.GetAsync<FirebaseWalletRecord>(WalletPath(recipientId));
+                }
+                catch (Exception verificationException) when (IsWalletPersistenceFailure(verificationException))
+                {
+                    throw new GoldGiftTransferException(
+                        $"Hediye işleminin durumu doğrulanamadı. İşlem numarası: {giftId}.",
+                        new AggregateException(exception, retryException, verificationException));
+                }
+
+                if (recipientWallet?.Transactions.ContainsKey(recipientTransactionId) == true)
+                    return new GoldGiftTransferResult(senderBalance, recipientWallet.Balance, amount, fee, recipientAmount);
+
+                var refundTransactionId = $"gift-refund:{giftId}";
+                try
+                {
+                    await CreditAsync(
+                        senderId,
+                        amount,
+                        refundTransactionId,
+                        "Hediye gönderimi başarısız olduğu için altın iadesi");
+                }
+                catch (Exception refundException) when (IsWalletPersistenceFailure(refundException))
+                {
+                    try
+                    {
+                        await CreditAsync(
+                            senderId,
+                            amount,
+                            refundTransactionId,
+                            "Hediye gönderimi başarısız olduğu için altın iadesi");
+                    }
+                    catch (Exception retryRefundException) when (IsWalletPersistenceFailure(retryRefundException))
+                    {
+                        throw new GoldGiftTransferException(
+                            $"Hediye işleminin durumu doğrulanamadı. İşlem numarası: {giftId}.",
+                            new AggregateException(exception, retryException, refundException, retryRefundException));
+                    }
+                }
+
+                throw new GoldGiftTransferException("Hediye gönderilemedi; harcanan altın iade edildi.", exception);
+            }
+        }
     }
 
     public async Task<FirebaseDailyRoomUsageRecord?> GetTodayUsageAsync(Guid accountId)
@@ -147,6 +260,15 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
     }
 
     private static string WalletPath(Guid accountId) => $"wallets/{accountId:N}";
+
+    private static bool IsWalletPersistenceFailure(Exception exception) =>
+        exception is HttpRequestException
+            or InvalidOperationException
+            or KeyNotFoundException
+            or JsonException
+            or OperationCanceledException
+            or GoldTransactionConflictException
+            or OverflowException;
 
     private static string TurkeyDay()
     {

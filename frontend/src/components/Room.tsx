@@ -35,6 +35,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const [socialMessage, setSocialMessage] = useState<string | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [extendingMemberId, setExtendingMemberId] = useState<string | null>(null)
+  const [sendingGiftTo, setSendingGiftTo] = useState<string | null>(null)
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportReason, setReportReason] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
@@ -110,9 +111,12 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
   const isOwner = me?.isRoomOwner === true
+  const canSendGifts = Boolean(me?.accountId && !me.isGuest && room.walletBalance !== null)
   const remainingSeconds = state?.isPublic && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
+  const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 10
+  const canPayForExtension = (room.walletBalance ?? 0) >= 1
   const leaveRoom = () => {
     void room.leave().catch(() => undefined).finally(() => {
       stopAllMedia()
@@ -135,6 +139,16 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     }
   }
 
+  const timeExtension = state?.isPublic && me?.expiresAt != null ? {
+    disabled: extendBusy || remainingSeconds === 0 || me.accountId == null ||
+      (!freeExtensionsRemaining && !canPayForExtension),
+    busy: extendBusy,
+    title: freeExtensionsRemaining
+      ? 'Süreyi 500 saniye uzat'
+      : 'Süreyi 500 saniye uzat · 1 altın',
+    onClick: () => void extendTime(),
+  } : undefined
+
   const extendMemberTime = async (connectionId: string, displayName: string) => {
     if (!window.confirm(`${displayName} için süreyi 500 saniye uzatmak 1 altın kullanacak. Devam edilsin mi?`)) return
     setExtendingMemberId(connectionId)
@@ -149,6 +163,26 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
       setSocialError(e instanceof Error ? e.message : 'Oda süresi uzatılamadı.')
     } finally {
       setExtendingMemberId(null)
+    }
+  }
+
+  const sendGift = async (connectionId: string, amount: number, displayName: string) => {
+    const fee = Math.floor(amount / 20)
+    const recipientAmount = amount - fee
+    if (!window.confirm(`${displayName} kişisine ${amount} altınlık hediye gönderilsin mi? ${recipientAmount} altın ulaşacak, ${fee} altın kesilecek.`)) return
+
+    setSendingGiftTo(connectionId)
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      const result = await room.sendGift(connectionId, amount)
+      if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+      updateWalletBalance(result.senderBalance)
+      setSocialMessage(`${displayName} kişisine ${result.recipientAmount} altınlık hediye gönderildi.`)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Hediye gönderilemedi.')
+    } finally {
+      setSendingGiftTo(null)
     }
   }
 
@@ -352,14 +386,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
       {remainingSeconds !== null && (
         <div className="room-lease-bar">
           <span>Kalan süre <strong>{Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</strong></span>
-          <span>Bugün uzatıldı: {me?.extensionsUsedToday ?? 0}/10</span>
-          <button
-            className="secondary-button"
-            disabled={extendBusy || remainingSeconds === 0 || (me?.extensionsUsedToday ?? 0) >= 10}
-            onClick={() => void extendTime()}
-          >
-            {extendBusy ? 'Uzatılıyor…' : '+500 sn uzat'}
-          </button>
+          <span>Ücretsiz uzatma: {Math.min(me?.extensionsUsedToday ?? 0, 10)}/10</span>
         </div>
       )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
@@ -443,6 +470,9 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         myAccountId={me?.accountId}
         onExtendTime={(connectionId, displayName) => void extendMemberTime(connectionId, displayName)}
         extendingMemberId={extendingMemberId}
+        canSendGifts={canSendGifts}
+        onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
+        sendingGiftTo={sendingGiftTo}
       />
 
       <div className={`workspace${state.canUseYouTube ? '' : ' conversation-workspace'}`}>
@@ -494,7 +524,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           ) : (
             <section className="conversation-room-panel" aria-label="Sohbet odası">
               <div className="conversation-controls">
-                <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
+                <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} timeExtension={timeExtension} />
               </div>
               <div className="side-panel-heading"><h2>Sohbet</h2></div>
               <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
@@ -504,7 +534,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
 
         {state.canUseYouTube && (
           <aside className="side-panel">
-            <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
+            <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} timeExtension={timeExtension} />
             <div className="side-panel-heading"><h2>Sohbet</h2></div>
             <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
           </aside>

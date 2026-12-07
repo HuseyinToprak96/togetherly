@@ -124,6 +124,12 @@ export function useRoom(code: string, displayName: string) {
       extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime'),
       extendMemberTime: (targetConnectionId: string) =>
         invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId),
+      sendGift: (targetConnectionId: string, amount: number) =>
+        invoke<{ senderBalance: number; recipientBalance: number; amount: number; fee: number; recipientAmount: number }>(
+          'SendGift',
+          targetConnectionId,
+          amount,
+        ),
       updateWalletBalance: (balance: number) => setWalletBalance(balance),
       signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
       updatePlayback: (playing: boolean, position: number) => {

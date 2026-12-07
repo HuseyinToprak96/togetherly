@@ -131,7 +131,8 @@ public sealed class RoomHub(
                 reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0,
                 Context.User?.FindFirstValue("avatar_id") is { } savedAvatar && AvatarCatalog.IsValid(savedAvatar)
                     ? savedAvatar
-                    : null);
+                    : null,
+                IsGuest: bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest);
             live.Members[Context.ConnectionId] = member;
             notice = SystemMessage($"{name} odaya katıldı");
             live.AddChat(notice);
@@ -253,6 +254,57 @@ public sealed class RoomHub(
         await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
         await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", balance);
         return new { targetConnectionId, expiresAt = updated.ExpiresAt!.Value, balance };
+    }
+
+    public async Task<object> SendGift(string targetConnectionId, int amount)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } senderId || me.IsGuest)
+            throw new HubException("Hediye göndermek için üye hesabı gerekli.");
+
+        LiveMember target;
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.TryGetValue(targetConnectionId, out var current))
+                throw new HubException("Bu kişi artık odada değil.");
+            if (current.AccountId is not { } recipientId || current.IsGuest)
+                throw new HubException("Hediye yalnızca üye hesabına gönderilebilir.");
+            if (recipientId == senderId)
+                throw new HubException("Kendine hediye gönderemezsin.");
+            target = current;
+        }
+
+        GoldGiftTransferResult transfer;
+        try
+        {
+            transfer = await wallet.SendGiftAsync(senderId, target.AccountId!.Value, amount);
+        }
+        catch (GoldWalletInsufficientFundsException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+        catch (GoldGiftTransferException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+        catch (InvalidOperationException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+
+        var notice = SystemMessage($"{me.DisplayName}, {target.DisplayName} kişisine {transfer.RecipientAmount} altınlık hediye gönderdi.");
+        lock (live.Sync) live.AddChat(notice);
+        await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
+        await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);
+        await Clients.Group(AccountGroup(target.AccountId.Value)).SendAsync("walletBalanceChanged", transfer.RecipientBalance);
+        return new
+        {
+            transfer.SenderBalance,
+            transfer.RecipientBalance,
+            transfer.Amount,
+            transfer.Fee,
+            transfer.RecipientAmount
+        };
     }
 
     public async Task LeaveRoom()
