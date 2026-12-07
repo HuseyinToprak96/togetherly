@@ -39,6 +39,7 @@ export function AdminPanel({ onClose }: Props) {
   const [reportReason, setReportReason] = useState('')
   const [moderatorEmail, setModeratorEmail] = useState('')
   const [goldTarget, setGoldTarget] = useState('')
+  const [goldTargetType, setGoldTargetType] = useState<'username' | 'email' | 'id'>('username')
   const [goldAmount, setGoldAmount] = useState('')
   const goldOperations = useRef(new Map<string, string>())
 
@@ -146,13 +147,16 @@ export function AdminPanel({ onClose }: Props) {
   const submitGold = async (event: FormEvent) => {
     event.preventDefault()
     const target = goldTarget.trim()
-    const isAccountId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target)
     const amount = Number(goldAmount)
+    if (!target || (goldTargetType === 'id' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target))) {
+      setError(goldTargetType === 'id' ? 'Geçerli bir hesap ID’si gir.' : 'Hesap bilgisi gir.')
+      return
+    }
     if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647) {
       setError('Pozitif bir tam sayı gir (en fazla 2.147.483.647).')
       return
     }
-    const operationKey = `${target.toLowerCase()}:${amount}`
+    const operationKey = `${goldTargetType}:${target.toLowerCase()}:${amount}`
     let operationId = goldOperations.current.get(operationKey)
     if (!operationId) {
       operationId = crypto.randomUUID()
@@ -162,7 +166,10 @@ export function AdminPanel({ onClose }: Props) {
     setError(null)
     setMessage(null)
     try {
-      const result = await grantGold(isAccountId ? '' : target, isAccountId ? target : null, amount, operationId)
+      const targetRequest = goldTargetType === 'username'
+        ? { targetUsername: target }
+        : goldTargetType === 'email' ? { targetEmail: target } : { targetAccountId: target }
+      const result = await grantGold(targetRequest, amount, operationId)
       goldOperations.current.delete(operationKey)
       setGoldTarget('')
       setGoldAmount('')
@@ -270,9 +277,19 @@ export function AdminPanel({ onClose }: Props) {
               <>
                 <section className="admin-section">
                   <h2>Altın tanımla</h2>
-                  <p className="account-empty">Kayıtlı e-posta veya hesap ID’si ile kullanıcıya altın ekle.</p>
+                  <p className="account-empty">Kullanıcı adı, kayıtlı e-posta veya hesap ID’si ile altın ekle.</p>
                   <form className="account-form" onSubmit={(event) => void submitGold(event)}>
-                    <label>Hesap e-postası veya ID’si<input required maxLength={254} disabled={busy !== null} value={goldTarget} onChange={(event) => setGoldTarget(event.target.value)} /></label>
+                    <label>Hesap arama türü
+                      <select disabled={busy !== null} value={goldTargetType} onChange={(event) => {
+                        const value = event.target.value
+                        if (value === 'username' || value === 'email' || value === 'id') setGoldTargetType(value)
+                      }}>
+                        <option value="username">Kullanıcı adı</option>
+                        <option value="email">E-posta</option>
+                        <option value="id">Hesap ID’si</option>
+                      </select>
+                    </label>
+                    <label>Hesap bilgisi<input required maxLength={254} disabled={busy !== null} value={goldTarget} onChange={(event) => setGoldTarget(event.target.value)} /></label>
                     <label>Altın miktarı<input type="number" min="1" max="2147483647" step="1" required disabled={busy !== null} value={goldAmount} onChange={(event) => setGoldAmount(event.target.value)} /></label>
                     <button className="primary-button" disabled={busy !== null}>{busy === 'gold' ? 'Ekleniyor…' : 'Altın tanımla'}</button>
                   </form>

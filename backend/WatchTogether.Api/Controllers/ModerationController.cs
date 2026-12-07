@@ -20,6 +20,7 @@ public sealed class ModerationController(
     ModerationService moderation,
     RoomPresence presence,
     GoldWalletService wallet,
+    UsernameRegistry usernames,
     IHubContext<RoomHub> hub) : ControllerBase
 {
     [HttpGet("me")]
@@ -128,7 +129,20 @@ public sealed class ModerationController(
         if (request.Amount <= 0 || request.OperationId == Guid.Empty)
             return BadRequest(new { detail = "Pozitif bir altın miktarı ve geçerli işlem kimliği gerekli." });
 
-        var target = await FindAccountAsync(request.TargetAccountId, request.TargetEmail, cancellationToken);
+        FirebaseAccountRecord? target;
+        if (!string.IsNullOrWhiteSpace(request.TargetUsername))
+        {
+            if (request.TargetAccountId is not null || !string.IsNullOrWhiteSpace(request.TargetEmail))
+                return BadRequest(new { detail = "Yalnızca bir hesap tanımlayıcısı gir." });
+            var lookup = await usernames.FindByDisplayNameAsync(request.TargetUsername, cancellationToken);
+            if (lookup.IsAmbiguous)
+                return Conflict(new { detail = "Bu kullanıcı adı birden fazla hesapta kayıtlı. E-posta veya hesap ID'si kullan." });
+            target = lookup.Account;
+        }
+        else
+        {
+            target = await FindAccountAsync(request.TargetAccountId, request.TargetEmail, cancellationToken);
+        }
         if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
         try
         {
@@ -284,4 +298,4 @@ public sealed record CreateUserReportRequest(Guid TargetAccountId, Guid RoomId, 
 public sealed record CreateAdminReportRequest(string TargetEmail, string Reason);
 public sealed record CreateBanRequest(string? TargetEmail, int DurationMinutes, string Reason, Guid? TargetAccountId = null);
 public sealed record SetBanModeratorRequest(string Email, bool Enabled);
-public sealed record GrantGoldRequest(Guid? TargetAccountId, string? TargetEmail, int Amount, Guid OperationId);
+public sealed record GrantGoldRequest(Guid? TargetAccountId, string? TargetEmail, int Amount, Guid OperationId, string? TargetUsername = null);
