@@ -21,6 +21,7 @@ import {
   logoutAccount,
   removeFriend,
   registerAccount,
+  recoverAccount,
   sendFriendRequest,
   startGoldCheckout,
   type Account,
@@ -54,9 +55,11 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const [account, setAccount] = useState<Account | null>(null)
   const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
-  const [accountMode, setAccountMode] = useState<'login' | 'register'>('register')
+  const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState('')
+  const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [accountName, setAccountName] = useState('')
   const [newUsername, setNewUsername] = useState('')
   const [roomName, setRoomName] = useState('')
@@ -355,7 +358,21 @@ export function Lobby({ initialCode, onEnter }: Props) {
   const authenticate = (e: FormEvent) => {
     e.preventDefault()
     setAuthError(null)
+    setAuthMessage(null)
     setAuthBusy(true)
+    if (accountMode === 'recover') {
+      void recoverAccount(recoveryCode.trim(), password)
+        .then(({ email: accountEmail }) => {
+          setEmail(accountEmail)
+          setRecoveryCode('')
+          setPassword('')
+          setAccountMode('login')
+          setAuthMessage('Şifren güncellendi. Yeni şifrenle giriş yapabilirsin.')
+        })
+        .catch((e: unknown) => setAuthError(e instanceof Error ? e.message : 'Hesap kurtarılamadı.'))
+        .finally(() => setAuthBusy(false))
+      return
+    }
     const action = accountMode === 'register'
       ? registerAccount(email, password, accountName)
       : loginAccount(email, password)
@@ -910,7 +927,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
             <div className="account-heading">
               <div>
                 <p className="eyebrow">ODALARINI KAYDET</p>
-                <h2>{accountMode === 'register' ? 'Üye ol' : 'Üye girişi'}</h2>
+                <h2>{accountMode === 'register' ? 'Üye ol' : accountMode === 'recover' ? 'Hesap kurtarma' : 'Üye girişi'}</h2>
                 <p className="account-email">Özel oda oluştur ve odalarını kaydet. Arkadaş eklemek için misafir profili de kullanabilirsin.</p>
               </div>
               <button className="secondary-button" disabled={authBusy || name.trim().length < 2} onClick={startGuestProfile}>
@@ -924,21 +941,28 @@ export function Lobby({ initialCode, onEnter }: Props) {
                   <input value={accountName} maxLength={30} minLength={2} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe" />
                 </label>
               )}
+              {accountMode === 'recover' ? (
+                <label>Kurtarma kodu<input autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
+              ) : (
+                <label>
+                  E-posta
+                  <input type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
+                </label>
+              )}
               <label>
-                E-posta
-                <input type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
-              </label>
-              <label>
-                Şifre
-                <input type="password" autoComplete={accountMode === 'register' ? 'new-password' : 'current-password'} value={password} minLength={accountMode === 'register' ? 10 : undefined} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'register' ? 'En az 10 karakter' : 'Şifren'} />
+                {accountMode === 'recover' ? 'Yeni şifre' : 'Şifre'}
+                <input type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} value={password} minLength={accountMode === 'login' ? undefined : 10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'login' ? 'Şifren' : 'En az 10 karakter'} />
               </label>
               <button className="primary-button" disabled={authBusy}>
-                {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : 'Giriş yap'}
+                {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
               </button>
             </form>
-            <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setAuthError(null) }}>
+            <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setAuthError(null); setAuthMessage(null); setPassword(''); setRecoveryCode('') }}>
               {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
             </button>
+            {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
+            {accountMode === 'recover' && <button className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
+            {authMessage && <p className="social-message">{authMessage}</p>}
             {authError && <p className="form-error">{authError}</p>}
           </>
         )}

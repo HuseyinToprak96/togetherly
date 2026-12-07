@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   banAccount,
   createAdminReport,
+  createRecoveryCode,
   getCurrentAccount,
   getBanModerators,
   getModerationAccess,
@@ -38,6 +39,8 @@ export function AdminPanel({ onClose }: Props) {
   const [reportEmail, setReportEmail] = useState('')
   const [reportReason, setReportReason] = useState('')
   const [moderatorEmail, setModeratorEmail] = useState('')
+  const [recoveryUsername, setRecoveryUsername] = useState('')
+  const [recoveryCode, setRecoveryCode] = useState<{ code: string; expiresAt: number; displayName: string } | null>(null)
   const [goldTarget, setGoldTarget] = useState('')
   const [goldTargetType, setGoldTargetType] = useState<'username' | 'email' | 'id'>('username')
   const [goldAmount, setGoldAmount] = useState('')
@@ -181,6 +184,21 @@ export function AdminPanel({ onClose }: Props) {
     }
   }
 
+  const submitRecovery = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy('recovery')
+    setError(null)
+    setMessage(null)
+    setRecoveryCode(null)
+    try {
+      setRecoveryCode(await createRecoveryCode(recoveryUsername.trim()))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Kurtarma kodu oluşturulamadı.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const toggleModerator = async (email: string, enabled: boolean) => {
     setBusy(email)
     setError(null)
@@ -275,6 +293,24 @@ export function AdminPanel({ onClose }: Props) {
 
             {access.isAdmin && (
               <>
+                <section className="admin-section">
+                  <h2>Hesap kurtarma</h2>
+                  <p className="account-empty">Kullanıcının kimliğini doğrula. Kod 15 dakika geçerli ve tek kullanımlıktır; yalnızca hesap sahibine güvenli şekilde ilet.</p>
+                  <form className="account-form" onSubmit={(event) => void submitRecovery(event)}>
+                    <label>Kullanıcı adı<input required minLength={2} maxLength={30} disabled={busy !== null} value={recoveryUsername} onChange={(event) => setRecoveryUsername(event.target.value)} /></label>
+                    <button className="secondary-button" disabled={busy !== null}>{busy === 'recovery' ? 'Oluşturuluyor…' : 'Kurtarma kodu oluştur'}</button>
+                  </form>
+                  {recoveryCode && (
+                    <div className="admin-item">
+                      <div className="owned-room-info">
+                        <strong>{recoveryCode.displayName} · {formatDate(recoveryCode.expiresAt)} tarihine kadar</strong>
+                        <label>Kurtarma kodu<input readOnly value={recoveryCode.code} onFocus={(event) => event.target.select()} /></label>
+                        <small>Yeni kod oluşturmak önceki kodu geçersiz kılar.</small>
+                      </div>
+                      <button className="secondary-button" onClick={() => setRecoveryCode(null)}>Kodu gizle</button>
+                    </div>
+                  )}
+                </section>
                 <section className="admin-section">
                   <h2>Altın tanımla</h2>
                   <p className="account-empty">Kullanıcı adı, kayıtlı e-posta veya hesap ID’si ile altın ekle.</p>

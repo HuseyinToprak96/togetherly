@@ -10,9 +10,12 @@ public sealed record FirebaseAccountRecord(
     string PasswordHash,
     long CreatedAt,
     string FriendCode = "",
-    bool IsGuest = false);
+    bool IsGuest = false,
+    string? SessionVersion = null,
+    string? RecoveryCodeHash = null,
+    long RecoveryCodeExpiresAt = 0);
 
-public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt);
+public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public sealed record FirebaseRoomInviteRecord(
     Guid RoomId,

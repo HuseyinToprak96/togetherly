@@ -112,6 +112,47 @@ public sealed class AuthController(
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique));
     }
 
+    [HttpPost("recover")]
+    public async Task<IActionResult> Recover(RecoverAccountRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Password is null || request.Password.Length is < 10 or > 128)
+            return BadRequest(new { detail = "Şifre 10-128 karakter arasında olmalı." });
+        var code = request.Code?.Trim() ?? "";
+        var parts = code.Split('.');
+        if (parts.Length != 2 || !Guid.TryParseExact(parts[0], "N", out var accountId) ||
+            parts[1].Length != 64 || !parts[1].All(Uri.IsHexDigit))
+            return BadRequest(new { detail = "Kurtarma kodu geçersiz veya süresi dolmuş." });
+
+        var path = $"accounts/{accountId:N}";
+        var account = await db.GetAsync<FirebaseAccountRecord>(path, cancellationToken);
+        if (account is null || account.IsGuest)
+            return BadRequest(new { detail = "Kurtarma kodu geçersiz veya süresi dolmuş." });
+        var codeHash = SessionTokens.Hash(code);
+        var newPasswordHash = passwordHasher.HashPassword(ToDomain(account), request.Password);
+        try
+        {
+            await db.UpdateAsync<FirebaseAccountRecord>(path, current =>
+            {
+                if (current.RecoveryCodeHash != codeHash ||
+                    current.RecoveryCodeExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                    throw new InvalidRecoveryCodeException();
+                return current with
+                {
+                    PasswordHash = newPasswordHash,
+                    RecoveryCodeHash = null,
+                    RecoveryCodeExpiresAt = 0,
+                    SessionVersion = Guid.NewGuid().ToString("N")
+                };
+            }, cancellationToken);
+        }
+        catch (InvalidRecoveryCodeException)
+        {
+            return BadRequest(new { detail = "Kurtarma kodu geçersiz veya süresi dolmuş." });
+        }
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { email = account.Email });
+    }
+
     [Authorize]
     [HttpGet("me")]
     public async Task<ActionResult<AccountDto>> Me()
@@ -177,10 +218,13 @@ public sealed class AuthController(
         {
             [$"sessions/{SessionTokens.Hash(token)}"] = new FirebaseSessionRecord(
                 account.Id,
-                DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds())
+                DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds(),
+                account.SessionVersion)
         });
         return new AuthResponse(token, ToDto(account, usernameUnique, await wallet.GetBalanceAsync(account.Id)));
     }
+
+    public sealed class InvalidRecoveryCodeException : Exception { }
 
     private static FirebaseAccountRecord ToRecord(Account account) => new(
         account.Id, account.Email, account.NormalizedEmail, account.DisplayName, account.PasswordHash,

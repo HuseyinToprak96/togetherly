@@ -154,6 +154,11 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
     body: JSON.stringify({ accountId, canInvite, canKick }),
   })
 export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
+export const createRecoveryCode = (username: string) =>
+  request<{ code: string; expiresAt: number; displayName: string }>('/api/moderation/admin/recovery-code', {
+    method: 'POST',
+    body: JSON.stringify({ username }),
+  })
 export const grantGold = (target: { targetUsername?: string; targetEmail?: string; targetAccountId?: string }, amount: number, operationId: string) =>
   request<{ detail: string; balance: number }>('/api/moderation/admin/gold', {
     method: 'POST',
@@ -198,6 +203,9 @@ export const changeUsername = (displayName: string) =>
 
 export const loginAccount = (email: string, password: string) =>
   request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+
+export const recoverAccount = (code: string, password: string) =>
+  request<{ email: string }>('/api/auth/recover', { method: 'POST', body: JSON.stringify({ code, password }) })
 
 export type YouTubeSearchResult = {
   videoId: string

@@ -38,6 +38,7 @@ public record RegisterRequest(string Email, string Password, string DisplayName)
 public record GuestSessionRequest(string DisplayName);
 public record ChangeUsernameRequest(string DisplayName);
 public record LoginRequest(string Email, string Password);
+public record RecoverAccountRequest(string Code, string Password);
 public record AccountDto(
     Guid Id,
     string Email,

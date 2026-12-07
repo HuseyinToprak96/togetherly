@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
@@ -139,6 +140,7 @@ public sealed class ModerationController(
                 return Conflict(new { detail = "Bu kullanıcı adı birden fazla hesapta kayıtlı. E-posta veya hesap ID'si kullan." });
             target = lookup.Account;
         }
+
         else
         {
             target = await FindAccountAsync(request.TargetAccountId, request.TargetEmail, cancellationToken);
@@ -159,6 +161,32 @@ public sealed class ModerationController(
         {
             return Conflict(new { detail = exception.Message });
         }
+    }
+
+    [HttpPost("admin/recovery-code")]
+    [EnableRateLimiting("account-auth")]
+    public async Task<IActionResult> CreateRecoveryCode(CreateRecoveryCodeRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var adminId)) return Unauthorized();
+        if (!moderation.IsAdmin(adminId)) return Forbid();
+        if (!UsernameRegistry.IsValid(request.Username))
+            return BadRequest(new { detail = "Geçerli bir kullanıcı adı gir." });
+        var lookup = await usernames.FindByDisplayNameAsync(request.Username, cancellationToken);
+        if (lookup.IsAmbiguous)
+            return Conflict(new { detail = "Bu kullanıcı adı birden fazla hesapta kayıtlı; kurtarma kodu oluşturulamadı." });
+        var target = lookup.Account;
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        if (target.IsGuest) return BadRequest(new { detail = "Misafir hesaplarında şifre bulunmaz." });
+
+        var code = $"{target.Id:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+        var expiresAt = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeMilliseconds();
+        await db.UpdateAsync<FirebaseAccountRecord>($"accounts/{target.Id:N}", current => current with
+        {
+            RecoveryCodeHash = SessionTokens.Hash(code),
+            RecoveryCodeExpiresAt = expiresAt
+        }, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { code, expiresAt, displayName = target.DisplayName });
     }
 
     [HttpPost("bans")]
@@ -299,3 +327,4 @@ public sealed record CreateAdminReportRequest(string TargetEmail, string Reason)
 public sealed record CreateBanRequest(string? TargetEmail, int DurationMinutes, string Reason, Guid? TargetAccountId = null);
 public sealed record SetBanModeratorRequest(string Email, bool Enabled);
 public sealed record GrantGoldRequest(Guid? TargetAccountId, string? TargetEmail, int Amount, Guid OperationId, string? TargetUsername = null);
+public sealed record CreateRecoveryCodeRequest(string Username);
