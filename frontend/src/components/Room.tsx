@@ -383,12 +383,6 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           </button>
         </section>
       )}
-      {remainingSeconds !== null && (
-        <div className="room-lease-bar">
-          <span>Kalan süre <strong>{Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</strong></span>
-          <span>Ücretsiz uzatma: {Math.min(me?.extensionsUsedToday ?? 0, 10)}/10</span>
-        </div>
-      )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
       {room.error && (
         <div className="banner error" onClick={room.clearError}>

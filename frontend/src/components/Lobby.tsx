@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   AUTH_TOKEN_KEY,
   ApiError,
@@ -62,6 +62,9 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
   const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
+  const [publicRoomAuthOpen, setPublicRoomAuthOpen] = useState(false)
+  const [pendingPublicRoom, setPendingPublicRoom] = useState<RoomSummary | null>(null)
+  const pendingPublicRoomRef = useRef<RoomSummary | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
@@ -304,6 +307,27 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
     }
   }
 
+  const requestPublicRoomJoin = (room: RoomSummary) => {
+    if (!account || account.isGuest) {
+      pendingPublicRoomRef.current = room
+      setPendingPublicRoom(room)
+      setAccountMode('login')
+      setPassword('')
+      setRecoveryCode('')
+      setAuthError(null)
+      setAuthMessage(null)
+      setPublicRoomAuthOpen(true)
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+    void getRoom(room.joinCode)
+      .then((publicRoom) => onEnter(publicRoom.joinCode, account.displayName))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Public odaya katılınamadı.'))
+      .finally(() => setBusy(false))
+  }
+
   const create = (e?: FormEvent) => {
     e?.preventDefault()
     void run(async () => {
@@ -410,6 +434,22 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
         setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
         setName(result.account.displayName)
         setPassword('')
+        const targetRoom = pendingPublicRoomRef.current
+        if (targetRoom) {
+          try {
+            const publicRoom = await getRoom(targetRoom.joinCode)
+            pendingPublicRoomRef.current = null
+            setPendingPublicRoom(null)
+            setPublicRoomAuthOpen(false)
+            onEnter(publicRoom.joinCode, result.account.displayName)
+            return
+          } catch (e) {
+            pendingPublicRoomRef.current = null
+            setError(e instanceof Error ? e.message : 'Public odaya katılınamadı.')
+            setPendingPublicRoom(null)
+            setPublicRoomAuthOpen(false)
+          }
+        }
         try {
           setOwnedRooms(await getMyRooms())
           await refreshSocial()
@@ -420,6 +460,29 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       .catch((e: unknown) => setAuthError(e instanceof Error ? e.message : 'Hesap işlemi başarısız oldu.'))
       .finally(() => setAuthBusy(false))
   }
+
+  const closePublicRoomAuth = () => {
+    pendingPublicRoomRef.current = null
+    setPublicRoomAuthOpen(false)
+    setPendingPublicRoom(null)
+    setAuthError(null)
+    setAuthMessage(null)
+  }
+
+  useEffect(() => {
+    if (!publicRoomAuthOpen) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        pendingPublicRoomRef.current = null
+        setPublicRoomAuthOpen(false)
+        setPendingPublicRoom(null)
+        setAuthError(null)
+        setAuthMessage(null)
+      }
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [publicRoomAuthOpen])
 
   const signOut = () => {
     setAuthError(null)
@@ -515,6 +578,41 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       setRoomAction(null)
     }
   }
+
+  const authForm = (
+    <>
+      <form className="account-form" onSubmit={authenticate}>
+        {accountMode === 'register' && (
+          <label>
+            Kullanıcı adın (benzersiz)
+            <input value={accountName} maxLength={30} minLength={2} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe" />
+          </label>
+        )}
+        {accountMode === 'recover' ? (
+          <label>Kurtarma kodu<input autoFocus={publicRoomAuthOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
+        ) : (
+          <label>
+            E-posta
+            <input autoFocus={publicRoomAuthOpen} type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
+          </label>
+        )}
+        <label>
+          {accountMode === 'recover' ? 'Yeni şifre' : 'Şifre'}
+          <input type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} value={password} minLength={accountMode === 'login' ? undefined : 10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'login' ? 'Şifren' : 'En az 10 karakter'} />
+        </label>
+        <button className="primary-button" disabled={authBusy}>
+          {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
+        </button>
+      </form>
+      <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setAuthError(null); setAuthMessage(null); setPassword(''); setRecoveryCode('') }}>
+        {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
+      </button>
+      {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
+      {accountMode === 'recover' && <button className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
+      {authMessage && <p className="social-message">{authMessage}</p>}
+      {authError && <p className="form-error">{authError}</p>}
+    </>
+  )
 
   return (
     <main className="lobby">
@@ -632,12 +730,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
                     </div>
                     <button
                       className="secondary-button public-room-join"
-                      disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)}
-                      onClick={() => void run(async () => {
-                        const publicRoom = await getRoom(room.joinCode)
-                        const profile = await ensureGuestProfile(remember())
-                        onEnter(publicRoom.joinCode, profile.displayName)
-                      })}
+                      disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
+                      onClick={() => requestPublicRoomJoin(room)}
                     >
                       Katıl
                     </button>
@@ -1047,36 +1141,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
                 {authBusy ? 'Bekle…' : 'Misafir profili oluştur ve arkadaş ekle'}
               </button>
             </div>
-            <form className="account-form" onSubmit={authenticate}>
-              {accountMode === 'register' && (
-                <label>
-                  Kullanıcı adın (benzersiz)
-                  <input value={accountName} maxLength={30} minLength={2} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe" />
-                </label>
-              )}
-              {accountMode === 'recover' ? (
-                <label>Kurtarma kodu<input autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
-              ) : (
-                <label>
-                  E-posta
-                  <input type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
-                </label>
-              )}
-              <label>
-                {accountMode === 'recover' ? 'Yeni şifre' : 'Şifre'}
-                <input type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} value={password} minLength={accountMode === 'login' ? undefined : 10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'login' ? 'Şifren' : 'En az 10 karakter'} />
-              </label>
-              <button className="primary-button" disabled={authBusy}>
-                {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
-              </button>
-            </form>
-            <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setAuthError(null); setAuthMessage(null); setPassword(''); setRecoveryCode('') }}>
-              {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
-            </button>
-            {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
-            {accountMode === 'recover' && <button className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
-            {authMessage && <p className="social-message">{authMessage}</p>}
-            {authError && <p className="form-error">{authError}</p>}
+            {authForm}
           </>
         )}
       </section>
@@ -1098,6 +1163,28 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
           <span>Videoları sıraya ekleyin; sıradaki otomatik başlar.</span>
         </div>
       </section>}
+      {publicRoomAuthOpen && pendingPublicRoom && (
+        <div
+          className="public-room-auth-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) closePublicRoomAuth()
+          }}
+        >
+          <section className="public-room-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="public-room-auth-title" aria-describedby="public-room-auth-description">
+            <header className="direct-message-heading">
+              <div>
+                <p className="eyebrow">PUBLIC ODAYA KATIL</p>
+                <h2 id="public-room-auth-title">Üyelik gerekli</h2>
+              </div>
+              <button type="button" className="ghost-button" onClick={closePublicRoomAuth}>Kapat</button>
+            </header>
+            <p className="public-room-auth-description" id="public-room-auth-description">
+              <strong>{pendingPublicRoom.name}</strong> odasına katılmak için üye hesabınla giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.
+            </p>
+            {authForm}
+          </section>
+        </div>
+      )}
     </main>
   )
 }
