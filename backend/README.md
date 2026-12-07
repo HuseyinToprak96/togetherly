@@ -1,4 +1,4 @@
-# Togetherly backend
+# GatherMates backend
 
 ASP.NET Core 10 API: public/private oda yönetimi, arkadaşlıklar, davetler, oda izinleri, süreli public oda üyeliği, sıra (queue), canlı oynatma senkronu, sohbet ve WebRTC sinyalleşmesi. Veriler Firebase Realtime Database'de saklanır; derlenmiş frontend `wwwroot` içinden sunulur.
 

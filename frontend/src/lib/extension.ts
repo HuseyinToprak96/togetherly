@@ -1,5 +1,5 @@
 ﻿/**
- * Talks to the optional Togetherly browser extension via window.postMessage.
+ * Talks to the optional GatherMates browser extension via window.postMessage.
  * The extension relays play/pause/seek between this tab and a Netflix / Disney+ / Max / Prime Video tab.
  */
 export type ExtensionState = { provider: string; action: 'play' | 'pause' | 'seek' | 'heartbeat' | 'ended'; position: number; paused: boolean; url: string; at: number }

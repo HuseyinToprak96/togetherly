@@ -284,7 +284,7 @@ export function AdminPanel({ onClose }: Props) {
   return (
     <main className="lobby">
       <header className="lobby-brand">
-        <span className="brand-mark">◒</span> togetherly · yönetim
+        <span className="brand-mark">◒</span> GatherMates · yönetim
         <button className="ghost-button admin-close" onClick={onClose}>Siteye dön</button>
       </header>
       <section className="admin-panel">

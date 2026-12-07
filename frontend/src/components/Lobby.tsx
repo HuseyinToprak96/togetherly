@@ -494,7 +494,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
   return (
     <main className="lobby">
       <header className="lobby-brand">
-        <span className="brand-mark">◒</span> togetherly
+        <span className="brand-mark">◒</span> GatherMates
       </header>
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
@@ -851,7 +851,7 @@ export function Lobby({ initialCode, onEnter }: Props) {
                         <label className="gold-checkout-wide">Fatura adresi<input value={buyer.address} maxLength={200} minLength={10} required onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} /></label>
                         <label>Şehir<input value={buyer.city} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, city: e.target.value })} /></label>
                       </div>
-                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran Togetherly’de saklanmaz.</p>
+                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran GatherMates’te saklanmaz.</p>
                       <button className="primary-button" disabled={checkoutBusy}>
                         {checkoutBusy ? 'Ödeme sayfası açılıyor…' : 'iyzico ile güvenli öde'}
                       </button>

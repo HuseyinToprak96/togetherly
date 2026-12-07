@@ -190,8 +190,8 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
           {media.bridge && (
             <p className={`extension-status ${extensionAvailable ? 'ok' : ''}`}>
               {extensionAvailable
-                ? '✓ Togetherly eklentisi bağlı — açtığın sekmedeki oynat/durdur/ileri sar herkesle senkron.'
-                : 'Otomatik senkron için ücretsiz Togetherly eklentisini kur (Chrome/Edge). Eklenti yoksa geri sayımı kullan.'}
+                ? '✓ GatherMates eklentisi bağlı — açtığın sekmedeki oynat/durdur/ileri sar herkesle senkron.'
+                : 'Otomatik senkron için ücretsiz GatherMates eklentisini kur (Chrome/Edge). Eklenti yoksa geri sayımı kullan.'}
             </p>
           )}
         </div>

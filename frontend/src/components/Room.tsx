@@ -107,7 +107,7 @@ export function Room({ code, name, onLeave }: Props) {
 
   const share = async () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      await navigator.share({ title: 'togetherly', text: `${state?.name} odasına katıl`, url: inviteUrl }).catch(() => undefined)
+      await navigator.share({ title: 'GatherMates', text: `${state?.name} odasına katıl`, url: inviteUrl }).catch(() => undefined)
       return
     }
     await navigator.clipboard.writeText(inviteUrl).catch(() => undefined)
@@ -252,7 +252,7 @@ export function Room({ code, name, onLeave }: Props) {
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">◒</span>
-          <span>togetherly</span>
+          <span>GatherMates</span>
         </div>
         <div className="room-pill">
           <span className={`live-dot ${status}`} />

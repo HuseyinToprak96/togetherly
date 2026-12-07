@@ -14,6 +14,7 @@ import {
   type FriendRequest,
   type RoomInvite,
 } from '../lib/api'
+import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessageNotifications } from '../lib/deviceNotifications'
 
 type Props = { onEnterRoom: (code: string, name: string) => void }
 
@@ -99,6 +100,10 @@ export function Notifications({ onEnterRoom }: Props) {
   const [open, setOpen] = useState(false)
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(
+    () => browserNotificationsAvailable() ? Notification.permission : 'unsupported',
+  )
+  const [notificationError, setNotificationError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
   const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
   const [conversation, setConversation] = useState<Conversation | null>(null)
@@ -143,6 +148,29 @@ export function Notifications({ onEnterRoom }: Props) {
     window.addEventListener('togetherly:open-direct-message', handleOpenConversation)
     return () => window.removeEventListener('togetherly:open-direct-message', handleOpenConversation)
   }, [openConversation])
+
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return
+    const handleNotificationClick = (event: MessageEvent<unknown>) => {
+      const data = event.data
+      if (
+        typeof data === 'object' && data !== null &&
+        'type' in data && data.type === 'open-direct-message' &&
+        'friendId' in data && typeof data.friendId === 'string' &&
+        'friendName' in data && typeof data.friendName === 'string'
+      ) openConversation(data.friendId, data.friendName)
+    }
+    navigator.serviceWorker.addEventListener('message', handleNotificationClick)
+    return () => navigator.serviceWorker.removeEventListener('message', handleNotificationClick)
+  }, [openConversation])
+
+  useEffect(() => {
+    const syncPermission = () => {
+      setNotificationPermission(browserNotificationsAvailable() ? Notification.permission : 'unsupported')
+    }
+    window.addEventListener('focus', syncPermission)
+    return () => window.removeEventListener('focus', syncPermission)
+  }, [])
 
   useEffect(() => {
     conversationRef.current = conversation
@@ -280,6 +308,10 @@ export function Notifications({ onEnterRoom }: Props) {
       void refresh()
     })
     connection.on('directMessageReceived', (message: DirectMessage) => {
+      void notifyMessageIfBackground(message).catch((e: unknown) => {
+        console.error('Cihaz bildirimi gösterilemedi.', e)
+        setNotificationError('Cihaz bildirimi gösterilemedi. Tarayıcı ve cihaz bildirim ayarlarını kontrol et.')
+      })
       setMessageToast(message)
       if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
       messageToastTimer.current = window.setTimeout(() => {
@@ -487,6 +519,22 @@ export function Notifications({ onEnterRoom }: Props) {
     }
   }
 
+  const enableBrowserNotifications = async () => {
+    if (!browserNotificationsAvailable()) {
+      setNotificationPermission('unsupported')
+      return
+    }
+    setNotificationError(null)
+    try {
+      const permission = await Notification.requestPermission()
+      setNotificationPermission(permission)
+      if (permission === 'granted') await registerMessageNotifications()
+    } catch (e) {
+      console.error('Cihaz bildirimleri etkinleştirilemedi.', e)
+      setNotificationError('Cihaz bildirimleri etkinleştirilemedi. Tarayıcı ayarlarını kontrol edip tekrar dene.')
+    }
+  }
+
   if (!hasSession) return null
 
   const showPopupsBelow = position ? position.y < viewport.height * 0.4 : false
@@ -567,8 +615,23 @@ export function Notifications({ onEnterRoom }: Props) {
               </button>
             </header>
             <p className={`notification-connection${connected ? ' online' : ''}`}>
-              {connected ? 'Anlık bildirimler açık' : 'Yeniden bağlanıyor; bildirimler düzenli kontrol ediliyor'}
+              {connected ? 'Anlık bildirimler açık' : 'Yeniden bağlanıyor; bu sırada yeni mesaj bildirimleri gelmeyebilir'}
             </p>
+            <div className="notification-device">
+              <p>Site açıkken başka bir sekmedeysen yeni mesajları cihaz bildirimi olarak al.</p>
+              {notificationPermission === 'granted' && !notificationError ? (
+                <span>Cihaz bildirimlerine izin verildi.</span>
+              ) : notificationPermission === 'denied' ? (
+                <span>Cihaz bildirimleri engelli. Açmak için tarayıcının site izinlerini değiştir.</span>
+              ) : notificationPermission === 'unsupported' ? (
+                <span>Bu tarayıcı veya bağlantı cihaz bildirimlerini desteklemiyor.</span>
+              ) : (
+                <button className="secondary-button" onClick={() => void enableBrowserNotifications()}>
+                  {notificationError ? 'Tekrar dene' : 'Cihaz bildirimlerini aç'}
+                </button>
+              )}
+              {notificationError && <p className="form-error">{notificationError}</p>}
+            </div>
             {items.length === 0 ? (
               <p className="account-empty">Şimdilik yeni bildirimin yok.</p>
             ) : (

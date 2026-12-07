@@ -1,4 +1,4 @@
-﻿// Relays playback between Togetherly app tabs and streaming tabs. No credentials or media data are touched.
+// Relays playback between GatherMates app tabs and streaming tabs. No credentials or media data are touched.
 const appTabs = new Set()
 const streamTabs = new Set()
 

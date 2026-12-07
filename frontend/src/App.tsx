@@ -26,13 +26,14 @@ function App() {
 
   const enterRoom = (code: string, name: string) => {
     if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
+    setAdminPage(false)
     setInviteCode(code)
     setSession({ code, name })
   }
 
   return (
     <>
-      {!adminPage && <Notifications onEnterRoom={enterRoom} />}
+      <Notifications onEnterRoom={enterRoom} />
       {adminPage ? (
         <AdminPanel
           onClose={() => {

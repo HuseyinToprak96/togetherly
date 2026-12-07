@@ -1,4 +1,4 @@
-# togetherly
+# GatherMates
 
 Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet et veya sesli/görüntülü konuş. Odalar sekmesinde Public Odalar ve Özel Odalar arasında geçiş yap; public odalara misafir olarak katılabilir, üyelikle açık oda veya tek arkadaşla sınırlı özel oda oluşturabilirsin.
 
@@ -10,7 +10,7 @@ Arkadaşlarınla YouTube videolarını **aynı anda** izle, müzik dinle, sohbet
 
 Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayrıca yönet. Public odalarda kamera kapalıdır. Public odalarda katılımcı süresi 500 saniye, kurucu süresi 4000 saniyedir; her uzatma 500 saniye ekler. Hesap başına Türkiye saatiyle günde 10 uzatma ve 20 public oda katılımı vardır. Kurucunun süresi biter veya kurucu ayrılırsa açık oda kapanır; bağlantı kopmasında yeniden bağlanmak için 2 dakika tanınır.
 
-Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Arkadaşlıktan çıkarıldığında o kişiyle paylaşılan tek kişilik özel odalar da silinir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin.
+Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Arkadaşlıktan çıkarıldığında o kişiyle paylaşılan tek kişilik özel odalar da silinir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin. Bildirimler panelinden cihaz bildirimlerine izin verirsen, site başka bir sekmede veya arka plandayken yeni mesajın göndereni ve kısa önizlemesi cihaz bildirimi olarak gösterilir; açık site sekmesi varken bildirime tıklamak konuşmayı açar. Sekme sonradan kapatılmışsa bildirim tıklandığında ana sayfa açılır. Bu özellik HTTPS, desteklenen tarayıcı, açık site sekmesi ve aktif bağlantı gerektirir; tarayıcı kapalıyken veya bağlantı kesikken gelen mesajlar için bildirim garantisi yoktur. Bildirim izni alan adına özeldir ve işletim sistemi ayarlarına da bağlıdır.
 
 Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır. Her bire bir konuşmada en son 200 mesaj saklanır.
 
@@ -39,7 +39,7 @@ Satın alma paketleri:
 | 1.000 | ₺1.500 |
 | 2.000 | ₺3.000 |
 
-Canlı ödeme için Render servisinde `Iyzico__ApiKey`, `Iyzico__SecretKey`, `Iyzico__CallbackUrl` ve `Iyzico__ReturnUrl` gizli ortam değişkenlerini tanımla. Callback adresi `https://<site-adresi>/api/payments/iyzico/callback`, dönüş adresi `https://<site-adresi>/` olmalı. Test ortamı için `Iyzico__BaseUrl=https://sandbox-api.iyzipay.com`; canlıya geçerken iyzico hesabının canlı anahtarlarıyla `https://api.iyzipay.com` kullan. Anahtarları kaynak koda veya sohbete koyma. Ürün arayüzü ödeme öncesi iyzico'nun istediği fatura/kimlik bilgilerini toplar; kimlik numarası Togetherly'de saklanmaz.
+Canlı ödeme için Render servisinde `Iyzico__ApiKey`, `Iyzico__SecretKey`, `Iyzico__CallbackUrl` ve `Iyzico__ReturnUrl` gizli ortam değişkenlerini tanımla. Callback adresi `https://<site-adresi>/api/payments/iyzico/callback`, dönüş adresi `https://<site-adresi>/` olmalı. Test ortamı için `Iyzico__BaseUrl=https://sandbox-api.iyzipay.com`; canlıya geçerken iyzico hesabının canlı anahtarlarıyla `https://api.iyzipay.com` kullan. Anahtarları kaynak koda veya sohbete koyma. Ürün arayüzü ödeme öncesi iyzico'nun istediği fatura/kimlik bilgilerini toplar; kimlik numarası GatherMates'te saklanmaz.
 
 ## Geliştirme
 
@@ -84,6 +84,7 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 - Yönetim panelinde üyeler aranabilir; işlemler ve analizler ayrı bölümlerdedir. Analizler mevcut hesap, açık oda ve cüzdan kayıtlarından hesaplanır; son 30 günlük grafikler UTC günlerini kullanır. Silinen kayıtlar ve kaydedilmeyen geçmiş giriş/aktif kullanıcı verileri gösterilmez. Oda doluluğu anlık bağlantı sayısıdır, benzersiz kullanıcı sayısı değildir. Altın kaynakları para geliri değildir.
 - Admin, kimliğini doğruladığı bir üye için kullanıcı adıyla 15 dakika geçerli tek kullanımlık kurtarma kodu oluşturabilir. Kodu yalnızca hesap sahibine güvenli şekilde ilet; kullanıcı giriş ekranında **Kurtarma kodum var** ile yeni şifresini belirler. Yeni kod önceki kodu geçersiz kılar; şifre yenilendiğinde eski oturumlar sonraki kimlik doğrulamada geçersizleşir. Misafir hesapları kurtarma kodunu kullanamaz.
 - Render servisi uygulamayı HTTPS üzerinden sunar; mikrofon/kamera erişimi için HTTPS gerekir.
+- Tarayıcı oturumları ve misafir profilleri alan adına bağlıdır. `onrender.com` adresinden `gathermates.com` adresine geçildiğinde üyelerin yeniden giriş yapması gerekir; eski adreste oluşturulmuş misafir profilinin oturumu yeni adrese otomatik taşınmaz.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.
 
 ### TURN sunucusu ekleme (isteğe bağlı)

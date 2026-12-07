@@ -140,6 +140,9 @@ input::placeholder { color: #5f5e66; }
 .notification-heading h2 { font-size: 20px; }
 .notification-connection { margin: 12px 0 0; color: #f2b84b; font-size: 11px; }
 .notification-connection.online { color: var(--lime); }
+.notification-device { margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.4; }
+.notification-device p { margin: 0 0 8px; }
+.notification-device .secondary-button { padding: 8px 10px; font-size: 11px; }
 .notification-list { margin-top: 12px; }
 .notification-item { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
 .notification-item-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }

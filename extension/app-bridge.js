@@ -1,4 +1,4 @@
-﻿// Runs on the Togetherly web app and bridges window.postMessage <-> extension background worker.
+// Runs on the GatherMates web app and bridges window.postMessage <-> extension background worker.
 ;(() => {
   const announce = () => window.postMessage({ source: 'togetherly-extension', type: 'ready' }, location.origin)
 

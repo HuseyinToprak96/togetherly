@@ -1,11 +1,11 @@
 ﻿{
   "manifest_version": 3,
-  "name": "Togetherly Sync",
-  "version": "1.0.0",
-  "description": "Netflix, Disney+, Max ve Prime Video sekmelerini Togetherly odasıyla senkron oynatır. Hesap bilgisi ya da video verisi okumaz.",
+  "name": "GatherMates Sync",
+  "version": "1.0.1",
+  "description": "Netflix, Disney+, Max ve Prime Video sekmelerini GatherMates odasıyla senkron oynatır. Hesap bilgisi ya da video verisi okumaz.",
   "permissions": ["tabs"],
   "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Togetherly Sync" },
+  "action": { "default_title": "GatherMates Sync" },
   "content_scripts": [
     {
       "matches": ["https://www.netflix.com/*", "https://www.disneyplus.com/*", "https://www.max.com/*", "https://play.max.com/*", "https://www.primevideo.com/*"],
@@ -19,7 +19,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://localhost/*", "http://127.0.0.1/*", "https://*.onrender.com/*", "https://*.azurewebsites.net/*"],
+      "matches": ["http://localhost/*", "http://127.0.0.1/*", "https://*.onrender.com/*", "https://*.azurewebsites.net/*", "https://gathermates.com/*", "https://www.gathermates.com/*"],
       "js": ["app-bridge.js"],
       "run_at": "document_start"
     }
