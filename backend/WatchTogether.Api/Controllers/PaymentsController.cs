@@ -16,7 +16,8 @@ public sealed class PaymentsController(
     FirebaseRealtimeDatabase database,
     GoldWalletService wallet,
     IyzicoCheckoutClient iyzico,
-    IConfiguration configuration) : ControllerBase
+    IConfiguration configuration,
+    ILogger<PaymentsController> logger) : ControllerBase
 {
     private const string InitializePath = "/payment/iyzipos/checkoutform/initialize/auth/ecom";
     private const string RetrievePath = "/payment/iyzipos/checkoutform/auth/ecom/detail";
@@ -147,7 +148,18 @@ public sealed class PaymentsController(
             return PaymentRedirect("basarisiz");
         if (order.Status == "paid") return PaymentRedirect("basarili");
 
-        var result = await iyzico.PostAsync<IyzicoRetrieveResponse>(RetrievePath, new { locale = "tr", token });
+        IyzicoRetrieveResponse result;
+        try
+        {
+            result = await iyzico.PostAsync<IyzicoRetrieveResponse>(RetrievePath, new { locale = "tr", token });
+        }
+        catch (IyzicoApiException exception)
+        {
+            logger.LogWarning(exception, "Could not verify iyzico payment for order {OrderId}; keeping it pending.", orderId);
+            await UpdateOrderStatusAsync(orderId, "pending");
+            return PaymentRedirect("beklemede");
+        }
+
         if (!string.Equals(result.Status, "success", StringComparison.OrdinalIgnoreCase))
         {
             await UpdateOrderStatusAsync(orderId, "failed");

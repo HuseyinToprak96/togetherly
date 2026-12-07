@@ -44,6 +44,10 @@ public sealed class IyzicoCheckoutClient(HttpClient http, IConfiguration configu
         {
             throw new IyzicoApiException($"iyzico servisine ulaşılamadı: {exception.Message}");
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new IyzicoApiException("iyzico isteği zaman aşımına uğradı.");
+        }
         using (response)
         {
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
