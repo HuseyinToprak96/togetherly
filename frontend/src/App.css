@@ -27,6 +27,9 @@ input::placeholder { color: #5f5e66; }
 /* Lobby */
 .lobby { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 20px 40px; background: radial-gradient(circle at 50% -10%, #2b3317, transparent 55%), var(--bg); color: var(--ink); }
 .lobby-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; align-self: flex-start; max-width: 1100px; width: 100%; margin: 0 auto; }
+.lobby-intro { width: min(720px, 100%); margin: 28px auto 0; }
+.lobby-intro h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.08; }
+.lobby-intro p { max-width: 620px; margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
 .lobby-tabs { display: flex; width: min(720px, 100%); gap: 8px; margin: 28px auto 16px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #16171c; }
 .lobby-tab { flex: 1; min-height: 42px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 600; }
 .lobby-tab:hover { color: var(--ink); background: #202127; }

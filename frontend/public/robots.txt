@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /hubs/
+Disallow: /*?oda=
+Disallow: /*?odeme=
+
+Sitemap: https://gathermates.com/sitemap.xml

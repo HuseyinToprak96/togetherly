@@ -111,6 +111,10 @@ dotnet run --project backend/WatchTogether.Api
 
 Arama API'si anahtarı tarayıcıya göndermez; IP başına dakikada 20 istekle sınırlandırılmıştır.
 
+## SEO ve Search Console
+
+Ana sayfa başlığı, açıklaması, canonical URL ve yapılandırılmış veriler `frontend/index.html` içinde tanımlıdır. `frontend/public/robots.txt` API ve SignalR yollarını dışarıda tutar; yönetim sayfası `X-Robots-Tag` ile indeks dışı bırakılır. `frontend/public/sitemap.xml` ana sayfayı listeler. Yayından sonra `https://gathermates.com/sitemap.xml` adresini Google Search Console'da gönderip alan adı sahipliğini doğrulayın. Teknik SEO düzenlemeleri arama sonuçlarında belirli bir sıra veya birincilik garantisi vermez.
+
 ## Yapı
 
 - `frontend/` — React + TypeScript + Vite arayüzü (lobi, oda, senkron oynatıcılar, WebRTC görüşme)

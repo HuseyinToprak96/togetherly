@@ -109,6 +109,12 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/admin"))
+        context.Response.Headers["X-Robots-Tag"] = "noindex, nofollow";
+    await next();
+});
 app.UseDefaultFiles();
 app.UseStaticFiles();
 

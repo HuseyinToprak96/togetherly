@@ -496,6 +496,12 @@ export function Lobby({ initialCode, onEnter }: Props) {
       <header className="lobby-brand">
         <span className="brand-mark">◒</span> GatherMates
       </header>
+      {!invited && (
+        <section className="lobby-intro">
+          <h1>Arkadaşlarınla birlikte izle, dinle ve sohbet et</h1>
+          <p>GatherMates'te YouTube videolarını senkron izle, müzik dinle ve ücretsiz odalarda arkadaşlarınla buluş.</p>
+        </section>
+      )}
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
           id="rooms-tab"
