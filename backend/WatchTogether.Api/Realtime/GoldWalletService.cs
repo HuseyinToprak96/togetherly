@@ -6,6 +6,7 @@ namespace WatchTogether.Api.Realtime;
 public sealed record GoldPackage(string Id, int Gold, decimal Price);
 public sealed record WalletOverview(int Balance, IReadOnlyList<GoldPackage> Packages);
 public sealed class GoldTransactionConflictException(string message) : Exception(message) { }
+public sealed class GoldWalletInsufficientFundsException(string message) : Exception(message) { }
 
 public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
 {
@@ -48,6 +49,28 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
 
             current.Balance = checked(current.Balance + amount);
             current.Transactions[transactionId] = NewTransaction("credit", amount, description);
+            return current;
+        });
+        return wallet.Balance;
+    }
+
+    public async Task<int> DebitAsync(Guid accountId, int amount, string transactionId, string description)
+    {
+        if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
+        await EnsureWalletAsync(accountId);
+        var wallet = await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (current.Transactions.TryGetValue(transactionId, out var existing))
+            {
+                EnsureSameTransaction(existing, "debit", -amount);
+                return current;
+            }
+
+            if (current.Balance < amount)
+                throw new GoldWalletInsufficientFundsException($"Bu işlem için {amount} altın gerekli; bakiyen yetersiz.");
+
+            current.Balance = checked(current.Balance - amount);
+            current.Transactions[transactionId] = NewTransaction("debit", -amount, description);
             return current;
         });
         return wallet.Balance;

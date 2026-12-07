@@ -221,6 +221,8 @@ input::placeholder { color: #5f5e66; }
 .live-dot.reconnecting, .live-dot.connecting { background: #f2b84b; box-shadow: 0 0 9px #f2b84b; }
 .live-dot.offline { background: var(--danger); box-shadow: none; }
 .top-actions { display: flex; gap: 10px; align-items: center; }
+.room-wallet-balance { display: flex; align-items: center; gap: 5px; padding: 8px 11px; border: 1px solid rgba(215,243,107,.2); border-radius: 99px; color: var(--muted); background: rgba(215,243,107,.06); font-size: 12px; white-space: nowrap; }
+.room-wallet-balance strong { color: var(--lime); font-size: 13px; }
 .room-settings-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1100px; margin: 14px auto; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
 .room-settings-panel h2 { font-size: 17px; }
 .room-settings-description { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
@@ -296,6 +298,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 4px; }
 .room-person-copy strong { overflow: hidden; color: var(--ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .room-person-copy small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.room-person-copy .room-person-expiry { color: var(--lime); }
 .room-person-status { display: flex; flex: none; gap: 3px; color: var(--muted); font-size: 11px; }
 .room-person-status i { font-style: normal; }
 .room-person-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
@@ -412,6 +415,7 @@ select:focus { outline: 1px solid #6f7450; }
 .chat-avatar { width: 28px; height: 28px; }
 .member-action { flex: none; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; color: #d7d6da; background: #202127; font-size: 10px; }
 .member-action:hover { border-color: #565760; background: #292a31; }
+.member-action:disabled { cursor: not-allowed; opacity: .5; }
 .member-action.danger { color: #ff9a9a; border-color: rgba(255,107,107,.25); background: transparent; }
 
 .chat { display: flex; flex: 1; min-height: 0; flex-direction: column; }

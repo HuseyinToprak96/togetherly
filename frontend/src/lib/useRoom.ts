@@ -11,6 +11,7 @@ type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 
 export function useRoom(code: string, displayName: string) {
   const [room, setRoom] = useState<RoomState | null>(null)
+  const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
   const [countdown, setCountdown] = useState<Countdown | null>(null)
@@ -43,6 +44,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
     connection.on('playback', (playback: Playback) => update((r) => ({ ...r, playback })))
     connection.on('chat', (message: ChatMessage) => update((r) => ({ ...r, chat: [...r.chat.slice(-199), message] })))
+    connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
@@ -119,7 +121,10 @@ export function useRoom(code: string, displayName: string) {
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),
-      extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number }>('ExtendMyTime'),
+      extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime'),
+      extendMemberTime: (targetConnectionId: string) =>
+        invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId),
+      updateWalletBalance: (balance: number) => setWalletBalance(balance),
       signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
       updatePlayback: (playing: boolean, position: number) => {
         const current = roomRef.current
@@ -138,7 +143,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, walletBalance, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

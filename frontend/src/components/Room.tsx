@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AUTH_TOKEN_KEY, getFriends, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
+import { AUTH_TOKEN_KEY, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
@@ -23,7 +23,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     allowCamera: Boolean(state && !state.isPublic),
   })
   const { stopAllMedia } = call
-  const { setAvatar } = room
+  const { setAvatar, updateWalletBalance } = room
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
@@ -34,11 +34,13 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialMessage, setSocialMessage] = useState<string | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
+  const [extendingMemberId, setExtendingMemberId] = useState<string | null>(null)
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportReason, setReportReason] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -49,10 +51,23 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }, [room.roomRemoved, room.roomClosed, room.roomExpired, stopAllMedia])
 
   useEffect(() => {
-    if (!state?.isPublic) return
+    if (!hasTimedMembers) return
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [state?.isPublic])
+  }, [hasTimedMembers])
+
+  useEffect(() => {
+    if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
+    let cancelled = false
+    getWallet()
+      .then(({ balance }) => {
+        if (!cancelled) updateWalletBalance(balance)
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setSocialError(e instanceof Error ? e.message : 'Altın bakiyesi alınamadı.')
+      })
+    return () => { cancelled = true }
+  }, [state?.roomId, updateWalletBalance])
 
   useEffect(() => {
     if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
@@ -117,6 +132,23 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
       // The room hook displays the server's error.
     } finally {
       setExtendBusy(false)
+    }
+  }
+
+  const extendMemberTime = async (connectionId: string, displayName: string) => {
+    if (!window.confirm(`${displayName} için süreyi 500 saniye uzatmak 1 altın kullanacak. Devam edilsin mi?`)) return
+    setExtendingMemberId(connectionId)
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      const result = await room.extendMemberTime(connectionId)
+      if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+      updateWalletBalance(result.balance)
+      setSocialMessage(`${displayName} için oda süresi 500 saniye uzatıldı.`)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Oda süresi uzatılamadı.')
+    } finally {
+      setExtendingMemberId(null)
     }
   }
 
@@ -276,6 +308,13 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           </span>
         </div>
         <div className="top-actions">
+          {room.walletBalance !== null && (
+            <div className="room-wallet-balance" role="status" aria-label={`${room.walletBalance} altın bakiyesi`}>
+              <span aria-hidden="true">🪙</span>
+              <strong>{room.walletBalance}</strong>
+              <span>altın</span>
+            </div>
+          )}
           {state.isPublic ? (
             <button className="share-button" onClick={share}>
               {copied ? '✓ Link kopyalandı' : '🔗 Oda linki'}
@@ -399,6 +438,11 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         friendsLoaded={friendsLoaded}
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
+        currentTime={clockNow + state.serverOffset}
+        walletBalance={room.walletBalance}
+        myAccountId={me?.accountId}
+        onExtendTime={(connectionId, displayName) => void extendMemberTime(connectionId, displayName)}
+        extendingMemberId={extendingMemberId}
       />
 
       <div className={`workspace${state.canUseYouTube ? '' : ' conversation-workspace'}`}>

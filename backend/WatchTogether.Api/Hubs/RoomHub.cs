@@ -33,8 +33,12 @@ public sealed class RoomHub(
     IRoomService rooms,
     RoomPresence presence,
     RoomUsageService usage,
+    GoldWalletService wallet,
     ModerationService moderation) : Hub
 {
+    private const long TimeExtensionMilliseconds = 500_000L;
+    private const int MemberTimeExtensionGoldCost = 1;
+
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
 
@@ -176,13 +180,79 @@ public sealed class RoomHub(
                 throw new HubException("Oda süren doldu.");
             updated = current with
             {
-                ExpiresAt = currentExpiry + 500_000L,
+                ExpiresAt = currentExpiry + TimeExtensionMilliseconds,
                 ExtensionsUsedToday = dailyUsage.TimeExtensions
             };
             live.Members[Context.ConnectionId] = updated;
         }
         await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
-        return new { expiresAt = updated.ExpiresAt!.Value, extensionsUsedToday = updated.ExtensionsUsedToday };
+        var balance = await wallet.GetBalanceAsync(accountId);
+        await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", balance);
+        return new { expiresAt = updated.ExpiresAt!.Value, extensionsUsedToday = updated.ExtensionsUsedToday, balance };
+    }
+
+    public async Task<object> ExtendMemberTime(string targetConnectionId)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } accountId)
+            throw new HubException("Süre uzatmak için bir hesaba giriş yapmalısın.");
+        if (bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest)
+            throw new HubException("Altın kullanarak süre uzatmak için üye hesabı gerekli.");
+
+        LiveMember target;
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.TryGetValue(targetConnectionId, out var current))
+                throw new HubException("Bu kişi artık odada değil.");
+            if (current.ConnectionId == me.ConnectionId || current.AccountId == accountId)
+                throw new HubException("Kendi süreni bu seçenekle uzatamazsın.");
+            if (current.ExpiresAt is not { } expiresAt || expiresAt <= LiveRoom.Now())
+                throw new HubException("Bu kişinin uzatılabilir bir oda süresi yok.");
+            target = current;
+        }
+
+        var transactionId = $"member-time-extension:{Guid.NewGuid():N}";
+        int balance;
+        try
+        {
+            balance = await wallet.DebitAsync(
+                accountId,
+                MemberTimeExtensionGoldCost,
+                transactionId,
+                $"{target.DisplayName} için oda süresi uzatma");
+        }
+        catch (GoldWalletInsufficientFundsException exception)
+        {
+            throw new HubException(exception.Message);
+        }
+
+        LiveMember? updated = null;
+        lock (live.Sync)
+        {
+            if (!live.IsClosed &&
+                live.Members.TryGetValue(targetConnectionId, out var current) &&
+                current.ExpiresAt is { } currentExpiry &&
+                currentExpiry > LiveRoom.Now())
+            {
+                updated = current with { ExpiresAt = currentExpiry + TimeExtensionMilliseconds };
+                live.Members[targetConnectionId] = updated;
+            }
+        }
+
+        if (updated is null)
+        {
+            var refundedBalance = await wallet.CreditAsync(
+                accountId,
+                MemberTimeExtensionGoldCost,
+                $"refund:{transactionId}",
+                "Uzatılamayan oda süresi için altın iadesi");
+            await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", refundedBalance);
+            throw new HubException("Bu kişinin süresi artık uzatılamıyor; 1 altın bakiyene iade edildi.");
+        }
+
+        await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
+        await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", balance);
+        return new { targetConnectionId, expiresAt = updated.ExpiresAt!.Value, balance };
     }
 
     public async Task LeaveRoom()

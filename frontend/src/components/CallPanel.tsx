@@ -95,6 +95,11 @@ export function RoomPeopleGrid({
   friendsLoaded,
   canReport,
   onReport,
+  currentTime,
+  walletBalance,
+  myAccountId,
+  onExtendTime,
+  extendingMemberId,
 }: {
   members: Member[]
   me: string
@@ -107,6 +112,11 @@ export function RoomPeopleGrid({
   friendsLoaded: boolean
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
+  currentTime: number
+  walletBalance: number | null
+  myAccountId?: string | null
+  onExtendTime: (connectionId: string, displayName: string) => void
+  extendingMemberId: string | null
 }) {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
 
@@ -122,12 +132,17 @@ export function RoomPeopleGrid({
         {members.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
+          const sameAccount = Boolean(member.accountId && myAccountId && member.accountId === myAccountId)
           const alreadyFriend = Boolean(member.accountId && friendIds.includes(member.accountId))
           const canAddFriend = !isMe && !alreadyFriend && (!member.accountId || friendsLoaded)
           const canChangeModerator = isOwner && member.accountId && !member.isRoomOwner
           const canReportMember = canReport && member.accountId && !isMe
           const canRemoveMember = canKick && !isMe && !member.isRoomOwner
-          const hasActions = canAddFriend || canChangeModerator || canReportMember || canRemoveMember
+          const remainingSeconds = member.expiresAt != null
+            ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
+            : null
+          const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
+          const hasActions = canAddFriend || canChangeModerator || canReportMember || canRemoveMember || canExtendTime
 
           return (
             <article className={`room-person-card${selected ? ' expanded' : ''}`} key={member.connectionId}>
@@ -145,6 +160,9 @@ export function RoomPeopleGrid({
                   <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
                   </small>
+                  {remainingSeconds !== null && (
+                    <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>
+                  )}
                 </span>
                 <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : '', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ') || 'Medya kapalı'}>
                   {member.mic && <i title="Mikrofon açık">🎙️</i>}
@@ -175,6 +193,16 @@ export function RoomPeopleGrid({
                   {canRemoveMember && (
                     <button className="member-action danger" onClick={() => onKick(member.connectionId)}>
                       Odadan çıkar
+                    </button>
+                  )}
+                  {canExtendTime && (
+                    <button
+                      className="member-action"
+                      disabled={extendingMemberId !== null || (walletBalance ?? 0) < 1}
+                      title={(walletBalance ?? 0) < 1 ? 'Bu işlem için 1 altın gerekli.' : '500 saniye için 1 altın kullanılır.'}
+                      onClick={() => onExtendTime(member.connectionId, member.displayName)}
+                    >
+                      {extendingMemberId === member.connectionId ? 'Uzatılıyor…' : 'Süreyi uzat · 1 altın'}
                     </button>
                   )}
                   {!hasActions && <p className="room-person-no-actions">{isMe ? 'Bu senin profilin.' : 'Bu kişi için ek işlem yok.'}</p>}
