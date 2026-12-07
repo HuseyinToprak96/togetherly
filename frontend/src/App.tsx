@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
@@ -14,10 +14,13 @@ function App() {
   const [inviteCode, setInviteCode] = useState(codeFromUrl)
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
   const [unreadMessageCount, setUnreadMessageCount] = useState(0)
+  const [roomMinimized, setRoomMinimized] = useState(false)
+  const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const onPop = () => {
       setSession(null)
+      setRoomMinimized(false)
       setInviteCode(codeFromUrl())
       setAdminPage(location.pathname === '/admin')
     }
@@ -25,9 +28,14 @@ function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
+  useEffect(() => {
+    if (roomMinimized) restoreRoomButtonRef.current?.focus()
+  }, [roomMinimized])
+
   const enterRoom = (code: string, name: string) => {
     if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
     setAdminPage(false)
+    setRoomMinimized(false)
     setInviteCode(code)
     setSession({ code, name })
   }
@@ -43,23 +51,49 @@ function App() {
             setInviteCode(null)
           }}
         />
-      ) : !session ? (
-        <Lobby
-          key={inviteCode ?? 'new'}
-          initialCode={inviteCode}
-          onEnter={enterRoom}
-          unreadMessageCount={unreadMessageCount}
-        />
       ) : (
-        <Room
-          code={session.code}
-          name={session.name}
-          onLeave={() => {
-            history.pushState(null, '', '/')
-            setInviteCode(null)
-            setSession(null)
-          }}
-        />
+        <>
+          {session && (
+            <div className={`room-stage${roomMinimized ? ' room-stage-minimized' : ''}`} aria-hidden={roomMinimized}>
+              <Room
+                key={session.code}
+                code={session.code}
+                name={session.name}
+                onMinimize={() => setRoomMinimized(true)}
+                onLeave={() => {
+                  history.pushState(null, '', '/')
+                  setInviteCode(null)
+                  setRoomMinimized(false)
+                  setSession(null)
+                }}
+              />
+            </div>
+          )}
+          {(!session || roomMinimized) && (
+            <Lobby
+              key={inviteCode ?? 'new'}
+              initialCode={roomMinimized ? null : inviteCode}
+              onEnter={enterRoom}
+              unreadMessageCount={unreadMessageCount}
+            />
+          )}
+          {session && roomMinimized && (
+            <aside className="minimized-room-bar" aria-label="Küçültülmüş oda">
+              <span className="live-dot" aria-hidden="true" />
+              <div className="minimized-room-info">
+                <strong>{session.name}</strong>
+                <small>Oda açık ve bağlantı devam ediyor</small>
+              </div>
+              <button
+                ref={restoreRoomButtonRef}
+                className="secondary-button"
+                onClick={() => setRoomMinimized(false)}
+              >
+                Odaya dön
+              </button>
+            </aside>
+          )}
+        </>
       )}
     </>
   )

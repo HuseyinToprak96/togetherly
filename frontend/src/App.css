@@ -192,6 +192,12 @@ input::placeholder { color: #5f5e66; }
 
 /* Room shell */
 .app-shell { min-height: 100vh; color: var(--ink); background: var(--bg); }
+.room-stage-minimized { display: none; }
+.minimized-room-bar { position: fixed; z-index: 30; bottom: calc(76px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; width: min(460px, calc(100vw - 24px)); padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background: rgba(22,23,28,.97); box-shadow: 0 16px 44px rgba(0,0,0,.5); backdrop-filter: blur(16px); }
+.minimized-room-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
+.minimized-room-info strong { overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.minimized-room-info small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.minimized-room-bar .secondary-button { flex: none; padding: 9px 12px; }
 .loading-screen { min-height: 100vh; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; color: var(--muted); background: var(--bg); }
 .spin { display: inline-block; animation: spin 1.2s linear infinite; font-size: 36px; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -204,6 +210,9 @@ input::placeholder { color: #5f5e66; }
 .live-dot.reconnecting, .live-dot.connecting { background: #f2b84b; box-shadow: 0 0 9px #f2b84b; }
 .live-dot.offline { background: var(--danger); box-shadow: none; }
 .top-actions { display: flex; gap: 10px; align-items: center; }
+.room-settings-panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 1100px; margin: 14px auto; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
+.room-settings-panel h2 { font-size: 17px; }
+.room-settings-description { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 .banner { padding: 9px 20px; text-align: center; color: #2b2410; background: #f2b84b; font-size: 13px; }
 .banner.error { color: #ffd9d9; background: #4a2023; cursor: pointer; }
 .banner span { margin-left: 10px; opacity: .7; }
@@ -402,7 +411,10 @@ select:focus { outline: 1px solid #6f7450; }
 }
 @media (max-width: 640px) {
   .topbar { height: auto; padding: 12px 14px; flex-wrap: wrap; }
+  .top-actions { flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .top-actions .ghost-button, .top-actions .share-button { padding: 9px 10px; font-size: 11px; }
   .room-pill { order: 3; width: 100%; justify-content: center; }
+  .room-settings-panel { align-items: flex-start; flex-direction: column; margin: 12px; }
   .brand span:last-child { display: none; }
   .main-column { padding: 16px 12px 40px; }
   .player-card { border-radius: 10px; }

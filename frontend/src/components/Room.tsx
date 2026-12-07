@@ -9,9 +9,9 @@ import { Player } from './Player'
 import { Queue } from './Queue'
 import { YouTubeSearch } from './YouTubeSearch'
 
-type Props = { code: string; name: string; onLeave: () => void }
+type Props = { code: string; name: string; onLeave: () => void; onMinimize: () => void }
 
-export function Room({ code, name, onLeave }: Props) {
+export function Room({ code, name, onLeave, onMinimize }: Props) {
   const room = useRoom(code, name)
   const { room: state, status } = room
   const call = useCall({
@@ -26,6 +26,7 @@ export function Room({ code, name, onLeave }: Props) {
   const [copied, setCopied] = useState(false)
   const [tab, setTab] = useState<'chat' | 'people'>('chat')
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
+  const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
@@ -93,6 +94,10 @@ export function Room({ code, name, onLeave }: Props) {
       stopAllMedia()
       onLeave()
     })
+  }
+  const minimizeRoom = () => {
+    setShowRoomSettings(false)
+    onMinimize()
   }
   const extendTime = async () => {
     setExtendBusy(true)
@@ -270,11 +275,31 @@ export function Room({ code, name, onLeave }: Props) {
               {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
             </button>
           ) : null}
+          <button
+            className="ghost-button"
+            aria-expanded={showRoomSettings}
+            aria-controls="room-settings-panel"
+            onClick={() => setShowRoomSettings((open) => !open)}
+          >
+            ⚙ Oda ayarları
+          </button>
           <button className="ghost-button" onClick={leaveRoom}>
             Ayrıl
           </button>
         </div>
       </header>
+      {showRoomSettings && (
+        <section className="room-settings-panel" id="room-settings-panel" aria-label="Oda ayarları">
+          <div>
+            <p className="eyebrow">ODA AYARLARI</p>
+            <h2>Oda ayarları</h2>
+            <p className="room-settings-description">Bu oda ile ilgili diğer seçenekler de burada yer alacak.</p>
+          </div>
+          <button className="secondary-button" onClick={minimizeRoom}>
+            Odayı küçült
+          </button>
+        </section>
+      )}
       {remainingSeconds !== null && (
         <div className="room-lease-bar">
           <span>Kalan süre <strong>{Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</strong></span>
