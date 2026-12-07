@@ -9,7 +9,7 @@ import { Player } from './Player'
 import { Queue } from './Queue'
 import { YouTubeSearch } from './YouTubeSearch'
 
-type Props = { code: string; name: string; onLeave: () => void; onMinimize: () => void }
+type Props = { code: string; name: string; onLeave: () => void; onMinimize: (roomName: string) => void }
 
 export function Room({ code, name, onLeave, onMinimize }: Props) {
   const room = useRoom(code, name)
@@ -96,8 +96,9 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     })
   }
   const minimizeRoom = () => {
+    if (!state) return
     setShowRoomSettings(false)
-    onMinimize()
+    onMinimize(state.name)
   }
   const extendTime = async () => {
     setExtendBusy(true)

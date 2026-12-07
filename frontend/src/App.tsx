@@ -15,12 +15,14 @@ function App() {
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
   const [unreadMessageCount, setUnreadMessageCount] = useState(0)
   const [roomMinimized, setRoomMinimized] = useState(false)
+  const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const onPop = () => {
       setSession(null)
       setRoomMinimized(false)
+      setMinimizedRoomName('')
       setInviteCode(codeFromUrl())
       setAdminPage(location.pathname === '/admin')
     }
@@ -36,6 +38,7 @@ function App() {
     if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
     setAdminPage(false)
     setRoomMinimized(false)
+    setMinimizedRoomName('')
     setInviteCode(code)
     setSession({ code, name })
   }
@@ -59,11 +62,15 @@ function App() {
                 key={session.code}
                 code={session.code}
                 name={session.name}
-                onMinimize={() => setRoomMinimized(true)}
+                onMinimize={(roomName) => {
+                  setMinimizedRoomName(roomName)
+                  setRoomMinimized(true)
+                }}
                 onLeave={() => {
                   history.pushState(null, '', '/')
                   setInviteCode(null)
                   setRoomMinimized(false)
+                  setMinimizedRoomName('')
                   setSession(null)
                 }}
               />
@@ -81,7 +88,7 @@ function App() {
             <aside className="minimized-room-bar" aria-label="Küçültülmüş oda">
               <span className="live-dot" aria-hidden="true" />
               <div className="minimized-room-info">
-                <strong>{session.name}</strong>
+                <strong>{minimizedRoomName}</strong>
                 <small>Oda açık ve bağlantı devam ediyor</small>
               </div>
               <button
