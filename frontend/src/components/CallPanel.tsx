@@ -150,6 +150,16 @@ export function RoomPeopleGrid({
 }) {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
+  const selectedMember = members.find((member) => member.connectionId === selectedMemberId)
+
+  useEffect(() => {
+    if (!selectedMember) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectedMemberId(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [selectedMember])
 
   return (
     <section className="room-people-section" aria-label="Odada olan kişiler">
@@ -163,28 +173,22 @@ export function RoomPeopleGrid({
         {members.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
-          const sameAccount = Boolean(member.accountId && myAccountId && member.accountId === myAccountId)
-          const alreadyFriend = Boolean(member.accountId && friendIds.includes(member.accountId))
-          const canAddFriend = !isMe && !alreadyFriend && (!member.accountId || friendsLoaded)
-          const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(member.accountId) && !member.isGuest
-          const canChangeModerator = isOwner && member.accountId && !member.isRoomOwner
-          const canReportMember = canReport && member.accountId && !isMe
-          const canRemoveMember = canKick && !isMe && !member.isRoomOwner
           const remainingSeconds = member.expiresAt != null
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
             : null
-          const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
-          const hasActions = canAddFriend || canSendGift || canChangeModerator || canReportMember || canRemoveMember || canExtendTime
 
           return (
-            <article className={`room-person-card${selected ? ' expanded' : ''}`} key={member.connectionId}>
+            <article className="room-person-card" key={member.connectionId}>
               <button
                 type="button"
                 className="room-person-trigger"
+                aria-haspopup="dialog"
                 aria-expanded={selected}
-                aria-controls={`room-person-actions-${member.connectionId}`}
-                aria-label={`${member.displayName}${isMe ? ', sen' : ''}, seçenekleri ${selected ? 'kapat' : 'göster'}`}
-                onClick={() => setSelectedMemberId(selected ? null : member.connectionId)}
+                aria-label={`${member.displayName}${isMe ? ', sen' : ''} profilini aç`}
+                onClick={() => {
+                  setSelectedMemberId(selected ? null : member.connectionId)
+                  setGiftMemberId(null)
+                }}
               >
                 <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
                 <span className="room-person-copy">
@@ -202,77 +206,131 @@ export function RoomPeopleGrid({
                   {!member.mic && !member.cam && <i aria-hidden="true">•••</i>}
                 </span>
               </button>
-              {selected && (
-                <div className="room-person-actions" id={`room-person-actions-${member.connectionId}`} aria-label={`${member.displayName} işlemleri`}>
-                  {canAddFriend && (
-                    <button className="member-action" onClick={() => onAddFriend(member.displayName, member.friendCode ?? undefined)}>
-                      Arkadaş ekle
-                    </button>
-                  )}
-                  {canSendGift && (
-                    <button className="member-action" onClick={() => setGiftMemberId(giftMemberId === member.connectionId ? null : member.connectionId)}>
-                      {giftMemberId === member.connectionId ? 'Hediye seçeneklerini kapat' : '🎁 Hediye gönder'}
-                    </button>
-                  )}
-                  {canSendGift && giftMemberId === member.connectionId && (
-                    <div className="room-gift-picker">
-                      <strong>Hediye miktarı</strong>
-                      <div className="room-gift-options">
-                        {GIFT_AMOUNTS.map((amount) => {
-                          const fee = Math.floor(amount / 20)
-                          const recipientAmount = amount - fee
-                          const insufficientGold = (walletBalance ?? 0) < amount
-                          return (
-                            <button
-                              className="room-gift-option"
-                              key={amount}
-                              disabled={sendingGiftTo !== null || insufficientGold}
-                              title={insufficientGold ? 'Yetersiz altın bakiyesi.' : `${recipientAmount} altın ulaşır, ${fee} altın kesilir.`}
-                              onClick={() => onSendGift(member.connectionId, amount, member.displayName)}
-                            >
-                              <span>🎁 {amount}</span>
-                              <small>{recipientAmount} ulaşır · {fee} kesinti</small>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  {canChangeModerator && member.accountId && (
-                    <button
-                      className="member-action"
-                      onClick={() => { if (member.accountId) onToggleModerator(member.accountId, !(member.canInvite || member.canKick)) }}
-                    >
-                      {member.canInvite || member.canKick ? 'Moderatör yetkisini al' : 'Moderatör yap'}
-                    </button>
-                  )}
-                  {canReportMember && member.accountId && (
-                    <button className="member-action" onClick={() => { if (member.accountId) onReport(member.accountId, member.displayName) }}>
-                      Raporla
-                    </button>
-                  )}
-                  {canRemoveMember && (
-                    <button className="member-action danger" onClick={() => onKick(member.connectionId)}>
-                      Odadan çıkar
-                    </button>
-                  )}
-                  {canExtendTime && (
-                    <button
-                      className="member-action"
-                      disabled={extendingMemberId !== null || (walletBalance ?? 0) < 1}
-                      title={(walletBalance ?? 0) < 1 ? 'Bu işlem için 1 altın gerekli.' : '500 saniye için 1 altın kullanılır.'}
-                      onClick={() => onExtendTime(member.connectionId, member.displayName)}
-                    >
-                      {extendingMemberId === member.connectionId ? 'Uzatılıyor…' : 'Süreyi uzat · 1 altın'}
-                    </button>
-                  )}
-                  {!hasActions && <p className="room-person-no-actions">{isMe ? 'Bu senin profilin.' : 'Bu kişi için ek işlem yok.'}</p>}
-                </div>
-              )}
             </article>
           )
         })}
       </div>
+      {selectedMember && (
+        <div
+          className="room-person-sheet-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedMemberId(null)
+          }}
+        >
+          <section className="room-person-sheet" role="dialog" aria-modal="true" aria-labelledby="room-person-sheet-name">
+            <div className="room-person-sheet-handle" aria-hidden="true" />
+            <header className="room-person-sheet-header">
+              <Avatar avatarId={selectedMember.avatarId} name={selectedMember.displayName} className="room-person-sheet-avatar" />
+              <div className="room-person-sheet-identity">
+                <p className="eyebrow">KULLANICI PROFİLİ</p>
+                <h2 id="room-person-sheet-name">{selectedMember.displayName}{selectedMember.connectionId === me ? ' (sen)' : ''}</h2>
+                <small>
+                  {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? 'Moderatör' : 'Odada'}
+                </small>
+              </div>
+              <button type="button" className="ghost-button" onClick={() => setSelectedMemberId(null)} aria-label="Profili kapat">Kapat</button>
+            </header>
+            <div className="room-person-sheet-content">
+              <section className="room-person-about">
+                <h3>Hakkında</h3>
+                <p>{selectedMember.about?.trim() || 'Bu kişi henüz hakkında bilgisi eklemedi.'}</p>
+              </section>
+              <div className="room-person-actions" aria-label={`${selectedMember.displayName} işlemleri`}>
+                {(() => {
+                  const isMe = selectedMember.connectionId === me
+                  const sameAccount = Boolean(selectedMember.accountId && myAccountId && selectedMember.accountId === myAccountId)
+                  const alreadyFriend = Boolean(selectedMember.accountId && friendIds.includes(selectedMember.accountId))
+                  const canAddFriend = !isMe && !alreadyFriend && (!selectedMember.accountId || friendsLoaded)
+                  const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
+                  const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
+                  const canReportMember = canReport && selectedMember.accountId && !isMe
+                  const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
+                  const remainingSeconds = selectedMember.expiresAt != null
+                    ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
+                    : null
+                  const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
+                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canReportMember || canRemoveMember || canExtendTime
+
+                  return (
+                    <>
+                      {canAddFriend && (
+                        <button className="member-action" onClick={() => onAddFriend(selectedMember.displayName, selectedMember.friendCode ?? undefined)}>
+                          Arkadaş ekle
+                        </button>
+                      )}
+                      {canSendGift && (
+                        <button className="member-action" onClick={() => setGiftMemberId(giftMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)}>
+                          {giftMemberId === selectedMember.connectionId ? 'Hediye seçeneklerini kapat' : '🎁 Hediye gönder'}
+                        </button>
+                      )}
+                      {canSendGift && giftMemberId === selectedMember.connectionId && (
+                        <div className="room-gift-picker">
+                          <strong>Hediye miktarı</strong>
+                          <div className="room-gift-options">
+                            {GIFT_AMOUNTS.map((amount) => {
+                              const fee = Math.floor(amount / 20)
+                              const recipientAmount = amount - fee
+                              const insufficientGold = (walletBalance ?? 0) < amount
+                              return (
+                                <button
+                                  type="button"
+                                  className="room-gift-option"
+                                  key={amount}
+                                  disabled={sendingGiftTo !== null || insufficientGold}
+                                  title={insufficientGold ? 'Yetersiz altın bakiyesi.' : `${recipientAmount} altın ulaşır, ${fee} altın kesilir.`}
+                                  onClick={() => onSendGift(selectedMember.connectionId, amount, selectedMember.displayName)}
+                                >
+                                  <span>🎁 {amount}</span>
+                                  <small>{recipientAmount} ulaşır · {fee} kesinti</small>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )}
+                      {canExtendTime && (
+                        <button
+                          className="member-action"
+                          disabled={extendingMemberId !== null || (walletBalance ?? 0) < 1}
+                          title={(walletBalance ?? 0) < 1 ? 'Bu işlem için 1 altın gerekli.' : '500 saniye için 1 altın kullanılır.'}
+                          onClick={() => onExtendTime(selectedMember.connectionId, selectedMember.displayName)}
+                        >
+                          {extendingMemberId === selectedMember.connectionId ? 'Uzatılıyor…' : 'Süreyi uzat · 1 altın'}
+                        </button>
+                      )}
+                      {canChangeModerator && selectedMember.accountId && (
+                        <button
+                          className="member-action"
+                          onClick={() => { if (selectedMember.accountId) onToggleModerator(selectedMember.accountId, !(selectedMember.canInvite || selectedMember.canKick)) }}
+                        >
+                          {selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini al' : 'Moderatör yap'}
+                        </button>
+                      )}
+                      {canReportMember && selectedMember.accountId && (
+                        <button
+                          className="member-action"
+                          onClick={() => {
+                            if (selectedMember.accountId) onReport(selectedMember.accountId, selectedMember.displayName)
+                            setSelectedMemberId(null)
+                          }}
+                        >
+                          Raporla
+                        </button>
+                      )}
+                      {canRemoveMember && (
+                        <button className="member-action danger" onClick={() => onKick(selectedMember.connectionId)}>
+                          Odadan çıkar
+                        </button>
+                      )}
+                      {!hasActions && <p className="room-person-no-actions">{isMe ? 'Bu senin profilin.' : 'Bu kişi için ek işlem yok.'}</p>}
+                    </>
+                  )
+                })()}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </section>
   )
 }

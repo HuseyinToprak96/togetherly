@@ -132,7 +132,8 @@ public sealed class RoomHub(
                 Context.User?.FindFirstValue("avatar_id") is { } savedAvatar && AvatarCatalog.IsValid(savedAvatar)
                     ? savedAvatar
                     : null,
-                IsGuest: bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest);
+                IsGuest: bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest,
+                About: Context.User?.FindFirstValue("about"));
             live.Members[Context.ConnectionId] = member;
             notice = SystemMessage($"{name} odaya katıldı");
             live.AddChat(notice);

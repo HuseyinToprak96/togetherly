@@ -11,6 +11,7 @@ export type Member = {
   isGuest?: boolean
   friendCode?: string | null
   avatarId?: string | null
+  about?: string | null
   expiresAt?: number | null
   extensionsUsedToday?: number
 }

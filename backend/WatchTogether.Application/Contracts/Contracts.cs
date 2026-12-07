@@ -38,6 +38,7 @@ public record RegisterRequest(string Email, string Password, string DisplayName)
 public record GuestSessionRequest(string DisplayName);
 public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
+public record ChangeAboutRequest(string? About);
 public record LoginRequest(string Email, string Password);
 public record RecoverAccountRequest(string Code, string Password);
 public record AccountDto(
@@ -48,7 +49,8 @@ public record AccountDto(
     bool IsGuest = false,
     bool UsernameUnique = true,
     int GoldBalance = 0,
-    string? AvatarId = null);
+    string? AvatarId = null,
+    string? About = null);
 public record AuthResponse(string Token, AccountDto Account);
 public record FriendDto(Guid Id, string DisplayName, string FriendCode);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);

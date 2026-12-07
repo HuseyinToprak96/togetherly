@@ -5,6 +5,7 @@ import {
   acceptFriendRequest,
   acceptRoomInvitation,
   changeUsername,
+  changeAbout,
   changeAvatar,
   createGuestProfile,
   createRoom,
@@ -91,6 +92,9 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
+  const [aboutDraft, setAboutDraft] = useState('')
+  const [aboutBusy, setAboutBusy] = useState(false)
+  const [aboutError, setAboutError] = useState<string | null>(null)
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
   const [accountIdCopied, setAccountIdCopied] = useState(false)
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
@@ -117,6 +121,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
         .then(async (currentAccount) => {
           if (cancelled) return
           setAccount(currentAccount)
+          setAboutDraft(currentAccount.about ?? '')
           if (!currentAccount.usernameUnique) setNewUsername(currentAccount.displayName)
           setName((currentName) => currentName || currentAccount.displayName)
           try {
@@ -138,6 +143,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
               window.dispatchEvent(new Event('togetherly:session-changed'))
             }
             setAccount(null)
+            setAboutDraft('')
             setOwnedRooms([])
             setFriends([])
             setIncomingRequests([])
@@ -296,6 +302,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
     window.dispatchEvent(new Event('togetherly:session-changed'))
     localStorage.setItem(NAME_KEY, result.account.displayName)
     setAccount(result.account)
+    setAboutDraft(result.account.about ?? '')
     setName(result.account.displayName)
     setOwnedRooms([])
     try {
@@ -421,6 +428,20 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
     }
   }
 
+  const saveAbout = (event: FormEvent) => {
+    event.preventDefault()
+    if (!account || aboutBusy) return
+    setAboutError(null)
+    setAboutBusy(true)
+    void changeAbout(aboutDraft.trim())
+      .then((updated) => {
+        setAccount(updated)
+        setAboutDraft(updated.about ?? '')
+      })
+      .catch((e: unknown) => setAboutError(e instanceof Error ? e.message : 'Hakkında bilgisi kaydedilemedi.'))
+      .finally(() => setAboutBusy(false))
+  }
+
   const purchaseGold = (e: FormEvent) => {
     e.preventDefault()
     if (!selectedGoldPackage) return
@@ -459,6 +480,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
         window.dispatchEvent(new Event('togetherly:session-changed'))
         localStorage.setItem(NAME_KEY, result.account.displayName)
         setAccount(result.account)
+        setAboutDraft(result.account.about ?? '')
         setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
         setName(result.account.displayName)
         setPassword('')
@@ -521,6 +543,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
         localStorage.removeItem(AUTH_TOKEN_KEY)
         window.dispatchEvent(new Event('togetherly:session-changed'))
         setAccount(null)
+        setAboutDraft('')
         setModerationAccess(null)
         setOwnedRooms([])
         setFriends([])
@@ -1062,6 +1085,26 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
               {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
               {avatarError && <p className="form-error">{avatarError}</p>}
             </section>
+            <form className="account-about-form" onSubmit={saveAbout}>
+              <div className="account-about-heading">
+                <label htmlFor="account-about">Hakkında</label>
+                <small>{aboutDraft.length}/100</small>
+              </div>
+              <textarea
+                id="account-about"
+                value={aboutDraft}
+                maxLength={100}
+                rows={3}
+                placeholder="Kendinden kısaca bahset"
+                onChange={(event) => setAboutDraft(event.target.value)}
+              />
+              <div className="account-about-footer">
+                {aboutError && <p className="form-error">{aboutError}</p>}
+                <button className="secondary-button" disabled={aboutBusy || aboutDraft === (account.about ?? '')}>
+                  {aboutBusy ? 'Kaydediliyor…' : 'Hakkında bilgisini kaydet'}
+                </button>
+              </div>
+            </form>
             <div className="friend-code-row">
               <div>
                 <small>Arkadaş kodun</small>
