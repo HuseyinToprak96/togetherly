@@ -154,6 +154,11 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
     body: JSON.stringify({ accountId, canInvite, canKick }),
   })
 export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
+export const grantGold = (targetEmail: string, targetAccountId: string | null, amount: number, operationId: string) =>
+  request<{ detail: string; balance: number }>('/api/moderation/admin/gold', {
+    method: 'POST',
+    body: JSON.stringify({ targetEmail: targetEmail || null, targetAccountId, amount, operationId }),
+  })
 export const reportMember = (targetAccountId: string, roomId: string, reason: string) =>
   request<{ detail: string }>('/api/moderation/reports', {
     method: 'POST',

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   banAccount,
   createAdminReport,
@@ -7,6 +7,7 @@ import {
   getModerationAccess,
   getModerationBans,
   getModerationReports,
+  grantGold,
   reviewModerationReport,
   revokeBan,
   setBanModerator,
@@ -37,6 +38,9 @@ export function AdminPanel({ onClose }: Props) {
   const [reportEmail, setReportEmail] = useState('')
   const [reportReason, setReportReason] = useState('')
   const [moderatorEmail, setModeratorEmail] = useState('')
+  const [goldTarget, setGoldTarget] = useState('')
+  const [goldAmount, setGoldAmount] = useState('')
+  const goldOperations = useRef(new Map<string, string>())
 
   const loadData = async (isAdmin: boolean) => {
     if (!isAdmin) return
@@ -139,6 +143,37 @@ export function AdminPanel({ onClose }: Props) {
     }
   }
 
+  const submitGold = async (event: FormEvent) => {
+    event.preventDefault()
+    const target = goldTarget.trim()
+    const isAccountId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(target)
+    const amount = Number(goldAmount)
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 2147483647) {
+      setError('Pozitif bir tam sayı gir (en fazla 2.147.483.647).')
+      return
+    }
+    const operationKey = `${target.toLowerCase()}:${amount}`
+    let operationId = goldOperations.current.get(operationKey)
+    if (!operationId) {
+      operationId = crypto.randomUUID()
+      goldOperations.current.set(operationKey, operationId)
+    }
+    setBusy('gold')
+    setError(null)
+    setMessage(null)
+    try {
+      const result = await grantGold(isAccountId ? '' : target, isAccountId ? target : null, amount, operationId)
+      goldOperations.current.delete(operationKey)
+      setGoldTarget('')
+      setGoldAmount('')
+      setMessage(`${result.detail} Yeni bakiye: ${result.balance} altın.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Altın tanımlanamadı.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const toggleModerator = async (email: string, enabled: boolean) => {
     setBusy(email)
     setError(null)
@@ -233,6 +268,16 @@ export function AdminPanel({ onClose }: Props) {
 
             {access.isAdmin && (
               <>
+                <section className="admin-section">
+                  <h2>Altın tanımla</h2>
+                  <p className="account-empty">Kayıtlı e-posta veya hesap ID’si ile kullanıcıya altın ekle.</p>
+                  <form className="account-form" onSubmit={(event) => void submitGold(event)}>
+                    <label>Hesap e-postası veya ID’si<input required maxLength={254} disabled={busy !== null} value={goldTarget} onChange={(event) => setGoldTarget(event.target.value)} /></label>
+                    <label>Altın miktarı<input type="number" min="1" max="2147483647" step="1" required disabled={busy !== null} value={goldAmount} onChange={(event) => setGoldAmount(event.target.value)} /></label>
+                    <button className="primary-button" disabled={busy !== null}>{busy === 'gold' ? 'Ekleniyor…' : 'Altın tanımla'}</button>
+                  </form>
+                </section>
+
                 <section className="admin-section">
                   <h2>Raporlar <span className="online-count">{reports.filter((report) => report.status === 'open').length}</span></h2>
                   {reports.length === 0 ? <p className="account-empty">Henüz rapor yok.</p> : reports.map((report) => (

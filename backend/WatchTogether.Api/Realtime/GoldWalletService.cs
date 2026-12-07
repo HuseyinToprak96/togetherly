@@ -5,6 +5,7 @@ namespace WatchTogether.Api.Realtime;
 
 public sealed record GoldPackage(string Id, int Gold, decimal Price);
 public sealed record WalletOverview(int Balance, IReadOnlyList<GoldPackage> Packages);
+public sealed class GoldTransactionConflictException(string message) : Exception(message) { }
 
 public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
 {
@@ -119,7 +120,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
     private static void EnsureSameTransaction(FirebaseWalletTransactionRecord existing, string type, int amount)
     {
         if (existing.Type != type || existing.Amount != amount)
-            throw new InvalidOperationException("Altın işlemi kimliği daha önce farklı bir işlemde kullanılmış.");
+            throw new GoldTransactionConflictException("Altın işlemi kimliği daha önce farklı bir işlemde kullanılmış.");
     }
 
     private static string WalletPath(Guid accountId) => $"wallets/{accountId:N}";

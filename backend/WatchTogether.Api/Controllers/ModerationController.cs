@@ -19,6 +19,7 @@ public sealed class ModerationController(
     FirebaseRealtimeDatabase db,
     ModerationService moderation,
     RoomPresence presence,
+    GoldWalletService wallet,
     IHubContext<RoomHub> hub) : ControllerBase
 {
     [HttpGet("me")]
@@ -117,6 +118,33 @@ public sealed class ModerationController(
         return Ok(activeBans.Select((ban, index) => new ModerationBanDto(
             ban.AccountId, accounts[index]?.DisplayName ?? "Hesap bulunamadı",
             ban.Reason, ban.CreatedAt, ban.ExpiresAt)).ToArray());
+    }
+
+    [HttpPost("admin/gold")]
+    public async Task<IActionResult> GrantGold(GrantGoldRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var adminId)) return Unauthorized();
+        if (!moderation.IsAdmin(adminId)) return Forbid();
+        if (request.Amount <= 0 || request.OperationId == Guid.Empty)
+            return BadRequest(new { detail = "Pozitif bir altın miktarı ve geçerli işlem kimliği gerekli." });
+
+        var target = await FindAccountAsync(request.TargetAccountId, request.TargetEmail, cancellationToken);
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        try
+        {
+            var balance = await wallet.CreditAsync(
+                target.Id, request.Amount, $"admin-grant:{adminId:N}:{request.OperationId:N}",
+                $"Yönetici {adminId:N} tarafından altın tanımlama");
+            return Ok(new { detail = $"{target.DisplayName} hesabına altın tanımlandı.", balance });
+        }
+        catch (OverflowException)
+        {
+            return BadRequest(new { detail = "Bu miktar hesap bakiyesinin sınırını aşıyor." });
+        }
+        catch (GoldTransactionConflictException exception)
+        {
+            return Conflict(new { detail = exception.Message });
+        }
     }
 
     [HttpPost("bans")]
@@ -256,3 +284,4 @@ public sealed record CreateUserReportRequest(Guid TargetAccountId, Guid RoomId, 
 public sealed record CreateAdminReportRequest(string TargetEmail, string Reason);
 public sealed record CreateBanRequest(string? TargetEmail, int DurationMinutes, string Reason, Guid? TargetAccountId = null);
 public sealed record SetBanModeratorRequest(string Email, bool Enabled);
+public sealed record GrantGoldRequest(Guid? TargetAccountId, string? TargetEmail, int Amount, Guid OperationId);
