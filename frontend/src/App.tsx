@@ -13,6 +13,7 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [inviteCode, setInviteCode] = useState(codeFromUrl)
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0)
 
   useEffect(() => {
     const onPop = () => {
@@ -33,7 +34,7 @@ function App() {
 
   return (
     <>
-      <Notifications onEnterRoom={enterRoom} />
+      <Notifications onEnterRoom={enterRoom} onUnreadCountChanged={setUnreadMessageCount} />
       {adminPage ? (
         <AdminPanel
           onClose={() => {
@@ -43,7 +44,12 @@ function App() {
           }}
         />
       ) : !session ? (
-        <Lobby key={inviteCode ?? 'new'} initialCode={inviteCode} onEnter={enterRoom} />
+        <Lobby
+          key={inviteCode ?? 'new'}
+          initialCode={inviteCode}
+          onEnter={enterRoom}
+          unreadMessageCount={unreadMessageCount}
+        />
       ) : (
         <Room
           code={session.code}

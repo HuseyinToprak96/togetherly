@@ -35,7 +35,11 @@ import {
   type WalletOverview,
 } from '../lib/api'
 
-type Props = { initialCode: string | null; onEnter: (code: string, name: string) => void }
+type Props = {
+  initialCode: string | null
+  onEnter: (code: string, name: string) => void
+  unreadMessageCount: number
+}
 
 const NAME_KEY = 'togetherly:name'
 const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = {
@@ -44,8 +48,8 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-export function Lobby({ initialCode, onEnter }: Props) {
-  const [activeTab, setActiveTab] = useState<'rooms' | 'profile'>('rooms')
+export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
+  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [code, setCode] = useState(initialCode ?? '')
@@ -514,6 +518,18 @@ export function Lobby({ initialCode, onEnter }: Props) {
           Odalar
         </button>
         <button
+          id="messages-tab"
+          className={`lobby-tab${activeTab === 'messages' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'messages'}
+          aria-controls="messages-panel"
+          aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}`}
+          onClick={() => setActiveTab('messages')}
+        >
+          Mesajlar
+          {unreadMessageCount > 0 && <span className="lobby-tab-count">{unreadMessageCount}</span>}
+        </button>
+        <button
           id="profile-tab"
           className={`lobby-tab${activeTab === 'profile' ? ' active' : ''}`}
           role="tab"
@@ -765,6 +781,48 @@ export function Lobby({ initialCode, onEnter }: Props) {
           {error && <p className="form-error">{error}</p>}
         </>
       )}
+      </div>
+      ) : activeTab === 'messages' ? (
+      <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab">
+        <section className="account-card">
+          <div className="account-heading">
+            <div>
+              <p className="eyebrow">SOHBETLER</p>
+              <h2>Mesajlar</h2>
+            </div>
+          </div>
+          <p className="account-empty">
+            {unreadMessageCount > 0
+              ? `${unreadMessageCount} farklı kişiden yeni mesajın var.`
+              : 'Yeni mesaj gönderen yok.'}
+          </p>
+          {accountLoading ? (
+            <p className="lobby-sub">Hesap kontrol ediliyor…</p>
+          ) : !account ? (
+            <p className="account-empty">Mesajlaşmak için üye hesabına giriş yap veya ücretsiz üye ol.</p>
+          ) : friends.length === 0 ? (
+            <p className="account-empty">Mesajlaşmak için önce arkadaş ekle.</p>
+          ) : (
+            <div className="friend-list">
+              {friends.map((friend) => (
+                <article className="owned-room" key={friend.id}>
+                  <div className="owned-room-info">
+                    <strong>{friend.displayName}</strong>
+                    <small>Arkadaşın</small>
+                  </div>
+                  <button
+                    className="secondary-button friend-message-button"
+                    onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
+                      detail: { friendId: friend.id, friendName: friend.displayName },
+                    }))}
+                  >
+                    Mesajı aç
+                  </button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">

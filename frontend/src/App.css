@@ -31,10 +31,11 @@ input::placeholder { color: #5f5e66; }
 .lobby-intro h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.08; }
 .lobby-intro p { max-width: 620px; margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
 .lobby-tabs { position: fixed; z-index: 20; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; display: flex; width: min(720px, calc(100vw - 32px)); gap: 8px; margin: 0; padding: 5px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 12px; background: rgba(22,23,28,.96); box-shadow: 0 12px 36px rgba(0,0,0,.4); backdrop-filter: blur(16px); }
-.lobby-tab { flex: 1; min-height: 42px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 600; }
+.lobby-tab { position: relative; flex: 1; min-height: 42px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 600; }
 .lobby-tab:hover { color: var(--ink); background: #202127; }
 .lobby-tab.active { color: #24261e; background: var(--lime); }
 .lobby-tab:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.lobby-tab-count { position: absolute; top: -5px; right: 8px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 12px; color: #24261e; background: var(--lime); font-size: 11px; }
 .room-section-tabs { display: flex; width: 100%; gap: 8px; margin: 0 0 14px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #16171c; }
 .room-section-tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 650; }
 .room-section-tabs button:hover { color: var(--ink); background: #202127; }

@@ -16,7 +16,10 @@ import {
 } from '../lib/api'
 import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessageNotifications } from '../lib/deviceNotifications'
 
-type Props = { onEnterRoom: (code: string, name: string) => void }
+type Props = {
+  onEnterRoom: (code: string, name: string) => void
+  onUnreadCountChanged: (count: number) => void
+}
 
 type NotificationItem =
   | { id: string; kind: 'friend'; title: string; detail: string; request: FriendRequest }
@@ -93,7 +96,7 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[]): 
   ]
 }
 
-export function Notifications({ onEnterRoom }: Props) {
+export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [items, setItems] = useState<NotificationItem[]>([])
   const [toasts, setToasts] = useState<NotificationItem[]>([])
@@ -115,6 +118,7 @@ export function Notifications({ onEnterRoom }: Props) {
     friendId: '',
     messages: [],
   })
+  const [unreadSenders, setUnreadSenders] = useState<Set<string>>(() => new Set())
   const [position, setPosition] = useState<Position | null>(readSavedPosition)
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
   const widgetRef = useRef<HTMLDivElement>(null)
@@ -134,11 +138,28 @@ export function Notifications({ onEnterRoom }: Props) {
   const openConversation = useCallback((friendId: string, friendName: string) => {
     setMessageToast(null)
     if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
-    setConversation({ friendId, friendName })
+    const nextConversation = { friendId, friendName }
+    conversationRef.current = nextConversation
+    setConversation(nextConversation)
+    setUnreadSenders((current) => {
+      if (!current.has(friendId)) return current
+      const next = new Set(current)
+      next.delete(friendId)
+      return next
+    })
     setMessageError(null)
     setMessageDraft('')
     setMessagesLoading(true)
   }, [])
+
+  const closeConversation = useCallback(() => {
+    conversationRef.current = null
+    setConversation(null)
+  }, [])
+
+  useEffect(() => {
+    onUnreadCountChanged(unreadSenders.size)
+  }, [onUnreadCountChanged, unreadSenders])
 
   useEffect(() => {
     const handleOpenConversation = (event: Event) => {
@@ -218,6 +239,8 @@ export function Notifications({ onEnterRoom }: Props) {
         setToasts([])
         setMessageToast(null)
         setConversation(null)
+        conversationRef.current = null
+        setUnreadSenders(new Set())
         setMessagesLoading(false)
         if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
         setConnected(false)
@@ -324,6 +347,13 @@ export function Notifications({ onEnterRoom }: Props) {
           friendId: activeConversation.friendId,
           messages: mergeMessages(current.friendId === activeConversation.friendId ? current.messages : [], [message]),
         }))
+      else
+        setUnreadSenders((current) => {
+          if (current.has(message.fromAccountId)) return current
+          const next = new Set(current)
+          next.add(message.fromAccountId)
+          return next
+        })
     })
     connection.on('friendshipUpdated', () => void refresh())
     connection.onreconnecting(() => !cancelled && setConnected(false))
@@ -661,7 +691,7 @@ export function Notifications({ onEnterRoom }: Props) {
         <div
           className="direct-message-backdrop"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setConversation(null)
+            if (event.target === event.currentTarget) closeConversation()
           }}
         >
           <section className="direct-message-dialog" role="dialog" aria-modal="true" aria-label={`${conversation.friendName} ile mesajlaşma`}>
@@ -670,7 +700,7 @@ export function Notifications({ onEnterRoom }: Props) {
                 <p className="eyebrow">ÖZEL MESAJ</p>
                 <h2>{conversation.friendName}</h2>
               </div>
-              <button className="notification-dismiss" aria-label="Mesaj penceresini kapat" onClick={() => setConversation(null)}>×</button>
+              <button className="notification-dismiss" aria-label="Mesaj penceresini kapat" onClick={closeConversation}>×</button>
             </header>
             <div className="direct-message-list" ref={messageListRef} aria-live="polite">
               {messagesLoading && <p className="account-empty">Mesajlar yükleniyor…</p>}
