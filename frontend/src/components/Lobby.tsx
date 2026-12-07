@@ -62,9 +62,10 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
   const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
-  const [publicRoomAuthOpen, setPublicRoomAuthOpen] = useState(false)
+  const [authDialogOpen, setAuthDialogOpen] = useState(false)
   const [pendingPublicRoom, setPendingPublicRoom] = useState<RoomSummary | null>(null)
   const pendingPublicRoomRef = useRef<RoomSummary | null>(null)
+  const [focusGoldWallet, setFocusGoldWallet] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
@@ -93,6 +94,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
   const [accountIdCopied, setAccountIdCopied] = useState(false)
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
+  const [walletAccountId, setWalletAccountId] = useState<string | null>(null)
   const [walletError, setWalletError] = useState<string | null>(null)
   const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
@@ -175,6 +177,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       .then((overview) => {
         if (cancelled) return
         setWalletOverview(overview)
+        setWalletAccountId(accountId)
         setAccount((current) => current?.id === accountId ? { ...current, goldBalance: overview.balance } : current)
       })
       .catch((e: unknown) => {
@@ -182,6 +185,15 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       })
     return () => { cancelled = true }
   }, [accountId, isGuestAccount])
+
+  useEffect(() => {
+    if (!focusGoldWallet || activeTab !== 'profile') return
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById('gold-wallet-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      setFocusGoldWallet(false)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [activeTab, focusGoldWallet])
 
   useEffect(() => {
     let cancelled = false
@@ -307,6 +319,22 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
     }
   }
 
+  const openAuthDialog = (mode: 'login' | 'register' = 'login') => {
+    pendingPublicRoomRef.current = null
+    setPendingPublicRoom(null)
+    setAccountMode(mode)
+    setPassword('')
+    setRecoveryCode('')
+    setAuthError(null)
+    setAuthMessage(null)
+    setAuthDialogOpen(true)
+  }
+
+  const openGoldWallet = () => {
+    setActiveTab('profile')
+    setFocusGoldWallet(true)
+  }
+
   const requestPublicRoomJoin = (room: RoomSummary) => {
     if (!account || account.isGuest) {
       pendingPublicRoomRef.current = room
@@ -316,7 +344,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       setRecoveryCode('')
       setAuthError(null)
       setAuthMessage(null)
-      setPublicRoomAuthOpen(true)
+      setAuthDialogOpen(true)
       return
     }
 
@@ -440,16 +468,17 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
             const publicRoom = await getRoom(targetRoom.joinCode)
             pendingPublicRoomRef.current = null
             setPendingPublicRoom(null)
-            setPublicRoomAuthOpen(false)
+            setAuthDialogOpen(false)
             onEnter(publicRoom.joinCode, result.account.displayName)
             return
           } catch (e) {
             pendingPublicRoomRef.current = null
             setError(e instanceof Error ? e.message : 'Public odaya katılınamadı.')
             setPendingPublicRoom(null)
-            setPublicRoomAuthOpen(false)
+            setAuthDialogOpen(false)
           }
         }
+        setAuthDialogOpen(false)
         try {
           setOwnedRooms(await getMyRooms())
           await refreshSocial()
@@ -461,20 +490,20 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       .finally(() => setAuthBusy(false))
   }
 
-  const closePublicRoomAuth = () => {
+  const closeAuthDialog = () => {
     pendingPublicRoomRef.current = null
-    setPublicRoomAuthOpen(false)
+    setAuthDialogOpen(false)
     setPendingPublicRoom(null)
     setAuthError(null)
     setAuthMessage(null)
   }
 
   useEffect(() => {
-    if (!publicRoomAuthOpen) return
+    if (!authDialogOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         pendingPublicRoomRef.current = null
-        setPublicRoomAuthOpen(false)
+        setAuthDialogOpen(false)
         setPendingPublicRoom(null)
         setAuthError(null)
         setAuthMessage(null)
@@ -482,7 +511,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [publicRoomAuthOpen])
+  }, [authDialogOpen])
 
   const signOut = () => {
     setAuthError(null)
@@ -589,11 +618,11 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
           </label>
         )}
         {accountMode === 'recover' ? (
-          <label>Kurtarma kodu<input autoFocus={publicRoomAuthOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
+          <label>Kurtarma kodu          <input autoFocus={authDialogOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
         ) : (
           <label>
             E-posta
-            <input autoFocus={publicRoomAuthOpen} type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
+            <input autoFocus={authDialogOpen} type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
           </label>
         )}
         <label>
@@ -616,8 +645,34 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
 
   return (
     <main className="lobby">
-      <header className="lobby-brand">
-        <span className="brand-mark">◒</span> GatherMates
+      <header className="lobby-topbar">
+        <div className="lobby-brand">
+          <span className="brand-mark">◒</span> GatherMates
+        </div>
+        <div className="lobby-topbar-actions">
+          <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
+            <span aria-hidden="true">🪙</span>
+            {accountLoading ? (
+              <span>Yükleniyor…</span>
+            ) : account && !account.isGuest ? (
+              <>
+                <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0}</strong>
+                <span>altın</span>
+              </>
+            ) : (
+              <span>Altın bakiyesi üyeler için</span>
+            )}
+            {accountLoading ? (
+              <button type="button" className="secondary-button lobby-gold-action" disabled>…</button>
+            ) : account && !account.isGuest ? (
+              <button type="button" className="secondary-button lobby-gold-action" onClick={openGoldWallet}>Altın al</button>
+            ) : (
+              <button type="button" className="secondary-button lobby-gold-action" onClick={() => openAuthDialog(account?.isGuest ? 'register' : 'login')}>
+                {account?.isGuest ? 'Üye ol' : 'Giriş / Üye ol'}
+              </button>
+            )}
+          </div>
+        </div>
       </header>
       {!invited && (
         <section className="lobby-intro">
@@ -1017,13 +1072,13 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
               </button>
             </div>
 
-            <section className="gold-wallet-card" aria-label="Altın bakiyesi">
+            <section className="gold-wallet-card" id="gold-wallet-card" aria-label="Altın bakiyesi">
               <div className="gold-wallet-heading">
                 <div>
                   <p className="eyebrow">CÜZDAN</p>
                   <h3>{account.isGuest ? 'Altın cüzdanı üyeler için' : 'Altın bakiyen'}</h3>
                 </div>
-                {!account.isGuest && <strong>{walletOverview?.balance ?? account.goldBalance ?? 0} <span>altın</span></strong>}
+                {!account.isGuest && <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0} <span>altın</span></strong>}
               </div>
               <p className="gold-wallet-copy">
                 Üyelikte 100 altın hediye edilir. Oda oluşturmak ücretsizdir; günlük ücretsiz katılım ve süre uzatma hakları bittikten sonra her işlem 1 altındır.
@@ -1163,23 +1218,29 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
           <span>Videoları sıraya ekleyin; sıradaki otomatik başlar.</span>
         </div>
       </section>}
-      {publicRoomAuthOpen && pendingPublicRoom && (
+      {authDialogOpen && (
         <div
           className="public-room-auth-backdrop"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closePublicRoomAuth()
+            if (event.target === event.currentTarget) closeAuthDialog()
           }}
         >
           <section className="public-room-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="public-room-auth-title" aria-describedby="public-room-auth-description">
             <header className="direct-message-heading">
               <div>
-                <p className="eyebrow">PUBLIC ODAYA KATIL</p>
-                <h2 id="public-room-auth-title">Üyelik gerekli</h2>
+                <p className="eyebrow">{pendingPublicRoom ? 'PUBLIC ODAYA KATIL' : 'ALTIN CÜZDANI'}</p>
+                <h2 id="public-room-auth-title">{pendingPublicRoom ? 'Üyelik gerekli' : 'Üye hesabına giriş yap'}</h2>
               </div>
-              <button type="button" className="ghost-button" onClick={closePublicRoomAuth}>Kapat</button>
+              <button type="button" className="ghost-button" onClick={closeAuthDialog}>Kapat</button>
             </header>
             <p className="public-room-auth-description" id="public-room-auth-description">
-              <strong>{pendingPublicRoom.name}</strong> odasına katılmak için üye hesabınla giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.
+              {pendingPublicRoom ? (
+                <>
+                  <strong>{pendingPublicRoom.name}</strong> odasına katılmak için üye hesabınla giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.
+                </>
+              ) : (
+                <>Altın bakiyeni görmek ve altın almak için giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.</>
+              )}
             </p>
             {authForm}
           </section>

@@ -26,7 +26,12 @@ input::placeholder { color: #5f5e66; }
 
 /* Lobby */
 .lobby { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 20px calc(124px + env(safe-area-inset-bottom)); background: radial-gradient(circle at 50% -10%, #2b3317, transparent 55%), var(--bg); color: var(--ink); }
-.lobby-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; align-self: flex-start; max-width: 1100px; width: 100%; margin: 0 auto; }
+.lobby-topbar { position: sticky; top: 0; z-index: 25; align-self: stretch; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: min(1100px, 100%); min-height: 68px; margin: -28px auto 0; padding: 10px 0; border-bottom: 1px solid var(--line); background: rgba(16,17,20,.96); backdrop-filter: blur(12px); }
+.lobby-brand { display: flex; flex: none; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; }
+.lobby-topbar-actions { display: flex; min-width: 0; justify-content: flex-end; }
+.lobby-gold-chip { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid rgba(215,243,107,.2); border-radius: 99px; color: var(--muted); background: rgba(215,243,107,.06); font-size: 12px; white-space: nowrap; }
+.lobby-gold-chip strong { color: var(--lime); font-size: 14px; }
+.lobby-gold-action { padding: 8px 10px; font-size: 11px; }
 .lobby-intro { width: min(720px, 100%); margin: 28px auto 0; }
 .lobby-intro h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.08; }
 .lobby-intro p { max-width: 620px; margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
@@ -467,6 +472,11 @@ select:focus { outline: 1px solid #6f7450; }
   .lobby-card { padding: 26px 20px; }
   .lobby-features { grid-template-columns: 1fr; }
   .public-room-list, .room-invite-list { grid-template-columns: 1fr; }
+  .lobby-topbar { min-height: 60px; padding: 8px 0; }
+  .lobby-brand { font-size: 17px; }
+  .lobby-gold-chip { gap: 5px; padding: 5px 6px; font-size: 10px; }
+  .lobby-gold-chip-guest > span:nth-child(2) { display: none; }
+  .lobby-gold-action { padding: 7px 8px; font-size: 10px; }
   .gold-package-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gold-checkout-fields { grid-template-columns: 1fr; }
   .gold-checkout-fields .gold-checkout-wide { grid-column: auto; }
