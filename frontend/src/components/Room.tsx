@@ -401,7 +401,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
       />
 
-      <div className="workspace">
+      <div className={`workspace${state.canUseYouTube ? '' : ' conversation-workspace'}`}>
         <section className="main-column">
           {state.canUseYouTube ? (
             <>
@@ -448,19 +448,23 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
               <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
             </>
           ) : (
-            <section className="room-purpose-card">
-              <p className="eyebrow">{state.category ?? 'GENEL ODA'}</p>
-              <h2>{state.name}</h2>
-              <p>Bu odada sohbet edebilir ve mikrofonunu veya kameranı açabilirsin.</p>
+            <section className="conversation-room-panel" aria-label="Sohbet odası">
+              <div className="conversation-controls">
+                <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
+              </div>
+              <div className="side-panel-heading"><h2>Sohbet</h2></div>
+              <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
             </section>
           )}
         </section>
 
-        <aside className="side-panel">
-          <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
-          <div className="side-panel-heading"><h2>Sohbet</h2></div>
-          <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
-        </aside>
+        {state.canUseYouTube && (
+          <aside className="side-panel">
+            <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
+            <div className="side-panel-heading"><h2>Sohbet</h2></div>
+            <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
+          </aside>
+        )}
       </div>
     </main>
   )
