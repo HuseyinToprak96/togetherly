@@ -9,6 +9,7 @@ export type Member = {
   canKick?: boolean
   isRoomOwner?: boolean
   friendCode?: string | null
+  avatarId?: string | null
   expiresAt?: number | null
   extensionsUsedToday?: number
 }
@@ -28,7 +29,7 @@ export type QueueItem = {
 /** `source: 'local'` marks optimistic updates made by this tab so the player does not re-apply them. */
 export type Playback = { itemId: string | null; playing: boolean; position: number; updatedAt: number; source?: 'local' }
 
-export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean }
+export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null }
 
 export type RoomSnapshot = {
   roomId: string

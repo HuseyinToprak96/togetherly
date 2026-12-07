@@ -53,6 +53,7 @@ public sealed class SessionAuthenticationHandler(
             new Claim(ClaimTypes.Name, account.DisplayName),
             new Claim(ClaimTypes.Email, account.Email),
             new Claim("friend_code", account.FriendCode ?? ""),
+            new Claim("avatar_id", account.AvatarId ?? ""),
             new Claim("is_guest", account.IsGuest.ToString()),
             new Claim("username_unique", usernameUnique.ToString())
         };

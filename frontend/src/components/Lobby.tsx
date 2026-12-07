@@ -5,6 +5,7 @@ import {
   acceptFriendRequest,
   acceptRoomInvitation,
   changeUsername,
+  changeAvatar,
   createGuestProfile,
   createRoom,
   deleteMyRoom,
@@ -34,6 +35,7 @@ import {
   type RoomSummary,
   type WalletOverview,
 } from '../lib/api'
+import { AVATAR_OPTIONS, Avatar, avatarIdForDisplay } from '../lib/avatars'
 
 type Props = {
   initialCode: string | null
@@ -83,6 +85,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
   const [socialError, setSocialError] = useState<string | null>(null)
   const [socialMessage, setSocialMessage] = useState<string | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
+  const [avatarBusy, setAvatarBusy] = useState(false)
+  const [avatarError, setAvatarError] = useState<string | null>(null)
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
   const [accountIdCopied, setAccountIdCopied] = useState(false)
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
@@ -346,6 +350,23 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       })
       .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Kullanıcı adı değiştirilemedi.'))
       .finally(() => setSocialBusy(null))
+  }
+
+  const selectAvatar = async (avatarId: string) => {
+    if (!account || avatarBusy || account.avatarId === avatarId) return
+    setAvatarBusy(true)
+    setAvatarError(null)
+    try {
+      const updated = await changeAvatar(avatarId)
+      setAccount(updated)
+      window.dispatchEvent(new CustomEvent('togetherly:avatar-changed', {
+        detail: { avatarId: updated.avatarId },
+      }))
+    } catch (e) {
+      setAvatarError(e instanceof Error ? e.message : 'Avatar kaydedilemedi.')
+    } finally {
+      setAvatarBusy(false)
+    }
   }
 
   const purchaseGold = (e: FormEvent) => {
@@ -864,6 +885,34 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
                 </>
               )}
             </div>
+            <section className="avatar-picker" aria-label="Avatar seçimi">
+              <div>
+                <h3>Avatarını seç</h3>
+                <p>Kendi avatarın odalarda ve sohbet mesajlarında görünür.</p>
+              </div>
+              <div className="avatar-options" role="radiogroup" aria-label="Avatar seçenekleri">
+                {AVATAR_OPTIONS.map((option) => {
+                  const selected = avatarIdForDisplay(account.avatarId, account.displayName) === option.id
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={`${option.name} avatarı`}
+                      className={`avatar-choice${selected ? ' selected' : ''}`}
+                      disabled={avatarBusy}
+                      onClick={() => void selectAvatar(option.id)}
+                    >
+                      <Avatar avatarId={option.id} name={option.name} />
+                      <span>{option.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
+              {avatarError && <p className="form-error">{avatarError}</p>}
+            </section>
             <div className="friend-code-row">
               <div>
                 <small>Arkadaş kodun</small>

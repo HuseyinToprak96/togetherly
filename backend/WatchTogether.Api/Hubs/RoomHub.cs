@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Hubs;
@@ -123,7 +124,10 @@ public sealed class RoomHub(
                 accountId, room.CanInvite, room.CanKick, accountId is { } account && room.OwnerAccountId == account,
                 Context.User?.FindFirstValue("friend_code"),
                 expiresAt,
-                reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0);
+                reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0,
+                Context.User?.FindFirstValue("avatar_id") is { } savedAvatar && AvatarCatalog.IsValid(savedAvatar)
+                    ? savedAvatar
+                    : null);
             live.Members[Context.ConnectionId] = member;
             notice = SystemMessage($"{name} odaya katıldı");
             live.AddChat(notice);
@@ -208,7 +212,13 @@ public sealed class RoomHub(
         var (live, me) = Current();
         text = (text ?? "").Trim();
         if (text.Length == 0) return;
-        var message = new ChatMessage(Guid.NewGuid().ToString("N"), me.ConnectionId, me.DisplayName, text.Length > 500 ? text[..500] : text, LiveRoom.Now());
+        var message = new ChatMessage(
+            Guid.NewGuid().ToString("N"),
+            me.ConnectionId,
+            me.DisplayName,
+            text.Length > 500 ? text[..500] : text,
+            LiveRoom.Now(),
+            AvatarId: me.AvatarId);
         lock (live.Sync) live.AddChat(message);
         await Clients.Group(Group(live.Id)).SendAsync("chat", message);
     }
@@ -333,6 +343,25 @@ public sealed class RoomHub(
         {
             updated = me with { Mic = mic, Cam = cam };
             live.Members[me.ConnectionId] = updated;
+        }
+        await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
+    }
+
+    public async Task SetAvatar(string avatarId)
+    {
+        if (!AvatarCatalog.IsValid(avatarId))
+            throw new HubException("Seçilen avatar geçersiz.");
+        var (live, me) = Current();
+        if (me.AccountId is null)
+            throw new HubException("Avatar seçmek için profil oluşturmalısın.");
+
+        LiveMember updated;
+        lock (live.Sync)
+        {
+            if (!live.Members.TryGetValue(Context.ConnectionId, out var current))
+                throw new HubException("Önce odaya katılmalısın.");
+            updated = current with { AvatarId = avatarId };
+            live.Members[Context.ConnectionId] = updated;
         }
         await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
     }

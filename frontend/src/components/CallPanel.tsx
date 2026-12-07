@@ -1,5 +1,5 @@
-﻿import { useEffect, useRef } from 'react'
-import { colorFor, initials } from '../lib/people'
+import { useEffect, useRef, useState } from 'react'
+import { Avatar } from '../lib/avatars'
 import type { Member } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 
@@ -82,7 +82,7 @@ export function CallPanel({ call, members, me, allowCamera }: { call: Call; memb
   )
 }
 
-export function PeopleList({
+export function RoomPeopleGrid({
   members,
   me,
   canKick,
@@ -107,66 +107,82 @@ export function PeopleList({
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
 }) {
-  return (
-    <div className="people">
-      {members.map((m) => {
-        const alreadyFriend = Boolean(m.accountId && friendIds.includes(m.accountId))
-        const canAddFriend = m.connectionId !== me && !alreadyFriend && (!m.accountId || friendsLoaded)
-        const profile = (
-          <>
-            <span className="person-avatar" style={{ background: colorFor(m.displayName) }}>
-              {initials(m.displayName)}
-            </span>
-            <span className="person-name">
-              <strong>
-                {m.displayName}
-                {m.connectionId === me && ' (sen)'}
-              </strong>
-              <small>{m.isRoomOwner ? 'oda kurucusu' : m.canInvite || m.canKick ? 'moderatör' : m.isHost ? 'oturum sunucusu' : 'izliyor'}</small>
-            </span>
-          </>
-        )
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
 
-        return (
-          <div className="person" key={m.connectionId}>
-            {canAddFriend ? (
+  return (
+    <section className="room-people-section" aria-label="Odada olan kişiler">
+      <header className="room-people-heading">
+        <div>
+          <h2>Odada olanlar <span>{members.length}</span></h2>
+          <p>Diğer seçenekleri görmek için bir kişiye tıkla.</p>
+        </div>
+      </header>
+      <div className="room-people-grid">
+        {members.map((member) => {
+          const selected = selectedMemberId === member.connectionId
+          const isMe = member.connectionId === me
+          const alreadyFriend = Boolean(member.accountId && friendIds.includes(member.accountId))
+          const canAddFriend = !isMe && !alreadyFriend && (!member.accountId || friendsLoaded)
+          const canChangeModerator = isOwner && member.accountId && !member.isRoomOwner
+          const canReportMember = canReport && member.accountId && !isMe
+          const canRemoveMember = canKick && !isMe && !member.isRoomOwner
+          const hasActions = canAddFriend || canChangeModerator || canReportMember || canRemoveMember
+
+          return (
+            <article className={`room-person-card${selected ? ' expanded' : ''}`} key={member.connectionId}>
               <button
                 type="button"
-                className="person-profile-button"
-                title="Kullanıcı adına arkadaşlık isteği göndermek için tıkla"
-                aria-label={`${m.displayName} kişisini arkadaş olarak ekle`}
-                onClick={() => onAddFriend(m.displayName, m.friendCode ?? undefined)}
+                className="room-person-trigger"
+                aria-expanded={selected}
+                aria-controls={`room-person-actions-${member.connectionId}`}
+                aria-label={`${member.displayName}${isMe ? ', sen' : ''}, seçenekleri ${selected ? 'kapat' : 'göster'}`}
+                onClick={() => setSelectedMemberId(selected ? null : member.connectionId)}
               >
-                {profile}
-                <span className="person-add-hint">+ Ekle</span>
+                <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
+                <span className="room-person-copy">
+                  <strong>{member.displayName}{isMe ? ' (sen)' : ''}</strong>
+                  <small>
+                    {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
+                  </small>
+                </span>
+                <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : '', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ') || 'Medya kapalı'}>
+                  {member.mic && <i title="Mikrofon açık">🎙️</i>}
+                  {member.cam && <i title="Kamera açık">📹</i>}
+                  {!member.mic && !member.cam && <i aria-hidden="true">•••</i>}
+                </span>
               </button>
-            ) : profile}
-            <span className="person-media">
-              {m.mic && <i title="Mikrofon açık">🎙️</i>}
-              {m.cam && <i title="Kamera açık">📹</i>}
-            </span>
-            {isOwner && m.accountId && !m.isRoomOwner && (
-              <button
-                className="member-action"
-                title={m.canInvite || m.canKick ? 'Moderatör izinlerini kaldır' : 'Davet edebilir ve üyeleri odadan çıkarabilir'}
-                onClick={() => { if (m.accountId) onToggleModerator(m.accountId, !(m.canInvite || m.canKick)) }}
-              >
-                {m.canInvite || m.canKick ? 'Yetkiyi al' : 'Moderatör yap'}
-              </button>
-            )}
-            {canReport && m.accountId && m.connectionId !== me && (
-              <button className="member-action" onClick={() => { if (m.accountId) onReport(m.accountId, m.displayName) }}>
-                Raporla
-              </button>
-            )}
-            {canKick && m.connectionId !== me && !m.isRoomOwner && (
-              <button className="member-action danger" onClick={() => onKick(m.connectionId)}>
-                Çıkar
-              </button>
-            )}
-          </div>
-        )
-      })}
-    </div>
+              {selected && (
+                <div className="room-person-actions" id={`room-person-actions-${member.connectionId}`} aria-label={`${member.displayName} işlemleri`}>
+                  {canAddFriend && (
+                    <button className="member-action" onClick={() => onAddFriend(member.displayName, member.friendCode ?? undefined)}>
+                      Arkadaş ekle
+                    </button>
+                  )}
+                  {canChangeModerator && member.accountId && (
+                    <button
+                      className="member-action"
+                      onClick={() => { if (member.accountId) onToggleModerator(member.accountId, !(member.canInvite || member.canKick)) }}
+                    >
+                      {member.canInvite || member.canKick ? 'Moderatör yetkisini al' : 'Moderatör yap'}
+                    </button>
+                  )}
+                  {canReportMember && member.accountId && (
+                    <button className="member-action" onClick={() => { if (member.accountId) onReport(member.accountId, member.displayName) }}>
+                      Raporla
+                    </button>
+                  )}
+                  {canRemoveMember && (
+                    <button className="member-action danger" onClick={() => onKick(member.connectionId)}>
+                      Odadan çıkar
+                    </button>
+                  )}
+                  {!hasActions && <p className="room-person-no-actions">{isMe ? 'Bu senin profilin.' : 'Bu kişi için ek işlem yok.'}</p>}
+                </div>
+              )}
+            </article>
+          )
+        })}
+      </div>
+    </section>
   )
 }

@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import { colorFor, formatTime, initials } from '../lib/people'
+import { Avatar } from '../lib/avatars'
+import { formatTime } from '../lib/people'
 import type { ChatMessage } from '../lib/types'
 
 export function Chat({ messages, me, onSend }: { messages: ChatMessage[]; me: string; onSend: (text: string) => void }) {
@@ -27,9 +28,7 @@ export function Chat({ messages, me, onSend }: { messages: ChatMessage[]; me: st
             </p>
           ) : (
             <div className={`chat-message ${m.connectionId === me ? 'mine' : ''}`} key={m.id}>
-              <span className="chat-avatar" style={{ background: colorFor(m.displayName) }}>
-                {initials(m.displayName)}
-              </span>
+              <Avatar avatarId={m.avatarId} name={m.displayName} className="chat-avatar" />
               <div>
                 <strong>{m.displayName}</strong> <small>{formatTime(m.sentAt)}</small>
                 <p>{m.text}</p>

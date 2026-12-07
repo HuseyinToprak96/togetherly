@@ -13,7 +13,8 @@ public sealed record FirebaseAccountRecord(
     bool IsGuest = false,
     string? SessionVersion = null,
     string? RecoveryCodeHash = null,
-    long RecoveryCodeExpiresAt = 0);
+    long RecoveryCodeExpiresAt = 0,
+    string? AvatarId = null);
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);

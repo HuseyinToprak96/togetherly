@@ -116,6 +116,7 @@ export function useRoom(code: string, displayName: string) {
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
       setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
+      setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),
       extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number }>('ExtendMyTime'),

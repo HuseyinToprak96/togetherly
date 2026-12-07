@@ -15,9 +15,10 @@ public sealed record LiveMember(
     bool IsRoomOwner = false,
     string? FriendCode = null,
     long? ExpiresAt = null,
-    int ExtensionsUsedToday = 0);
+    int ExtensionsUsedToday = 0,
+    string? AvatarId = null);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
-public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false);
+public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 
 public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne)
 {

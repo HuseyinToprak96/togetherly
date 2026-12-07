@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AUTH_TOKEN_KEY, getFriends, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
-import { CallPanel, PeopleList } from './CallPanel'
+import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Chat } from './Chat'
 import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
@@ -23,8 +23,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     allowCamera: Boolean(state && !state.isPublic),
   })
   const { stopAllMedia } = call
+  const { setAvatar } = room
   const [copied, setCopied] = useState(false)
-  const [tab, setTab] = useState<'chat' | 'people'>('chat')
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
@@ -79,6 +79,15 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     window.addEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
     return () => window.removeEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
   }, [])
+
+  useEffect(() => {
+    const handleAvatarChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ avatarId?: unknown }>).detail
+      if (typeof detail?.avatarId === 'string') void setAvatar(detail.avatarId)
+    }
+    window.addEventListener('togetherly:avatar-changed', handleAvatarChanged)
+    return () => window.removeEventListener('togetherly:avatar-changed', handleAvatarChanged)
+  }, [setAvatar])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const inviteUrl = `${location.origin}/?oda=${code}`
@@ -378,6 +387,20 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         </section>
       )}
 
+      <RoomPeopleGrid
+        members={state.members}
+        me={state.you}
+        canKick={state.canKick}
+        isOwner={isOwner}
+        onKick={(connectionId) => void kickMember(connectionId)}
+        onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
+        onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
+        friendIds={friends.map((friend) => friend.id)}
+        friendsLoaded={friendsLoaded}
+        canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
+        onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
+      />
+
       <div className="workspace">
         <section className="main-column">
           {state.canUseYouTube ? (
@@ -435,31 +458,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
 
         <aside className="side-panel">
           <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} />
-          <div className="side-tabs">
-            <button className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>
-              Sohbet
-            </button>
-            <button className={tab === 'people' ? 'active' : ''} onClick={() => setTab('people')}>
-              Kişiler <span className="online-count">{state.members.length}</span>
-            </button>
-          </div>
-          {tab === 'chat' ? (
-            <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
-          ) : (
-            <PeopleList
-              members={state.members}
-              me={state.you}
-              canKick={state.canKick}
-              isOwner={isOwner}
-              onKick={(connectionId) => void kickMember(connectionId)}
-              onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
-              onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
-              friendIds={friends.map((friend) => friend.id)}
-              friendsLoaded={friendsLoaded}
-              canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
-              onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
-            />
-          )}
+          <div className="side-panel-heading"><h2>Sohbet</h2></div>
+          <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
         </aside>
       </div>
     </main>

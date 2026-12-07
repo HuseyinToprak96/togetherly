@@ -200,6 +200,28 @@ public sealed class AuthController(
     }
 
     [Authorize]
+    [HttpPut("avatar")]
+    public async Task<ActionResult<AccountDto>> ChangeAvatar(ChangeAvatarRequest request, CancellationToken cancellationToken)
+    {
+        if (!AvatarCatalog.IsValid(request.AvatarId))
+            return BadRequest(new { detail = "Seçilen avatar geçersiz." });
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+
+        var path = $"accounts/{accountId:N}";
+        var account = await db.GetAsync<FirebaseAccountRecord>(path, cancellationToken);
+        if (account is null) return Unauthorized();
+
+        var updated = await db.UpdateAsync<FirebaseAccountRecord>(
+            path,
+            current => current with { AvatarId = request.AvatarId },
+            cancellationToken);
+        if (!updated.IsGuest) await wallet.EnsureWalletAsync(accountId);
+        var usernameUnique = await usernames.TryClaimAsync(updated.DisplayName, accountId);
+        return Ok(ToDto(updated, usernameUnique, await wallet.GetBalanceAsync(accountId)));
+    }
+
+    [Authorize]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
@@ -278,7 +300,7 @@ public sealed class AuthController(
     }
 
     private static AccountDto ToDto(FirebaseAccountRecord account, bool usernameUnique = true, int goldBalance = 0) =>
-        new(account.Id, account.Email, account.DisplayName, account.FriendCode, account.IsGuest, usernameUnique, goldBalance);
+        new(account.Id, account.Email, account.DisplayName, account.FriendCode, account.IsGuest, usernameUnique, goldBalance, account.AvatarId);
 
     private static string HashEmail(string email) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));

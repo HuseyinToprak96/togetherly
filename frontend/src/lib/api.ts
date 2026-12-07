@@ -26,6 +26,7 @@ export type Account = {
   isGuest: boolean
   usernameUnique: boolean
   goldBalance: number
+  avatarId?: string | null
 }
 export type AuthResponse = { token: string; account: Account }
 export type GoldPackage = { id: string; gold: number; price: number }
@@ -223,6 +224,8 @@ export const createGuestProfile = (displayName: string) =>
 
 export const changeUsername = (displayName: string) =>
   request<Account>('/api/auth/username', { method: 'PUT', body: JSON.stringify({ displayName }) })
+export const changeAvatar = (avatarId: string) =>
+  request<Account>('/api/auth/avatar', { method: 'PUT', body: JSON.stringify({ avatarId }) })
 
 export const loginAccount = (email: string, password: string) =>
   request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
