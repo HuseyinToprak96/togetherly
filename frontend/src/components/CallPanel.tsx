@@ -33,26 +33,27 @@ export function CallPanel({ call, members, me, allowCamera }: { call: Call; memb
     <div className="call-panel">
       <div className="call-buttons">
         <button
-          className={`call-button microphone ${call.mic ? 'on' : ''}`}
+          className={`call-button microphone icon-call-button ${call.mic ? 'on' : ''}`}
           onClick={call.toggleMic}
           disabled={call.micBusy}
           aria-pressed={call.mic}
-          aria-label={call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
-          title={call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+          aria-label={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+          title={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
         >
-          <span>{call.mic ? '🎙️' : '🔇'}</span>
-          {call.micBusy ? 'İzin isteniyor…' : call.mic ? 'Mikrofon açık · Kapat' : 'Mikrofon kapalı · Aç'}
+          <span aria-hidden="true">{call.mic ? '🎙️' : '🔇'}</span>
         </button>
-        <button
-          className={`call-button ${call.cam ? 'on' : ''}`}
-          onClick={call.toggleCam}
-          disabled={!allowCamera || call.camBusy}
-          aria-pressed={call.cam}
-          title={!allowCamera ? 'Kamera public odalarda kapalı' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
-        >
-          <span>{call.cam ? '📹' : '📷'}</span>
-          {!allowCamera ? 'Kamera public odalarda kapalı' : call.camBusy ? 'İzin isteniyor…' : call.cam ? 'Kamera açık · Kapat' : 'Kamerayı aç'}
-        </button>
+        {allowCamera && (
+          <button
+            className={`call-button icon-call-button ${call.cam ? 'on' : ''}`}
+            onClick={call.toggleCam}
+            disabled={call.camBusy}
+            aria-pressed={call.cam}
+            aria-label={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
+            title={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
+          >
+            <span aria-hidden="true">{call.cam ? '📹' : '📷'}</span>
+          </button>
+        )}
       </div>
       {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
       {call.error && (
