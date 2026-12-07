@@ -25,12 +25,12 @@ input::placeholder { color: #5f5e66; }
 .form-error.small { font-size: 12px; cursor: pointer; }
 
 /* Lobby */
-.lobby { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 20px 40px; background: radial-gradient(circle at 50% -10%, #2b3317, transparent 55%), var(--bg); color: var(--ink); }
+.lobby { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 20px calc(124px + env(safe-area-inset-bottom)); background: radial-gradient(circle at 50% -10%, #2b3317, transparent 55%), var(--bg); color: var(--ink); }
 .lobby-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; align-self: flex-start; max-width: 1100px; width: 100%; margin: 0 auto; }
 .lobby-intro { width: min(720px, 100%); margin: 28px auto 0; }
 .lobby-intro h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.08; }
 .lobby-intro p { max-width: 620px; margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
-.lobby-tabs { display: flex; width: min(720px, 100%); gap: 8px; margin: 28px auto 16px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #16171c; }
+.lobby-tabs { position: fixed; z-index: 20; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; display: flex; width: min(720px, calc(100vw - 32px)); gap: 8px; margin: 0; padding: 5px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 12px; background: rgba(22,23,28,.96); box-shadow: 0 12px 36px rgba(0,0,0,.4); backdrop-filter: blur(16px); }
 .lobby-tab { flex: 1; min-height: 42px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 600; }
 .lobby-tab:hover { color: var(--ink); background: #202127; }
 .lobby-tab.active { color: #24261e; background: var(--lime); }
@@ -39,7 +39,7 @@ input::placeholder { color: #5f5e66; }
 .room-section-tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 650; }
 .room-section-tabs button:hover { color: var(--ink); background: #202127; }
 .room-section-tabs button.active { color: #24261e; background: var(--lime); }
-.lobby-content { width: min(720px, 100%); }
+.lobby-content { width: min(720px, 100%); margin-top: 28px; }
 .lobby-card { width: min(520px, 100%); margin: 0 auto; padding: 36px; border: 1px solid var(--line); border-radius: 18px; background: #16171c; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
 .lobby-card h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.02; }
 .account-card { width: 100%; margin-top: 16px; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: #16171c; }
