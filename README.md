@@ -30,6 +30,7 @@ Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temay
 - **Firebase Realtime Database** – üyelikleri, arkadaşlıkları, oda davetlerini, bire bir mesajları, izinleri, odaları ve kuyrukları kalıcı saklamak için; sunucu bağlantısı Firebase servis hesabı üzerinden yapılır.
 - **iyzico Checkout Form** – altın paketleri için barındırılan ödeme sayfası; ödeme yalnızca sunucu iyzico'dan başarıyla doğruladıktan sonra cüzdana eklenir.
 - **Moderasyon** – kullanıcı raporları, süreli public-oda banları ve adminin verdiği sınırlı ban yetkileri Firebase'de saklanır.
+- **İki kişilik özel oda oyunu** — özel tek-arkadaş odalarında iki oyuncu, özgün Kor ve Akış karakterleriyle gerçek zamanlı eşli parkur oynayabilir.
 
 ## Altın cüzdanı ve ödemeler
 
@@ -84,6 +85,7 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 - Ücretsiz servis, 15 dakika istek almadığında uykuya geçer; yeniden açılması yaklaşık bir dakika sürebilir.
 - Sabit dört public oda ve üyelerin oluşturduğu açık odalar Public Odalar sekmesinde listelenir. Açık odalarda üye başına 500 saniye, kurucuya 4000 saniye verilir; +500 saniye uzatmalar günlük 10 ile, public oda katılımları günlük 20 ile sınırlıdır (Türkiye saati). Kurucu odadan ayrılırsa veya süresi biterse oda kapanır; beklenmedik bağlantı kesintisinde 2 dakikalık yeniden bağlanma süresi vardır.
 - Özel Odalar sekmesinde tek arkadaş seçilerek oda oluşturulabilir. Davet edilen arkadaşın önce daveti kabul etmesi gerekir. Kabul edilen oda iki hesabın da Özel Odalar listesinde kalır; odayı yalnızca kurucusu silebilir. Bu odalarda kurucu ve seçilmiş arkadaş dışında kimse odaya katılamaz; oda bağlantısı bu sınırı aşamaz. Önceden oluşturulmuş davetli özel odalarda, davet veya oda bağlantısı erişimi sürer.
+- Tek arkadaşla açılan özel odalarda iki kişi çevrimiçi **İkili Element Parkuru** oyununu oynayabilir. Kor ve Akış, renkli düğmelere aynı anda basıp geçidi açar ve birlikte çıkışa ulaşır. Masaüstünde Kor A/D/W, Akış yön tuşlarını kullanır; mobilde ekrandaki dokunmatik kontroller kullanılabilir.
 - Kullanıcı adları büyük/küçük harfe duyarsız ve benzersizdir. Eski hesaplarda çakışma varsa giriş yaptıktan sonra lobi benzersiz ad seçmeni ister.
 - Public oda kamerası hem arayüzde hem sunucuda engellenir; kamera yalnızca özel odalarda açılabilir. YouTube oynatma public odalarda yalnızca Şarkı Dinle odasında kullanılabilir.
 - Banlar hesap kimliklerine uygulanır ve tüm public odalara erişimi süre boyunca engeller. Admin en fazla 24 saat, ban yetkisi verilen kullanıcılar en fazla 60 dakika ban verebilir. E-postasız misafir profili yeni bir profil oluşturarak banı aşabilir.

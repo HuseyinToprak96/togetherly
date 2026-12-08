@@ -4,6 +4,7 @@ import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Chat } from './Chat'
+import { CoopGame } from './CoopGame'
 import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
@@ -468,6 +469,15 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
         sendingGiftTo={sendingGiftTo}
       />
+
+      {state.isOneToOne && (
+        <CoopGame
+          members={state.members}
+          me={state.you}
+          onPlayer={room.onGamePlayer}
+          sendPlayer={room.sendGamePlayer}
+        />
+      )}
 
       <div className={`workspace${state.canUseYouTube ? '' : ' conversation-workspace'}`}>
         <section className="main-column">

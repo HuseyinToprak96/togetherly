@@ -28,6 +28,7 @@ public sealed record RoomSnapshot(
     bool CanKick,
     bool IsOneToOne);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
+public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
 
 public sealed class RoomHub(
     IRoomService rooms,
@@ -346,6 +347,43 @@ public sealed class RoomHub(
         await Clients.Group(Group(live.Id)).SendAsync("chat", message);
     }
 
+    public async Task SendGamePlayer(GamePlayerUpdate update)
+    {
+        var (live, me) = Current();
+        if (live.IsPublic || !live.IsOneToOne)
+            throw new HubException("Oyun yalnızca iki kişilik özel odalarda kullanılabilir.");
+        if (update is null ||
+            !double.IsFinite(update.X) || update.X is < 0 or > 960 ||
+            !double.IsFinite(update.Y) || update.Y is < 0 or > 480 ||
+            !double.IsFinite(update.VelocityX) || update.VelocityX is < -300 or > 300 ||
+            !double.IsFinite(update.VelocityY) || update.VelocityY is < -750 or > 750)
+            throw new HubException("Oyun durumu geçersiz.");
+
+        var now = LiveRoom.Now();
+        lock (live.Sync)
+        {
+            if (live.Members.Count != 2)
+                throw new HubException("Oyun için iki oyuncunun da odada olması gerekiyor.");
+            if (live.GameStateSentAt.TryGetValue(me.ConnectionId, out var lastSentAt) && now - lastSentAt < 40)
+                return;
+            live.GameStateSentAt[me.ConnectionId] = now;
+        }
+
+        await Clients.OthersInGroup(Group(live.Id)).SendAsync("gamePlayer", new
+        {
+            connectionId = me.ConnectionId,
+            update.X,
+            update.Y,
+            update.VelocityX,
+            update.VelocityY,
+            update.Grounded,
+            update.Ready,
+            update.GateUnlocked,
+            update.Won,
+            updatedAt = now
+        });
+    }
+
     public async Task<QueueItemDto> AddToQueue(string url)
     {
         var (live, me) = Current();
@@ -563,6 +601,7 @@ public sealed class RoomHub(
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            live.GameStateSentAt.Remove(connectionId);
             if (removed.IsHost && live.Members.Count > 0)
             {
                 var first = live.Members.Values.First();

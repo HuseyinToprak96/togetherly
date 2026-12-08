@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage } from './api'
-import type { ChatMessage, Countdown, Member, Playback, QueueItem, RoomSnapshot } from './types'
+import type { ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, Playback, QueueItem, RoomSnapshot } from './types'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
 export type SignalPayload = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+export type GamePlayerHandler = (state: GamePlayerState) => void
 
 type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 
@@ -21,6 +22,7 @@ export function useRoom(code: string, displayName: string) {
   const [roomExpired, setRoomExpired] = useState(false)
   const connectionRef = useRef<HubConnection | null>(null)
   const signalHandlers = useRef(new Set<SignalHandler>())
+  const gamePlayerHandlers = useRef(new Set<GamePlayerHandler>())
   const roomRef = useRef<RoomState | null>(null)
 
   useEffect(() => {
@@ -47,6 +49,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
+    connection.on('gamePlayer', (player: GamePlayerState) => gamePlayerHandlers.current.forEach((handler) => handler(player)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
     connection.on('roomClosed', () => {
       setRoomClosed(true)
@@ -132,6 +135,11 @@ export function useRoom(code: string, displayName: string) {
         ),
       updateWalletBalance: (balance: number) => setWalletBalance(balance),
       signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
+      sendGamePlayer: (player: GamePlayerUpdate) => invoke('SendGamePlayer', player),
+      onGamePlayer: (handler: GamePlayerHandler) => {
+        gamePlayerHandlers.current.add(handler)
+        return () => void gamePlayerHandlers.current.delete(handler)
+      },
       updatePlayback: (playing: boolean, position: number) => {
         const current = roomRef.current
         if (!current?.playback.itemId) return

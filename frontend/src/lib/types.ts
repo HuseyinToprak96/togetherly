@@ -54,3 +54,16 @@ export type RoomSnapshot = {
 }
 
 export type Countdown = { startsAt: number; by: string }
+
+export type GamePlayerUpdate = {
+  x: number
+  y: number
+  velocityX: number
+  velocityY: number
+  grounded: boolean
+  ready: boolean
+  gateUnlocked: boolean
+  won: boolean
+}
+
+export type GamePlayerState = GamePlayerUpdate & { connectionId: string; updatedAt: number }

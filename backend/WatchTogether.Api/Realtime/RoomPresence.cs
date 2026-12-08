@@ -31,6 +31,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsOneToOne { get; } = isOneToOne;
     public object Sync { get; } = new();
     public Dictionary<string, LiveMember> Members { get; } = new();
+    public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
     public QueueItemDto? CurrentItem { get; set; }
