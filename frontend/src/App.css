@@ -2,6 +2,14 @@
 :root[data-season="summer"] { --lime: #ffda80; --accent-rgb: 255,218,128; --season-glow: #4a3520; --season-glow-secondary: #2a3a3b; --season-surface: #30291f; --season-surface-hover: #3a3225; }
 :root[data-season="autumn"] { --lime: #f7b578; --accent-rgb: 247,181,120; --season-glow: #493025; --season-glow-secondary: #372c28; --season-surface: #302521; --season-surface-hover: #3b2d26; }
 :root[data-season="winter"] { --lime: #a9d8f6; --accent-rgb: 169,216,246; --season-glow: #20394c; --season-glow-secondary: #2d304a; --season-surface: #202a32; --season-surface-hover: #293641; }
+.season-weather { position: fixed; inset: 0; z-index: 9999; overflow: hidden; pointer-events: none; }
+.season-weather span { position: absolute; top: -24px; display: block; animation: season-weather-fall linear infinite; }
+.season-weather-winter span { width: 5px; height: 5px; border-radius: 50%; background: #e8f7ff; box-shadow: 0 0 5px rgba(220,243,255,.55); }
+.season-weather-winter span:nth-child(3n) { width: 8px; height: 8px; }
+.season-weather-winter span:nth-child(4n) { width: 3px; height: 3px; }
+.season-weather-autumn span { width: 1px; height: 18px; background: linear-gradient(transparent, rgba(196,220,239,.8)); transform: rotate(12deg); }
+@keyframes season-weather-fall { to { translate: -28px calc(100vh + 48px); } }
+@media (prefers-reduced-motion: reduce) { .season-weather { display: none; } }
 
 * { box-sizing: border-box; }
 button, input, select { font: inherit; }

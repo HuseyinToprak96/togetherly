@@ -16,6 +16,8 @@ Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar You
 
 Site teması cihazın yerel tarihine göre otomatik değişir: ilkbahar mart–mayıs, yaz haziran–ağustos, sonbahar eylül–kasım, kış aralık–şubat. Tema, site açıkken mevsim değişirse de güncellenir.
 
+Kış temasında kar, sonbaharda yağmur efekti gösterilir. Cihazında hareketi azaltma tercihi açık olanlar için efektler gizlenir.
+
 Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temayı kendi tarayıcılarında önizleyebilir. Önizleme diğer kullanıcıları etkilemez; otomatik temaya dönülebilir ve sayfa yenilendiğinde önizleme sıfırlanır.
 
 ## Kullanılan ücretsiz servisler
@@ -59,6 +61,8 @@ cd frontend
 npm install
 npm run dev
 ```
+
+Yerel frontend geliştirme sunucusunda temalar `?theme=winter`, `?theme=autumn`, `?theme=spring` veya `?theme=summer` ile de önizlenebilir. Bu seçenek yayınlanan sürümde etkin değildir.
 
 `npm run build` çıktısı `backend/WatchTogether.Api/wwwroot` klasörüne yazılır; böylece API tek başına tüm siteyi sunar (`http://localhost:5287`).
 

@@ -4,12 +4,16 @@ import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
 import { AUTH_TOKEN_KEY } from './lib/api'
-import { getSeason, SEASON_LABELS, type Season } from './lib/season'
+import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import './App.css'
 
 type Session = { code: string; name: string }
 
 const codeFromUrl = () => new URLSearchParams(location.search).get('oda')
+const localTheme = import.meta.env.DEV
+  ? SEASONS.find((value) => value === new URLSearchParams(location.search).get('theme'))
+  : undefined
+const weatherParticles = Array.from({ length: 48 }, (_, index) => index)
 
 function App() {
   const [session, setSession] = useState<Session | null>(null)
@@ -20,7 +24,7 @@ function App() {
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const [season, setSeason] = useState(() => getSeason(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
-  const displayedSeason = seasonPreview ?? season
+  const displayedSeason = seasonPreview ?? localTheme ?? season
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
 
   useLayoutEffect(() => {
@@ -80,6 +84,21 @@ function App() {
 
   return (
     <>
+      {(displayedSeason === 'winter' || displayedSeason === 'autumn') && (
+        <div className={`season-weather season-weather-${displayedSeason}`} aria-hidden="true">
+          {weatherParticles.map((particle) => (
+            <span
+              key={particle}
+              style={{
+                left: `${(particle * 37 + 3) % 100}%`,
+                animationDuration: `${displayedSeason === 'winter' ? 7 + particle % 6 : 0.8 + (particle % 5) * 0.18}s`,
+                animationDelay: `${-((particle * 1.37) % 12)}s`,
+                opacity: 0.25 + (particle % 5) * 0.13,
+              }}
+            />
+          ))}
+        </div>
+      )}
       <Notifications onEnterRoom={enterRoom} onUnreadCountChanged={setUnreadMessageCount} />
       {adminPage ? (
         <AdminPanel
