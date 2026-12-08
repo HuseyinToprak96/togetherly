@@ -37,11 +37,13 @@ import {
   type WalletOverview,
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, avatarIdForDisplay } from '../lib/avatars'
+import { SEASON_LABELS, type Season } from '../lib/season'
 
 type Props = {
   initialCode: string | null
   onEnter: (code: string, name: string) => void
   unreadMessageCount: number
+  season: Season
 }
 
 const NAME_KEY = 'togetherly:name'
@@ -51,7 +53,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
+export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Props) {
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
@@ -699,6 +701,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount }: Props) {
       </header>
       {!invited && (
         <section className="lobby-intro">
+          <p className="season-label"><span aria-hidden="true">{SEASON_LABELS[season].icon}</span> {SEASON_LABELS[season].name} teması</p>
           <h1>Arkadaşlarınla birlikte izle, dinle ve sohbet et</h1>
           <p>GatherMates'te YouTube videolarını senkron izle, müzik dinle ve ücretsiz odalarda arkadaşlarınla buluş.</p>
         </section>

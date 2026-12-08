@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
+import { AUTH_TOKEN_KEY } from './lib/api'
+import { getSeason, SEASON_LABELS, type Season } from './lib/season'
 import './App.css'
 
 type Session = { code: string; name: string }
@@ -16,7 +18,40 @@ function App() {
   const [unreadMessageCount, setUnreadMessageCount] = useState(0)
   const [roomMinimized, setRoomMinimized] = useState(false)
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
+  const [season, setSeason] = useState(() => getSeason(new Date()))
+  const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
+  const displayedSeason = seasonPreview ?? season
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    document.documentElement.dataset.season = displayedSeason
+    return () => { delete document.documentElement.dataset.season }
+  }, [displayedSeason])
+
+  useEffect(() => {
+    const updateSeason = () => setSeason(getSeason(new Date()))
+    const timer = window.setInterval(updateSeason, 60_000)
+    window.addEventListener('focus', updateSeason)
+    document.addEventListener('visibilitychange', updateSeason)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', updateSeason)
+      document.removeEventListener('visibilitychange', updateSeason)
+    }
+  }, [])
+
+  useEffect(() => {
+    const clearPreview = () => setSeasonPreview(null)
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === AUTH_TOKEN_KEY || event.key === null) clearPreview()
+    }
+    window.addEventListener('togetherly:session-changed', clearPreview)
+    window.addEventListener('storage', handleStorage)
+    return () => {
+      window.removeEventListener('togetherly:session-changed', clearPreview)
+      window.removeEventListener('storage', handleStorage)
+    }
+  }, [])
 
   useEffect(() => {
     const onPop = () => {
@@ -48,6 +83,8 @@ function App() {
       <Notifications onEnterRoom={enterRoom} onUnreadCountChanged={setUnreadMessageCount} />
       {adminPage ? (
         <AdminPanel
+          seasonPreview={seasonPreview}
+          onSeasonPreviewChange={setSeasonPreview}
           onClose={() => {
             history.pushState(null, '', '/')
             setAdminPage(false)
@@ -82,6 +119,7 @@ function App() {
               initialCode={roomMinimized ? null : inviteCode}
               onEnter={enterRoom}
               unreadMessageCount={unreadMessageCount}
+              season={displayedSeason}
             />
           )}
           {session && roomMinimized && (
@@ -101,6 +139,16 @@ function App() {
             </aside>
           )}
         </>
+      )}
+      {!adminPage && seasonPreview && (
+        <aside className="season-preview-bar" aria-label="Yönetici tema önizlemesi">
+          <span>{SEASON_LABELS[seasonPreview].name} önizlemesi</span>
+          <button type="button" className="secondary-button" onClick={() => setSeasonPreview(null)}>Otomatik temaya dön</button>
+          {!session && <button type="button" className="ghost-button" onClick={() => {
+            history.pushState(null, '', '/admin?section=themes')
+            setAdminPage(true)
+          }}>Yönetim</button>}
+        </aside>
       )}
     </>
   )

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AdminAnalytics } from './AdminAnalytics'
 import { AdminMembers } from './AdminMembers'
+import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
 import {
   banAccount,
   createAdminReport,
@@ -21,11 +22,15 @@ import {
   type ModerationReport,
 } from '../lib/api'
 
-type Props = { onClose: () => void }
+type Props = {
+  onClose: () => void
+  seasonPreview: Season | null
+  onSeasonPreviewChange: (season: Season | null) => void
+}
 const sections = [
   ['overview', 'Analizler'], ['members', 'Üyeler'], ['gold', 'Altın tanımla'],
   ['recovery', 'Hesap kurtarma'], ['ban', 'Ban uygula'], ['bans', 'Aktif banlar'],
-  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'],
+  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'], ['themes', 'Mevsim temaları'],
 ] as const
 type Section = typeof sections[number][0]
 const getSection = (): Section => {
@@ -35,7 +40,7 @@ const getSection = (): Section => {
 
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
-export function AdminPanel({ onClose }: Props) {
+export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange }: Props) {
   const [access, setAccess] = useState<ModerationAccess | null>(null)
   const [currentAccount, setCurrentAccount] = useState<Account | null>(null)
   const [reports, setReports] = useState<ModerationReport[]>([])
@@ -308,6 +313,23 @@ export function AdminPanel({ onClose }: Props) {
               ))}
             </nav>
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
+            {access.isAdmin && section === 'themes' && (
+              <section className="admin-section">
+                <h2>Mevsim temaları</h2>
+                <p className="account-empty">Bir tema seçerek bu tarayıcıda önizle. Diğer kullanıcıların otomatik teması değişmez; sayfayı yenileyince önizleme sona erer.</p>
+                <div className="admin-season-options" role="group" aria-label="Mevsim teması önizlemesi">
+                  <button type="button" className={`admin-season-option${seasonPreview === null ? ' selected' : ''}`} aria-pressed={seasonPreview === null} onClick={() => onSeasonPreviewChange(null)}>
+                    <strong>Otomatik</strong><small>Geçerli mevsim</small>
+                  </button>
+                  {SEASONS.map((key) => (
+                    <button type="button" key={key} className={`admin-season-option${seasonPreview === key ? ' selected' : ''}`} aria-pressed={seasonPreview === key} onClick={() => onSeasonPreviewChange(key)}>
+                      <strong><span aria-hidden="true">{SEASON_LABELS[key].icon}</span> {SEASON_LABELS[key].name}</strong><small>Önizle</small>
+                    </button>
+                  ))}
+                </div>
+                <p className="account-empty">Sitenin tamamını görmek için “Siteye dön” düğmesini kullanabilirsin.</p>
+              </section>
+            )}
             {access.isAdmin && section === 'members' && <AdminMembers onAction={(action, member) => {
               if (action === 'gold') { setGoldTargetType('id'); setGoldTarget(member.id) }
               if (action === 'recovery') setRecoveryUsername(member.displayName)

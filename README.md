@@ -14,6 +14,10 @@ Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık
 
 Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır. Her bire bir konuşmada en son 200 mesaj saklanır.
 
+Site teması cihazın yerel tarihine göre otomatik değişir: ilkbahar mart–mayıs, yaz haziran–ağustos, sonbahar eylül–kasım, kış aralık–şubat. Tema, site açıkken mevsim değişirse de güncellenir.
+
+Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temayı kendi tarayıcılarında önizleyebilir. Önizleme diğer kullanıcıları etkilemez; otomatik temaya dönülebilir ve sayfa yenilendiğinde önizleme sıfırlanır.
+
 ## Kullanılan ücretsiz servisler
 
 - **WebRTC** (tarayıcı yerleşik) – ses/görüntü doğrudan kullanıcılar arasında akar, sunucu maliyeti yok.
