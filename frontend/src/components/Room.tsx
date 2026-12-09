@@ -28,6 +28,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [showCoopGame, setShowCoopGame] = useState(false)
+  const [youtubeBusy, setYoutubeBusy] = useState(false)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
@@ -112,6 +114,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
   const isOwner = me?.isRoomOwner === true
+  const canManageRoom = isOwner || me?.canKick === true
   const canSendGifts = Boolean(me?.accountId && !me.isGuest && room.walletBalance !== null)
   const remainingSeconds = state?.isPublic && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
@@ -239,6 +242,19 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
       setSocialError(e instanceof Error ? e.message : 'Yetki değiştirilemedi.')
     } finally {
       setSocialBusy(null)
+    }
+  }
+
+  const toggleYouTube = async () => {
+    if (!state || !canManageRoom || youtubeBusy) return
+    setYoutubeBusy(true)
+    setSocialError(null)
+    try {
+      await room.setYouTubeEnabled(!state.canUseYouTube)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'YouTube ayarı değiştirilemedi.')
+    } finally {
+      setYoutubeBusy(false)
     }
   }
 
@@ -377,8 +393,37 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           <div>
             <p className="eyebrow">ODA AYARLARI</p>
             <h2>Oda ayarları</h2>
-            <p className="room-settings-description">Bu oda ile ilgili diğer seçenekler de burada yer alacak.</p>
+            <p className="room-settings-description">Sohbet, senkron video ve oyun seçeneklerini buradan yönet.</p>
           </div>
+          {!state.isPublic && canManageRoom && (
+            <div className="room-settings-option">
+              <div>
+                <strong>YouTube ile senkron izle</strong>
+                <small>{state.canUseYouTube ? 'YouTube bu odada açık.' : 'YouTube şu an kapalı.'}</small>
+              </div>
+              <button className="secondary-button" disabled={youtubeBusy} onClick={() => void toggleYouTube()}>
+                {youtubeBusy ? 'Kaydediliyor…' : state.canUseYouTube ? "YouTube'u kapat" : "YouTube'u aç"}
+              </button>
+            </div>
+          )}
+          {state.isOneToOne && (
+            <div className="room-settings-option">
+              <div>
+                <strong>Oyunlar</strong>
+                <small>İki kişilik İkili Element Parkuru'nu aç.</small>
+              </div>
+              <button
+                className="secondary-button"
+                aria-pressed={showCoopGame}
+                onClick={() => {
+                  setShowCoopGame((open) => !open)
+                  setShowRoomSettings(false)
+                }}
+              >
+                {showCoopGame ? 'Oyunu kapat' : 'Oyunu aç'}
+              </button>
+            </div>
+          )}
           <button className="secondary-button" onClick={minimizeRoom}>
             Odayı küçült
           </button>
@@ -470,12 +515,13 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         sendingGiftTo={sendingGiftTo}
       />
 
-      {state.isOneToOne && (
+      {showCoopGame && state.isOneToOne && (
         <CoopGame
           members={state.members}
           me={state.you}
           onPlayer={room.onGamePlayer}
           sendPlayer={room.sendGamePlayer}
+          onClose={() => setShowCoopGame(false)}
         />
       )}
 

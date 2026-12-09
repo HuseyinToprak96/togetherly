@@ -83,6 +83,7 @@ public interface IRoomService
     Task<bool> AcceptInvitationAsync(Guid roomId, Guid accountId);
     Task<bool> DeclineInvitationAsync(Guid roomId, Guid accountId);
     Task<bool> SetPermissionsAsync(Guid roomId, Guid ownerAccountId, Guid memberAccountId, bool canInvite, bool canKick);
+    Task<bool> SetYouTubeEnabledAsync(Guid roomId, Guid accountId, bool enabled);
     Task<bool> CanKickAsync(Guid roomId, Guid accountId);
     Task<bool> KickAccountAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId);
     Task RegisterMemberAsync(Guid roomId, Guid accountId);

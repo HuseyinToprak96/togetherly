@@ -26,7 +26,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
 {
     public Guid Id { get; } = id;
     public bool IsPublic { get; } = isPublic;
-    public bool CanUseYouTube { get; } = canUseYouTube;
+    public bool CanUseYouTube { get; set; } = canUseYouTube;
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public object Sync { get; } = new();

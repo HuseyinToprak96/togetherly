@@ -404,6 +404,29 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return updated;
     }
 
+    public async Task<bool> SetYouTubeEnabledAsync(Guid roomId, Guid accountId, bool enabled)
+    {
+        var updated = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                updated = false;
+                var canManage = room.OwnerAccountId == accountId ||
+                    room.Permissions.Any(permission => permission.AccountId == accountId && permission.CanKick);
+                if (room.IsPublic || !canManage || room.IsClosed) return room;
+                room.YouTubeEnabled = enabled;
+                updated = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+        return updated;
+    }
+
     public async Task<bool> CanKickAsync(Guid roomId, Guid accountId)
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
@@ -633,7 +656,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     }
 
     private static bool CanUseYouTube(FirebaseRoomRecord room) =>
-        !room.IsPublic || room.JoinCode == YouTubePublicRoomCode;
+        room.IsPublic ? room.JoinCode == YouTubePublicRoomCode : room.YouTubeEnabled;
 
     private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
         new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category, IsOneToOne: room.IsOneToOne);

@@ -150,9 +150,20 @@ public sealed class RoomHub(
             return new RoomSnapshot(
                 room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                 room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
-                room.IsPublic, room.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick,
+                room.IsPublic, live.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick,
                 room.IsOneToOne);
         }
+    }
+
+    public async Task SetYouTubeEnabled(bool enabled)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } accountId ||
+            !await rooms.SetYouTubeEnabledAsync(live.Id, accountId, enabled))
+            throw new HubException("YouTube ayarını değiştirme yetkin yok.");
+
+        lock (live.Sync) live.CanUseYouTube = enabled;
+        await Clients.Group(Group(live.Id)).SendAsync("youtubeEnabledChanged", enabled);
     }
 
     public async Task<object> ExtendMyTime()

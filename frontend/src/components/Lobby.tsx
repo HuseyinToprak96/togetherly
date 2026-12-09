@@ -55,6 +55,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
 
 export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Props) {
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
+  const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [code, setCode] = useState(initialCode ?? '')
@@ -1028,6 +1029,40 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
           <p className="lobby-sub">Hesap kontrol ediliyor…</p>
         ) : account ? (
           <>
+            <nav className="profile-section-tabs" role="tablist" aria-label="Profil bölümleri">
+              <button
+                id="account-profile-tab"
+                role="tab"
+                aria-selected={profileSubtab === 'profile'}
+                aria-controls="account-profile-panel"
+                className={profileSubtab === 'profile' ? 'active' : ''}
+                onClick={() => setProfileSubtab('profile')}
+              >
+                Profil
+              </button>
+              <button
+                id="account-friends-tab"
+                role="tab"
+                aria-selected={profileSubtab === 'friends'}
+                aria-controls="account-friends-panel"
+                className={profileSubtab === 'friends' ? 'active' : ''}
+                onClick={() => setProfileSubtab('friends')}
+              >
+                Arkadaşlar <span>{friends.length}</span>
+              </button>
+              <button
+                id="account-wallet-tab"
+                role="tab"
+                aria-selected={profileSubtab === 'wallet'}
+                aria-controls="account-wallet-panel"
+                className={profileSubtab === 'wallet' ? 'active' : ''}
+                onClick={() => setProfileSubtab('wallet')}
+              >
+                Cüzdan
+              </button>
+            </nav>
+            {profileSubtab === 'profile' && (
+            <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
             <div className="account-heading">
               <div>
                 <p className="eyebrow">{account.isGuest ? 'MİSAFİR PROFİLİ' : 'ÜYELİĞİN'}</p>
@@ -1117,8 +1152,10 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
                 {friendCodeCopied ? 'Kopyalandı' : 'Kodu kopyala'}
               </button>
             </div>
-
-            <section className="gold-wallet-card" id="gold-wallet-card" aria-label="Altın bakiyesi">
+            </div>
+            )}
+            {profileSubtab === 'wallet' && (
+            <section className="gold-wallet-card" id="account-wallet-panel" role="tabpanel" aria-labelledby="account-wallet-tab" aria-label="Altın bakiyesi">
               <div className="gold-wallet-heading">
                 <div>
                   <p className="eyebrow">CÜZDAN</p>
@@ -1170,7 +1207,9 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
                 </>
               )}
             </section>
-
+            )}
+            {profileSubtab === 'friends' && (
+            <div id="account-friends-panel" role="tabpanel" aria-labelledby="account-friends-tab">
             <div className="account-room-heading">
               <h3>Arkadaşların</h3>
               <span>{friends.length}</span>
@@ -1228,7 +1267,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
             )}
             {socialMessage && <p className="social-message">{socialMessage}</p>}
             {socialError && <p className="form-error">{socialError}</p>}
-
+            </div>
+            )}
           </>
         ) : (
           <>

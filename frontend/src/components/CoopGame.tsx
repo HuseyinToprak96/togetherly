@@ -8,12 +8,13 @@ type Props = {
   me: string
   onPlayer: (handler: GamePlayerHandler) => () => void
   sendPlayer: (state: GamePlayerUpdate) => Promise<void | undefined>
+  onClose: () => void
 }
 
 type Input = { left: boolean; right: boolean; jump: boolean }
 type Player = GamePlayerUpdate
 
-export function CoopGame({ members, me, onPlayer, sendPlayer }: Props) {
+export function CoopGame({ members, me, onPlayer, sendPlayer, onClose }: Props) {
   const playerIndex = Math.max(0, members.findIndex((member) => member.connectionId === me))
   const otherMember = members.find((member) => member.connectionId !== me)
   const isEmber = playerIndex === 0
@@ -123,6 +124,7 @@ export function CoopGame({ members, me, onPlayer, sendPlayer }: Props) {
         <span className={`coop-game-status${bothReady ? ' is-playing' : ''}`} role="status">
           {won ? 'Tamamlandı' : bothReady ? 'Canlı oyun' : members.length < 2 ? 'Oyuncu bekleniyor' : 'Hazırlık'}
         </span>
+        <button className="ghost-button" onClick={onClose}>Kapat</button>
       </header>
 
       <div
