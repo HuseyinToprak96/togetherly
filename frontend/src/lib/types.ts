@@ -51,6 +51,7 @@ export type RoomSnapshot = {
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean
+  activeGame: 'element-parkour' | null
 }
 
 export type Countdown = { startsAt: number; by: string }

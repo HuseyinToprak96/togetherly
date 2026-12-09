@@ -27,9 +27,11 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Guid Id { get; } = id;
     public bool IsPublic { get; } = isPublic;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
+    public string? ActiveGame { get; set; }
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public object Sync { get; } = new();
+    public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
     public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();

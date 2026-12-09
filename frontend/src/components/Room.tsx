@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AUTH_TOKEN_KEY, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
@@ -28,8 +28,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
-  const [showCoopGame, setShowCoopGame] = useState(false)
-  const [youtubeBusy, setYoutubeBusy] = useState(false)
+  const [activityBusy, setActivityBusy] = useState(false)
+  const settingsDialogRef = useRef<HTMLDialogElement>(null)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
@@ -45,6 +45,10 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const [extendBusy, setExtendBusy] = useState(false)
   const [clockNow, setClockNow] = useState(() => Date.now())
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useLayoutEffect(() => {
+    if (showRoomSettings) settingsDialogRef.current?.showModal()
+  }, [showRoomSettings])
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -246,15 +250,31 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }
 
   const toggleYouTube = async () => {
-    if (!state || !canManageRoom || youtubeBusy) return
-    setYoutubeBusy(true)
+    if (!state || !canManageRoom || activityBusy) return
+    setShowRoomSettings(false)
+    setActivityBusy(true)
     setSocialError(null)
     try {
       await room.setYouTubeEnabled(!state.canUseYouTube)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'YouTube ayarı değiştirilemedi.')
     } finally {
-      setYoutubeBusy(false)
+      setActivityBusy(false)
+    }
+  }
+
+  const selectGame = async (game: 'element-parkour' | null) => {
+    if (!state || activityBusy) return
+    setShowRoomSettings(false)
+    if (state.activeGame === game) return
+    setActivityBusy(true)
+    setSocialError(null)
+    try {
+      await room.setActiveGame(game)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Oyun değiştirilemedi.')
+    } finally {
+      setActivityBusy(false)
     }
   }
 
@@ -378,6 +398,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           <button
             className="ghost-button"
             aria-expanded={showRoomSettings}
+            aria-haspopup="dialog"
             aria-controls="room-settings-panel"
             onClick={() => setShowRoomSettings((open) => !open)}
           >
@@ -389,45 +410,56 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         </div>
       </header>
       {showRoomSettings && (
-        <section className="room-settings-panel" id="room-settings-panel" aria-label="Oda ayarları">
-          <div>
-            <p className="eyebrow">ODA AYARLARI</p>
-            <h2>Oda ayarları</h2>
-            <p className="room-settings-description">Sohbet, senkron video ve oyun seçeneklerini buradan yönet.</p>
-          </div>
-          {!state.isPublic && canManageRoom && (
-            <div className="room-settings-option">
-              <div>
-                <strong>YouTube ile senkron izle</strong>
-                <small>{state.canUseYouTube ? 'YouTube bu odada açık.' : 'YouTube şu an kapalı.'}</small>
-              </div>
-              <button className="secondary-button" disabled={youtubeBusy} onClick={() => void toggleYouTube()}>
-                {youtubeBusy ? 'Kaydediliyor…' : state.canUseYouTube ? "YouTube'u kapat" : "YouTube'u aç"}
-              </button>
+        <dialog
+          ref={settingsDialogRef}
+          className="room-settings-panel"
+          id="room-settings-panel"
+          aria-labelledby="room-settings-title"
+          onClose={() => setShowRoomSettings(false)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') setShowRoomSettings(false)
+          }}
+          onClick={(event) => {
+            if (event.target !== event.currentTarget) return
+            const bounds = event.currentTarget.getBoundingClientRect()
+            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)
+              setShowRoomSettings(false)
+          }}
+        >
+          <header className="room-settings-heading">
+            <div>
+              <p className="eyebrow">ODA AYARLARI</p>
+              <h2 id="room-settings-title">Oda ayarları</h2>
+              <p className="room-settings-description">Odada ne yapmak istediğini seç.</p>
             </div>
+            <button type="button" className="ghost-button" onClick={() => setShowRoomSettings(false)} autoFocus>Kapat</button>
+          </header>
+          {!state.isPublic && canManageRoom && (
+            <button className="room-settings-choice" disabled={activityBusy || status !== 'online'} onClick={() => void toggleYouTube()}>
+              <span className="room-choice-icon youtube-choice-icon" aria-hidden="true">▶</span>
+              <span><strong>YouTube</strong><small>{state.canUseYouTube ? 'Açık · kapatmak için seç' : 'Birlikte video izle'}</small></span>
+            </button>
           )}
           {state.isOneToOne && (
-            <div className="room-settings-option">
-              <div>
-                <strong>Oyunlar</strong>
-                <small>İki kişilik İkili Element Parkuru'nu aç.</small>
-              </div>
+            <section className="room-settings-games" aria-labelledby="room-games-title">
+              <h3 id="room-games-title">Oyunlar</h3>
               <button
-                className="secondary-button"
-                aria-pressed={showCoopGame}
-                onClick={() => {
-                  setShowCoopGame((open) => !open)
-                  setShowRoomSettings(false)
-                }}
+                className="room-settings-choice"
+                disabled={activityBusy || status !== 'online' || (state.canUseYouTube && !canManageRoom)}
+                onClick={() => void selectGame('element-parkour')}
               >
-                {showCoopGame ? 'Oyunu kapat' : 'Oyunu aç'}
+                <span className="room-choice-icon game-choice-icon" aria-hidden="true">🔥💧</span>
+                <span><strong>İkili Element Parkuru</strong><small>{state.activeGame ? 'Odada oynanıyor' : '2 kişilik iş birliği oyunu'}</small></span>
               </button>
-            </div>
+              {state.canUseYouTube && !canManageRoom && (
+                <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
+              )}
+            </section>
           )}
-          <button className="secondary-button" onClick={minimizeRoom}>
+          <button className="room-settings-minimize secondary-button" onClick={minimizeRoom}>
             Odayı küçült
           </button>
-        </section>
+        </dialog>
       )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
       {room.error && (
@@ -515,80 +547,66 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         sendingGiftTo={sendingGiftTo}
       />
 
-      {showCoopGame && state.isOneToOne && (
-        <CoopGame
-          members={state.members}
-          me={state.you}
-          onPlayer={room.onGamePlayer}
-          sendPlayer={room.sendGamePlayer}
-          onClose={() => setShowCoopGame(false)}
-        />
-      )}
-
-      <div className={`workspace${state.canUseYouTube ? '' : ' conversation-workspace'}`}>
-        <section className="main-column">
-          {state.canUseYouTube ? (
-            <>
-              <div className="player-card">
-                <Player
-                  item={current}
-                  playback={state.playback}
-                  serverOffset={state.serverOffset}
-                  onLocalChange={room.updatePlayback}
-                  onEnded={handleEnded}
-                  onCountdown={room.startCountdown}
-                />
-                {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
-              </div>
-              {current && (
-                <div className="now-row">
-                  <div>
-                    <p className="eyebrow">ŞİMDİ OYNATILIYOR</p>
-                    <h2>{current.title}</h2>
-                  </div>
-                  <button className="ghost-button" onClick={() => next(current.id)}>
-                    Sonraki ⏭
-                  </button>
-                </div>
-              )}
-
-              {showYouTubeSearch ? (
-                <YouTubeSearch
-                  onAdd={async (url) => await addToQueue(url)}
-                  onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
-                  onClose={() => setShowYouTubeSearch(false)}
-                />
-              ) : (
-                <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
-                  ▶ <span>YouTube'da video ara</span>
-                </button>
-              )}
-
-              <div className="section-heading">
-                <h2>
-                  Sıra <span>{state.queue.length}</span>
-                </h2>
-              </div>
-              <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
-            </>
-          ) : (
-            <section className="conversation-room-panel" aria-label="Sohbet odası">
-              <div className="conversation-controls">
-                <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} timeExtension={timeExtension} />
-              </div>
-              <div className="side-panel-heading"><h2>Sohbet</h2></div>
-              <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
-            </section>
-          )}
-        </section>
-
-        {state.canUseYouTube && (
-          <aside className="side-panel">
-            <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} timeExtension={timeExtension} />
-            <div className="side-panel-heading"><h2>Sohbet</h2></div>
-            <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
-          </aside>
+      <div className="room-content">
+        <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} timeExtension={timeExtension} />
+        {state.activeGame === 'element-parkour' && state.isOneToOne && (
+          <CoopGame
+            members={state.members}
+            me={state.you}
+            onPlayer={room.onGamePlayer}
+            sendPlayer={room.sendGamePlayer}
+            onClose={() => void selectGame(null)}
+          />
         )}
+        {state.canUseYouTube && (
+          <section className="room-activity" aria-label="YouTube">
+            <div className="player-card">
+              <Player
+                item={current}
+                playback={state.playback}
+                serverOffset={state.serverOffset}
+                onLocalChange={room.updatePlayback}
+                onEnded={handleEnded}
+                onCountdown={room.startCountdown}
+              />
+              {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
+            </div>
+            {current && (
+              <div className="now-row">
+                <div>
+                  <p className="eyebrow">ŞİMDİ OYNATILIYOR</p>
+                  <h2>{current.title}</h2>
+                </div>
+                <button className="ghost-button" onClick={() => next(current.id)}>
+                  Sonraki ⏭
+                </button>
+              </div>
+            )}
+
+            {showYouTubeSearch ? (
+              <YouTubeSearch
+                onAdd={async (url) => await addToQueue(url)}
+                onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
+                onClose={() => setShowYouTubeSearch(false)}
+              />
+            ) : (
+              <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
+                ▶ <span>YouTube'da video ara</span>
+              </button>
+            )}
+
+            <div className="section-heading">
+              <h2>
+                Sıra <span>{state.queue.length}</span>
+              </h2>
+            </div>
+            <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
+          </section>
+        )}
+        <section className="conversation-room-panel" aria-label="Sohbet odası">
+          <div className="side-panel-heading"><h2>Sohbet</h2></div>
+          <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
+        </section>
       </div>
     </main>
   )

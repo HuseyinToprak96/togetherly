@@ -26,7 +26,9 @@ public sealed record RoomSnapshot(
     Guid? OwnerAccountId,
     bool CanInvite,
     bool CanKick,
-    bool IsOneToOne);
+    bool IsOneToOne,
+    string? ActiveGame);
+public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
 
@@ -151,19 +153,67 @@ public sealed class RoomHub(
                 room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                 room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
                 room.IsPublic, live.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick,
-                room.IsOneToOne);
+                room.IsOneToOne, live.ActiveGame);
         }
     }
 
     public async Task SetYouTubeEnabled(bool enabled)
     {
         var (live, me) = Current();
-        if (me.AccountId is not { } accountId ||
-            !await rooms.SetYouTubeEnabledAsync(live.Id, accountId, enabled))
-            throw new HubException("YouTube ayarını değiştirme yetkin yok.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (me.AccountId is not { } accountId ||
+                !await rooms.SetYouTubeEnabledAsync(live.Id, accountId, enabled))
+                throw new HubException("YouTube ayarını değiştirme yetkin yok.");
 
-        lock (live.Sync) live.CanUseYouTube = enabled;
-        await Clients.Group(Group(live.Id)).SendAsync("youtubeEnabledChanged", enabled);
+            RoomActivity activity;
+            lock (live.Sync)
+            {
+                if (!enabled) PausePlayback(live);
+                live.CanUseYouTube = enabled;
+                if (enabled) live.ActiveGame = null;
+                activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+        }
+        finally
+        {
+            live.ActivityChange.Release();
+        }
+    }
+
+    public async Task SetActiveGame(string? game)
+    {
+        var (live, me) = Current();
+        if (live.IsPublic || !live.IsOneToOne || (game is not null && game != "element-parkour"))
+            throw new HubException("Bu oyun bu odada kullanılamıyor.");
+
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (game is not null && live.CanUseYouTube &&
+                (me.AccountId is not { } accountId ||
+                 !await rooms.SetYouTubeEnabledAsync(live.Id, accountId, false)))
+                throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
+
+            RoomActivity activity;
+            lock (live.Sync)
+            {
+                if (game is not null && live.CanUseYouTube)
+                {
+                    PausePlayback(live);
+                    live.CanUseYouTube = false;
+                }
+                live.ActiveGame = game;
+                activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+        }
+        finally
+        {
+            live.ActivityChange.Release();
+        }
     }
 
     public async Task<object> ExtendMyTime()
@@ -652,6 +702,11 @@ public sealed class RoomHub(
     private Task BroadcastPlayback(LiveRoom live) => Clients.Group(Group(live.Id)).SendAsync("playback", live.Playback);
 
     private Task BroadcastCurrentItem(LiveRoom live) => Clients.Group(Group(live.Id)).SendAsync("currentItem", live.CurrentItem);
+
+    private static void PausePlayback(LiveRoom live)
+    {
+        live.Playback = new PlaybackState(live.Playback.ItemId, false, live.CurrentPosition(), LiveRoom.Now());
+    }
 
     private (LiveRoom Room, LiveMember Me) Current()
     {

@@ -44,47 +44,49 @@ export function CallPanel({
 
   return (
     <div className="call-panel">
-      <div className="call-buttons">
-        <button
-          className={`call-button microphone icon-call-button ${call.mic ? 'on' : ''}`}
-          onClick={call.toggleMic}
-          disabled={call.micBusy}
-          aria-pressed={call.mic}
-          aria-label={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
-          title={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
-        >
-          <span aria-hidden="true">{call.mic ? '🎙️' : '🔇'}</span>
-        </button>
-        {timeExtension && (
+      <div className="room-call-dock" aria-label="Ses ve görüntü kontrolleri">
+        <div className="call-buttons">
           <button
-            className="call-button icon-call-button time-extension-button"
-            onClick={timeExtension.onClick}
-            disabled={timeExtension.disabled}
-            aria-label={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
-            title={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
+            className={`call-button microphone icon-call-button ${call.mic ? 'on' : ''}`}
+            onClick={call.toggleMic}
+            disabled={call.micBusy}
+            aria-pressed={call.mic}
+            aria-label={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+            title={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
           >
-            <span aria-hidden="true">⏱️</span>
+            <span aria-hidden="true">{call.mic ? '🎙️' : '🔇'}</span>
           </button>
-        )}
-        {allowCamera && (
-          <button
-            className={`call-button icon-call-button ${call.cam ? 'on' : ''}`}
-            onClick={call.toggleCam}
-            disabled={call.camBusy}
-            aria-pressed={call.cam}
-            aria-label={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
-            title={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
-          >
-            <span aria-hidden="true">{call.cam ? '📹' : '📷'}</span>
-          </button>
+          {timeExtension && (
+            <button
+              className="call-button icon-call-button time-extension-button"
+              onClick={timeExtension.onClick}
+              disabled={timeExtension.disabled}
+              aria-label={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
+              title={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
+            >
+              <span aria-hidden="true">⏱️</span>
+            </button>
+          )}
+          {allowCamera && (
+            <button
+              className={`call-button icon-call-button ${call.cam ? 'on' : ''}`}
+              onClick={call.toggleCam}
+              disabled={call.camBusy}
+              aria-pressed={call.cam}
+              aria-label={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
+              title={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
+            >
+              <span aria-hidden="true">{call.cam ? '📹' : '📷'}</span>
+            </button>
+          )}
+        </div>
+        {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
+        {call.error && (
+          <p className="form-error small" onClick={call.clearError}>
+            {call.error}
+          </p>
         )}
       </div>
-      {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
-      {call.error && (
-        <p className="form-error small" onClick={call.clearError}>
-          {call.error}
-        </p>
-      )}
       {tiles.length > 0 && (
         <div className={`video-grid count-${Math.min(tiles.length, 4)}`}>
           {tiles.map((m) => {

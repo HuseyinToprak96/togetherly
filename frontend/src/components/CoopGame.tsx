@@ -67,7 +67,7 @@ export function CoopGame({ members, me, onPlayer, sendPlayer, onClose }: Props) 
         setOther(otherRef.current)
         lastRenderedAt = now
       }
-      if (bothReady && now - lastPublishedAt > 50) {
+      if (members.length === 2 && current.ready && now - lastPublishedAt > (bothReady ? 50 : 500)) {
         publish(playerRef.current)
         lastPublishedAt = now
       }

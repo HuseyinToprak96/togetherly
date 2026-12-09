@@ -70,7 +70,8 @@ export function useRoom(code: string, displayName: string) {
         return { ...r, members, canInvite: me?.canInvite ?? r.canInvite, canKick: me?.canKick ?? r.canKick }
       })
     })
-    connection.on('youtubeEnabledChanged', (enabled: boolean) => update((r) => ({ ...r, canUseYouTube: enabled })))
+    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback'>) =>
+      update((r) => ({ ...r, ...activity })))
 
     const join = async () => {
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName)
@@ -124,6 +125,7 @@ export function useRoom(code: string, displayName: string) {
       setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
       setYouTubeEnabled: (enabled: boolean) => invoke('SetYouTubeEnabled', enabled),
+      setActiveGame: (game: RoomSnapshot['activeGame']) => invoke('SetActiveGame', game),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),
       extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime'),
