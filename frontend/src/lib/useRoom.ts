@@ -23,6 +23,7 @@ export function useRoom(code: string, displayName: string) {
   const [roomRemoved, setRoomRemoved] = useState(false)
   const [roomClosed, setRoomClosed] = useState(false)
   const [roomExpired, setRoomExpired] = useState(false)
+  const [voiceExpiryVersion, setVoiceExpiryVersion] = useState(0)
   const connectionRef = useRef<HubConnection | null>(null)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const gamePlayerHandlers = useRef(new Set<GamePlayerHandler>())
@@ -77,6 +78,7 @@ export function useRoom(code: string, displayName: string) {
       setRoomExpired(true)
       void connection.stop()
     })
+    connection.on('voiceExpired', () => setVoiceExpiryVersion((version) => version + 1))
     connection.on('removedFromRoom', () => {
       setRoomRemoved(true)
       void connection.stop()
@@ -103,7 +105,7 @@ export function useRoom(code: string, displayName: string) {
       const { serverTime, ...rest } = snapshot
       setRoom({ ...rest, serverOffset: serverTime - Date.now() })
       setStatus('online')
-      setError(null)
+      setError(snapshot.voiceEntryError ?? null)
     }
 
     connection.onreconnecting(() => setStatus('reconnecting'))
@@ -147,7 +149,11 @@ export function useRoom(code: string, displayName: string) {
       playItem: (id: string) => invoke('PlayItem', id).catch(() => undefined),
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
-      setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
+      setMedia: async (mic: boolean, cam: boolean) => {
+        const connection = connectionRef.current
+        if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await invoke('SetMedia', mic, cam)
+      },
       takeSeat: (index: number) => invoke('TakeSeat', index),
       leaveSeat: () => invoke('LeaveSeat'),
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
@@ -193,7 +199,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

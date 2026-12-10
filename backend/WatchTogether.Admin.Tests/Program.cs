@@ -31,6 +31,8 @@ var rooms = new RoomService(database, Array.Empty<IMediaProvider>());
 var presence = new RoomPresence();
 var moderation = new ModerationService(database, config);
 var games = new GameVisibilityService(database);
+var wallet = new GoldWalletService(database);
+var usage = new RoomUsageService(database, wallet);
 var hub = new TestHubContext();
 var gamesController = new GameVisibilityController(games, moderation, hub);
 var roomsController = new AdminPublicRoomsController(rooms, database, moderation, presence, hub);
@@ -91,6 +93,86 @@ var created = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new
 var stored = await database.GetAsync<FirebaseRoomRecord>($"rooms/{created.Id:N}");
 Check(stored is { IsPublic: true, OwnerAccountId: null, MicrophoneSeats: 3 } && await rooms.GetByCodeAsync(created.JoinCode) is not null,
     "admin room is persistent and stores its seat count");
+var joiningAccount = Guid.NewGuid();
+var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, joiningAccount.ToString()),
+    new Claim(ClaimTypes.Name, "Joining"),
+    new Claim("username_unique", "true")
+], "test"));
+var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("joining", joiningUser),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var joinedOpen = await joiningHub.JoinRoom(openMicRoom.JoinCode, "Joining");
+Check(joinedOpen.Members.Single().ExpiresAt is not null && (await usage.GetTodayUsageAsync(joiningAccount)).PublicRoomJoins == 1,
+    "entering a seatless room starts voice time and consumes one allowance");
+await joiningHub.OnDisconnectedAsync(null);
+var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("rejoining", joiningUser),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var rejoinedOpen = await rejoiningHub.JoinRoom(openMicRoom.JoinCode, "Joining");
+Check(rejoinedOpen.Members.Single().ExpiresAt == joinedOpen.Members.Single().ExpiresAt &&
+      (await usage.GetTodayUsageAsync(joiningAccount)).PublicRoomJoins == 1,
+    "reconnecting restores the active voice timer without another charge");
+var limitedAccount = Guid.NewGuid();
+for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedAccount);
+var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("limited", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, limitedAccount.ToString()), new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var limitedSnapshot = await limitedHub.JoinRoom(openMicRoom.JoinCode, "Limited");
+Check(limitedSnapshot.VoiceEntryError is not null &&
+      limitedSnapshot.Members.Single(member => member.ConnectionId == "limited").ExpiresAt is null,
+    "a user without remaining voice allowance can still join as a listener");
+var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("anonymous"),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var anonymousSnapshot = await anonymousHub.JoinRoom(openMicRoom.JoinCode, "Anonymous");
+Check(anonymousSnapshot.Members.Single(member => member.ConnectionId == "anonymous").ExpiresAt is null,
+    "anonymous listeners can join without starting voice time");
+try { await anonymousHub.SetMedia(true, false); throw new Exception("anonymous listener opened a microphone"); }
+catch (HubException) { Console.WriteLine("PASS voice requires a profile or account"); }
+var listenerAccount = Guid.NewGuid();
+var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("listener", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var listenerSnapshot = await listenerHub.JoinRoom(created.JoinCode, "Listener");
+Check(listenerSnapshot.Members.Single().ExpiresAt is null && (await usage.GetTodayUsageAsync(listenerAccount)).PublicRoomJoins == 0,
+    "joining a seated room as a listener does not use a voice allowance");
+await listenerHub.TakeSeat(0);
+var seatedExpiry = presence.ForConnection("listener")!.Members["listener"].ExpiresAt;
+await listenerHub.OnDisconnectedAsync(null);
+var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("listener-rejoin", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var seatRejoin = await seatRejoinHub.JoinRoom(created.JoinCode, "Listener");
+var restoredSeat = seatRejoin.Members.Single(member => member.ConnectionId == "listener-rejoin");
+Check(restoredSeat.SeatIndex == 0 && restoredSeat.ExpiresAt == seatedExpiry &&
+      (await usage.GetTodayUsageAsync(listenerAccount)).PublicRoomJoins == 1,
+    "reconnecting restores a free voice seat without another charge");
+await seatRejoinHub.LeaveSeat();
 var publicLive = presence.GetOrCreate(created.Id, true, false, null, false, 3);
 publicLive.Members.Add("visitor", new LiveMember("visitor", "Visitor", false, false, true, other));
 presence.Track("visitor", created.Id);
@@ -98,7 +180,7 @@ publicLive.Members.Add("visitor2", new LiveMember("visitor2", "Second", false, f
 presence.Track("visitor2", created.Id);
 publicLive.Members.Add("visitor3", new LiveMember("visitor3", "Third", false, false, false, Guid.NewGuid()));
 presence.Track("visitor3", created.Id);
-RoomHub PublicHub(string id) => new(rooms, presence, null!, null!, moderation, games)
+RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games)
 {
     Context = new TestContext(id),
     Clients = new TestCallerClients(hub.Proxy),
@@ -122,6 +204,9 @@ catch (HubException) { Console.WriteLine("PASS seat mode enforces microphone res
 try { await firstSpeaker.SetMedia(true, false); throw new Exception("listener opened a microphone"); }
 catch (HubException) { Console.WriteLine("PASS listener cannot enable a microphone"); }
 await firstSpeaker.TakeSeat(2);
+Check(publicLive.Members["visitor"].ExpiresAt is not null &&
+      (await usage.GetTodayUsageAsync(other)).PublicRoomJoins == 2,
+    "each new voice entry consumes a daily allowance and starts a timer");
 await firstSpeaker.SetMedia(true, false);
 Check(publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIndex == 2, "seated participant can enable microphone");
 try { await secondSpeaker.TakeSeat(2); throw new Exception("occupied seat taken"); }
@@ -144,8 +229,72 @@ using (var sending = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio
 using (var receiving = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=recvonly\r\n"}}"""))
     await thirdSpeaker.Signal("visitor", receiving.RootElement);
 await firstSpeaker.LeaveSeat();
-Check(!publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIndex is null,
+Check(!publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIndex is null &&
+      publicLive.Members["visitor"].ExpiresAt is null,
     "leaving a seat disables its microphone");
+await firstSpeaker.TakeSeat(1);
+await firstSpeaker.SetMedia(true, false);
+var due = publicLive.Members["visitor"].ExpiresAt!.Value;
+var expiredVoice = presence.ExpireDueMembers(publicLive, due);
+Check(expiredVoice.Any(member => member.ConnectionId == "visitor") &&
+      publicLive.Members["visitor"].SeatIndex is null && !publicLive.Members["visitor"].Mic &&
+      publicLive.Members["visitor"].ExpiresAt is null && presence.ForConnection("visitor") == publicLive,
+    "expired voice frees the seat and keeps the member in the room");
+await firstSpeaker.TakeSeat(1);
+Check((await usage.GetTodayUsageAsync(other)).PublicRoomJoins == 4 && publicLive.Members["visitor"].ExpiresAt > due - 1000,
+    "returning to voice after expiry uses another allowance");
+var privateRoom = presence.GetOrCreate(Guid.NewGuid(), false, false, null, false);
+var privateAccount = Guid.NewGuid();
+privateRoom.Members["private"] = new LiveMember("private", "Private", false, false, true, privateAccount);
+presence.Track("private", privateRoom.Id);
+var privateHub = PublicHub("private");
+await privateHub.SetMedia(true, false);
+Check(privateRoom.Members["private"].ExpiresAt is not null &&
+      (await usage.GetTodayUsageAsync(privateAccount)).PublicRoomJoins == 1,
+    "multi-person private voice uses the same timed allowance");
+await privateHub.ExtendMyTime();
+Check((await usage.GetTodayUsageAsync(privateAccount)).TimeExtensions == 1,
+    "multi-person private voice supports time extensions");
+var paidAccount = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"wallets/{paidAccount:N}"] = new FirebaseWalletRecord { Balance = 2 }
+});
+var paidRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 2);
+paidRoom.Members["paid"] = new LiveMember("paid", "Paid", false, false, false, paidAccount);
+presence.Track("paid", paidRoom.Id);
+var paidHub = PublicHub("paid");
+for (var index = 0; index < 10; index++)
+{
+    await paidHub.TakeSeat(0);
+    if (index == 0)
+    {
+        for (var extension = 0; extension < 5; extension++) await paidHub.ExtendMyTime();
+        Check(await wallet.GetBalanceAsync(paidAccount) == 2, "first five time extensions are free");
+        await paidHub.ExtendMyTime();
+        Check(await wallet.GetBalanceAsync(paidAccount) == 1, "sixth time extension costs one gold");
+    }
+    await paidHub.LeaveSeat();
+}
+Check(await wallet.GetBalanceAsync(paidAccount) == 1, "first ten voice entries are free");
+await paidHub.TakeSeat(0);
+Check(await wallet.GetBalanceAsync(paidAccount) == 0, "eleventh voice entry costs one gold");
+var paidExpiry = paidRoom.Members["paid"].ExpiresAt;
+try { await paidHub.ExtendMyTime(); throw new Exception("extension succeeded without gold"); }
+catch (HubException)
+{
+    Check(paidRoom.Members["paid"].ExpiresAt == paidExpiry &&
+          (await usage.GetTodayUsageAsync(paidAccount)).TimeExtensions == 6,
+        "insufficient gold prevents a paid extension without changing the timer");
+}
+await paidHub.LeaveSeat();
+try { await paidHub.TakeSeat(0); throw new Exception("voice entry succeeded without gold"); }
+catch (HubException)
+{
+    Check(paidRoom.Members["paid"].SeatIndex is null &&
+          (await usage.GetTodayUsageAsync(paidAccount)).PublicRoomJoins == 11,
+        "insufficient gold prevents another paid voice entry");
+}
 handler.FailNextPutPath = $"rooms/{created.Id:N}";
 try
 {
@@ -196,6 +345,9 @@ Check(await roomsController.SetClosed(created.Id, new(true), default) is ForbidR
 
 var secondFriend = Guid.NewGuid();
 var oneWayFriend = Guid.NewGuid();
+var olderMessage = new DirectMessageDto(Guid.NewGuid(), other, admin, "Other", "Older", 10);
+var sentMessage = new DirectMessageDto(Guid.NewGuid(), admin, other, "Me", "Latest", 30);
+var laterMessage = new DirectMessageDto(Guid.NewGuid(), other, admin, "Other", "Later", 40);
 string ConversationPath(Guid first, Guid second) =>
     first.CompareTo(second) < 0 ? $"directMessages/{first:N}_{second:N}" : $"directMessages/{second:N}_{first:N}";
 await database.PatchRootAsync(new Dictionary<string, object?>
@@ -208,8 +360,8 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [ConversationPath(admin, other)] = new FirebaseDirectConversationRecord
     {
         Messages = [
-            new DirectMessageDto(Guid.NewGuid(), other, admin, "Other", "Older", 10),
-            new DirectMessageDto(Guid.NewGuid(), admin, other, "Me", "Latest", 30)
+            olderMessage,
+            sentMessage
         ]
     },
     [ConversationPath(admin, secondFriend)] = new FirebaseDirectConversationRecord
@@ -225,8 +377,39 @@ var messagesController = new MessagesController(database, hub);
 As(messagesController, admin);
 var summaries = (DirectConversationSummary[])((OkObjectResult)(await messagesController.List()).Result!).Value!;
 Check(summaries.Length == 2 && summaries[0].FriendId == other && summaries[0].LastMessage.Text == "Latest" &&
-      summaries[0].LastMessage.FromAccountId == admin && summaries[1].FriendId == secondFriend,
+      summaries[0].LastMessage.FromAccountId == admin && summaries[1].FriendId == secondFriend &&
+      summaries.All(summary => summary.HasUnread),
     "conversation summaries contain latest messages in order and exclude non-friends");
+
+await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(admin, other), conversation =>
+{
+    conversation.Messages.Add(laterMessage);
+    return conversation;
+});
+var readEventsBefore = hub.Proxy.Events.Count(name => name == "directMessagesRead");
+var firstRead = (DirectMessagesRead)((OkObjectResult)(await messagesController.MarkRead(other, new(olderMessage.Id))).Result!).Value!;
+Check(firstRead.Receipts.Length == 1 && firstRead.Receipts[0].MessageId == olderMessage.Id &&
+      hub.Proxy.Events.Count(name => name == "directMessagesRead") == readEventsBefore + 2,
+    "reading through a message sends receipts to both accounts");
+var history = (DirectMessageDto[])((OkObjectResult)(await messagesController.Get(other)).Result!).Value!;
+Check(history.Single(message => message.Id == olderMessage.Id).SeenAt == firstRead.Receipts[0].SeenAt &&
+      history.Single(message => message.Id == laterMessage.Id).SeenAt is null &&
+      history.Single(message => message.Id == sentMessage.Id).SeenAt is null,
+    "reading an earlier incoming message leaves later and outgoing messages unchanged");
+summaries = (DirectConversationSummary[])((OkObjectResult)(await messagesController.List()).Result!).Value!;
+Check(summaries.Length == 2 && summaries.All(summary => summary.HasUnread),
+    "a later message and another sender remain unread");
+var repeatedRead = (DirectMessagesRead)((OkObjectResult)(await messagesController.MarkRead(other, new(olderMessage.Id))).Result!).Value!;
+Check(repeatedRead.Receipts.Single().SeenAt == firstRead.Receipts.Single().SeenAt,
+    "repeated reading preserves the original seen time");
+Check((await messagesController.MarkRead(other, new(sentMessage.Id))).Result is NotFoundObjectResult &&
+      (await messagesController.MarkRead(oneWayFriend, new(Guid.NewGuid()))).Result is ForbidResult,
+    "users cannot mark outgoing or non-friend messages as read");
+await messagesController.MarkRead(other, new(laterMessage.Id));
+summaries = (DirectConversationSummary[])((OkObjectResult)(await messagesController.List()).Result!).Value!;
+Check(!summaries.Single(summary => summary.FriendId == other).HasUnread &&
+      summaries.Single(summary => summary.FriendId == secondFriend).HasUnread,
+    "reading one conversation does not clear another sender");
 
 sealed class FakeFirebase : HttpMessageHandler
 {
@@ -344,11 +527,11 @@ sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
     public IClientProxy User(string userId) => proxy;
     public IClientProxy Users(IReadOnlyList<string> userIds) => proxy;
 }
-sealed class TestContext(string id) : HubCallerContext
+sealed class TestContext(string id, ClaimsPrincipal? user = null) : HubCallerContext
 {
     public override string ConnectionId => id;
     public override string? UserIdentifier => null;
-    public override ClaimsPrincipal? User => null;
+    public override ClaimsPrincipal? User => user;
     public override IDictionary<object, object?> Items { get; } = new Dictionary<object, object?>();
     public override IFeatureCollection Features { get; } = new FeatureCollection();
     public override CancellationToken ConnectionAborted => CancellationToken.None;

@@ -34,14 +34,18 @@ public sealed class RoomLifecycleService(
 
     private async Task ProcessExpiredMembersAsync(CancellationToken cancellationToken)
     {
-        foreach (var expired in presence.ExpireDueMembers(LiveRoom.Now()))
+        foreach (var room in presence.Rooms)
         {
-            var group = $"room:{expired.Room.Id}";
-            await hub.Clients.Group(group).SendAsync("memberLeft", expired.Member.ConnectionId, cancellationToken);
-            await hub.Clients.Client(expired.Member.ConnectionId).SendAsync("memberExpired", cancellationToken);
-            if (expired.NewHost is not null)
-                await hub.Clients.Group(group).SendAsync("memberUpdated", expired.NewHost, cancellationToken);
-            await hub.Groups.RemoveFromGroupAsync(expired.Member.ConnectionId, group, cancellationToken);
+            await room.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                foreach (var expired in presence.ExpireDueMembers(room, LiveRoom.Now()))
+                {
+                    await hub.Clients.Group($"room:{room.Id}").SendAsync("memberUpdated", expired, cancellationToken);
+                    await hub.Clients.Client(expired.ConnectionId).SendAsync("voiceExpired", cancellationToken);
+                }
+            }
+            finally { room.ActivityChange.Release(); }
         }
     }
 

@@ -234,13 +234,13 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
                 {
                     var detail = extendTime
                         ? "Bugünkü ücretsiz süre uzatma hakkın bitti. Devam etmek için 1 altın gerekli; bakiyen yetersiz."
-                        : "Bugünkü ücretsiz oda katılım hakkın bitti. Devam etmek için 1 altın gerekli; bakiyen yetersiz.";
+                        : "Bugünkü ücretsiz sese çıkış hakkın bitti. Devam etmek için 1 altın gerekli; bakiyen yetersiz.";
                     throw new RoomUsageLimitException(detail);
                 }
 
                 current.Balance--;
                 current.Transactions[transactionId] = NewTransaction(
-                    "debit", -1, extendTime ? "Günlük sınır sonrası süre uzatma" : "Günlük sınır sonrası oda katılımı");
+                    "debit", -1, extendTime ? "Günlük sınır sonrası süre uzatma" : "Günlük sınır sonrası sese çıkış");
             }
 
             if (extendTime) usage.TimeExtensions++;

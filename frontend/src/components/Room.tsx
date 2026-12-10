@@ -12,6 +12,7 @@ import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
 import { RoomSeats } from './RoomSeats'
+import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { YouTubeSearch } from './YouTubeSearch'
 
 type Props = { code: string; name: string; onLeave: () => void; onMinimize: (roomName: string) => void }
@@ -20,7 +21,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const room = useRoom(code, name)
   const { room: state, status } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
-  const allowMicrophone = Boolean(state && (!state.isPublic || !state.seatsRequired || me?.seatIndex != null))
+  const allowMicrophone = Boolean(state && (state.isOneToOne || me?.accountId) &&
+    (!state.isPublic || !state.seatsRequired || me?.seatIndex != null))
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
@@ -30,7 +32,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     allowCamera: Boolean(state && !state.isPublic),
     allowMicrophone,
   })
-  const { stopAllMedia } = call
+  const { stopAllMedia, stopMicrophone } = call
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
@@ -51,6 +53,10 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
+  const [showGuests, setShowGuests] = useState(false)
+  const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
+  const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
 
   useLayoutEffect(() => {
@@ -70,9 +76,18 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }, [room.roomRemoved, room.roomClosed, room.roomExpired, stopAllMedia])
 
   useEffect(() => {
+    if (status === 'reconnecting' || status === 'offline') stopAllMedia()
+  }, [status, stopAllMedia])
+
+  useEffect(() => {
+    if (room.voiceExpiryVersion > 0) stopMicrophone()
+  }, [room.voiceExpiryVersion, stopMicrophone])
+
+  useEffect(() => {
     if (!hasTimedMembers) return
+    const initialTimer = window.setTimeout(() => setClockNow(Date.now()), 0)
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
+    return () => { window.clearTimeout(initialTimer); window.clearInterval(timer) }
   }, [hasTimedMembers])
 
   useEffect(() => {
@@ -130,10 +145,10 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canSendGifts = Boolean(me?.accountId && !me.isGuest && room.walletBalance !== null)
-  const remainingSeconds = state?.isPublic && me?.expiresAt
+  const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
-  const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 10
+  const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 5
   const canPayForExtension = (room.walletBalance ?? 0) >= 1
   const leaveRoom = () => {
     void room.leave().catch(() => undefined).finally(() => {
@@ -144,6 +159,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const minimizeRoom = () => {
     if (!state) return
     setShowRoomSettings(false)
+    roomChatRef.current?.closeForMinimize()
     onMinimize(state.name)
   }
   const extendTime = async () => {
@@ -157,7 +173,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     }
   }
 
-  const timeExtension = state?.isPublic && me?.expiresAt != null ? {
+  const timeExtension = state && !state.isOneToOne && me?.expiresAt != null ? {
     disabled: extendBusy || remainingSeconds === 0 || me.accountId == null ||
       (!freeExtensionsRemaining && !canPayForExtension),
     busy: extendBusy,
@@ -176,7 +192,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
       const result = await room.extendMemberTime(connectionId)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.balance)
-      setSocialMessage(`${displayName} için oda süresi 500 saniye uzatıldı.`)
+      setSocialMessage(`${displayName} için ses süresi 500 saniye uzatıldı.`)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Oda süresi uzatılamadı.')
     } finally {
@@ -376,7 +392,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }
 
   return (
-    <main className="app-shell">
+    <main className="app-shell" ref={setRoomElement}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">◒</span>
@@ -567,20 +583,31 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         canSendGifts={canSendGifts}
         onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
         sendingGiftTo={sendingGiftTo}
+        visibleMembers={state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? [] : state.members.filter((member) => member.mic)}
+        guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null) : state.members}
+        guestsOpen={showGuests}
+        onCloseGuests={() => setShowGuests(false)}
+        selectedMemberId={selectedMemberId}
+        onSelectMember={setSelectedMemberId}
       />
       {state.isPublic && state.seatsRequired && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={state.members}
           me={state.you}
+          currentTime={clockNow + state.serverOffset}
           disabled={status !== 'online' || call.micBusy}
           onTakeSeat={room.takeSeat}
           onLeaveSeat={room.leaveSeat}
+          onSelectMember={setSelectedMemberId}
         />
       )}
 
       <div className="room-content">
-        <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} allowMicrophone={allowMicrophone} timeExtension={timeExtension} />
+        <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} allowMicrophone={allowMicrophone} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
+          chatControl={!state.isOneToOne && roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement}
+            guestCount={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null).length : state.members.length}
+            onShowGuests={() => setShowGuests(true)} /> : undefined} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}
@@ -658,10 +685,12 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
             <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
           </section>
         )}
-        <section className="conversation-room-panel" aria-label="Sohbet odası">
+        {state.isOneToOne && <section className="conversation-room-panel" aria-label="Sohbet odası">
           <div className="side-panel-heading"><h2>Sohbet</h2></div>
-          <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
-        </section>
+          <Chat messages={state.chat} me={state.you} onSend={room.sendChat}
+            guestCount={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null).length : state.members.length}
+            onShowGuests={state.isOneToOne ? undefined : () => setShowGuests(true)} />
+        </section>}
       </div>
     </main>
   )

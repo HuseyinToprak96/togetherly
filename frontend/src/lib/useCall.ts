@@ -18,7 +18,7 @@ type CallOptions = {
   members: Member[]
   signal: (to: string, payload: SignalPayload) => void
   onSignal: (handler: SignalHandler) => () => void
-  setMedia: (mic: boolean, cam: boolean) => void
+  setMedia: (mic: boolean, cam: boolean) => Promise<void>
   allowCamera: boolean
   allowMicrophone: boolean
 }
@@ -40,6 +40,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   const membersRef = useRef(members)
   const media = useRef({ mic: false, cam: false })
   const toggling = useRef({ audio: false, video: false })
+  const mediaGeneration = useRef({ audio: 0, video: 0 })
   const microphoneAllowed = useRef(allowMicrophone)
 
   useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
@@ -168,6 +169,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   }
 
   const removeTracks = useCallback((kind: 'audio' | 'video') => {
+    mediaGeneration.current[kind]++
     for (const track of local.current.getTracks().filter((t) => t.kind === kind)) {
       track.stop()
       local.current.removeTrack(track)
@@ -187,13 +189,19 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     setMic(false)
     setCam(false)
   }, [removeTracks])
+  const stopMicrophone = useCallback(() => {
+    removeTracks('audio')
+    media.current = { ...media.current, mic: false }
+    setMic(false)
+    setError('Ses süren doldu. Tekrar sese çıkabilirsin.')
+  }, [removeTracks])
 
   useEffect(() => {
     if (allowCamera || !media.current.cam) return
     removeTracks('video')
     media.current = { ...media.current, cam: false }
     setCam(false)
-    setMedia(media.current.mic, false)
+    void setMedia(media.current.mic, false).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Kamera durumu güncellenemedi.'))
   }, [allowCamera, removeTracks, setMedia])
 
   useEffect(() => {
@@ -201,7 +209,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     removeTracks('audio')
     media.current = { ...media.current, mic: false }
     setMic(false)
-    setMedia(false, media.current.cam)
+    void setMedia(false, media.current.cam).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Mikrofon durumu güncellenemedi.'))
   }, [allowMicrophone, removeTracks, setMedia])
 
   const toggle = async (kind: 'audio' | 'video') => {
@@ -212,10 +220,17 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     toggling.current[kind] = true
     setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: true }))
     const on = isMic ? media.current.mic : media.current.cam
+    const generation = mediaGeneration.current[kind]
     setError(null)
+    let pendingStream: MediaStream | null = null
     try {
       if (on) {
         removeTracks(kind)
+        media.current = isMic ? { ...media.current, mic: false } : { ...media.current, cam: false }
+        setMic(media.current.mic)
+        setCam(media.current.cam)
+        await setMedia(media.current.mic, media.current.cam)
+        return
       } else {
         if (!navigator.mediaDevices?.getUserMedia) {
           setError('Kamera/mikrofon için site HTTPS üzerinden açılmalı.')
@@ -224,19 +239,29 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
         const stream = await navigator.mediaDevices.getUserMedia(
           isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' } },
         )
-        if (isMic && !microphoneAllowed.current) {
+        pendingStream = stream
+        if (mediaGeneration.current[kind] !== generation || (isMic && !microphoneAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
-          setError('Mikrofon açmak için bir ses koltuğuna oturmalısın.')
+          setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : 'Mikrofon açmak için bir ses koltuğuna oturmalısın.')
+          return
+        }
+        await setMedia(isMic ? true : media.current.mic, isMic ? media.current.cam : true)
+        if (mediaGeneration.current[kind] !== generation || (isMic && !microphoneAllowed.current)) {
+          stream.getTracks().forEach((track) => track.stop())
+          await setMedia(isMic ? false : media.current.mic, isMic ? media.current.cam : false)
           return
         }
         stream.getTracks().forEach(addTrack)
+        pendingStream = null
       }
-      media.current = isMic ? { ...media.current, mic: !on } : { ...media.current, cam: !on }
+      media.current = isMic ? { ...media.current, mic: true } : { ...media.current, cam: true }
       setMic(media.current.mic)
       setCam(media.current.cam)
-      setMedia(media.current.mic, media.current.cam)
-    } catch {
-      setError(isMic ? 'Mikrofon izni verilmedi. Tarayıcının adres çubuğundan izin ver.' : 'Kamera izni verilmedi ya da kamera kullanımda.')
+    } catch (e) {
+      pendingStream?.getTracks().forEach((track) => track.stop())
+      setError(e instanceof DOMException
+        ? isMic ? 'Mikrofon izni verilmedi veya mikrofon kullanılamıyor.' : 'Kamera izni verilmedi veya kamera kullanılamıyor.'
+        : e instanceof Error ? e.message : isMic ? 'Mikrofon açılamadı.' : 'Kamera açılamadı.')
     } finally {
       toggling.current[kind] = false
       setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: false }))
@@ -254,6 +279,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     toggleMic: () => void toggle('audio'),
     toggleCam: () => void toggle('video'),
     stopAllMedia,
+    stopMicrophone,
     clearError: () => setError(null),
   }
 }

@@ -88,7 +88,11 @@ public sealed class AdminPublicRoomsController(
                     {
                         live.SeatsRequired = request.SeatsRequired.Value;
                         foreach (var member in live.Members.Values.ToArray())
-                            live.Members[member.ConnectionId] = member with { SeatIndex = null, Mic = live.SeatsRequired ? false : member.Mic };
+                            live.Members[member.ConnectionId] = member with {
+                                SeatIndex = null,
+                                Mic = live.SeatsRequired ? false : member.Mic,
+                                ExpiresAt = live.SeatsRequired ? null : member.ExpiresAt
+                            };
                     }
                     members = live.Members.Values.ToArray();
                 }

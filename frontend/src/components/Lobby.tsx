@@ -45,6 +45,7 @@ type Props = {
   initialCode: string | null
   onEnter: (code: string, name: string) => void
   unreadMessageSenders: string[]
+  unreadMessageError: string | null
   season: Season
 }
 
@@ -55,7 +56,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-export function Lobby({ initialCode, onEnter, unreadMessageSenders, season }: Props) {
+export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season }: Props) {
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
@@ -926,7 +927,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, season }: Pr
                     </label>
                     <p className="room-create-note">
                       {createType === 'open'
-                        ? 'Herkes Public Odalar sekmesinden katılabilir. Günlük 20 ücretsiz katılım ve 10 ücretsiz süre uzatma hakkından sonra her işlem 1 altın. Kurucunun süresi bittiğinde oda kapanır.'
+                        ? 'Herkes Public Odalar sekmesinden katılabilir. Public ve çoklu özel odalarda günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkından sonra her işlem 1 altın.'
                         : 'Oda oluşturmak ücretsizdir. Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
                     </p>
                     <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
@@ -1040,6 +1041,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, season }: Pr
               : 'Sohbetler son mesaja göre sıralanır.'}
           </p>
           {messageListError && <div><p className="form-error">{messageListError}</p><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
+          {unreadMessageError && <p className="form-error">{unreadMessageError}</p>}
           {accountLoading ? (
             <p className="lobby-sub">Hesap kontrol ediliyor…</p>
           ) : !account ? (
@@ -1049,7 +1051,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, season }: Pr
           ) : (
             <div className="friend-list">
               {[...friends].sort((a, b) => (latestMessages[b.id]?.createdAt ?? 0) - (latestMessages[a.id]?.createdAt ?? 0)).map((friend) => (
-                <article className="owned-room" key={friend.id}>
+                <article className={`owned-room${unreadMessageSenders.includes(friend.id) ? ' message-unread' : ''}`} key={friend.id}>
                   <div className="owned-room-info">
                     <strong>{friend.displayName}{unreadMessageSenders.includes(friend.id) ? ' · Yeni mesaj' : ''}</strong>
                     <small className="message-list-preview">{latestMessages[friend.id]

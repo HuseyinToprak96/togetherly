@@ -6,11 +6,14 @@ import {
   acceptFriendRequest,
   acceptRoomInvitation,
   declineRoomInvitation,
+  getDirectConversationSummaries,
   getDirectMessages,
   getFriends,
   getRoomInvitations,
+  markDirectMessagesRead,
   sendDirectMessage,
   type DirectMessage,
+  type DirectMessagesRead,
   type FriendRequest,
   type RoomInvite,
 } from '../lib/api'
@@ -19,6 +22,7 @@ import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessa
 type Props = {
   onEnterRoom: (code: string, name: string) => void
   onUnreadSendersChanged: (senders: string[]) => void
+  onUnreadErrorChanged: (error: string | null) => void
 }
 
 type NotificationItem =
@@ -43,7 +47,10 @@ type Conversation = { friendId: string; friendName: string }
 
 function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): DirectMessage[] {
   const messages = new Map(current.map((message) => [message.id, message]))
-  incoming.forEach((message) => messages.set(message.id, message))
+  incoming.forEach((message) => {
+    const previous = messages.get(message.id)
+    messages.set(message.id, previous?.seenAt && !message.seenAt ? { ...message, seenAt: previous.seenAt } : message)
+  })
   return [...messages.values()].sort((left, right) => left.createdAt - right.createdAt)
 }
 
@@ -96,7 +103,7 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[]): 
   ]
 }
 
-export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
+export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [items, setItems] = useState<NotificationItem[]>([])
   const [toasts, setToasts] = useState<NotificationItem[]>([])
@@ -114,11 +121,15 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
   const [messagesLoading, setMessagesLoading] = useState(false)
+  const [readError, setReadError] = useState<string | null>(null)
+  const [readRetry, setReadRetry] = useState(0)
+  const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible' && document.hasFocus())
   const [messageHistory, setMessageHistory] = useState<{ friendId: string; messages: DirectMessage[] }>({
     friendId: '',
     messages: [],
   })
   const [unreadSenders, setUnreadSenders] = useState<Set<string>>(() => new Set())
+  const [unreadError, setUnreadError] = useState<string | null>(null)
   const [position, setPosition] = useState<Position | null>(readSavedPosition)
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
   const widgetRef = useRef<HTMLDivElement>(null)
@@ -127,6 +138,9 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
   const knownIds = useRef<Set<string> | null>(null)
   const announcedIds = useRef(new Set<string>())
   const refreshRef = useRef<(() => Promise<void>) | null>(null)
+  const refreshUnreadRef = useRef<(() => Promise<void>) | null>(null)
+  const unreadRevision = useRef(0)
+  const readsInFlight = useRef(new Set<string>())
   const conversationRef = useRef<Conversation | null>(null)
   const messageToastTimer = useRef<number | null>(null)
   const messageListRef = useRef<HTMLDivElement>(null)
@@ -141,13 +155,8 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
     const nextConversation = { friendId, friendName }
     conversationRef.current = nextConversation
     setConversation(nextConversation)
-    setUnreadSenders((current) => {
-      if (!current.has(friendId)) return current
-      const next = new Set(current)
-      next.delete(friendId)
-      return next
-    })
     setMessageError(null)
+    setReadError(null)
     setMessageDraft('')
     setMessagesLoading(true)
   }, [])
@@ -160,6 +169,9 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
   useEffect(() => {
     onUnreadSendersChanged([...unreadSenders])
   }, [onUnreadSendersChanged, unreadSenders])
+  useEffect(() => {
+    onUnreadErrorChanged(unreadError)
+  }, [onUnreadErrorChanged, unreadError])
 
   useEffect(() => {
     const handleOpenConversation = (event: Event) => {
@@ -198,6 +210,18 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
   }, [conversation])
 
   useEffect(() => {
+    const syncVisibility = () => setPageVisible(document.visibilityState === 'visible' && document.hasFocus())
+    document.addEventListener('visibilitychange', syncVisibility)
+    window.addEventListener('focus', syncVisibility)
+    window.addEventListener('blur', syncVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', syncVisibility)
+      window.removeEventListener('focus', syncVisibility)
+      window.removeEventListener('blur', syncVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!conversation) {
       return
     }
@@ -221,6 +245,31 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
   }, [conversation])
 
   useEffect(() => {
+    if (!conversation || !pageVisible || messagesLoading) return
+    const lastUnread = messages.filter((message) => message.fromAccountId === conversation.friendId && !message.seenAt).at(-1)
+    if (!lastUnread) return
+    const key = `${conversation.friendId}:${lastUnread.id}`
+    if (readsInFlight.current.has(key)) return
+    readsInFlight.current.add(key)
+    void markDirectMessagesRead(conversation.friendId, lastUnread.id)
+      .then((result) => {
+        const receipts = new Map(result.receipts.map((receipt) => [receipt.messageId, receipt.seenAt]))
+        setMessageHistory((current) => current.friendId !== conversation.friendId ? current : {
+          ...current,
+          messages: current.messages.map((message) => receipts.has(message.id) ? { ...message, seenAt: receipts.get(message.id) } : message),
+        })
+        if (conversationRef.current?.friendId === conversation.friendId) setReadError(null)
+        unreadRevision.current++
+        void refreshUnreadRef.current?.()
+      })
+      .catch((e: unknown) => {
+        if (conversationRef.current?.friendId === conversation.friendId)
+          setReadError(e instanceof Error ? `Görüldü bilgisi kaydedilemedi: ${e.message}` : 'Görüldü bilgisi kaydedilemedi.')
+      })
+      .finally(() => { readsInFlight.current.delete(key) })
+  }, [conversation, pageVisible, messagesLoading, messages, readRetry])
+
+  useEffect(() => {
     messageListRef.current?.scrollTo({ top: messageListRef.current.scrollHeight })
   }, [messages])
 
@@ -241,6 +290,10 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
         setConversation(null)
         conversationRef.current = null
         setUnreadSenders(new Set())
+        setUnreadError(null)
+        unreadRevision.current++
+        setMessageHistory({ friendId: '', messages: [] })
+        setReadError(null)
         setMessagesLoading(false)
         if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
         setConnected(false)
@@ -267,6 +320,36 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
     let pollTimer = 0
     let reconnectTimer = 0
     let connection: HubConnection | null = null
+    let unreadRefreshing = false
+    let unreadRefreshRequested = false
+
+    const refreshUnread = async () => {
+      if (unreadRefreshing) {
+        unreadRefreshRequested = true
+        return
+      }
+      unreadRefreshing = true
+      try {
+        const revision = unreadRevision.current
+        const summaries = await getDirectConversationSummaries()
+        if (cancelled) return
+        if (revision !== unreadRevision.current) {
+          unreadRefreshRequested = true
+          return
+        }
+        setUnreadSenders(new Set(summaries.filter((summary) => summary.hasUnread).map((summary) => summary.friendId)))
+        setUnreadError(null)
+      } catch (e) {
+        if (!cancelled) setUnreadError(e instanceof Error ? `Mesaj durumu alınamadı: ${e.message}` : 'Mesaj durumu alınamadı.')
+      } finally {
+        unreadRefreshing = false
+        if (unreadRefreshRequested && !cancelled) {
+          unreadRefreshRequested = false
+          void refreshUnread()
+        }
+      }
+    }
+    refreshUnreadRef.current = refreshUnread
 
     const refresh = async () => {
       if (refreshing) {
@@ -311,10 +394,12 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
       if (cancelled) return
       pollTimer = window.setTimeout(() => {
         void refresh().finally(schedulePoll)
+        void refreshUnread()
       }, 10000)
     }
 
     void refresh()
+    void refreshUnread()
     schedulePoll()
 
     connection = new HubConnectionBuilder()
@@ -331,6 +416,8 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
       void refresh()
     })
     connection.on('directMessageReceived', (message: DirectMessage) => {
+      unreadRevision.current++
+      setUnreadSenders((current) => new Set(current).add(message.fromAccountId))
       window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
       void notifyMessageIfBackground(message).catch((e: unknown) => {
         console.error('Cihaz bildirimi gösterilemedi.', e)
@@ -348,20 +435,34 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
           friendId: activeConversation.friendId,
           messages: mergeMessages(current.friendId === activeConversation.friendId ? current.messages : [], [message]),
         }))
-      else
-        setUnreadSenders((current) => {
-          if (current.has(message.fromAccountId)) return current
-          const next = new Set(current)
-          next.add(message.fromAccountId)
-          return next
-        })
     })
-    connection.on('friendshipUpdated', () => void refresh())
+    connection.on('directMessageSent', (message: DirectMessage) => {
+      window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
+      const active = conversationRef.current
+      if (active?.friendId === message.toAccountId)
+        setMessageHistory((current) => ({
+          friendId: active.friendId,
+          messages: mergeMessages(current.friendId === active.friendId ? current.messages : [], [message]),
+        }))
+    })
+    connection.on('directMessagesRead', (result: DirectMessagesRead) => {
+      const receipts = new Map(result.receipts.map((receipt) => [receipt.messageId, receipt.seenAt]))
+      const active = conversationRef.current
+      if (active && (active.friendId === result.readerAccountId || active.friendId === result.friendId))
+        setMessageHistory((current) => current.friendId !== active.friendId ? current : {
+          ...current,
+          messages: current.messages.map((message) => receipts.has(message.id) ? { ...message, seenAt: receipts.get(message.id) } : message),
+        })
+      unreadRevision.current++
+      void refreshUnread()
+    })
+    connection.on('friendshipUpdated', () => { void refresh(); void refreshUnread() })
     connection.onreconnecting(() => !cancelled && setConnected(false))
     connection.onreconnected(() => {
       if (cancelled) return
       setConnected(true)
       void refresh()
+      void refreshUnread()
       window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))
     })
     const startConnection = () => {
@@ -388,6 +489,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
 
     refreshRef.current = refresh
     return () => {
+      refreshUnreadRef.current = null
       cancelled = true
       window.clearTimeout(pollTimer)
       window.clearTimeout(reconnectTimer)
@@ -715,11 +817,13 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
                     <p>{message.text}</p>
                     <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+                    {ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
                   </article>
                 )
               })}
             </div>
             {messageError && <p className="form-error small">{messageError}</p>}
+            {readError && <div><p className="form-error small">{readError}</p><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
               <input
                 value={messageDraft}

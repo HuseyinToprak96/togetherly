@@ -32,7 +32,8 @@ public sealed class MessagesController(
             if (!await db.GetAsync<bool>($"friendships/{friendId:N}/{accountId:N}")) return null;
             var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
             var last = conversation?.Messages.OrderBy(message => message.CreatedAt).LastOrDefault();
-            return last is null ? null : new DirectConversationSummary(friendId, last);
+            return last is null ? null : new DirectConversationSummary(friendId, last,
+                conversation!.Messages.Any(message => message.ToAccountId == accountId && message.SeenAt is null));
         }));
         return Ok(summaries.OfType<DirectConversationSummary>()
             .OrderByDescending(summary => summary.LastMessage.CreatedAt)
@@ -74,8 +75,49 @@ public sealed class MessagesController(
             text,
             DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         await AppendMessageAsync(accountId, friendId, message);
-        await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageReceived", message);
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageReceived", message),
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageSent", message));
         return Ok(message);
+    }
+
+    [HttpPost("{friendId:guid}/read")]
+    public async Task<ActionResult<DirectMessagesRead>> MarkRead(Guid friendId, MarkDirectMessagesReadRequest request)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        if (request.ThroughMessageId == Guid.Empty) return BadRequest(new { detail = "Mesaj belirtilmeli." });
+        var path = ConversationPath(accountId, friendId);
+        DirectMessageReceipt[] receipts = [];
+        try
+        {
+            await db.UpdateAsync<FirebaseDirectConversationRecord>(path, conversation =>
+            {
+                var index = conversation.Messages.FindIndex(message => message.Id == request.ThroughMessageId && message.ToAccountId == accountId);
+                if (index < 0) throw new KeyNotFoundException("Mesaj bulunamadı.");
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                for (var i = 0; i <= index; i++)
+                {
+                    var message = conversation.Messages[i];
+                    if (message.ToAccountId == accountId && message.FromAccountId == friendId && message.SeenAt is null)
+                        conversation.Messages[i] = message with { SeenAt = now };
+                }
+                receipts = conversation.Messages.Take(index + 1)
+                    .Where(message => message.ToAccountId == accountId && message.FromAccountId == friendId && message.SeenAt is not null)
+                    .Select(message => new DirectMessageReceipt(message.Id, message.SeenAt!.Value))
+                    .ToArray();
+                return conversation;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(new { detail = "Mesaj bulunamadı; sohbeti yenile." });
+        }
+        var result = new DirectMessagesRead(accountId, friendId, receipts);
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessagesRead", result),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessagesRead", result));
+        return Ok(result);
     }
 
     private async Task<bool> AreFriendsAsync(Guid accountId, Guid friendId)
@@ -124,4 +166,7 @@ public sealed class MessagesController(
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out accountId);
 }
 
-public sealed record DirectConversationSummary(Guid FriendId, DirectMessageDto LastMessage);
+public sealed record DirectConversationSummary(Guid FriendId, DirectMessageDto LastMessage, bool HasUnread);
+public sealed record MarkDirectMessagesReadRequest(Guid ThroughMessageId);
+public sealed record DirectMessageReceipt(Guid MessageId, long SeenAt);
+public sealed record DirectMessagesRead(Guid ReaderAccountId, Guid FriendId, DirectMessageReceipt[] Receipts);

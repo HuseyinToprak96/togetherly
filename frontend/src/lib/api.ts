@@ -52,8 +52,14 @@ export type DirectMessage = {
   fromDisplayName: string
   text: string
   createdAt: number
+  seenAt?: number | null
 }
-export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage }
+export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }
+export type DirectMessagesRead = {
+  readerAccountId: string
+  friendId: string
+  receipts: { messageId: string; seenAt: number }[]
+}
 export type ModerationAccess = { isAdmin: boolean; canBan: boolean; maximumBanMinutes: number }
 export type ModerationReport = {
   id: string
@@ -169,6 +175,11 @@ export const getDirectConversationSummaries = () =>
   request<DirectConversationSummary[]>('/api/messages', { cache: 'no-store' })
 export const getDirectMessages = (friendId: string) =>
   request<DirectMessage[]>(`/api/messages/${encodeURIComponent(friendId)}`)
+export const markDirectMessagesRead = (friendId: string, throughMessageId: string) =>
+  request<DirectMessagesRead>(`/api/messages/${encodeURIComponent(friendId)}/read`, {
+    method: 'POST',
+    body: JSON.stringify({ throughMessageId }),
+  })
 export const sendDirectMessage = (friendId: string, text: string) =>
   request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
     method: 'POST',

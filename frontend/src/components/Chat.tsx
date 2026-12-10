@@ -3,13 +3,13 @@ import { Avatar } from '../lib/avatars'
 import { formatTime } from '../lib/people'
 import type { ChatMessage } from '../lib/types'
 
-export function Chat({ messages, me, onSend }: { messages: ChatMessage[]; me: string; onSend: (text: string) => void }) {
+export function Chat({ messages, me, onSend, guestCount, onShowGuests, visible = true }: { messages: ChatMessage[]; me: string; onSend: (text: string) => void; guestCount?: number; onShowGuests?: () => void; visible?: boolean }) {
   const [text, setText] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
-  }, [messages.length])
+    if (visible) listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
+  }, [messages.length, visible])
 
   const send = () => {
     if (!text.trim()) return
@@ -39,6 +39,7 @@ export function Chat({ messages, me, onSend }: { messages: ChatMessage[]; me: st
       </div>
       <div className="chat-input">
         <input value={text} maxLength={500} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Mesaj yaz…" />
+        {onShowGuests && <button type="button" className="chat-guests-button" onClick={onShowGuests} aria-label={`Misafirler, ${guestCount ?? 0} kişi`} title="Misafirler">👥 <span>{guestCount}</span></button>}
         <button onClick={send} aria-label="Gönder">
           ↑
         </button>

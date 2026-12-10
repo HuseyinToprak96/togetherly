@@ -13,7 +13,6 @@ namespace WatchTogether.Api.Controllers;
 public sealed class RoomsController(
     IRoomService rooms,
     RoomPresence presence,
-    RoomUsageService usage,
     IHubContext<RoomHub> hub) : ControllerBase
 {
     [Authorize]
@@ -99,17 +98,6 @@ public sealed class RoomsController(
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
         var existing = await rooms.GetByCodeAsync(code, accountId);
         if (existing is null) return NotFound();
-        if (existing.IsPublic && accountId is { } publicAccountId)
-        {
-            try
-            {
-                await usage.RecordPublicJoinAsync(publicAccountId);
-            }
-            catch (RoomUsageLimitException exception)
-            {
-                return StatusCode(StatusCodes.Status429TooManyRequests, new { detail = exception.Message });
-            }
-        }
         return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();
     }
 

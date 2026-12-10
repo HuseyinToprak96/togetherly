@@ -14,7 +14,9 @@ Oda panelindeki belirgin mikrofon düğmesiyle sesi açıp kapat; kamerayı ayr�
 
 Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Arkadaşlıktan çıkarıldığında o kişiyle paylaşılan tek kişilik özel odalar da silinir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Mesajlar sekmesinde sohbetler son mesaja göre sıralanır ve son mesajın göndereni gösterilir. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin. Bildirimler panelinden cihaz bildirimlerine izin verirsen, site başka bir sekmede veya arka plandayken yeni mesajın göndereni ve kısa önizlemesi cihaz bildirimi olarak gösterilir; açık site sekmesi varken bildirime tıklamak konuşmayı açar. Sekme sonradan kapatılmışsa bildirim tıklandığında ana sayfa açılır. Bu özellik HTTPS, desteklenen tarayıcı, açık site sekmesi ve aktif bağlantı gerektirir; tarayıcı kapalıyken veya bağlantı kesikken gelen mesajlar için bildirim garantisi yoktur. Bildirim izni alan adına özeldir ve işletim sistemi ayarlarına da bağlıdır.
 
-Arayüzde yalnızca YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır. Her bire bir konuşmada en son 200 mesaj saklanır.
+Mesajlar sekmesindeki sayaç, okunmamış mesajı olan kişi sayısını gösterir; okunmamış sohbetler vurgulanır. Görünür ve odaklı bir sekmede sohbet açıldığında gelen mesajlar görüldü olarak kaydedilir ve gönderenin mesajında “Görüldü” görünür. Görülme bilgisi ve okunmamış durumu hesapla birlikte saklanır. Her bire bir konuşmada en son 200 mesaj saklanır.
+
+Arayüzde YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data API üzerinden yapılır; video YouTube'un resmî gömülü oynatıcısıyla açılır.
 
 Site teması cihazın yerel tarihine göre otomatik değişir: ilkbahar mart–mayıs, yaz haziran–ağustos, sonbahar eylül–kasım, kış aralık–şubat. Tema, site açıkken mevsim değişirse de güncellenir.
 
@@ -40,7 +42,9 @@ Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temay
 
 ## Altın cüzdanı ve ödemeler
 
-Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Oda oluşturmak ücretsizdir ve üyelik gerektirir. Türkiye saatiyle günlük 20 ücretsiz public oda katılımı ve 10 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
+Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Oda oluşturmak ücretsizdir ve üyelik gerektirir. Public ve çoklu özel odalarda Türkiye saatiyle günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Koltuklu odalarda süre ve hak kullanımı koltuğa oturunca başlar; koltuksuz odalarda hesapla odaya girince başlar. Süre dolunca kişi odada kalır, mikrofonu kapanır ve varsa koltuğundan kalkar; yeniden sese çıkmak yeni hak kullanır. Hesapsız kişiler dinleyebilir, sese çıkmak için hesap veya misafir profili gerekir. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
+
+Public ve çoklu özel odalarda sohbet varsayılan olarak kapalıdır; yeni oda mesajları “Mesajlar” düğmesini vurgular. Düğme yarı saydam sohbet penceresini açar; misafir listesine pencerenin içinden ulaşılır.
 
 Satın alma paketleri:
 

@@ -67,7 +67,7 @@ public record RoomInviteDto(
     string InvitedBy,
     DateTime CreatedAt,
     bool RequiresAcceptance = false);
-public record DirectMessageDto(Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt);
+public record DirectMessageDto(Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt, long? SeenAt = null);
 public record SendDirectMessageRequest(string Text);
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);

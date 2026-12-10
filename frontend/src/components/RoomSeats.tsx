@@ -7,11 +7,13 @@ type Props = {
   members: Member[]
   me?: string
   disabled?: boolean
+  currentTime?: number
   onTakeSeat?: (index: number) => Promise<void | undefined>
   onLeaveSeat?: () => Promise<void | undefined>
+  onSelectMember?: (connectionId: string) => void
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, onTakeSeat, onLeaveSeat }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onLeaveSeat, onSelectMember }: Props) {
   const [busy, setBusy] = useState(false)
   const mySeat = members.find((member) => member.connectionId === me)?.seatIndex
   const run = async (action: () => Promise<void | undefined>) => {
@@ -27,11 +29,15 @@ export function RoomSeats({ seatCount, members, me, disabled, onTakeSeat, onLeav
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
+          const remainingSeconds = occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
           return occupant ? (
             <div className="room-seat occupied" key={index}>
-              <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />
-              <strong>{occupant.displayName}{occupant.connectionId === me ? ' (sen)' : ''}</strong>
+              <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${occupant.displayName} profilini aç`}>
+                <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />
+                <strong>{occupant.displayName}{occupant.connectionId === me ? ' (sen)' : ''}</strong>
+              </button>
               <small>{occupant.mic ? '🎙️ Mikrofon açık' : 'Mikrofon kapalı'}</small>
+              {remainingSeconds !== null && <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>}
               {occupant.connectionId === me && onLeaveSeat && <button type="button" className="ghost-button" disabled={disabled || busy} onClick={() => void run(onLeaveSeat)}>Kalk</button>}
             </div>
           ) : (

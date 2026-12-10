@@ -84,6 +84,7 @@ export type RoomSnapshot = {
   activeGame: GameId | null
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null
+  voiceEntryError?: string | null
 }
 
 export type Countdown = { startsAt: number; by: string }

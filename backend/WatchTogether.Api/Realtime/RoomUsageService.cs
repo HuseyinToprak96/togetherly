@@ -7,12 +7,12 @@ public sealed class RoomUsageLimitException(string message) : Exception(message)
 
 public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWalletService wallet)
 {
-    private const int DailyPublicJoinLimit = 20;
-    private const int DailyTimeExtensionLimit = 10;
+    private const int DailyVoiceJoinLimit = 10;
+    private const int DailyTimeExtensionLimit = 5;
 
-    public async Task<FirebaseDailyRoomUsageRecord> RecordPublicJoinAsync(Guid accountId) =>
-        await wallet.RecordDailyUsageAsync(accountId, DailyPublicJoinLimit, extendTime: false)
-        ?? await IncrementAsync(accountId, DailyPublicJoinLimit, extendTime: false);
+    public async Task<FirebaseDailyRoomUsageRecord> RecordVoiceJoinAsync(Guid accountId) =>
+        await wallet.RecordDailyUsageAsync(accountId, DailyVoiceJoinLimit, extendTime: false)
+        ?? await IncrementAsync(accountId, DailyVoiceJoinLimit, extendTime: false);
 
     public async Task<FirebaseDailyRoomUsageRecord> RecordTimeExtensionAsync(Guid accountId) =>
         await wallet.RecordDailyUsageAsync(accountId, DailyTimeExtensionLimit, extendTime: true)
@@ -35,8 +35,8 @@ public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWall
                     if (count >= limit)
                     {
                         var detail = extendTime
-                            ? "Bugünkü 10 ücretsiz süre uzatma hakkını kullandın."
-                            : "Bugünkü 20 ücretsiz herkese açık oda katılım hakkını kullandın.";
+                            ? $"Bugünkü {DailyTimeExtensionLimit} ücretsiz süre uzatma hakkını kullandın."
+                            : $"Bugünkü {DailyVoiceJoinLimit} ücretsiz sese çıkış hakkını kullandın.";
                         throw new RoomUsageLimitException(detail);
                     }
 

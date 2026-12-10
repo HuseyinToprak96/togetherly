@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../lib/avatars'
 import type { Member } from '../lib/types'
 import type { useCall } from '../lib/useCall'
@@ -33,6 +33,8 @@ export function CallPanel({
   allowCamera,
   allowMicrophone,
   timeExtension,
+  microphoneHint,
+  chatControl,
 }: {
   call: Call
   members: Member[]
@@ -40,6 +42,8 @@ export function CallPanel({
   allowCamera: boolean
   allowMicrophone: boolean
   timeExtension?: { disabled: boolean; busy: boolean; title: string; onClick: () => void }
+  microphoneHint?: string
+  chatControl?: ReactNode
 }) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
@@ -81,9 +85,10 @@ export function CallPanel({
               <span aria-hidden="true">{call.cam ? '📹' : '📷'}</span>
             </button>
           )}
+          {chatControl}
         </div>
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
-        {!allowMicrophone && <p className="call-hint">Dinleyicisin. Konuşmak için boş bir ses koltuğuna otur.</p>}
+        {!allowMicrophone && <p className="call-hint">{microphoneHint ?? 'Dinleyicisin. Konuşmak için boş bir ses koltuğuna otur.'}</p>}
         {call.error && (
           <p className="form-error small" onClick={call.clearError}>
             {call.error}
@@ -132,6 +137,12 @@ export function RoomPeopleGrid({
   canSendGifts,
   onSendGift,
   sendingGiftTo,
+  visibleMembers,
+  guests,
+  guestsOpen,
+  onCloseGuests,
+  selectedMemberId,
+  onSelectMember,
 }: {
   members: Member[]
   me: string
@@ -152,30 +163,33 @@ export function RoomPeopleGrid({
   canSendGifts: boolean
   onSendGift: (connectionId: string, amount: number, displayName: string) => void
   sendingGiftTo: string | null
+  visibleMembers?: Member[]
+  guests?: Member[]
+  guestsOpen?: boolean
+  onCloseGuests?: () => void
+  selectedMemberId: string | null
+  onSelectMember: (connectionId: string | null) => void
 }) {
-  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
+  const guestsDialogRef = useRef<HTMLElement>(null)
   const selectedMember = members.find((member) => member.connectionId === selectedMemberId)
+
+  useEffect(() => {
+    if (guestsOpen) guestsDialogRef.current?.focus()
+  }, [guestsOpen])
 
   useEffect(() => {
     if (!selectedMember) return
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectedMemberId(null)
+      if (event.key === 'Escape') onSelectMember(null)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [selectedMember])
+  }, [selectedMember, onSelectMember])
 
-  return (
-    <section className="room-people-section" aria-label="Odada olan kişiler">
-      <header className="room-people-heading">
-        <div>
-          <h2>Odada olanlar <span>{members.length}</span></h2>
-          <p>Diğer seçenekleri görmek için bir kişiye tıkla.</p>
-        </div>
-      </header>
+  const cards = (people: Member[]) => (
       <div className="room-people-grid">
-        {members.map((member) => {
+        {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
           const remainingSeconds = member.expiresAt != null
@@ -191,7 +205,8 @@ export function RoomPeopleGrid({
                 aria-expanded={selected}
                 aria-label={`${member.displayName}${isMe ? ', sen' : ''} profilini aç`}
                 onClick={() => {
-                  setSelectedMemberId(selected ? null : member.connectionId)
+                  onSelectMember(selected ? null : member.connectionId)
+                  onCloseGuests?.()
                   setGiftMemberId(null)
                 }}
               >
@@ -215,11 +230,32 @@ export function RoomPeopleGrid({
           )
         })}
       </div>
+  )
+
+  return (
+    <section className="room-people-section" aria-label={visibleMembers ? 'Konuşanlar' : 'Odada olan kişiler'}>
+      {(visibleMembers === undefined || visibleMembers.length > 0) && <>
+        <header className="room-people-heading">
+          <div>
+            <h2>{visibleMembers ? 'Konuşanlar' : 'Odada olanlar'} <span>{(visibleMembers ?? members).length}</span></h2>
+            <p>Diğer seçenekleri görmek için bir kişiye tıkla.</p>
+          </div>
+        </header>
+        {cards(visibleMembers ?? members)}
+      </>}
+      {guestsOpen && (
+        <div className="room-guests-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseGuests?.() }}>
+          <section ref={guestsDialogRef} tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>
+            <header><h2 id="room-guests-title">Misafirler <span>{guests?.length ?? 0}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
+            {guests?.length ? cards(guests) : <p>Henüz misafir yok.</p>}
+          </section>
+        </div>
+      )}
       {selectedMember && (
         <div
           className="room-person-sheet-backdrop"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSelectedMemberId(null)
+            if (event.target === event.currentTarget) onSelectMember(null)
           }}
         >
           <section className="room-person-sheet" role="dialog" aria-modal="true" aria-labelledby="room-person-sheet-name">
@@ -233,7 +269,7 @@ export function RoomPeopleGrid({
                   {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? 'Moderatör' : 'Odada'}
                 </small>
               </div>
-              <button type="button" className="ghost-button" onClick={() => setSelectedMemberId(null)} aria-label="Profili kapat">Kapat</button>
+              <button type="button" className="ghost-button" onClick={() => onSelectMember(null)} aria-label="Profili kapat">Kapat</button>
             </header>
             <div className="room-person-sheet-content">
               <section className="room-person-about">
@@ -316,7 +352,7 @@ export function RoomPeopleGrid({
                           className="member-action"
                           onClick={() => {
                             if (selectedMember.accountId) onReport(selectedMember.accountId, selectedMember.displayName)
-                            setSelectedMemberId(null)
+                            onSelectMember(null)
                           }}
                         >
                           Raporla
