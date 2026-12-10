@@ -85,6 +85,7 @@ builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
+builder.Services.AddScoped<GameVisibilityService>();
 builder.Services.AddSingleton<RoomPresence>();
 builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<RoomUsageService>();

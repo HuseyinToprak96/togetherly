@@ -31,12 +31,14 @@ export function CallPanel({
   members,
   me,
   allowCamera,
+  allowMicrophone,
   timeExtension,
 }: {
   call: Call
   members: Member[]
   me: string
   allowCamera: boolean
+  allowMicrophone: boolean
   timeExtension?: { disabled: boolean; busy: boolean; title: string; onClick: () => void }
 }) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
@@ -46,7 +48,7 @@ export function CallPanel({
     <div className="call-panel">
       <div className="room-call-dock" aria-label="Ses ve görüntü kontrolleri">
         <div className="call-buttons">
-          <button
+          {allowMicrophone && <button
             className={`call-button microphone icon-call-button ${call.mic ? 'on' : ''}`}
             onClick={call.toggleMic}
             disabled={call.micBusy}
@@ -55,7 +57,7 @@ export function CallPanel({
             title={call.micBusy ? 'Mikrofon izni bekleniyor' : call.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
           >
             <span aria-hidden="true">{call.mic ? '🎙️' : '🔇'}</span>
-          </button>
+          </button>}
           {timeExtension && (
             <button
               className="call-button icon-call-button time-extension-button"
@@ -81,6 +83,7 @@ export function CallPanel({
           )}
         </div>
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
+        {!allowMicrophone && <p className="call-hint">Dinleyicisin. Konuşmak için boş bir ses koltuğuna otur.</p>}
         {call.error && (
           <p className="form-error small" onClick={call.clearError}>
             {call.error}

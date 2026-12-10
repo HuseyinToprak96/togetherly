@@ -20,13 +20,14 @@ type CallOptions = {
   onSignal: (handler: SignalHandler) => () => void
   setMedia: (mic: boolean, cam: boolean) => void
   allowCamera: boolean
+  allowMicrophone: boolean
 }
 
 /**
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signal, onSignal, setMedia, allowCamera }: CallOptions) {
+export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, allowMicrophone }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -39,6 +40,9 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera }
   const membersRef = useRef(members)
   const media = useRef({ mic: false, cam: false })
   const toggling = useRef({ audio: false, video: false })
+  const microphoneAllowed = useRef(allowMicrophone)
+
+  useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
 
   useEffect(() => {
     void getIceServers().then((servers) => (iceServers.current = servers))
@@ -192,9 +196,18 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera }
     setMedia(media.current.mic, false)
   }, [allowCamera, removeTracks, setMedia])
 
+  useEffect(() => {
+    if (allowMicrophone || !media.current.mic) return
+    removeTracks('audio')
+    media.current = { ...media.current, mic: false }
+    setMic(false)
+    setMedia(false, media.current.cam)
+  }, [allowMicrophone, removeTracks, setMedia])
+
   const toggle = async (kind: 'audio' | 'video') => {
     const isMic = kind === 'audio'
     if (!isMic && !allowCamera) return
+    if (isMic && !allowMicrophone) return
     if (toggling.current[kind]) return
     toggling.current[kind] = true
     setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: true }))
@@ -211,6 +224,11 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera }
         const stream = await navigator.mediaDevices.getUserMedia(
           isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' } },
         )
+        if (isMic && !microphoneAllowed.current) {
+          stream.getTracks().forEach((track) => track.stop())
+          setError('Mikrofon açmak için bir ses koltuğuna oturmalısın.')
+          return
+        }
         stream.getTracks().forEach(addTrack)
       }
       media.current = isMic ? { ...media.current, mic: !on } : { ...media.current, cam: !on }

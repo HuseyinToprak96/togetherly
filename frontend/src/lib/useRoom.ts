@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage } from './api'
-import type { ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, Playback, QueueItem, RoomSnapshot } from './types'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility } from './api'
+import type { GameVisibility } from './games'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot } from './types'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -13,6 +14,8 @@ type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 export function useRoom(code: string, displayName: string) {
   const [room, setRoom] = useState<RoomState | null>(null)
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
+  const [gameVisibility, setGameVisibility] = useState<GameVisibility | null>(null)
+  const [gameVisibilityError, setGameVisibilityError] = useState<string | null>(null)
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
   const [countdown, setCountdown] = useState<Countdown | null>(null)
@@ -24,6 +27,20 @@ export function useRoom(code: string, displayName: string) {
   const signalHandlers = useRef(new Set<SignalHandler>())
   const gamePlayerHandlers = useRef(new Set<GamePlayerHandler>())
   const roomRef = useRef<RoomState | null>(null)
+  const visibilityRequest = useRef(0)
+
+  const refreshGameVisibility = useCallback(async () => {
+    const requestId = ++visibilityRequest.current
+    setGameVisibility(null)
+    setGameVisibilityError(null)
+    try {
+      const visibility = await getGameVisibility()
+      if (requestId === visibilityRequest.current) setGameVisibility(visibility)
+    } catch (e) {
+      if (requestId === visibilityRequest.current)
+        setGameVisibilityError(e instanceof Error ? e.message : 'Oyun ayarları alınamadı.')
+    }
+  }, [])
 
   useEffect(() => {
     roomRef.current = room
@@ -31,6 +48,7 @@ export function useRoom(code: string, displayName: string) {
 
   useEffect(() => {
     let cancelled = false
+    const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
@@ -70,8 +88,14 @@ export function useRoom(code: string, displayName: string) {
         return { ...r, members, canInvite: me?.canInvite ?? r.canInvite, canKick: me?.canKick ?? r.canKick }
       })
     })
-    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback'>) =>
+    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch'>) =>
       update((r) => ({ ...r, ...activity })))
+    connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
+    connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
+    connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
+    connection.on('seatCountChanged', (microphoneSeats: number) => update((r) => ({ ...r, microphoneSeats })))
+    connection.on('microphoneModeChanged', (seatsRequired: boolean, members: Member[]) =>
+      update((r) => ({ ...r, seatsRequired, members })))
 
     const join = async () => {
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName)
@@ -97,10 +121,11 @@ export function useRoom(code: string, displayName: string) {
 
     return () => {
       cancelled = true
+      visibilityRef.current++
       connectionRef.current = null
       void connection.stop()
     }
-  }, [code, displayName])
+  }, [code, displayName, refreshGameVisibility])
 
   const invoke = useCallback(async <T = void,>(method: string, ...args: unknown[]): Promise<T | undefined> => {
     const connection = connectionRef.current
@@ -123,9 +148,16 @@ export function useRoom(code: string, displayName: string) {
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
       setMedia: (mic: boolean, cam: boolean) => invoke('SetMedia', mic, cam).catch(() => undefined),
+      takeSeat: (index: number) => invoke('TakeSeat', index),
+      leaveSeat: () => invoke('LeaveSeat'),
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
       setYouTubeEnabled: (enabled: boolean) => invoke('SetYouTubeEnabled', enabled),
       setActiveGame: (game: RoomSnapshot['activeGame']) => invoke('SetActiveGame', game),
+      startBackgammon: () => invoke('StartBackgammon'),
+      rollBackgammon: () => invoke('RollBackgammon'),
+      moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
+      startMemoryMatch: () => invoke('StartMemoryMatch'),
+      flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),
       extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime'),
@@ -161,7 +193,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, walletBalance, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

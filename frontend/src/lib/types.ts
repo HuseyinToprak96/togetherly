@@ -1,3 +1,5 @@
+import type { GameId } from './games'
+
 export type Member = {
   connectionId: string
   displayName: string
@@ -14,6 +16,7 @@ export type Member = {
   about?: string | null
   expiresAt?: number | null
   extensionsUsedToday?: number
+  seatIndex?: number | null
 }
 
 export type QueueItem = {
@@ -33,6 +36,31 @@ export type Playback = { itemId: string | null; playing: boolean; position: numb
 
 export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null }
 
+export type BackgammonMove = { from: number; to: number; die: number }
+export type BackgammonState = {
+  players: string[]
+  board: number[]
+  bar: number[]
+  off: number[]
+  turn: number
+  dice: number[]
+  lastRoll: number[]
+  winner: number | null
+  mars: boolean
+  message: string
+  legalMoves: BackgammonMove[]
+}
+
+export type MemoryMatchState = {
+  players: string[]
+  cards: { value: number | null; matched: boolean }[]
+  scores: number[]
+  turn: number
+  waiting: boolean
+  finished: boolean
+  winner: number | null
+}
+
 export type RoomSnapshot = {
   roomId: string
   name: string
@@ -51,7 +79,11 @@ export type RoomSnapshot = {
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean
-  activeGame: 'element-parkour' | null
+  microphoneSeats: number
+  seatsRequired: boolean
+  activeGame: GameId | null
+  backgammon: BackgammonState | null
+  memoryMatch: MemoryMatchState | null
 }
 
 export type Countdown = { startsAt: number; by: string }

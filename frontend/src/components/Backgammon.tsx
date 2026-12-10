@@ -1,0 +1,132 @@
+import { useState } from 'react'
+import type { BackgammonMove, BackgammonState, Member } from '../lib/types'
+
+type Props = {
+  game: BackgammonState | null
+  members: Member[]
+  myAccountId?: string | null
+  connected: boolean
+  onStart: () => Promise<void | undefined>
+  onRoll: () => Promise<void | undefined>
+  onMove: (from: number, to: number, die: number) => Promise<void | undefined>
+  onClose: () => void
+}
+
+export function Backgammon({ game, members, myAccountId, connected, onStart, onRoll, onMove, onClose }: Props) {
+  const [selected, setSelected] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+  const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
+  const onlinePlayers = new Set(members.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const canAct = connected && onlinePlayers === 2 && player >= 0 && game?.winner === null && game.turn === player
+  const legal = canAct ? game.legalMoves : []
+  const choices = legal.filter((move) => move.from === selected)
+  const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
+
+  const run = async (action: () => Promise<void | undefined>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await action()
+      setSelected(null)
+    } catch {
+      // The room hook displays the server's error.
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const move = (choice: BackgammonMove) => void run(() => onMove(choice.from, choice.to, choice.die))
+  const pointName = (index: number) => index === 24 ? 'Kırık' : index === -1 ? 'Topla' : `${index + 1}. hane`
+  const point = (index: number) => {
+    if (!game) return null
+    const count = game.board[index]
+    const source = legal.some((choice) => choice.from === index)
+    const targets = choices.filter((choice) => choice.to === index)
+    return (
+      <button
+        key={index}
+        type="button"
+        className={`backgammon-point${selected === index ? ' selected' : ''}${targets.length ? ' target' : ''}`}
+        disabled={busy || (!source && targets.length !== 1)}
+        onClick={() => targets.length === 1 ? move(targets[0]) : setSelected(index)}
+        aria-label={`${pointName(index)}${count ? `, ${count > 0 ? names[0] : names[1]}, ${Math.abs(count)} pul` : ', boş'}${targets.length ? ', hedef' : ''}`}
+        aria-pressed={selected === index}
+      >
+        <span className="backgammon-point-number">{index + 1}</span>
+        {count !== 0 && (
+          <span className={`backgammon-stack ${count > 0 ? 'light' : 'dark'}`}>
+            {Array.from({ length: Math.min(Math.abs(count), 5) }, (_, i) => <i key={i} />)}
+            {Math.abs(count) > 5 && <b>{Math.abs(count)}</b>}
+          </span>
+        )}
+      </button>
+    )
+  }
+
+  return (
+    <section className="backgammon" aria-label="Tavla">
+      <header className="backgammon-heading">
+        <div><p className="eyebrow">ÖZEL ODA · 2 OYUNCU</p><h2>Tavla</h2></div>
+        <button className="ghost-button" onClick={onClose}>Kapat</button>
+      </header>
+      {!game ? (
+        <div className="backgammon-wait">
+          <p>İki oyuncu hazır olduğunda tavla başlayabilir.</p>
+          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>
+            Oyunu başlat
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="backgammon-status" role="status">
+            <strong>{game.winner !== null ? `${names[game.winner]} kazandı${game.mars ? ' · Mars!' : ''}` : `${names[game.turn]} sırası${canAct ? ' · Sıra sende' : ''}`}</strong>
+            <span>{game.message}{onlinePlayers < 2 ? ' Diğer oyuncu bekleniyor.' : ''}</span>
+          </div>
+          <div className="backgammon-players">
+            {names.map((name, index) => (
+              <span key={game.players[index]}><i className={`backgammon-token ${index === 0 ? 'light' : 'dark'}`} /> {name}{player === index ? ' (sen)' : ''} · Toplanan: {game.off[index]}</span>
+            ))}
+          </div>
+          <div className="backgammon-board" aria-label="Tavla tahtası">
+            <div className="backgammon-row top">{Array.from({ length: 12 }, (_, i) => point(12 + i))}</div>
+            <div className="backgammon-middle">
+              <button
+                type="button"
+                className={`backgammon-bar${selected === 24 ? ' selected' : ''}`}
+                disabled={busy || !legal.some((choice) => choice.from === 24)}
+                onClick={() => setSelected(24)}
+                aria-pressed={selected === 24}
+              >
+                Kırık · {names[0]}: {game.bar[0]} / {names[1]}: {game.bar[1]}
+              </button>
+              <span>Son zar: {game.lastRoll.join(' – ')} · Kalan: {game.dice.length ? game.dice.join(', ') : '—'}</span>
+            </div>
+            <div className="backgammon-row bottom">{Array.from({ length: 12 }, (_, i) => point(11 - i))}</div>
+          </div>
+          <div className="backgammon-actions">
+            {game.winner !== null ? (
+              <button className="secondary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>Yeni oyun</button>
+            ) : game.dice.length === 0 ? (
+              <button className="primary-button" disabled={!canAct || busy} onClick={() => void run(onRoll)}>Zar at</button>
+            ) : (
+              <p>{canAct ? 'Pulunu seç, ardından hedef haneye veya aşağıdaki hamleye tıkla.' : 'Rakibinin hamlesi bekleniyor.'}</p>
+            )}
+            {choices.length > 0 && (
+              <div className="backgammon-moves" aria-label="Seçilen pulun hamleleri">
+                {choices.map((choice) => (
+                  <button className="secondary-button" key={`${choice.from}-${choice.to}-${choice.die}`} disabled={busy} onClick={() => move(choice)}>
+                    {pointName(choice.to)} · {choice.die}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <details className="backgammon-rules">
+            <summary>Nasıl oynanır?</summary>
+            <p>Açık renk 24’ten 1’e, koyu renk 1’den 24’e ilerler. Zarları mümkün olduğunca kullan; çift zar dört kez oynanır. Tek rakip pulunu kırabilirsin. Kırık pul önce oyuna girmeli. Bütün pulların son altı hanedeyken topla; rakip hiç toplamadan bitirirsen mars olur.</p>
+          </details>
+        </>
+      )}
+    </section>
+  )
+}

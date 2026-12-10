@@ -42,6 +42,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
 
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
     {
+        if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))
+            throw new ArgumentException("Ses koltuğu sayısı 2 ile 20 arasında olmalı.");
         if (request.IsPublic && request.IsOneToOne)
             throw new ArgumentException("Herkese açık oda tek kişilik özel oda olarak oluşturulamaz.");
         if (request.IsOneToOne &&
@@ -69,6 +71,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             OwnerAccountId = request.OwnerAccountId,
             IsPublic = request.IsPublic,
             IsOneToOne = request.IsOneToOne,
+            MicrophoneSeats = request.PublicSeatCount ?? 10,
+            SeatsRequired = request.PublicSeatsRequired ?? true,
             PrivateAccessOnly = !request.IsPublic,
             InvitedAccountIds = request.InvitedFriendAccountId is { } invitedId ? [invitedId] : [],
             MemberAccountIds = request.OwnerAccountId is { } accountId ? [accountId] : [],
@@ -146,7 +150,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         foreach (var definition in PublicRoomDefinitions)
         {
             var room = await EnsurePublicRoomAsync(definition);
-            rooms.Add(ToSummary(room));
+            if (!room.IsClosed) rooms.Add(ToSummary(room));
             roomIds.Add(room.Id);
         }
         var allRooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
@@ -673,6 +677,6 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             !room.IsOneToOne && (isOwner || permissions?.CanInvite == true),
             isOwner || permissions?.CanKick == true,
             CanUseYouTube(room),
-            room.IsOneToOne);
+            room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
     }
 }

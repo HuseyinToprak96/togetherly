@@ -18,18 +18,23 @@ public sealed record LiveMember(
     int ExtensionsUsedToday = 0,
     string? AvatarId = null,
     bool IsGuest = false,
-    string? About = null);
+    string? About = null,
+    int? SeatIndex = null);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 
-public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne)
+public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true)
 {
     public Guid Id { get; } = id;
     public bool IsPublic { get; } = isPublic;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
     public string? ActiveGame { get; set; }
+    public Backgammon? Backgammon { get; set; }
+    public MemoryMatch? MemoryMatch { get; set; }
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
+    public int MicrophoneSeats { get; set; } = microphoneSeats;
+    public bool SeatsRequired { get; set; } = seatsRequired;
     public object Sync { get; } = new();
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
@@ -62,14 +67,17 @@ public sealed class RoomPresence
     private readonly ConcurrentDictionary<Guid, LiveRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, Guid> _connections = new();
     private readonly ConcurrentDictionary<Guid, RoomClosure> _pendingClosures = new();
+    public SemaphoreSlim AdminRoomChange { get; } = new(1, 1);
 
-    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne) =>
-        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube, ownerAccountId, isOneToOne));
+    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true) =>
+        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube, ownerAccountId, isOneToOne, microphoneSeats, seatsRequired));
 
     public IReadOnlyCollection<RoomClosure> PendingClosures => _pendingClosures.Values.ToArray();
 
     public LiveRoom? ForConnection(string connectionId) =>
         _connections.TryGetValue(connectionId, out var roomId) && _rooms.TryGetValue(roomId, out var room) ? room : null;
+
+    public LiveRoom? ForRoom(Guid roomId) => _rooms.TryGetValue(roomId, out var room) ? room : null;
 
     public void Track(string connectionId, Guid roomId) => _connections[connectionId] = roomId;
 
@@ -82,12 +90,19 @@ public sealed class RoomPresence
         lock (room.Sync) return room.IsClosed ? 0 : room.Members.Count;
     }
 
+    public int GetOccupiedSeatCount(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return 0;
+        lock (room.Sync) return room.IsClosed ? 0 : room.Members.Values.Count(member => member.SeatIndex is not null);
+    }
+
     public RoomClosure? RequestClose(LiveRoom room, Guid ownerAccountId)
     {
         lock (room.Sync)
         {
             if (!room.IsPublic || room.OwnerAccountId != ownerAccountId) return null;
             if (_pendingClosures.TryGetValue(room.Id, out var pending)) return pending;
+            if (room.IsClosed) return null;
             room.IsClosed = true;
             var connections = room.Members.Keys.ToArray();
             foreach (var connection in connections) _connections.TryRemove(connection, out _);
@@ -101,6 +116,37 @@ public sealed class RoomPresence
     }
 
     public void CompleteClose(Guid roomId) => _pendingClosures.TryRemove(roomId, out _);
+
+    public bool BeginAdminClose(LiveRoom room)
+    {
+        lock (room.Sync)
+        {
+            if (room.IsClosed || _pendingClosures.ContainsKey(room.Id)) return false;
+            room.IsClosed = true;
+            return true;
+        }
+    }
+
+    public IReadOnlyList<string> FinishAdminClose(LiveRoom room)
+    {
+        lock (room.Sync)
+        {
+            var connections = room.Members.Keys.ToArray();
+            foreach (var connection in connections)
+                ((ICollection<KeyValuePair<string, Guid>>)_connections).Remove(new(connection, room.Id));
+            room.Members.Clear();
+            room.GameStateSentAt.Clear();
+            room.DisconnectedOwner = null;
+            room.OwnerReconnectUntil = null;
+            room.Playback = new PlaybackState(room.Playback.ItemId, false, room.CurrentPosition(), LiveRoom.Now());
+            return connections;
+        }
+    }
+
+    public void ReopenAfterAdminClose(LiveRoom room)
+    {
+        lock (room.Sync) room.IsClosed = false;
+    }
 
     public bool TryGetReconnectOwner(LiveRoom room, Guid accountId, long now, out LiveMember owner)
     {

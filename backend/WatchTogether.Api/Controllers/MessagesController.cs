@@ -17,6 +17,29 @@ public sealed class MessagesController(
 {
     private const int MessageLimit = 200;
 
+    [HttpGet]
+    public async Task<ActionResult<IReadOnlyList<DirectConversationSummary>>> List()
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        var friendships = await db.GetAsync<Dictionary<string, bool>>($"friendships/{accountId:N}");
+        var friendIds = (friendships ?? [])
+            .Where(pair => pair.Value && Guid.TryParseExact(pair.Key, "N", out _))
+            .Select(pair => Guid.ParseExact(pair.Key, "N"))
+            .Where(id => id != accountId)
+            .ToArray();
+        var summaries = await Task.WhenAll(friendIds.Select(async friendId =>
+        {
+            if (!await db.GetAsync<bool>($"friendships/{friendId:N}/{accountId:N}")) return null;
+            var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
+            var last = conversation?.Messages.OrderBy(message => message.CreatedAt).LastOrDefault();
+            return last is null ? null : new DirectConversationSummary(friendId, last);
+        }));
+        return Ok(summaries.OfType<DirectConversationSummary>()
+            .OrderByDescending(summary => summary.LastMessage.CreatedAt)
+            .ThenBy(summary => summary.FriendId)
+            .ToArray());
+    }
+
     [HttpGet("{friendId:guid}")]
     public async Task<ActionResult<IReadOnlyList<DirectMessageDto>>> Get(Guid friendId)
     {
@@ -100,3 +123,5 @@ public sealed class MessagesController(
     private bool TryGetAccountId(out Guid accountId) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out accountId);
 }
+
+public sealed record DirectConversationSummary(Guid FriendId, DirectMessageDto LastMessage);

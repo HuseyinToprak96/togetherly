@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import type { Member, MemoryMatchState } from '../lib/types'
+
+const symbols = [
+  { icon: '🌟', name: 'yıldız' }, { icon: '🚀', name: 'roket' },
+  { icon: '🌈', name: 'gökkuşağı' }, { icon: '🦋', name: 'kelebek' },
+  { icon: '🍀', name: 'yonca' }, { icon: '🐳', name: 'balina' },
+  { icon: '🍓', name: 'çilek' }, { icon: '🎈', name: 'balon' },
+  { icon: '🐱', name: 'kedi' }, { icon: '🐶', name: 'köpek' },
+  { icon: '🐸', name: 'kurbağa' }, { icon: '🐼', name: 'panda' },
+  { icon: '🦊', name: 'tilki' }, { icon: '🐢', name: 'kaplumbağa' },
+  { icon: '🐝', name: 'arı' }, { icon: '🐙', name: 'ahtapot' },
+  { icon: '🌻', name: 'ayçiçeği' }, { icon: '🌵', name: 'kaktüs' },
+  { icon: '🍄', name: 'mantar' }, { icon: '🌙', name: 'ay' },
+  { icon: '☀️', name: 'güneş' }, { icon: '❄️', name: 'kar tanesi' },
+  { icon: '🍎', name: 'elma' }, { icon: '🍉', name: 'karpuz' },
+  { icon: '🍋', name: 'limon' }, { icon: '🍒', name: 'kiraz' },
+  { icon: '🥕', name: 'havuç' }, { icon: '🍕', name: 'pizza' },
+  { icon: '🎸', name: 'gitar' }, { icon: '⚽', name: 'futbol topu' },
+  { icon: '🚲', name: 'bisiklet' }, { icon: '✈️', name: 'uçak' },
+  { icon: '⚓', name: 'çapa' }, { icon: '🔑', name: 'anahtar' },
+  { icon: '💎', name: 'elmas' }, { icon: '🎁', name: 'hediye' },
+]
+
+type Props = {
+  game: MemoryMatchState | null
+  members: Member[]
+  myAccountId?: string | null
+  connected: boolean
+  onStart: () => Promise<void | undefined>
+  onFlip: (index: number) => Promise<void | undefined>
+  onClose: () => void
+}
+
+export function MemoryMatch({ game, members, myAccountId, connected, onStart, onFlip, onClose }: Props) {
+  const [busy, setBusy] = useState(false)
+  const onlinePlayers = new Set(members.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
+  const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
+  const canAct = connected && onlinePlayers === 2 && player >= 0 && game && !game.finished && !game.waiting && game.turn === player
+
+  const run = async (action: () => Promise<void | undefined>) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await action()
+    } catch {
+      // The room hook displays the server's error.
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="memory-match" aria-label="Eşini Bul">
+      <header className="backgammon-heading">
+        <div><p className="eyebrow">ÖZEL ODA · 2 OYUNCU</p><h2>Eşini Bul</h2></div>
+        <button className="ghost-button" onClick={onClose}>Kapat</button>
+      </header>
+      {!game ? (
+        <div className="backgammon-wait">
+          <p>İki oyuncu hazır olduğunda kartları eşleştirmeye başlayın.</p>
+          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>Oyunu başlat</button>
+        </div>
+      ) : (
+        <>
+          <div className="backgammon-status" role="status">
+            <strong>{game.finished
+              ? game.winner === null ? 'Berabere!' : `${names[game.winner]} kazandı!`
+              : `${names[game.turn]} sırası${canAct ? ' · Sıra sende' : ''}`}</strong>
+            <span>{onlinePlayers < 2 ? 'Diğer oyuncu bekleniyor.' : game.waiting ? 'Kartlar eşleşmedi.' : 'Eşleri bul, en çok çifti topla.'}</span>
+          </div>
+          <div className="backgammon-players">
+            {names.map((name, index) => <span key={game.players[index]}>{name}{player === index ? ' (sen)' : ''} · {game.scores[index]} puan</span>)}
+          </div>
+          <div className="memory-board-scroll" role="region" aria-label="Eşleştirme kartları" tabIndex={0}>
+            <div className="memory-board">
+              {game.cards.map((card, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  className={`memory-card${card.value !== null ? ' revealed' : ''}${card.matched ? ' matched' : ''}`}
+                  disabled={!canAct || busy || card.value !== null}
+                  onClick={() => void run(() => onFlip(index))}
+                  aria-label={`${index + 1}. kart, ${card.value === null ? 'kapalı' : `${symbols[card.value].name}${card.matched ? ', eşleşti' : ', açık'}`}`}
+                >
+                  <span aria-hidden="true">{card.value === null ? '?' : symbols[card.value].icon}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          {game.finished && (
+            <div className="backgammon-actions">
+              <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
+            </div>
+          )}
+        </>
+      )}
+      <p className="memory-rules">36 kartta 18 çift var. Sırayla iki kart açın. Eşleşen çift bir puandır ve aynı oyuncu devam eder; eşleşmezse kartlar kapanır ve sıra değişir. En çok çifti bulan kazanır.</p>
+      <p className="memory-scroll-hint">Küçük ekranlarda kartları görmek için yana kaydırın.</p>
+    </section>
+  )
+}

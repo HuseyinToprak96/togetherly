@@ -1,4 +1,6 @@
-﻿export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
+﻿import type { GameId, GameVisibility } from './games'
+
+export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
 
 export type RoomInfo = {
@@ -51,6 +53,7 @@ export type DirectMessage = {
   text: string
   createdAt: number
 }
+export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage }
 export type ModerationAccess = { isAdmin: boolean; canBan: boolean; maximumBanMinutes: number }
 export type ModerationReport = {
   id: string
@@ -66,6 +69,7 @@ export type ModerationBan = { accountId: string; displayName: string; reason: st
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
+export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean }
 export type AdminAnalytics = {
   generatedAt: number
   registeredMembers: number
@@ -161,6 +165,8 @@ export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
 export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
+export const getDirectConversationSummaries = () =>
+  request<DirectConversationSummary[]>('/api/messages', { cache: 'no-store' })
 export const getDirectMessages = (friendId: string) =>
   request<DirectMessage[]>(`/api/messages/${encodeURIComponent(friendId)}`)
 export const sendDirectMessage = (friendId: string, text: string) =>
@@ -179,6 +185,21 @@ export const getModerationAccess = () => request<ModerationAccess>('/api/moderat
 export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
+export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })
+export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequired: boolean) =>
+  request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired }) })
+export const setAdminPublicRoomMicrophoneMode = (id: string, seatsRequired: boolean) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/microphone-mode`, { method: 'PUT', body: JSON.stringify({ seatsRequired }) })
+export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/seats`, { method: 'PUT', body: JSON.stringify({ seatCount }) })
+export const setAdminPublicRoomClosed = (id: string, closed: boolean) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/closed`, { method: 'PUT', body: JSON.stringify({ closed }) })
+export const getGameVisibility = () => request<GameVisibility>('/api/games/visibility', { cache: 'no-store' })
+export const setGameVisibility = (game: GameId, visible: boolean) =>
+  request<GameVisibility>(`/api/admin/games/${encodeURIComponent(game)}/visibility`, {
+    method: 'PUT',
+    body: JSON.stringify({ visible }),
+  })
 export const createRecoveryCode = (username: string) =>
   request<{ code: string; expiresAt: number; displayName: string }>('/api/moderation/admin/recovery-code', {
     method: 'POST',

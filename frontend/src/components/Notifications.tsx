@@ -18,7 +18,7 @@ import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessa
 
 type Props = {
   onEnterRoom: (code: string, name: string) => void
-  onUnreadCountChanged: (count: number) => void
+  onUnreadSendersChanged: (senders: string[]) => void
 }
 
 type NotificationItem =
@@ -96,7 +96,7 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[]): 
   ]
 }
 
-export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
+export function Notifications({ onEnterRoom, onUnreadSendersChanged }: Props) {
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [items, setItems] = useState<NotificationItem[]>([])
   const [toasts, setToasts] = useState<NotificationItem[]>([])
@@ -158,8 +158,8 @@ export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
   }, [])
 
   useEffect(() => {
-    onUnreadCountChanged(unreadSenders.size)
-  }, [onUnreadCountChanged, unreadSenders])
+    onUnreadSendersChanged([...unreadSenders])
+  }, [onUnreadSendersChanged, unreadSenders])
 
   useEffect(() => {
     const handleOpenConversation = (event: Event) => {
@@ -331,6 +331,7 @@ export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
       void refresh()
     })
     connection.on('directMessageReceived', (message: DirectMessage) => {
+      window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
       void notifyMessageIfBackground(message).catch((e: unknown) => {
         console.error('Cihaz bildirimi gösterilemedi.', e)
         setNotificationError('Cihaz bildirimi gösterilemedi. Tarayıcı ve cihaz bildirim ayarlarını kontrol et.')
@@ -361,6 +362,7 @@ export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
       if (cancelled) return
       setConnected(true)
       void refresh()
+      window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))
     })
     const startConnection = () => {
       if (cancelled || !connection || connection.state !== HubConnectionState.Disconnected) return
@@ -537,6 +539,7 @@ export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
     setMessageError(null)
     try {
       const message = await sendDirectMessage(conversation.friendId, messageDraft.trim())
+      window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
       setMessageHistory((current) => ({
         friendId: conversation.friendId,
         messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], [message]),
@@ -709,6 +712,7 @@ export function Notifications({ onEnterRoom, onUnreadCountChanged }: Props) {
                 const ownMessage = message.fromAccountId !== conversation.friendId
                 return (
                   <article className={`direct-message${ownMessage ? ' own' : ''}`} key={message.id}>
+                    <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
                     <p>{message.text}</p>
                     <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
                   </article>

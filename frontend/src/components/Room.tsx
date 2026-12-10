@@ -2,12 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AUTH_TOKEN_KEY, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
+import { GAMES, type GameId } from '../lib/games'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
+import { Backgammon } from './Backgammon'
 import { Chat } from './Chat'
 import { CoopGame } from './CoopGame'
+import { MemoryMatch } from './MemoryMatch'
 import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
+import { RoomSeats } from './RoomSeats'
 import { YouTubeSearch } from './YouTubeSearch'
 
 type Props = { code: string; name: string; onLeave: () => void; onMinimize: (roomName: string) => void }
@@ -15,6 +19,8 @@ type Props = { code: string; name: string; onLeave: () => void; onMinimize: (roo
 export function Room({ code, name, onLeave, onMinimize }: Props) {
   const room = useRoom(code, name)
   const { room: state, status } = room
+  const me = state?.members.find((member) => member.connectionId === state.you)
+  const allowMicrophone = Boolean(state && (!state.isPublic || !state.seatsRequired || me?.seatIndex != null))
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
@@ -22,9 +28,10 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     onSignal: room.onSignal,
     setMedia: room.setMedia,
     allowCamera: Boolean(state && !state.isPublic),
+    allowMicrophone,
   })
   const { stopAllMedia } = call
-  const { setAvatar, updateWalletBalance } = room
+  const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
@@ -49,6 +56,10 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   useLayoutEffect(() => {
     if (showRoomSettings) settingsDialogRef.current?.showModal()
   }, [showRoomSettings])
+
+  useEffect(() => {
+    if (showRoomSettings && state?.isOneToOne) void refreshGameVisibility()
+  }, [showRoomSettings, state?.isOneToOne, refreshGameVisibility])
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -116,7 +127,6 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
-  const me = state?.members.find((member) => member.connectionId === state.you)
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canSendGifts = Boolean(me?.accountId && !me.isGuest && room.walletBalance !== null)
@@ -263,7 +273,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
     }
   }
 
-  const selectGame = async (game: 'element-parkour' | null) => {
+  const selectGame = async (game: GameId | null) => {
     if (!state || activityBusy) return
     setShowRoomSettings(false)
     if (state.activeGame === game) return
@@ -341,7 +351,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   if (room.roomClosed || room.roomExpired) {
     return (
       <main className="loading-screen">
-        <p>{room.roomClosed ? 'Oda kurucusu odayı kapattı.' : 'Bu odadaki süren doldu.'}</p>
+        <p>{room.roomClosed ? 'Oda kapatıldı.' : 'Bu odadaki süren doldu.'}</p>
         <button className="secondary-button" onClick={onLeave}>Ana sayfaya dön</button>
       </main>
     )
@@ -443,14 +453,26 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           {state.isOneToOne && (
             <section className="room-settings-games" aria-labelledby="room-games-title">
               <h3 id="room-games-title">Oyunlar</h3>
-              <button
-                className="room-settings-choice"
-                disabled={activityBusy || status !== 'online' || (state.canUseYouTube && !canManageRoom)}
-                onClick={() => void selectGame('element-parkour')}
-              >
-                <span className="room-choice-icon game-choice-icon" aria-hidden="true">🔥💧</span>
-                <span><strong>İkili Element Parkuru</strong><small>{state.activeGame ? 'Odada oynanıyor' : '2 kişilik iş birliği oyunu'}</small></span>
-              </button>
+              {room.gameVisibilityError ? (
+                <div>
+                  <p className="form-error">{room.gameVisibilityError}</p>
+                  <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
+                </div>
+              ) : !room.gameVisibility ? (
+                <p className="room-settings-description">Oyunlar yükleniyor…</p>
+              ) : GAMES.every((game) => !room.gameVisibility?.[game.id]) ? (
+                <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
+              ) : GAMES.filter((game) => room.gameVisibility?.[game.id]).map((game) => (
+                <button
+                  key={game.id}
+                  className="room-settings-choice"
+                  disabled={activityBusy || status !== 'online' || (state.canUseYouTube && !canManageRoom)}
+                  onClick={() => void selectGame(game.id)}
+                >
+                  <span className="room-choice-icon game-choice-icon" aria-hidden="true">{game.icon}</span>
+                  <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
+                </button>
+              ))}
               {state.canUseYouTube && !canManageRoom && (
                 <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
               )}
@@ -546,15 +568,48 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
         sendingGiftTo={sendingGiftTo}
       />
+      {state.isPublic && state.seatsRequired && (
+        <RoomSeats
+          seatCount={state.microphoneSeats}
+          members={state.members}
+          me={state.you}
+          disabled={status !== 'online' || call.micBusy}
+          onTakeSeat={room.takeSeat}
+          onLeaveSeat={room.leaveSeat}
+        />
+      )}
 
       <div className="room-content">
-        <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} timeExtension={timeExtension} />
+        <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} allowMicrophone={allowMicrophone} timeExtension={timeExtension} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}
             me={state.you}
             onPlayer={room.onGamePlayer}
             sendPlayer={room.sendGamePlayer}
+            onClose={() => void selectGame(null)}
+          />
+        )}
+        {state.activeGame === 'backgammon' && state.isOneToOne && (
+          <Backgammon
+            game={state.backgammon}
+            members={state.members}
+            myAccountId={me?.accountId}
+            connected={status === 'online'}
+            onStart={room.startBackgammon}
+            onRoll={room.rollBackgammon}
+            onMove={room.moveBackgammon}
+            onClose={() => void selectGame(null)}
+          />
+        )}
+        {state.activeGame === 'memory-match' && state.isOneToOne && (
+          <MemoryMatch
+            game={state.memoryMatch}
+            members={state.members}
+            myAccountId={me?.accountId}
+            connected={status === 'online'}
+            onStart={room.startMemoryMatch}
+            onFlip={room.flipMemoryCard}
             onClose={() => void selectGame(null)}
           />
         )}

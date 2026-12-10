@@ -1,0 +1,261 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Moderation;
+using WatchTogether.Api.Realtime;
+using WatchTogether.Application.Contracts;
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Controllers;
+
+[ApiController]
+[Authorize]
+[Route("api/admin/public-rooms")]
+public sealed class AdminPublicRoomsController(
+    IRoomService rooms,
+    FirebaseRealtimeDatabase database,
+    ModerationService moderation,
+    RoomPresence presence,
+    IHubContext<RoomHub> hub) : ControllerBase
+{
+    [HttpGet]
+    public async Task<IActionResult> List(CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        await rooms.GetPublicRoomsAsync();
+        var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => room.IsPublic && (!room.IsClosed || room.ClosedByAdmin))
+            .OrderBy(room => room.Name)
+            .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
+                presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired))
+            .ToArray());
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(CreateAdminPublicRoomRequest request)
+    {
+        if (!IsAdmin()) return Forbid();
+        var name = request.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
+            return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
+        if (request.SeatCount is null or < 2 or > 20)
+            return BadRequest(new { detail = "Ses koltuğu sayısı 2 ile 20 arasında olmalı." });
+        var room = await rooms.CreateAsync(new CreateRoomRequest(name, "Yönetim", IsPublic: true, PublicSeatCount: request.SeatCount, PublicSeatsRequired: request.SeatsRequired));
+        return Ok(new AdminPublicRoom(room.Id, room.Name, room.JoinCode, false, 0, room.MicrophoneSeats, 0, room.SeatsRequired));
+    }
+
+    [HttpPut("{roomId:guid}/microphone-mode")]
+    public async Task<IActionResult> SetMicrophoneMode(Guid roomId, SetMicrophoneModeRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        if (request.SeatsRequired is null) return BadRequest(new { detail = "Ses modu belirtilmeli." });
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        LiveRoom? lockedRoom = null;
+        try
+        {
+            var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+            if (record is null || !record.IsPublic || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            var live = presence.ForRoom(roomId);
+            if (!record.IsClosed && live is null)
+            {
+                var room = await rooms.GetAsync(roomId);
+                if (room is null) return Conflict(new { detail = "Oda durumu değişti; tekrar dene." });
+                live = presence.GetOrCreate(roomId, true, room.CanUseYouTube, room.OwnerAccountId, false, room.MicrophoneSeats, room.SeatsRequired);
+            }
+            if (live is not null)
+            {
+                await live.ActivityChange.WaitAsync(cancellationToken);
+                lockedRoom = live;
+                lock (live.Sync)
+                    if (live.IsClosed != record.IsClosed) return Conflict(new { detail = "Oda durumu değişti; tekrar dene." });
+            }
+            await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
+            {
+                if (!current.IsPublic || current.IsClosed != record.IsClosed || (current.IsClosed && !current.ClosedByAdmin))
+                    throw new InvalidOperationException("Oda durumu değişti; tekrar dene.");
+                current.SeatsRequired = request.SeatsRequired.Value;
+                return current;
+            }, cancellationToken);
+            if (live is not null)
+            {
+                LiveMember[] members;
+                lock (live.Sync)
+                {
+                    if (live.SeatsRequired != request.SeatsRequired.Value)
+                    {
+                        live.SeatsRequired = request.SeatsRequired.Value;
+                        foreach (var member in live.Members.Values.ToArray())
+                            live.Members[member.ConnectionId] = member with { SeatIndex = null, Mic = live.SeatsRequired ? false : member.Mic };
+                    }
+                    members = live.Members.Values.ToArray();
+                }
+                await hub.Clients.Group($"room:{roomId}").SendAsync("microphoneModeChanged", live.SeatsRequired, members);
+            }
+            return NoContent();
+        }
+        finally
+        {
+            lockedRoom?.ActivityChange.Release();
+            presence.AdminRoomChange.Release();
+        }
+    }
+
+    [HttpPut("{roomId:guid}/seats")]
+    public async Task<IActionResult> SetSeats(Guid roomId, SetAdminPublicRoomSeatsRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        if (request.SeatCount is null or < 2 or > 20)
+            return BadRequest(new { detail = "Ses koltuğu sayısı 2 ile 20 arasında olmalı." });
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        LiveRoom? lockedRoom = null;
+        try
+        {
+            var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+            if (record is null || !record.IsPublic || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            var live = presence.ForRoom(roomId);
+            if (!record.IsClosed && live is null)
+            {
+                var room = await rooms.GetAsync(roomId);
+                if (room is null) return Conflict(new { detail = "Oda durumu değişti; tekrar dene." });
+                live = presence.GetOrCreate(roomId, true, room.CanUseYouTube, room.OwnerAccountId, false, room.MicrophoneSeats, room.SeatsRequired);
+            }
+            if (live is not null)
+            {
+                await live.ActivityChange.WaitAsync(cancellationToken);
+                lockedRoom = live;
+                lock (live.Sync)
+                {
+                    if (live.IsClosed != record.IsClosed)
+                        return Conflict(new { detail = "Oda durumu değişti; tekrar dene." });
+                    if (live.Members.Values.Count(member => member.SeatIndex is not null) > request.SeatCount.Value)
+                        return Conflict(new { detail = "Koltuk sayısı oturan kişi sayısının altına indirilemez." });
+                }
+            }
+            await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
+            {
+                if (!current.IsPublic || current.IsClosed != record.IsClosed || (current.IsClosed && !current.ClosedByAdmin))
+                    throw new InvalidOperationException("Oda durumu değişti; tekrar dene.");
+                current.MicrophoneSeats = request.SeatCount.Value;
+                return current;
+            });
+            if (live is not null)
+            {
+                LiveMember[] moved;
+                lock (live.Sync)
+                {
+                    live.MicrophoneSeats = request.SeatCount.Value;
+                    var occupied = live.Members.Values.Where(member => member.SeatIndex is not null)
+                        .OrderBy(member => member.SeatIndex).ToArray();
+                    var changed = new List<LiveMember>();
+                    for (var index = 0; occupied.Any(member => member.SeatIndex >= request.SeatCount.Value) && index < occupied.Length; index++)
+                    {
+                        if (occupied[index].SeatIndex == index) continue;
+                        var updated = occupied[index] with { SeatIndex = index };
+                        live.Members[updated.ConnectionId] = updated;
+                        changed.Add(updated);
+                    }
+                    moved = changed.ToArray();
+                }
+                foreach (var member in moved)
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("memberUpdated", member);
+                await hub.Clients.Group($"room:{roomId}").SendAsync("seatCountChanged", request.SeatCount.Value);
+            }
+            return NoContent();
+        }
+        finally
+        {
+            lockedRoom?.ActivityChange.Release();
+            presence.AdminRoomChange.Release();
+        }
+    }
+
+    [HttpPut("{roomId:guid}/closed")]
+    public async Task<IActionResult> SetClosed(Guid roomId, SetAdminPublicRoomClosedRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        if (request.Closed is null) return BadRequest(new { detail = "Oda durumu belirtilmeli." });
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        LiveRoom? lockedRoom = null;
+        try
+        {
+            var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+            if (record is null || !record.IsPublic) return NotFound();
+            if (record.IsClosed && !record.ClosedByAdmin)
+                return Conflict(new { detail = "Bu oda kurucusu tarafından kapatılmış." });
+            if (request.Closed.Value == record.IsClosed) return NoContent();
+
+            var live = presence.ForRoom(roomId);
+            if (request.Closed.Value)
+            {
+                var room = await rooms.GetAsync(roomId);
+                if (room is null) return Conflict(new { detail = "Oda artık açık değil." });
+                live ??= presence.GetOrCreate(roomId, true, room.CanUseYouTube, room.OwnerAccountId, false, room.MicrophoneSeats, room.SeatsRequired);
+            }
+            if (live is not null)
+            {
+                await live.ActivityChange.WaitAsync(cancellationToken);
+                lockedRoom = live;
+            }
+            if (request.Closed.Value && live is not null)
+            {
+                if (!presence.BeginAdminClose(live))
+                    return Conflict(new { detail = "Oda zaten kapatılıyor; tekrar dene." });
+            }
+
+            try
+            {
+                await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
+                {
+                    if (!current.IsPublic || current.IsClosed != record.IsClosed ||
+                        (current.IsClosed && !current.ClosedByAdmin))
+                        throw new InvalidOperationException("Oda durumu değişti; listeyi yenileyip tekrar dene.");
+                    current.IsClosed = request.Closed.Value;
+                    current.ClosedByAdmin = request.Closed.Value;
+                    return current;
+                });
+            }
+            catch
+            {
+                if (request.Closed.Value && live is not null) presence.ReopenAfterAdminClose(live);
+                throw;
+            }
+
+            if (request.Closed.Value && live is not null)
+            {
+                var connections = presence.FinishAdminClose(live);
+                var group = $"room:{roomId}";
+                try
+                {
+                    await hub.Clients.Group(group).SendAsync("roomClosed");
+                }
+                finally
+                {
+                    await Task.WhenAll(connections.Select(connection => hub.Groups.RemoveFromGroupAsync(connection, group)));
+                }
+            }
+            else if (live is not null)
+            {
+                presence.ReopenAfterAdminClose(live);
+            }
+            return NoContent();
+        }
+        finally
+        {
+            lockedRoom?.ActivityChange.Release();
+            presence.AdminRoomChange.Release();
+        }
+    }
+
+    private bool IsAdmin() =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+        moderation.IsAdmin(accountId);
+}
+
+public sealed record CreateAdminPublicRoomRequest(string? Name, int? SeatCount, bool? SeatsRequired = null);
+public sealed record SetMicrophoneModeRequest(bool? SeatsRequired);
+public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
+public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
+public sealed record AdminPublicRoom(Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats, bool SeatsRequired);

@@ -19,7 +19,7 @@ function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [inviteCode, setInviteCode] = useState(codeFromUrl)
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
-  const [unreadMessageCount, setUnreadMessageCount] = useState(0)
+  const [unreadMessageSenders, setUnreadMessageSenders] = useState<string[]>([])
   const [roomMinimized, setRoomMinimized] = useState(false)
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const [season, setSeason] = useState(() => getSeason(new Date()))
@@ -99,7 +99,7 @@ function App() {
           ))}
         </div>
       )}
-      <Notifications onEnterRoom={enterRoom} onUnreadCountChanged={setUnreadMessageCount} />
+      <Notifications onEnterRoom={enterRoom} onUnreadSendersChanged={setUnreadMessageSenders} />
       {adminPage ? (
         <AdminPanel
           seasonPreview={seasonPreview}
@@ -137,7 +137,7 @@ function App() {
               key={inviteCode ?? 'new'}
               initialCode={roomMinimized ? null : inviteCode}
               onEnter={enterRoom}
-              unreadMessageCount={unreadMessageCount}
+              unreadMessageSenders={unreadMessageSenders}
               season={displayedSeason}
             />
           )}

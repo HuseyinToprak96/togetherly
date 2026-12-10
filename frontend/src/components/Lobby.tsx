@@ -12,6 +12,7 @@ import {
   deleteMyRoom,
   declineRoomInvitation,
   getCurrentAccount,
+  getDirectConversationSummaries,
   getFriends,
   getModerationAccess,
   getMyRooms,
@@ -29,6 +30,7 @@ import {
   type Account,
   type Friend,
   type FriendRequest,
+  type DirectMessage,
   type GoldPackage,
   type ModerationAccess,
   type RoomInfo,
@@ -42,7 +44,7 @@ import { SEASON_LABELS, type Season } from '../lib/season'
 type Props = {
   initialCode: string | null
   onEnter: (code: string, name: string) => void
-  unreadMessageCount: number
+  unreadMessageSenders: string[]
   season: Season
 }
 
@@ -53,7 +55,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Props) {
+export function Lobby({ initialCode, onEnter, unreadMessageSenders, season }: Props) {
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
@@ -87,6 +89,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([])
   const [roomInvitations, setRoomInvitations] = useState<RoomInvite[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
+  const [messageSummaries, setMessageSummaries] = useState<{ accountId: string; messages: Record<string, DirectMessage> } | null>(null)
+  const [messageListError, setMessageListError] = useState<string | null>(null)
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([])
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([])
   const [friendUsername, setFriendUsername] = useState('')
@@ -179,6 +183,48 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
+  const unreadMessageCount = unreadMessageSenders.length
+  const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
+  useEffect(() => {
+    if (!accountId) return
+    let cancelled = false
+    const refresh = async () => {
+      try {
+        const summaries = await getDirectConversationSummaries()
+        if (cancelled) return
+        setMessageSummaries((current) => {
+          const messages = current?.accountId === accountId ? { ...current.messages } : {}
+          for (const { friendId, lastMessage } of summaries) {
+            if (!messages[friendId] || lastMessage.createdAt > messages[friendId].createdAt)
+              messages[friendId] = lastMessage
+          }
+          return { accountId, messages }
+        })
+        setMessageListError(null)
+      } catch (e) {
+        if (!cancelled) setMessageListError(e instanceof Error ? e.message : 'Sohbetler alınamadı.')
+      }
+    }
+    const onMessage = (event: Event) => {
+      const message = (event as CustomEvent<DirectMessage>).detail
+      if (!message || (message.fromAccountId !== accountId && message.toAccountId !== accountId)) return
+      const friendId = message.fromAccountId === accountId ? message.toAccountId : message.fromAccountId
+      setMessageSummaries((current) => {
+        const messages = current?.accountId === accountId ? { ...current.messages } : {}
+        if (!messages[friendId] || message.createdAt >= messages[friendId].createdAt) messages[friendId] = message
+        return { accountId, messages }
+      })
+    }
+    const onRefresh = () => void refresh()
+    window.addEventListener('togetherly:direct-message', onMessage)
+    window.addEventListener('togetherly:direct-messages-refresh', onRefresh)
+    void refresh()
+    return () => {
+      cancelled = true
+      window.removeEventListener('togetherly:direct-message', onMessage)
+      window.removeEventListener('togetherly:direct-messages-refresh', onRefresh)
+    }
+  }, [accountId])
   useEffect(() => {
     let cancelled = false
     if (!accountId || isGuestAccount) return
@@ -991,8 +1037,9 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
           <p className="account-empty">
             {unreadMessageCount > 0
               ? `${unreadMessageCount} farklı kişiden yeni mesajın var.`
-              : 'Yeni mesaj gönderen yok.'}
+              : 'Sohbetler son mesaja göre sıralanır.'}
           </p>
+          {messageListError && <div><p className="form-error">{messageListError}</p><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
           {accountLoading ? (
             <p className="lobby-sub">Hesap kontrol ediliyor…</p>
           ) : !account ? (
@@ -1001,11 +1048,13 @@ export function Lobby({ initialCode, onEnter, unreadMessageCount, season }: Prop
             <p className="account-empty">Mesajlaşmak için önce arkadaş ekle.</p>
           ) : (
             <div className="friend-list">
-              {friends.map((friend) => (
+              {[...friends].sort((a, b) => (latestMessages[b.id]?.createdAt ?? 0) - (latestMessages[a.id]?.createdAt ?? 0)).map((friend) => (
                 <article className="owned-room" key={friend.id}>
                   <div className="owned-room-info">
-                    <strong>{friend.displayName}</strong>
-                    <small>Arkadaşın</small>
+                    <strong>{friend.displayName}{unreadMessageSenders.includes(friend.id) ? ' · Yeni mesaj' : ''}</strong>
+                    <small className="message-list-preview">{latestMessages[friend.id]
+                      ? `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${latestMessages[friend.id].text}`
+                      : 'Henüz mesaj yok'}</small>
                   </div>
                   <button
                     className="secondary-button friend-message-button"

@@ -58,6 +58,9 @@ public sealed class FirebaseRoomRecord
     public string? Category { get; set; }
     public bool IsOneToOne { get; set; }
     public bool IsClosed { get; set; }
+    public bool ClosedByAdmin { get; set; }
+    public int MicrophoneSeats { get; set; } = 10;
+    public bool SeatsRequired { get; set; } = true;
     public bool YouTubeEnabled { get; set; }
     public bool PrivateAccessOnly { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
