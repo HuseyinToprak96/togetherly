@@ -5,19 +5,22 @@ type Props = {
   game: BackgammonState | null
   members: Member[]
   myAccountId?: string | null
+  isPublic?: boolean
   connected: boolean
   onStart: () => Promise<void | undefined>
   onRoll: () => Promise<void | undefined>
   onMove: (from: number, to: number, die: number) => Promise<void | undefined>
-  onClose: () => void
+  onClose?: () => void
 }
 
-export function Backgammon({ game, members, myAccountId, connected, onStart, onRoll, onMove, onClose }: Props) {
+export function Backgammon({ game, members, myAccountId, isPublic = false, connected, onStart, onRoll, onMove, onClose }: Props) {
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
-  const onlinePlayers = new Set(members.flatMap((member) => member.accountId ? [member.accountId] : [])).size
-  const canAct = connected && onlinePlayers === 2 && player >= 0 && game?.winner === null && game.turn === player
+  const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
+  const onlinePlayers = new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const seated = eligibleMembers.some((member) => member.accountId === myAccountId)
+  const canAct = connected && onlinePlayers === 2 && (!isPublic || seated) && player >= 0 && game?.winner === null && game.turn === player
   const legal = canAct ? game.legalMoves : []
   const choices = legal.filter((move) => move.from === selected)
   const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
@@ -66,13 +69,13 @@ export function Backgammon({ game, members, myAccountId, connected, onStart, onR
   return (
     <section className="backgammon" aria-label="Tavla">
       <header className="backgammon-heading">
-        <div><p className="eyebrow">ÖZEL ODA · 2 OYUNCU</p><h2>Tavla</h2></div>
-        <button className="ghost-button" onClick={onClose}>Kapat</button>
+        <div><p className="eyebrow">{isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Tavla</h2></div>
+        {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
       </header>
       {!game ? (
         <div className="backgammon-wait">
           <p>İki oyuncu hazır olduğunda tavla başlayabilir.</p>
-          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>
+          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>
             Oyunu başlat
           </button>
         </div>
@@ -105,7 +108,7 @@ export function Backgammon({ game, members, myAccountId, connected, onStart, onR
           </div>
           <div className="backgammon-actions">
             {game.winner !== null ? (
-              <button className="secondary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>Yeni oyun</button>
+              <button className="secondary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeni oyun</button>
             ) : game.dice.length === 0 ? (
               <button className="primary-button" disabled={!canAct || busy} onClick={() => void run(onRoll)}>Zar at</button>
             ) : (

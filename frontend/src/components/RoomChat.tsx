@@ -7,15 +7,13 @@ type Props = {
   messages: ChatMessage[]
   me: string
   onSend: (text: string) => void
-  guestCount: number
-  onShowGuests: () => void
   portalContainer: Element
   chatRef?: Ref<RoomChatHandle>
 }
 
 export type RoomChatHandle = { closeForMinimize: () => void }
 
-export function RoomChat({ messages, me, onSend, guestCount, onShowGuests, portalContainer, chatRef }: Props) {
+export function RoomChat({ messages, me, onSend, portalContainer, chatRef }: Props) {
   const [open, setOpen] = useState(false)
   const [readIds, setReadIds] = useState(() => new Set(messages.map((message) => message.id)))
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -62,7 +60,7 @@ export function RoomChat({ messages, me, onSend, guestCount, onShowGuests, porta
             <h2>Mesajlar</h2>
             <button ref={closeRef} type="button" className="ghost-button" onClick={close} aria-label="Mesajları kapat">Kapat</button>
           </div>
-          <Chat messages={messages} me={me} onSend={onSend} guestCount={guestCount} onShowGuests={onShowGuests} visible={open} />
+          <Chat messages={messages} me={me} onSend={onSend} visible={open} />
         </section>,
         portalContainer,
       )}

@@ -19,7 +19,8 @@ public sealed record LiveMember(
     string? AvatarId = null,
     bool IsGuest = false,
     string? About = null,
-    int? SeatIndex = null);
+    int? SeatIndex = null,
+    long? SeatCooldownUntil = null);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 
@@ -43,6 +44,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Dictionary<string, LiveMember> Members { get; } = new();
     public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
+    public Dictionary<Guid, long> SeatCooldowns { get; } = new();
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
     public QueueItemDto? CurrentItem { get; set; }
     public bool IsClosed { get; set; }
@@ -101,6 +103,36 @@ public sealed class RoomPresence
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return 0;
         lock (room.Sync) return room.IsClosed ? 0 : room.Members.Values.Count(member => member.SeatIndex is not null);
+    }
+
+    public IReadOnlyList<LiveMember> ApplyPublicGameLoss(LiveRoom room, Guid[] players, int winner, long now)
+    {
+        lock (room.Sync)
+        {
+            if (!room.IsPublic || players.Length != 2 || winner is < 0 or > 1 ||
+                !room.Members.Values.Any(member => member.SeatIndex is null))
+                return [];
+
+            var loserAccountId = players[1 - winner];
+            var cooldownUntil = now + 60_000L;
+            room.SeatCooldowns[loserAccountId] = cooldownUntil;
+            var changed = new List<LiveMember>();
+            foreach (var member in room.Members.Values
+                         .Where(member => member.AccountId == loserAccountId && member.SeatIndex is not null)
+                         .ToArray())
+            {
+                var updated = member with
+                {
+                    SeatIndex = null,
+                    Mic = false,
+                    ExpiresAt = null,
+                    SeatCooldownUntil = cooldownUntil
+                };
+                room.Members[member.ConnectionId] = updated;
+                changed.Add(updated);
+            }
+            return changed;
+        }
     }
 
     public RoomClosure? RequestClose(LiveRoom room, Guid ownerAccountId)

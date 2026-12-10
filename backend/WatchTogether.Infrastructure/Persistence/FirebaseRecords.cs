@@ -62,6 +62,7 @@ public sealed class FirebaseRoomRecord
     public int MicrophoneSeats { get; set; } = 10;
     public bool SeatsRequired { get; set; } = true;
     public bool YouTubeEnabled { get; set; }
+    public string? ActiveGame { get; set; }
     public bool PrivateAccessOnly { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public List<Guid> InvitedAccountIds { get; set; } = [];

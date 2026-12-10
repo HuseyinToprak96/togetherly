@@ -15,6 +15,7 @@ export type Member = {
   avatarId?: string | null
   about?: string | null
   expiresAt?: number | null
+  seatCooldownUntil?: number | null
   extensionsUsedToday?: number
   seatIndex?: number | null
 }

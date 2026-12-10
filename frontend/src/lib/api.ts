@@ -75,7 +75,7 @@ export type ModerationBan = { accountId: string; displayName: string; reason: st
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
-export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean }
+export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean }
 export type AdminAnalytics = {
   generatedAt: number
   registeredMembers: number
@@ -197,8 +197,8 @@ export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
 export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })
-export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequired: boolean) =>
-  request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired }) })
+export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequired: boolean, activity: 'chat' | 'game' | 'youtube', game?: string) =>
+  request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired, activity, game }) })
 export const setAdminPublicRoomMicrophoneMode = (id: string, seatsRequired: boolean) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/microphone-mode`, { method: 'PUT', body: JSON.stringify({ seatsRequired }) })
 export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>

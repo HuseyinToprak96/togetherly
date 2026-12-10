@@ -247,8 +247,10 @@ input::placeholder { color: #5f5e66; }
 .topbar { position: sticky; top: 0; z-index: 25; height: 68px; padding: 0 clamp(16px, 3vw, 40px); display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); background: rgba(16,17,20,.96); backdrop-filter: blur(12px); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.04em; font-size: 19px; }
 .room-pill { display: flex; align-items: center; gap: 9px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 99px; color: #bab9bd; font-size: 13px; min-width: 0; }
-.room-pill > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.room-pill > span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .room-pill strong { color: var(--ink); font-weight: 600; }
+.room-listener-count { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 0; border: 0; color: var(--ink); background: transparent; font-size: 13px; }
+.room-listener-count:disabled { cursor: default; opacity: .8; }
 .live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #d7f36b; box-shadow: 0 0 9px #d7f36b; }
 .live-dot.reconnecting, .live-dot.connecting { background: #f2b84b; box-shadow: 0 0 9px #f2b84b; }
 .live-dot.offline { background: var(--danger); box-shadow: none; }
@@ -533,7 +535,6 @@ select:focus { outline: 1px solid #6f7450; }
 .chat-input { display: flex; gap: 6px; padding-top: 12px; }
 .chat-input input { flex: 1; padding: 12px; font-size: 14px; }
 .chat-input button { width: 44px; border: 0; border-radius: 9px; color: #292b20; background: var(--lime); font-size: 16px; font-weight: 700; }
-.chat-input .chat-guests-button { width: auto; min-width: 52px; padding: 0 8px; color: var(--ink); background: var(--season-surface); font-size: 13px; white-space: nowrap; }
 .chat-input input { min-width: 0; }
 
 @media (max-width: 960px) {

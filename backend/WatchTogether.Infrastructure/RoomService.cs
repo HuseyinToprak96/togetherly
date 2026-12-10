@@ -46,6 +46,13 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             throw new ArgumentException("Ses koltuğu sayısı 2 ile 20 arasında olmalı.");
         if (request.IsPublic && request.IsOneToOne)
             throw new ArgumentException("Herkese açık oda tek kişilik özel oda olarak oluşturulamaz.");
+        if ((request.ActiveGame is not null || request.PublicYouTubeEnabled) && !request.IsPublic)
+            throw new ArgumentException("Oda etkinliği yalnızca public odalarda ayarlanabilir.");
+        if (request.ActiveGame is not null && request.PublicYouTubeEnabled)
+            throw new ArgumentException("Bir public odada yalnızca bir etkinlik kullanılabilir.");
+        if (request.ActiveGame is not null &&
+            (request.ActiveGame is not ("backgammon" or "memory-match") || request.PublicSeatsRequired == false))
+            throw new ArgumentException("Public oyun odaları koltuk modu gerektirir.");
         if (request.IsOneToOne &&
             (request.OwnerAccountId is null ||
              request.InvitedFriendAccountId is null ||
@@ -73,6 +80,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             IsOneToOne = request.IsOneToOne,
             MicrophoneSeats = request.PublicSeatCount ?? 10,
             SeatsRequired = request.PublicSeatsRequired ?? true,
+            ActiveGame = request.ActiveGame,
+            YouTubeEnabled = request.PublicYouTubeEnabled,
             PrivateAccessOnly = !request.IsPublic,
             InvitedAccountIds = request.InvitedFriendAccountId is { } invitedId ? [invitedId] : [],
             MemberAccountIds = request.OwnerAccountId is { } accountId ? [accountId] : [],
@@ -660,7 +669,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     }
 
     private static bool CanUseYouTube(FirebaseRoomRecord room) =>
-        room.IsPublic ? room.JoinCode == YouTubePublicRoomCode : room.YouTubeEnabled;
+        room.YouTubeEnabled || room.IsPublic && room.JoinCode == YouTubePublicRoomCode;
 
     private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
         new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category, IsOneToOne: room.IsOneToOne);
@@ -677,6 +686,6 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             !room.IsOneToOne && (isOwner || permissions?.CanInvite == true),
             isOwner || permissions?.CanKick == true,
             CanUseYouTube(room),
-            room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+            room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.ActiveGame);
     }
 }

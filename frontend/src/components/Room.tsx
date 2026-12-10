@@ -139,6 +139,9 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }, [setAvatar])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
+  const listenerCount = state?.isPublic && state.seatsRequired
+    ? state.members.filter((member) => member.seatIndex == null).length
+    : null
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
@@ -401,8 +404,14 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         <div className="room-pill">
           <span className={`live-dot ${status}`} />
           <span>
-            {state.name} · <strong>{state.members.length} kişi</strong>
+            {state.name}
           </span>
+          {listenerCount === null ? <strong>{state.members.length} kişi</strong> : (
+            <button type="button" className="room-listener-count" onClick={() => setShowGuests(true)}
+              disabled={listenerCount === 0} aria-label={`Dinleyiciler: ${listenerCount} kişi`} title="Dinleyicileri göster">
+              <span aria-hidden="true">👂</span><strong>{listenerCount}</strong>
+            </button>
+          )}
         </div>
         <div className="top-actions">
           {room.walletBalance !== null && (
@@ -605,9 +614,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
 
       <div className="room-content">
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} allowMicrophone={allowMicrophone} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
-          chatControl={!state.isOneToOne && roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement}
-            guestCount={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null).length : state.members.length}
-            onShowGuests={() => setShowGuests(true)} /> : undefined} />
+          chatControl={!state.isOneToOne && roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} /> : undefined} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}
@@ -617,27 +624,29 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
             onClose={() => void selectGame(null)}
           />
         )}
-        {state.activeGame === 'backgammon' && state.isOneToOne && (
+        {state.activeGame === 'backgammon' && (state.isOneToOne || state.isPublic) && (
           <Backgammon
             game={state.backgammon}
             members={state.members}
             myAccountId={me?.accountId}
+            isPublic={state.isPublic}
             connected={status === 'online'}
             onStart={room.startBackgammon}
             onRoll={room.rollBackgammon}
             onMove={room.moveBackgammon}
-            onClose={() => void selectGame(null)}
+            onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}
-        {state.activeGame === 'memory-match' && state.isOneToOne && (
+        {state.activeGame === 'memory-match' && (state.isOneToOne || state.isPublic) && (
           <MemoryMatch
             game={state.memoryMatch}
             members={state.members}
             myAccountId={me?.accountId}
+            isPublic={state.isPublic}
             connected={status === 'online'}
             onStart={room.startMemoryMatch}
             onFlip={room.flipMemoryCard}
-            onClose={() => void selectGame(null)}
+            onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}
         {state.canUseYouTube && (
@@ -687,9 +696,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         )}
         {state.isOneToOne && <section className="conversation-room-panel" aria-label="Sohbet odası">
           <div className="side-panel-heading"><h2>Sohbet</h2></div>
-          <Chat messages={state.chat} me={state.you} onSend={room.sendChat}
-            guestCount={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null).length : state.members.length}
-            onShowGuests={state.isOneToOne ? undefined : () => setShowGuests(true)} />
+          <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
         </section>}
       </div>
     </main>

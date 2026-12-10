@@ -26,18 +26,21 @@ type Props = {
   game: MemoryMatchState | null
   members: Member[]
   myAccountId?: string | null
+  isPublic?: boolean
   connected: boolean
   onStart: () => Promise<void | undefined>
   onFlip: (index: number) => Promise<void | undefined>
-  onClose: () => void
+  onClose?: () => void
 }
 
-export function MemoryMatch({ game, members, myAccountId, connected, onStart, onFlip, onClose }: Props) {
+export function MemoryMatch({ game, members, myAccountId, isPublic = false, connected, onStart, onFlip, onClose }: Props) {
   const [busy, setBusy] = useState(false)
-  const onlinePlayers = new Set(members.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
+  const onlinePlayers = new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const seated = eligibleMembers.some((member) => member.accountId === myAccountId)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
   const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
-  const canAct = connected && onlinePlayers === 2 && player >= 0 && game && !game.finished && !game.waiting && game.turn === player
+  const canAct = connected && onlinePlayers === 2 && (!isPublic || seated) && player >= 0 && game && !game.finished && !game.waiting && game.turn === player
 
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -54,13 +57,13 @@ export function MemoryMatch({ game, members, myAccountId, connected, onStart, on
   return (
     <section className="memory-match" aria-label="Eşini Bul">
       <header className="backgammon-heading">
-        <div><p className="eyebrow">ÖZEL ODA · 2 OYUNCU</p><h2>Eşini Bul</h2></div>
-        <button className="ghost-button" onClick={onClose}>Kapat</button>
+        <div><p className="eyebrow">{isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Eşini Bul</h2></div>
+        {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
       </header>
       {!game ? (
         <div className="backgammon-wait">
           <p>İki oyuncu hazır olduğunda kartları eşleştirmeye başlayın.</p>
-          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>Oyunu başlat</button>
+          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Oyunu başlat</button>
         </div>
       ) : (
         <>
@@ -91,7 +94,7 @@ export function MemoryMatch({ game, members, myAccountId, connected, onStart, on
           </div>
           {game.finished && (
             <div className="backgammon-actions">
-              <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
+              <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
             </div>
           )}
         </>

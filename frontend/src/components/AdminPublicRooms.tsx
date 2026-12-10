@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, setAdminPublicRoomClosed, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, type AdminPublicRoom } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, setAdminPublicRoomClosed, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, type AdminPublicRoom } from '../lib/api'
+import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
 
 export function AdminPublicRooms() {
@@ -7,6 +8,9 @@ export function AdminPublicRooms() {
   const [name, setName] = useState('')
   const [seatCount, setSeatCount] = useState(10)
   const [seatsRequired, setSeatsRequired] = useState(true)
+  const [activity, setActivity] = useState<'chat' | 'game' | 'youtube'>('chat')
+  const [game, setGame] = useState('backgammon')
+  const [gameVisibility, setGameVisibility] = useState<Record<string, boolean> | null>(null)
   const [preview, setPreview] = useState(false)
   const [seatDrafts, setSeatDrafts] = useState<Record<string, number>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -22,6 +26,8 @@ export function AdminPublicRooms() {
     let active = true
     getAdminPublicRooms().then((result) => { if (active) setRooms(result) })
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Public odalar alınamadı.') })
+    getGameVisibility().then((result) => { if (active) setGameVisibility(result) })
+      .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Oyunlar alınamadı.') })
     return () => { active = false }
   }, [])
 
@@ -35,6 +41,10 @@ export function AdminPublicRooms() {
       setError('Ses koltuğu sayısı 2 ile 20 arasında olmalı.')
       return
     }
+    if (activity === 'game' && !gameVisibility?.[game]) {
+      setError('Oyun odası oluşturmak için kullanılabilir bir oyun seç.')
+      return
+    }
     setError(null)
     setPreview(true)
   }
@@ -43,11 +53,13 @@ export function AdminPublicRooms() {
     setError(null)
     setMessage(null)
     try {
-      const room = await createAdminPublicRoom(name.trim(), seatCount, seatsRequired)
+      const room = await createAdminPublicRoom(name.trim(), seatCount, seatsRequired, activity, activity === 'game' ? game : undefined)
       setRooms((current) => [...(current ?? []), room].sort((a, b) => a.name.localeCompare(b.name, 'tr')))
       setName('')
       setSeatCount(10)
       setSeatsRequired(true)
+      setActivity('chat')
+      setGame('backgammon')
       setPreview(false)
       setMessage('Public oda oluşturuldu.')
     } catch (e) {
@@ -107,7 +119,20 @@ export function AdminPublicRooms() {
       {!preview ? (
         <form className="account-form" onSubmit={showPreview}>
           <label>Public oda adı<input maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Yeni oda adı" /></label>
-          <label>Ses modu<select value={seatsRequired ? 'seats' : 'everyone'} onChange={(event) => setSeatsRequired(event.target.value === 'seats')}><option value="seats">Yalnızca koltuktakiler konuşabilir</option><option value="everyone">Herkes konuşabilir</option></select></label>
+          <label>Oda türü<select value={activity} onChange={(event) => {
+            const selected = event.target.value as typeof activity
+            setActivity(selected)
+            if (selected === 'game') setSeatsRequired(true)
+          }}><option value="chat">Sohbet</option><option value="game">Oyun</option><option value="youtube">YouTube</option></select></label>
+          {activity === 'game' && (
+            <label>Oyun<select value={game} onChange={(event) => setGame(event.target.value)}>
+              {GAMES.filter((item) => item.id !== 'element-parkour' && gameVisibility?.[item.id]).map((item) => (
+                <option key={item.id} value={item.id}>{item.name}</option>
+              ))}
+            </select></label>
+          )}
+          {activity === 'game' && <p className="account-empty">Yalnızca koltukta oturan iki oyuncu oyuna katılabilir; diğerleri dinleyici olur.</p>}
+          <label>Ses modu<select value={seatsRequired ? 'seats' : 'everyone'} disabled={activity === 'game'} onChange={(event) => setSeatsRequired(event.target.value === 'seats')}><option value="seats">Yalnızca koltuktakiler konuşabilir</option><option value="everyone">Herkes konuşabilir</option></select></label>
           {seatsRequired && <label>Ses koltuğu sayısı<input type="number" min="2" max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
           <button className="secondary-button" disabled={busy !== null || !rooms}>Odayı önizle</button>
         </form>
@@ -117,7 +142,9 @@ export function AdminPublicRooms() {
           <h3>{name.trim()}</h3>
           <p className="account-empty">Odada olanlar: Henüz katılımcı yok.</p>
           {seatsRequired ? <><RoomSeats seatCount={seatCount} members={[]} /><p className="account-empty">Koltuk almayanlar dinleyici olarak katılır ve sohbete yazabilir.</p></> : <p className="account-empty">Odaya giren herkes mikrofonunu açabilir.</p>}
-          <div className="admin-preview-chat"><strong>Sohbet</strong><small>Mesajlar burada gösterilir.</small></div>
+          {activity === 'game' ? <div className="admin-preview-chat"><strong>{GAMES.find((item) => item.id === game)?.name}</strong><small>Koltukta oturan iki oyuncu oynayabilir.</small></div>
+            : activity === 'youtube' ? <div className="admin-preview-chat"><strong>YouTube</strong><small>Odadakiler videoları senkron izleyebilir.</small></div>
+              : <div className="admin-preview-chat"><strong>Sohbet</strong><small>Mesajlar burada gösterilir.</small></div>}
           <div className="admin-item-actions">
             <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => setPreview(false)}>Düzenle</button>
             <button type="button" className="primary-button" disabled={busy !== null} onClick={() => void create()}>{busy === 'create' ? 'Oluşturuluyor…' : 'Onayla ve oluştur'}</button>
@@ -136,7 +163,7 @@ export function AdminPublicRooms() {
             <article className="admin-item" key={room.id}>
               <div className="owned-room-info">
                 <strong>{room.name}</strong>
-                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · Kod: {room.joinCode} · {room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
+                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
               </div>
               <label className="admin-seat-input">Ses modu
                 <select value={room.seatsRequired ? 'seats' : 'everyone'} disabled={busy !== null}

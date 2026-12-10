@@ -18,7 +18,8 @@ public sealed class AdminPublicRoomsController(
     FirebaseRealtimeDatabase database,
     ModerationService moderation,
     RoomPresence presence,
-    IHubContext<RoomHub> hub) : ControllerBase
+    IHubContext<RoomHub> hub,
+    GameVisibilityService games) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
@@ -30,12 +31,13 @@ public sealed class AdminPublicRoomsController(
         return Ok((records?.Values.AsEnumerable() ?? []).Where(room => room.IsPublic && (!room.IsClosed || room.ClosedByAdmin))
             .OrderBy(room => room.Name)
             .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
-                presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired))
+                presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired,
+                room.ActiveGame, room.YouTubeEnabled))
             .ToArray());
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create(CreateAdminPublicRoomRequest request)
+    public async Task<IActionResult> Create(CreateAdminPublicRoomRequest request, CancellationToken cancellationToken = default)
     {
         if (!IsAdmin()) return Forbid();
         var name = request.Name?.Trim();
@@ -43,8 +45,23 @@ public sealed class AdminPublicRoomsController(
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
         if (request.SeatCount is null or < 2 or > 20)
             return BadRequest(new { detail = "Ses koltuğu sayısı 2 ile 20 arasında olmalı." });
-        var room = await rooms.CreateAsync(new CreateRoomRequest(name, "Yönetim", IsPublic: true, PublicSeatCount: request.SeatCount, PublicSeatsRequired: request.SeatsRequired));
-        return Ok(new AdminPublicRoom(room.Id, room.Name, room.JoinCode, false, 0, room.MicrophoneSeats, 0, room.SeatsRequired));
+        if (request.Activity is not ("chat" or "game" or "youtube"))
+            return BadRequest(new { detail = "Oda etkinliği sohbet, oyun veya YouTube olmalı." });
+        if (request.Activity == "game" &&
+            (request.Game is not ("backgammon" or "memory-match") || request.SeatsRequired != true))
+            return BadRequest(new { detail = "Oyun odası için görünür bir oyun ve koltuk modu seçilmeli." });
+        if (request.Activity != "game" && request.Game is not null)
+            return BadRequest(new { detail = "Oyun yalnızca oyun odalarında seçilebilir." });
+        if (request.Activity == "game" && !(await games.GetAsync(cancellationToken)).GetValueOrDefault(request.Game!))
+            return BadRequest(new { detail = "Seçilen oyun şu anda kullanılamıyor." });
+
+        var activeGame = request.Activity == "game" ? request.Game : null;
+        var canUseYouTube = request.Activity == "youtube";
+        var room = await rooms.CreateAsync(new CreateRoomRequest(name, "Yönetim", IsPublic: true,
+            PublicSeatCount: request.SeatCount, PublicSeatsRequired: request.SeatsRequired,
+            ActiveGame: activeGame, PublicYouTubeEnabled: canUseYouTube));
+        return Ok(new AdminPublicRoom(room.Id, room.Name, room.JoinCode, false, 0,
+            room.MicrophoneSeats, 0, room.SeatsRequired, room.ActiveGame, room.CanUseYouTube));
     }
 
     [HttpPut("{roomId:guid}/microphone-mode")]
@@ -58,6 +75,8 @@ public sealed class AdminPublicRoomsController(
         {
             var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
             if (record is null || !record.IsPublic || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            if (record.ActiveGame is not null && !request.SeatsRequired.Value)
+                return Conflict(new { detail = "Oyun odalarında koltuk modu açık kalmalı." });
             var live = presence.ForRoom(roomId);
             if (!record.IsClosed && live is null)
             {
@@ -258,8 +277,11 @@ public sealed class AdminPublicRoomsController(
         moderation.IsAdmin(accountId);
 }
 
-public sealed record CreateAdminPublicRoomRequest(string? Name, int? SeatCount, bool? SeatsRequired = null);
+public sealed record CreateAdminPublicRoomRequest(
+    string? Name, int? SeatCount, bool? SeatsRequired = null, string? Activity = "chat", string? Game = null);
 public sealed record SetMicrophoneModeRequest(bool? SeatsRequired);
 public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
 public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
-public sealed record AdminPublicRoom(Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats, bool SeatsRequired);
+public sealed record AdminPublicRoom(
+    Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats,
+    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false);

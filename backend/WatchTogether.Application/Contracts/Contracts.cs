@@ -8,7 +8,9 @@ public record CreateRoomRequest(
     bool IsOneToOne = false,
     Guid? InvitedFriendAccountId = null,
     int? PublicSeatCount = null,
-    bool? PublicSeatsRequired = null);
+    bool? PublicSeatsRequired = null,
+    string? ActiveGame = null,
+    bool PublicYouTubeEnabled = false);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(
@@ -25,7 +27,8 @@ public record RoomDto(
     bool CanUseYouTube = true,
     bool IsOneToOne = false,
     int MicrophoneSeats = 10,
-    bool SeatsRequired = true);
+    bool SeatsRequired = true,
+    string? ActiveGame = null);
 public record RoomSummaryDto(
     Guid Id,
     string Name,

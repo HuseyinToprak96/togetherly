@@ -35,7 +35,7 @@ var wallet = new GoldWalletService(database);
 var usage = new RoomUsageService(database, wallet);
 var hub = new TestHubContext();
 var gamesController = new GameVisibilityController(games, moderation, hub);
-var roomsController = new AdminPublicRoomsController(rooms, database, moderation, presence, hub);
+var roomsController = new AdminPublicRoomsController(rooms, database, moderation, presence, hub, games);
 
 void As(ControllerBase controller, Guid id) => controller.ControllerContext = new ControllerContext
 {
@@ -93,6 +93,89 @@ var created = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new
 var stored = await database.GetAsync<FirebaseRoomRecord>($"rooms/{created.Id:N}");
 Check(stored is { IsPublic: true, OwnerAccountId: null, MicrophoneSeats: 3 } && await rooms.GetByCodeAsync(created.JoinCode) is not null,
     "admin room is persistent and stores its seat count");
+var gameRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Game room", 4, true, "game", "backgammon"))).Value!;
+var storedGameRoom = await database.GetAsync<FirebaseRoomRecord>($"rooms/{gameRoom.Id:N}");
+Check(storedGameRoom is { ActiveGame: "backgammon", YouTubeEnabled: false, SeatsRequired: true },
+    "admin can create a public game room with seats enabled and YouTube disabled");
+var youtubeRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("YouTube room", 4, true, "youtube"))).Value!;
+var storedYouTubeRoom = await database.GetAsync<FirebaseRoomRecord>($"rooms/{youtubeRoom.Id:N}");
+Check(storedYouTubeRoom is { ActiveGame: null, YouTubeEnabled: true } &&
+      (await rooms.GetByCodeAsync(youtubeRoom.JoinCode))!.CanUseYouTube,
+    "admin can create a YouTube-enabled public room without a game");
+Check(await roomsController.Create(new("Invalid room", 4, true, "chat", "memory-match")) is BadRequestObjectResult,
+    "admin cannot assign a game to a chat room");
+Check(await roomsController.Create(new("No seats", 4, false, "game", "memory-match")) is BadRequestObjectResult,
+    "admin cannot create a game room without seats");
+Check(await roomsController.SetMicrophoneMode(gameRoom.Id, new(false), default) is ConflictObjectResult,
+    "admin cannot disable seats on a game room");
+
+var seatedWinner = Guid.NewGuid();
+var seatedLoser = Guid.NewGuid();
+var noAudienceRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+noAudienceRoom.Members["winner"] = new LiveMember("winner", "Winner", false, false, false, seatedWinner, SeatIndex: 0);
+noAudienceRoom.Members["loser"] = new LiveMember("loser", "Loser", true, false, false, seatedLoser, SeatIndex: 1);
+Check(presence.ApplyPublicGameLoss(noAudienceRoom, [seatedWinner, seatedLoser], 0, 1000).Count == 0 &&
+      noAudienceRoom.Members["loser"].SeatIndex == 1,
+    "loser keeps their seat when no audience is present");
+var audienceRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+audienceRoom.Members["winner"] = new LiveMember("winner", "Winner", false, false, false, seatedWinner, SeatIndex: 0);
+audienceRoom.Members["loser"] = new LiveMember("loser", "Loser", true, false, false, seatedLoser, SeatIndex: 1);
+audienceRoom.Members["listener"] = new LiveMember("listener", "Listener", false, false, false, Guid.NewGuid());
+var cooldownNow = LiveRoom.Now();
+var removedLoser = presence.ApplyPublicGameLoss(audienceRoom, [seatedWinner, seatedLoser], 0, cooldownNow).Single();
+Check(removedLoser.SeatIndex is null && !removedLoser.Mic && removedLoser.SeatCooldownUntil == cooldownNow + 60_000 &&
+      audienceRoom.SeatCooldowns[seatedLoser] == cooldownNow + 60_000,
+    "loser leaves the seat and receives a 60-second cooldown when listeners are present");
+presence.Track("loser", audienceRoom.Id);
+var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("loser"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+try
+{
+    await cooldownHub.TakeSeat(1);
+    throw new Exception("loser bypassed the seat cooldown");
+}
+catch (HubException) { Console.WriteLine("PASS server rejects taking a seat during the cooldown"); }
+
+var publicGameLive = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 4, true);
+publicGameLive.ActiveGame = "memory-match";
+var publicPlayerOne = Guid.NewGuid();
+var publicPlayerTwo = Guid.NewGuid();
+var spectatorAccount = Guid.NewGuid();
+publicGameLive.Members["public-player-one"] = new LiveMember("public-player-one", "One", false, false, false, publicPlayerOne, SeatIndex: 0);
+publicGameLive.Members["public-player-two"] = new LiveMember("public-player-two", "Two", false, false, false, publicPlayerTwo, SeatIndex: 1);
+publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", "Spectator", false, false, false, spectatorAccount);
+presence.Track("public-player-one", publicGameLive.Id);
+presence.Track("public-spectator", publicGameLive.Id);
+var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("public-spectator"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+try
+{
+    await spectatorHub.StartMemoryMatch();
+    throw new Exception("spectator started a public game");
+}
+catch (HubException) { Console.WriteLine("PASS spectators cannot start public games"); }
+try
+{
+    await spectatorHub.SetActiveGame(null);
+    throw new Exception("spectator changed the configured public game");
+}
+catch (HubException) { Console.WriteLine("PASS public room game selection is fixed"); }
+var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+{
+    Context = new TestContext("public-player-one"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+await publicPlayerHub.StartMemoryMatch();
+Check(publicGameLive.MemoryMatch is not null &&
+      publicGameLive.MemoryMatch.Snapshot().Players.OrderBy(id => id).SequenceEqual(new[] { publicPlayerOne, publicPlayerTwo }.OrderBy(id => id)),
+    "seated members can start a public game");
+
 var joiningAccount = Guid.NewGuid();
 var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.NameIdentifier, joiningAccount.ToString()),

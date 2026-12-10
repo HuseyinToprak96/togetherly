@@ -15,7 +15,11 @@ type Props = {
 
 export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onLeaveSeat, onSelectMember }: Props) {
   const [busy, setBusy] = useState(false)
-  const mySeat = members.find((member) => member.connectionId === me)?.seatIndex
+  const myMember = members.find((member) => member.connectionId === me)
+  const mySeat = myMember?.seatIndex
+  const cooldownSeconds = myMember?.seatCooldownUntil != null && currentTime != null
+    ? Math.max(0, Math.ceil((myMember.seatCooldownUntil - currentTime) / 1000))
+    : 0
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
     setBusy(true)
@@ -44,7 +48,8 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
             <div className="room-seat" key={index}>
               <span className="room-seat-empty" aria-hidden="true">＋</span>
               <small>{index + 1}. koltuk · Boş</small>
-              {onTakeSeat && <button type="button" className="secondary-button" disabled={disabled || busy || mySeat != null} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
+              {cooldownSeconds > 0 && <small className="room-person-expiry">{cooldownSeconds} saniye bekle</small>}
+              {onTakeSeat && <button type="button" className="secondary-button" disabled={disabled || busy || mySeat != null || cooldownSeconds > 0} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
             </div>
           )
         })}
