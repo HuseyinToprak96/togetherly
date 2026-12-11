@@ -6,11 +6,19 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/avatars.tsx', import.meta.url), 'utf8')
+const featuredSource = await readFile(new URL('../src/lib/featuredAvatars.tsx', import.meta.url), 'utf8')
+const featuredCompiled = ts.transpileModule(featuredSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+const featuredModuleUrl = `data:text/javascript;base64,${Buffer.from(featuredCompiled).toString('base64')}`
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace('from \'react\'', `from '${import.meta.resolve('react')}'`)
+  .replace('from "./featuredAvatars"', `from "${featuredModuleUrl}"`)
+  .replace('from \'./featuredAvatars\'', `from '${featuredModuleUrl}'`)
 const { AVATAR_OPTIONS, Avatar, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('new avatar can be selected without changing existing fallback avatars', () => {
@@ -19,6 +27,18 @@ test('new avatar can be selected without changing existing fallback avatars', ()
   assert.equal(avatarIdForDisplay(null, 'Ali'), 'owl')
   assert.equal(avatarIdForDisplay(null, 'Zeynep'), 'alien')
   assert.equal(avatarIdForDisplay('unknown', 'Ahmet'), 'whale')
+})
+
+test('uploaded avatars keep their id and render from the public image endpoint', () => {
+  const id = 'upload-0123456789abcdef0123456789abcdef'
+  assert.equal(avatarIdForDisplay(id, 'Ali'), id)
+  const markup = renderToStaticMarkup(createElement(
+    AvatarSettingsContext.Provider,
+    { value: { removed: {}, customAvatars: [{ id, name: 'Yüklenen', imageUrl: `/api/avatars/custom/${id}/image` }], error: null } },
+    createElement(Avatar, { avatarId: id, name: 'Ali' }),
+  ))
+  assert.match(markup, new RegExp(`/api/avatars/custom/${id}/image`))
+  assert.match(markup, /avatar-custom-image/)
 })
 
 test('new avatar renders independently when shown more than once', () => {
@@ -54,10 +74,20 @@ test('additional characters can be selected and render their own artwork', () =>
   assert.equal(new Set(renderings).size, ids.length)
 })
 
+test('ten featured voice avatars are selectable and visually distinct', () => {
+  const featured = AVATAR_OPTIONS.filter((option) => option.shape === 'featured')
+  assert.equal(featured.length, 10)
+  const renderings = featured.map((option) => {
+    assert.equal(avatarIdForDisplay(option.id, 'Ali'), option.id)
+    return renderToStaticMarkup(createElement(Avatar, { avatarId: option.id, name: option.name }))
+  })
+  assert.equal(new Set(renderings).size, 10)
+})
+
 test('removed avatars display the system default except in admin previews', () => {
   const render = (id, showRemoved = false) => renderToStaticMarkup(createElement(
     AvatarSettingsContext.Provider,
-    { value: { removed: { bee: true }, error: null } },
+    { value: { removed: { bee: true }, customAvatars: [], error: null } },
     createElement(Avatar, { avatarId: id, name: 'Ali', showRemoved }),
   ))
   assert.equal(render('bee'), render(DEFAULT_AVATAR_ID))

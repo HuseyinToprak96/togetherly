@@ -1,17 +1,25 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { getRemovedAvatars } from '../lib/api'
-import { AvatarSettingsContext } from '../lib/avatars'
+import { API_BASE, getAvatarCatalog } from '../lib/api'
+import { AvatarSettingsContext, type UploadedAvatar } from '../lib/avatars'
 
 export function AvatarSettingsProvider({ children }: { children: ReactNode }) {
   const [removed, setRemoved] = useState<Record<string, boolean> | null>(null)
+  const [customAvatars, setCustomAvatars] = useState<UploadedAvatar[]>([])
   const [error, setError] = useState<string | null>(null)
   const request = useRef(0)
 
   const refresh = useCallback(async () => {
     const id = ++request.current
     try {
-      const result = await getRemovedAvatars()
-      if (id === request.current) { setRemoved(result); setError(null) }
+      const result = await getAvatarCatalog()
+      if (id === request.current) {
+        setRemoved(result.removed)
+        setCustomAvatars(result.customAvatars.map((avatar) => ({
+          ...avatar,
+          imageUrl: `${API_BASE}/api/avatars/custom/${encodeURIComponent(avatar.id)}/image`,
+        })))
+        setError(null)
+      }
     } catch (e) {
       if (id === request.current) setError(e instanceof Error ? e.message : 'Avatar ayarları alınamadı.')
     }
@@ -38,7 +46,7 @@ export function AvatarSettingsProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   return (
-    <AvatarSettingsContext.Provider value={{ removed, error }}>
+    <AvatarSettingsContext.Provider value={{ removed, customAvatars, error }}>
       {error && <div role="alert"><p className="form-error">Avatar ayarları alınamadı: {error}</p><button className="secondary-button" onClick={() => void refresh()}>Tekrar dene</button></div>}
       {children}
     </AvatarSettingsContext.Provider>

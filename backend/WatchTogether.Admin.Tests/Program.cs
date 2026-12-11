@@ -205,7 +205,7 @@ var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, ga
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
 };
-foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "hero-nature", "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus" })
+foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "hero-nature", "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus", "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
 {
     await publicPlayerHub.SetAvatar(avatarId);
     Check(publicGameLive.Members["public-player-one"].AvatarId == avatarId, $"{avatarId} can be selected in a room");
@@ -312,6 +312,21 @@ Check(await rooms.AcceptInvitationAsync(privatePreviewRoom.Id, previewInvitee), 
 var acceptedPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(acceptedPreviews.Single(room => room.Id == privatePreviewRoom.Id).VoiceCount == 1,
     "accepted private room participant receives the voice preview");
+var privateRoomJoiner = new ClaimsPrincipal(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, previewInvitee.ToString()),
+    new Claim(ClaimTypes.Name, "Friend"),
+    new Claim("username_unique", "true")
+], "test"));
+var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+{
+    Context = new TestContext("private-invitee", privateRoomJoiner),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var privateRoomArrivalEvents = hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined");
+await privateRoomJoinHub.JoinRoom(privatePreviewRoom.JoinCode, "Friend");
+Check(hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined") == privateRoomArrivalEvents + 1,
+    "private room owner receives a notification when the invited participant joins");
 var friendsController = new FriendsController(database, new UsernameRegistry(database), hub);
 As(friendsController, previewOwner);
 var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
@@ -761,6 +776,32 @@ As(avatarController, other);
 Check(await avatarController.Remove("mushroom", default) is ForbidResult,
     "non-admin cannot remove avatars");
 As(avatarController, admin);
+var validPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=");
+Check(AvatarImageValidator.TryGetContentType(validPng, out var avatarContentType) && avatarContentType == "image/png" &&
+      !AvatarImageValidator.TryGetContentType(Encoding.UTF8.GetBytes("<svg/>"), out _),
+    "avatar uploads accept raster images and reject SVG");
+var avatarUploadFile = new FormFile(new MemoryStream(validPng), 0, validPng.Length, "image", "avatar.png")
+{
+    Headers = new HeaderDictionary(),
+    ContentType = "image/png",
+};
+As(avatarController, other);
+Check(await avatarController.Add("Yüklenen", avatarUploadFile, default) is ForbidResult,
+    "non-admin cannot upload avatars");
+As(avatarController, admin);
+var avatarUploadResult = (CreatedAtActionResult)await avatarController.Add("Yüklenen", avatarUploadFile, default);
+var uploadedAvatarId = (string)avatarUploadResult.RouteValues!["avatarId"]!;
+Check(await avatars.IsSelectableAsync(uploadedAvatarId), "uploaded avatar is selectable");
+var uploadedAvatarImage = (FileContentResult)await avatarController.GetCustomAvatarImage(uploadedAvatarId, default);
+Check(uploadedAvatarImage.ContentType == "image/png" && uploadedAvatarImage.FileContents.SequenceEqual(validPng),
+    "uploaded avatar image can be served");
+var uploadedAvatarAccount = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{uploadedAvatarAccount:N}", new FirebaseAccountRecord(
+    uploadedAvatarAccount, "", "", "Uploaded", "", 0, AvatarId: uploadedAvatarId));
+Check(await avatarController.Remove(uploadedAvatarId, default) is OkObjectResult &&
+      !await avatars.IsSelectableAsync(uploadedAvatarId) &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{uploadedAvatarAccount:N}"))?.AvatarId == "default-profile",
+    "removing an uploaded avatar deletes it and resets users");
 Check(await avatarController.Remove("default-profile", default) is BadRequestObjectResult &&
       await avatarController.Remove("unknown", default) is BadRequestObjectResult,
     "system default and unknown avatars cannot be removed");

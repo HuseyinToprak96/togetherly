@@ -49,9 +49,12 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
           const occupant = members.find((member) => member.seatIndex === index)
           const remainingSeconds = occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
           return occupant ? (
-            <div className="room-seat occupied" key={index}>
+            <div className={`room-seat occupied${occupant.mic ? ' mic-enabled' : ''}`} key={index}>
               <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${occupant.displayName} profilini aç`}>
-                <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />
+                <span className="room-seat-avatar-wrap">
+                  <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />
+                  <span className={`room-seat-mic-indicator${occupant.mic ? ' enabled' : ''}`} aria-hidden="true">{occupant.mic ? '🎙' : '🔇'}</span>
+                </span>
                 <strong>{occupant.displayName}{occupant.connectionId === me ? ' (sen)' : ''}</strong>
               </button>
               <small>{occupant.mic ? '🎙️ Mikrofon açık' : 'Mikrofon kapalı'}</small>

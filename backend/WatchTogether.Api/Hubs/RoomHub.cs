@@ -173,6 +173,17 @@ public sealed class RoomHub(
             await Groups.AddToGroupAsync(Context.ConnectionId, Group(room.Id));
             await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
             await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
+            if (live.IsOneToOne && room.OwnerAccountId is { } ownerAccountId &&
+                accountId is { } participantAccountId && participantAccountId != ownerAccountId)
+            {
+                await Clients.Group(AccountGroup(ownerAccountId)).SendAsync("privateRoomParticipantJoined", new
+                {
+                    roomId = room.Id,
+                    roomName = room.Name,
+                    joinCode = room.JoinCode,
+                    participantName = name,
+                }, Context.ConnectionAborted);
+            }
             if (live.HasVoiceLimit && !live.UsesVoiceSeats && accountId is { } balanceAccountId)
                 await Clients.Group(AccountGroup(balanceAccountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(balanceAccountId));
 

@@ -87,6 +87,10 @@ export type AdminMember = { id: string; displayName: string; email: string; isGu
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
 export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean }
 export type AdminTabooCard = { id: string; word: string; forbiddenWords: string[] }
+export type AvatarCatalog = {
+  removed: Record<string, boolean>
+  customAvatars: { id: `upload-${string}`; name: string }[]
+}
 export type AdminAnalytics = {
   generatedAt: number
   registeredMembers: number
@@ -117,7 +121,8 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData
+  if (!headers.has('Content-Type') && !isFormData) headers.set('Content-Type', 'application/json')
   const token = localStorage.getItem(AUTH_TOKEN_KEY)
   if (token) headers.set('Authorization', `Bearer ${token}`)
   const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
@@ -150,8 +155,15 @@ export const createRoom = (hostName: string, name?: string, options: RoomCreateO
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
 export const getRemovedAvatars = () => request<Record<string, boolean>>('/api/avatars/removed')
+export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catalog', { cache: 'no-store' })
 export const removeAdminAvatar = (avatarId: string) =>
   request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
+export const uploadAdminAvatar = (name: string, image: File) => {
+  const form = new FormData()
+  form.append('name', name)
+  form.append('image', image)
+  return request<{ id: `upload-${string}`; name: string }>('/api/admin/avatars', { method: 'POST', body: form })
+}
 export const getCurrentAccount = () => request<Account>('/api/auth/me')
 export const getWallet = () => request<WalletOverview>('/api/wallet')
 export const startGoldCheckout = (details: {

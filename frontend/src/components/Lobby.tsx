@@ -41,6 +41,7 @@ import {
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { SEASON_LABELS, type Season } from '../lib/season'
+import { VoiceRoomPreview } from './VoiceRoomPreview'
 
 type Props = {
   initialCode: string | null
@@ -76,7 +77,7 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
 }
 
 export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season }: Props) {
-  const { removed: removedAvatars, error: avatarSettingsError } = useAvatarSettings()
+  const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
@@ -514,6 +515,25 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
     } finally {
       setAvatarBusy(false)
     }
+  }
+
+  const renderAvatarChoice = (option: { id: string; name: string; shape?: string }, selectedAvatarId: string | null | undefined) => {
+    const selected = avatarIdForDisplay(selectedAvatarId, account?.displayName ?? '') === option.id
+    return (
+      <button
+        key={option.id}
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        aria-label={`${option.name} avatarı`}
+        className={`avatar-choice${selected ? ' selected' : ''}${option.shape === 'featured' ? ' featured-avatar-choice' : ''}`}
+        disabled={avatarBusy || !!avatarSettingsError}
+        onClick={() => void selectAvatar(option.id)}
+      >
+        <Avatar avatarId={option.id} name={option.name} />
+        <span>{option.name}</span>
+      </button>
+    )
   }
 
   const saveAbout = (event: FormEvent) => {
@@ -1193,28 +1213,20 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                 <h3>Avatarını seç</h3>
                 <p>Kendi avatarın odalarda ve sohbet mesajlarında görünür.</p>
               </div>
+              <VoiceRoomPreview avatarId={account.avatarId} name={account.displayName} />
               <p className="account-empty">Mevcut avatarın:</p>
               <Avatar avatarId={account.avatarId} name={account.displayName} />
               {!removedAvatars && <p className="account-empty">{avatarSettingsError ? 'Avatar seçenekleri alınamadı.' : 'Avatarlar yükleniyor…'}</p>}
               <div className="avatar-options" role="radiogroup" aria-label="Avatar seçenekleri">
-                {removedAvatars && AVATAR_OPTIONS.filter((option) => option.id !== DEFAULT_AVATAR_ID && !removedAvatars[option.id]).map((option) => {
-                  const selected = avatarIdForDisplay(account.avatarId, account.displayName) === option.id
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      aria-label={`${option.name} avatarı`}
-                      className={`avatar-choice${selected ? ' selected' : ''}`}
-                      disabled={avatarBusy || !!avatarSettingsError}
-                      onClick={() => void selectAvatar(option.id)}
-                    >
-                      <Avatar avatarId={option.id} name={option.name} />
-                      <span>{option.name}</span>
-                    </button>
-                  )
-                })}
+                {removedAvatars && <>
+                  <h4 className="avatar-options-heading" aria-hidden="true">Yeni ses avatarları</h4>
+                  <p className="avatar-options-description" aria-hidden="true">Ses odasında daha büyük ve kolay ayırt edilir görünmeleri için tasarlandı.</p>
+                  {AVATAR_OPTIONS.filter((option) => option.shape === 'featured' && !removedAvatars[option.id]).map((option) => renderAvatarChoice(option, account.avatarId))}
+                  {!!customAvatars.length && <h4 className="avatar-options-heading" aria-hidden="true">Yüklenen avatarlar</h4>}
+                  {customAvatars.map((option) => renderAvatarChoice(option, account.avatarId))}
+                  <h4 className="avatar-options-heading" aria-hidden="true">Diğer avatarlar</h4>
+                  {AVATAR_OPTIONS.filter((option) => option.id !== DEFAULT_AVATAR_ID && option.shape !== 'featured' && !removedAvatars[option.id]).map((option) => renderAvatarChoice(option, account.avatarId))}
+                </>}
               </div>
               {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
               {avatarError && <p className="form-error">{avatarError}</p>}

@@ -1,4 +1,5 @@
 import { createContext, useContext, useId } from 'react'
+import { FeaturedAvatar } from './featuredAvatars'
 
 const LEGACY_AVATAR_OPTIONS = [
   { id: 'fox', name: 'Tilki', background: '#f5b561', fur: '#c65d32', accent: '#ffe1c1', shape: 'pointed' },
@@ -29,16 +30,36 @@ export const AVATAR_OPTIONS = [
   { id: 'bee', name: 'Arı', background: '#fae5a1', fur: '#60483d', accent: '#ffcb54', shape: 'custom' },
   { id: 'mushroom', name: 'Mantar', background: '#c4e3b0', fur: '#db695c', accent: '#fff1db', shape: 'custom' },
   { id: 'octopus', name: 'Ahtapot', background: '#a9dbeb', fur: '#a65d9c', accent: '#f4b9d9', shape: 'custom' },
+  { id: 'aurora-fox', name: 'Kutup Tilkisi', background: '#b7d9ff', fur: '#5877c9', accent: '#fff0d9', shape: 'featured' },
+  { id: 'moon-cat', name: 'Ay Kedisi', background: '#d8ccff', fur: '#554b82', accent: '#ffe28a', shape: 'featured' },
+  { id: 'panda-star', name: 'Yıldız Panda', background: '#a8dcca', fur: '#343641', accent: '#ffd76d', shape: 'featured' },
+  { id: 'coral-axolotl', name: 'Mercan Aksolotl', background: '#ffc0d5', fur: '#ed8fac', accent: '#ffdae5', shape: 'featured' },
+  { id: 'cloud-dragon', name: 'Bulut Ejderhası', background: '#b4e8d0', fur: '#478d7a', accent: '#f3d982', shape: 'featured' },
+  { id: 'neon-robot', name: 'Neon Robot', background: '#a8ddf5', fur: '#47618c', accent: '#ffdf76', shape: 'featured' },
+  { id: 'berry-frog', name: 'Çilek Kurbağa', background: '#c3e99b', fur: '#5eaa78', accent: '#ffe9a7', shape: 'featured' },
+  { id: 'star-owl', name: 'Yıldız Baykuş', background: '#c7b6e9', fur: '#62517d', accent: '#ffd76d', shape: 'featured' },
+  { id: 'cosmic-whale', name: 'Kozmik Balina', background: '#9dc8f6', fur: '#547bb9', accent: '#d8efff', shape: 'featured' },
+  { id: 'meadow-bunny', name: 'Çayır Tavşanı', background: '#f3c6a9', fur: '#ba7d67', accent: '#fce4b2', shape: 'featured' },
   { id: 'default-profile', name: 'Sistem varsayılanı', background: '#e5d8f3', fur: '#534052', accent: '#f5c5a7', shape: 'system' },
 ] as const
 
-export type AvatarId = typeof AVATAR_OPTIONS[number]['id']
+export type AvatarId = typeof AVATAR_OPTIONS[number]['id'] | `upload-${string}`
 export const DEFAULT_AVATAR_ID: AvatarId = 'default-profile'
-export const AvatarSettingsContext = createContext<{ removed: Record<string, boolean> | null; error: string | null }>({ removed: {}, error: null })
+export type UploadedAvatar = { id: `upload-${string}`; name: string; imageUrl: string }
+export const AvatarSettingsContext = createContext<{
+  removed: Record<string, boolean> | null
+  customAvatars: UploadedAvatar[]
+  error: string | null
+}>({ removed: {}, customAvatars: [], error: null })
 export const useAvatarSettings = () => useContext(AvatarSettingsContext)
+
+export const isUploadedAvatarId = (avatarId: string | null | undefined): avatarId is `upload-${string}` =>
+  typeof avatarId === 'string' && /^upload-[a-f0-9]{32}$/i.test(avatarId)
 
 export function avatarIdForDisplay(avatarId: string | null | undefined, name: string): AvatarId {
   if (AVATAR_OPTIONS.some((option) => option.id === avatarId))
+    return avatarId as AvatarId
+  if (isUploadedAvatarId(avatarId))
     return avatarId as AvatarId
   let hash = 0
   for (const character of name) hash = (hash * 31 + character.charCodeAt(0)) | 0
@@ -208,18 +229,23 @@ function CustomAvatar({ option }: { option: Extract<typeof AVATAR_OPTIONS[number
 }
 
 export function Avatar({ avatarId, name, className = '', showRemoved = false }: { avatarId?: string | null; name: string; className?: string; showRemoved?: boolean }) {
-  const { removed } = useAvatarSettings()
+  const { removed, customAvatars } = useAvatarSettings()
   const resolvedId = avatarIdForDisplay(avatarId, name)
-  const displayId = !showRemoved && removed?.[resolvedId] ? DEFAULT_AVATAR_ID : resolvedId
+  const customAvatar = customAvatars.find((candidate) => candidate.id === resolvedId)
+  const isRemoved = !showRemoved && removed?.[resolvedId]
+  const displayId = !showRemoved && (isRemoved || (isUploadedAvatarId(resolvedId) && !customAvatar)) ? DEFAULT_AVATAR_ID : resolvedId
   const option = AVATAR_OPTIONS.find((candidate) => candidate.id === displayId) ?? AVATAR_OPTIONS[0]
   const pointed = option.shape === 'pointed'
 
   if (removed === null && !showRemoved)
     return <span className={`avatar-art ${className}`} aria-hidden="true" />
 
+  if (customAvatar && !isRemoved)
+    return <span className={`avatar-art ${className}`} aria-hidden="true"><img className="avatar-custom-image" src={customAvatar.imageUrl} alt="" /></span>
+
   return (
     <span className={`avatar-art ${className}`} aria-hidden="true">
-      {option.id === DEFAULT_AVATAR_ID ? <DefaultAvatar /> : option.id === 'pink-cat' ? <PinkCatAvatar /> : option.shape === 'hero' ? <HeroAvatar option={option} /> : option.shape === 'custom' ? <CustomAvatar option={option} /> : <svg viewBox="0 0 64 64" focusable="false">
+      {option.id === DEFAULT_AVATAR_ID ? <DefaultAvatar /> : option.id === 'pink-cat' ? <PinkCatAvatar /> : option.shape === 'hero' ? <HeroAvatar option={option} /> : option.shape === 'custom' ? <CustomAvatar option={option} /> : option.shape === 'featured' ? <FeaturedAvatar option={option} /> : <svg viewBox="0 0 64 64" focusable="false">
         <circle cx="32" cy="32" r="31" fill={option.background} />
         {option.shape === 'long' ? (
           <g fill={option.fur}>
