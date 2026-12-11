@@ -67,8 +67,8 @@ export type TabooState = {
   players: TabooPlayer[]
   scores: number[]
   currentTeam: number
-  currentClueGiver: string
-  currentClueGiverName: string
+  currentClueGiver: string | null
+  currentClueGiverName: string | null
   word: string | null
   forbiddenWords: string[]
   isClueGiver: boolean
@@ -77,6 +77,10 @@ export type TabooState = {
   finished: boolean
   turnNumber: number
   result: string | null
+  transitionEndsAt: number | null
+  pausedAt: number | null
+  waitingForPlayers: boolean
+  manuallyPaused: boolean
 }
 
 export type RoomSnapshot = {
@@ -103,6 +107,7 @@ export type RoomSnapshot = {
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null
   taboo: TabooState | null
+  tabooSelections: TabooPlayer[]
   voiceEntryError?: string | null
 }
 

@@ -241,16 +241,147 @@ Check(buzzerGame.Buzz(tabooMembers[1].ConnectionId, 20_001) &&
     "Taboo buzzer gives the opposing team a point and penalizes the active team");
 Check(buzzerGame.AdvanceIfExpired(80_000) && buzzerGame.ViewFor(tabooMembers[1].ConnectionId).CurrentTeam == 1,
     "Taboo advances when the turn timer expires");
+var timedGame = new TabooGame(tabooMembers, 1_000, new Random(9));
+Check(timedGame.AdvanceIfExpired(61_000) &&
+      timedGame.ViewFor(tabooMembers[1].ConnectionId) is { TransitionEndsAt: 66_000, Word: null },
+    "Taboo starts a five-second transition with the next card hidden");
+timedGame.SetPaused(true, 63_000);
+Check(!timedGame.AdvanceIfExpired(70_000), "paused transition does not advance");
+timedGame.SetPaused(false, 70_000);
+Check(!timedGame.AdvanceIfExpired(72_999) && timedGame.AdvanceIfExpired(73_000) &&
+      timedGame.ViewFor(tabooMembers[1].ConnectionId).Word is not null,
+    "resuming preserves the remaining transition time");
+var dynamicGame = new TabooGame(tabooMembers, 1_000, new Random(4));
+var extraA = new LiveMember("extra-a", "Extra A", false, false, false, Guid.NewGuid());
+var extraB = new LiveMember("extra-b", "Extra B", false, false, false, Guid.NewGuid());
+dynamicGame.AddPlayer(extraA, 0, 1_001);
+try { dynamicGame.AddPlayer(extraB, 0, 1_002); throw new Exception("unbalanced Taboo team accepted"); }
+catch (InvalidOperationException) { }
+dynamicGame.AddPlayer(extraB, 1, 1_002);
+Check(dynamicGame.ViewFor(extraA.ConnectionId).Word is null && dynamicGame.ViewFor(extraB.ConnectionId).Word is not null &&
+      dynamicGame.ViewFor("spectator").Word is null, "late players see only the card allowed for their team");
+Check(dynamicGame.RemovePlayer(tabooMembers[0].ConnectionId, 1_003) &&
+      dynamicGame.ViewFor(extraB.ConnectionId) is { CurrentTeam: 1, TransitionEndsAt: not null, Word: null },
+    "departing clue giver advances to the next team with a countdown");
+try { dynamicGame.AddPlayer(tabooMembers[0], 1, 1_004); throw new Exception("team change accepted"); }
+catch (InvalidOperationException) { }
+dynamicGame.AddPlayer(tabooMembers[0], 0, 1_004);
+Check(dynamicGame.IsPlayer(tabooMembers[0].ConnectionId), "returning player can rejoin their original team");
+var waitingGame = new TabooGame(tabooMembers.Take(2), 1_000, isOneToOne: true);
+waitingGame.RemovePlayer(tabooMembers[0].ConnectionId, 2_000);
+Check(waitingGame.ViewFor(tabooMembers[1].ConnectionId).WaitingForPlayers &&
+      !waitingGame.AdvanceIfExpired(20_000), "empty team freezes the game instead of ending it");
+waitingGame.AddPlayer(tabooMembers[0], 0, 20_000);
+Check(!waitingGame.ViewFor(tabooMembers[1].ConnectionId).WaitingForPlayers &&
+      waitingGame.ViewFor(tabooMembers[1].ConnectionId).TransitionEndsAt == 25_000,
+    "returning player resumes the pending countdown");
+var previewRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+previewRoom.Members["voice"] = new LiveMember("voice", "Voice", false, false, false, SeatIndex: 0, AvatarId: "hero-star");
+previewRoom.Members["expired"] = new LiveMember("expired", "Expired", true, false, false, ExpiresAt: LiveRoom.Now() - 1, SeatIndex: 1);
+previewRoom.Members["listener"] = new LiveMember("listener", "Listener", false, false, false);
+var voicePreview = presence.GetVoicePreview(previewRoom.Id);
+Check(voicePreview is { VoiceCount: 1, ListenerCount: 2 } &&
+      voicePreview.VoiceMembers.Single() is { DisplayName: "Voice", AvatarId: "hero-star" },
+    "room preview counts muted seated players and excludes expired voice sessions");
+var previewOwner = Guid.NewGuid();
+var previewInvitee = Guid.NewGuid();
+var previewOutsider = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{previewOwner:N}"] = new FirebaseAccountRecord(previewOwner, "", "", "Owner", "", 0),
+    [$"accounts/{previewInvitee:N}"] = new FirebaseAccountRecord(previewInvitee, "", "", "Friend", "", 0, AvatarId: "hero-star"),
+    [$"friendships/{previewOwner:N}/{previewInvitee:N}"] = true,
+    [$"friendships/{previewInvitee:N}/{previewOwner:N}"] = true
+});
+var privatePreviewRoom = await rooms.CreateAsync(new CreateRoomRequest("Private", "Owner", previewOwner, IsOneToOne: true, InvitedFriendAccountId: previewInvitee));
+var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
+privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
+var publicRoomsController = new RoomsController(rooms, presence, hub);
+As(publicRoomsController, previewOwner);
+var ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
+Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).VoiceMembers!.Single().AvatarId == "bee",
+    "private room owner receives the voice preview");
+As(publicRoomsController, previewOutsider);
+var outsiderPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
+Check(outsiderPreviews.All(room => room.Id != privatePreviewRoom.Id), "unauthorized account cannot see private room preview");
+As(publicRoomsController, previewInvitee);
+var pendingPreviews = (RoomInviteDto[])((OkObjectResult)(await publicRoomsController.Invitations()).Result!).Value!;
+Check(pendingPreviews.Single(invite => invite.RoomId == privatePreviewRoom.Id).VoicePreview is null,
+    "pending private invitation does not expose a voice preview");
+Check(await rooms.AcceptInvitationAsync(privatePreviewRoom.Id, previewInvitee), "private preview invitation accepted");
+var acceptedPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
+Check(acceptedPreviews.Single(room => room.Id == privatePreviewRoom.Id).VoiceCount == 1,
+    "accepted private room participant receives the voice preview");
+var friendsController = new FriendsController(database, new UsernameRegistry(database), hub);
+As(friendsController, previewOwner);
+var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
+Check(friendOverview.Friends.Single().AvatarId == "hero-star", "friends API returns the current account avatar");
+var simultaneousRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+simultaneousRoom.ActiveGame = "taboo";
+var simultaneousHubs = Enumerable.Range(0, 2).Select(index =>
+{
+    var id = $"simultaneous-{index}";
+    simultaneousRoom.Members[id] = new LiveMember(id, id, false, false, false, Guid.NewGuid(), SeatIndex: index);
+    presence.Track(id, simultaneousRoom.Id);
+    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+    {
+        Context = new TestContext(id),
+        Clients = new TestCallerClients(hub.Proxy)
+    };
+}).ToArray();
+async Task<bool> TrySelectSameTeam(RoomHub playerHub)
+{
+    try { await playerHub.SelectTabooTeam(0); return true; }
+    catch (HubException) { return false; }
+}
+await simultaneousRoom.ActivityChange.WaitAsync();
+var simultaneousTasks = simultaneousHubs.Select(TrySelectSameTeam).ToArray();
+simultaneousRoom.ActivityChange.Release();
+var simultaneousResults = await Task.WhenAll(simultaneousTasks);
+Check(simultaneousResults.Count(result => result) == 1 && simultaneousRoom.TabooSelections.Count == 1,
+    "simultaneous selections cannot unbalance teams");
+var leavingRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+leavingRoom.ActiveGame = "taboo";
+foreach (var (member, index) in tabooMembers.Select((member, index) => (member, index)))
+{
+    leavingRoom.Members[member.ConnectionId] = member;
+    leavingRoom.TabooSelections[member.ConnectionId] = index % 2;
+}
+leavingRoom.TabooGame = new TabooGame(tabooMembers, LiveRoom.Now(), teams: leavingRoom.TabooSelections);
+presence.Track(tabooMembers[0].ConnectionId, leavingRoom.Id);
+var leavingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+{
+    Context = new TestContext(tabooMembers[0].ConnectionId),
+    Clients = new TestCallerClients(hub.Proxy)
+};
+leavingRoom.Members[tabooMembers[0].ConnectionId] = tabooMembers[0] with { ExpiresAt = LiveRoom.Now() - 1 };
+try { await leavingHub.TabooCorrect(); throw new Exception("expired voice player acted"); }
+catch (HubException) { }
+leavingRoom.Members[tabooMembers[0].ConnectionId] = tabooMembers[0];
+await leavingHub.LeaveSeat();
+Check(leavingRoom.TabooGame is { Finished: false } remainingGame &&
+      !remainingGame.IsPlayer(tabooMembers[0].ConnectionId) &&
+      remainingGame.ViewFor(tabooMembers[1].ConnectionId).TransitionEndsAt is not null &&
+      !leavingRoom.TabooSelections.ContainsKey(tabooMembers[0].ConnectionId),
+    "leaving voice removes the player without resetting the game");
 var twoPlayerPrivate = presence.GetOrCreate(Guid.NewGuid(), false, false, admin, true);
 twoPlayerPrivate.ActiveGame = "taboo";
-twoPlayerPrivate.Members["private-one"] = new LiveMember("private-one", "One", true, false, true, Guid.NewGuid());
-twoPlayerPrivate.Members["private-two"] = new LiveMember("private-two", "Two", true, false, false, Guid.NewGuid());
+twoPlayerPrivate.Members["private-one"] = new LiveMember("private-one", "One", false, false, true, Guid.NewGuid(), IsRoomOwner: true);
+twoPlayerPrivate.Members["private-two"] = new LiveMember("private-two", "Two", false, false, false, Guid.NewGuid());
+Check(presence.GetVoicePreview(twoPlayerPrivate.Id) is { VoiceCount: 2, ListenerCount: 0 },
+    "two-player private voice does not depend on microphone state or expiry");
 Check(TabooGame.CanStart(twoPlayerPrivate, TabooGame.EligiblePlayers(twoPlayerPrivate).Length),
     "two-player private rooms can start Taboo");
 presence.Track("private-one", twoPlayerPrivate.Id);
+presence.Track("private-two", twoPlayerPrivate.Id);
 var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("private-one"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+var secondTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+{
+    Context = new TestContext("private-two"),
     Clients = new TestCallerClients(hub.Proxy),
 };
 var savedCards = await database.GetAsync<TabooCardCollection>("settings/tabooCards");
@@ -261,10 +392,24 @@ await database.UpdateAsync<TabooCardCollection>("settings/tabooCards", collectio
 });
 Check(await tabooCardsController.Delete("only", default) is BadRequestObjectResult,
     "last Taboo card cannot be deleted");
+await twoPlayerTabooHub.SelectTabooTeam(0);
+try { await secondTabooHub.SelectTabooTeam(0); throw new Exception("unbalanced lobby accepted"); }
+catch (HubException) { }
+await secondTabooHub.SelectTabooTeam(1);
 await twoPlayerTabooHub.StartTaboo();
 var activeTaboo = twoPlayerPrivate.TabooGame;
 Check(activeTaboo is not null && activeTaboo.ViewFor("private-one").Word == "Deneme",
     "two-player private room starts Taboo with the saved cards");
+try { await secondTabooHub.SetTabooPaused(true); throw new Exception("non-moderator paused the timer"); }
+catch (HubException) { }
+await twoPlayerTabooHub.SetTabooPaused(true);
+Check(activeTaboo!.PausedAt is not null, "room owner can pause Taboo");
+await twoPlayerTabooHub.SetTabooPaused(false);
+Check(activeTaboo.PausedAt is null, "room owner can resume Taboo");
+twoPlayerPrivate.Members["private-two"] = twoPlayerPrivate.Members["private-two"] with { CanKick = true };
+await secondTabooHub.SetTabooPaused(true);
+Check(activeTaboo.PausedAt is not null, "moderator can pause Taboo");
+await secondTabooHub.SetTabooPaused(false);
 var privateGiverView = activeTaboo!.ViewFor("private-one");
 var privateGuesserView = activeTaboo.ViewFor("private-two");
 var privateSpectatorView = activeTaboo.ViewFor("spectator");
@@ -284,6 +429,8 @@ Check(activeTaboo.ViewFor("private-one").Word == "Deneme" && (await tabooCards.G
 var privateNow = LiveRoom.Now();
 Check(activeTaboo.Correct("private-one", privateNow) && activeTaboo.EndTurn("private-one", privateNow) &&
       activeTaboo.ViewFor("private-one").Word is null &&
+      activeTaboo.ViewFor("private-two").Word is null &&
+      activeTaboo.AdvanceIfExpired(privateNow + 5_000) &&
       activeTaboo.ViewFor("private-two") is { Word: "Deneme", IsClueGiver: true, CanBuzz: false, ForbiddenWords.Length: 0 },
     "two-player turns switch the clue giver and hide the word from the new guesser");
 activeTaboo.EndGame("private-two");

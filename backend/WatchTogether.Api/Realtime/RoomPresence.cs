@@ -34,6 +34,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
     public TabooGame? TabooGame { get; set; }
+    public Dictionary<string, int> TabooSelections { get; } = new();
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public bool HasVoiceLimit => !IsOneToOne;
@@ -54,6 +55,18 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Dictionary<Guid, (long ExpiresAt, long ReconnectUntil, int? SeatIndex)> DisconnectedVoice { get; } = new();
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    public bool IsInVoice(LiveMember member, long now) =>
+        IsOneToOne ||
+        (UsesVoiceSeats
+            ? member.SeatIndex is not null && (member.ExpiresAt is null || member.ExpiresAt > now)
+            : member.ExpiresAt is { } expiry && expiry > now);
+
+    public bool RemoveTabooPlayer(string connectionId, long now)
+    {
+        var removed = TabooSelections.Remove(connectionId);
+        return (TabooGame?.RemovePlayer(connectionId, now) ?? false) || removed;
+    }
 
     public long NewVoiceExpiry(LiveMember member, long now) =>
         now + (IsPublic && member.IsRoomOwner ? 4_000_000L : VoiceDurationMilliseconds);
@@ -98,6 +111,19 @@ public sealed class RoomPresence
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return 0;
         lock (room.Sync) return room.IsClosed ? 0 : room.Members.Count;
+    }
+
+    public RoomVoicePreviewDto GetVoicePreview(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return new(0, 0, []);
+        lock (room.Sync)
+        {
+            if (room.IsClosed) return new(0, 0, []);
+            var now = LiveRoom.Now();
+            var voice = room.Members.Values.Where(member => room.IsInVoice(member, now)).ToArray();
+            return new(voice.Length, room.Members.Count - voice.Length,
+                voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId)).ToArray());
+        }
     }
 
     public int GetOccupiedSeatCount(Guid roomId)
@@ -148,6 +174,7 @@ public sealed class RoomPresence
             foreach (var connection in connections) _connections.TryRemove(connection, out _);
             room.Members.Clear();
             room.TabooGame = null;
+            room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;
             room.DisconnectedVoice.Clear();
@@ -179,6 +206,7 @@ public sealed class RoomPresence
             room.Members.Clear();
             room.GameStateSentAt.Clear();
             room.TabooGame = null;
+            room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;
             room.DisconnectedVoice.Clear();
@@ -244,6 +272,7 @@ public sealed class RoomPresence
             {
                 var updated = member with { Mic = false, SeatIndex = null, ExpiresAt = null };
                 room.Members[member.ConnectionId] = updated;
+                room.RemoveTabooPlayer(member.ConnectionId, now);
                 expiredMembers.Add(updated);
             }
         }

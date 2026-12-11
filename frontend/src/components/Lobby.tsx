@@ -36,6 +36,7 @@ import {
   type RoomInfo,
   type RoomInvite,
   type RoomSummary,
+  type RoomVoicePreview,
   type WalletOverview,
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
@@ -54,6 +55,24 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Dertleşme: { className: 'topic-support', icon: '☁' },
   İlişkiler: { className: 'topic-relationships', icon: '♡' },
   Müzik: { className: 'topic-music', icon: '♫' },
+}
+
+function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
+  return (
+    <div className="room-voice-preview">
+      <small>{preview.voiceCount} seste · {preview.listenerCount} dinleyici</small>
+      {preview.voiceMembers.length > 0 && (
+        <div className="room-voice-members" aria-label="Sesteki kişiler">
+          {preview.voiceMembers.map((member, index) => (
+            <span className="room-voice-member" key={`${member.displayName}-${index}`}>
+              <Avatar avatarId={member.avatarId} name={member.displayName} />
+              <span>{member.displayName}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season }: Props) {
@@ -283,6 +302,24 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       window.clearTimeout(timer)
     }
   }, [])
+
+  useEffect(() => {
+    if (!accountId) return
+    let cancelled = false
+    let timer = 0
+    const refresh = async () => {
+      try {
+        const rooms = await getMyRooms()
+        if (!cancelled) setOwnedRooms(rooms)
+      } catch (e) {
+        if (!cancelled) setAuthError(e instanceof Error ? e.message : 'Odalar alınamadı.')
+      } finally {
+        if (!cancelled) timer = window.setTimeout(() => void refresh(), 10000)
+      }
+    }
+    void refresh()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [accountId])
 
   useEffect(() => {
     const handleNotificationsUpdated = (event: Event) => {
@@ -857,6 +894,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                         <i aria-hidden="true" />
                         {room.memberCount ?? 0} kişi içeride
                       </span>
+                      <VoicePreview preview={room} />
                     </div>
                     <button
                       className="secondary-button public-room-join"
@@ -964,6 +1002,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                     <div className="owned-room-info">
                       <strong>{invite.roomName}</strong>
                       <small>{invite.invitedBy} davet etti</small>
+                      {invite.voicePreview && <VoicePreview preview={invite.voicePreview} />}
                     </div>
                     <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => void acceptRoomInvite(invite)}>
                       {roomAction === invite.roomId ? 'Bekle…' : invite.requiresAcceptance ? 'Kabul et' : 'Katıl'}
@@ -1001,6 +1040,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                               ? 'Tek arkadaşla özel oda'
                               : `Davet kodu · ${room.joinCode}`}
                         </small>
+                        <VoicePreview preview={room} />
                       </div>
                       <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
                         Gir
@@ -1053,6 +1093,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             <div className="friend-list">
               {[...friends].sort((a, b) => (latestMessages[b.id]?.createdAt ?? 0) - (latestMessages[a.id]?.createdAt ?? 0)).map((friend) => (
                 <article className={`owned-room${unreadMessageSenders.includes(friend.id) ? ' message-unread' : ''}`} key={friend.id}>
+                  <Avatar avatarId={friend.avatarId} name={friend.displayName} />
                   <div className="owned-room-info">
                     <strong>{friend.displayName}{unreadMessageSenders.includes(friend.id) ? ' · Yeni mesaj' : ''}</strong>
                     <small className="message-list-preview">{latestMessages[friend.id]

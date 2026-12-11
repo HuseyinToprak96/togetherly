@@ -11,9 +11,10 @@ type Props = {
   onTakeSeat?: (index: number) => Promise<void | undefined>
   onLeaveSeat?: () => Promise<void | undefined>
   onSelectMember?: (connectionId: string) => void
+  controlsOnly?: boolean
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onLeaveSeat, onSelectMember }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onLeaveSeat, onSelectMember, controlsOnly }: Props) {
   const [busy, setBusy] = useState(false)
   const myMember = members.find((member) => member.connectionId === me)
   const mySeat = myMember?.seatIndex
@@ -26,6 +27,19 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
     try { await action() }
     catch { /* The room hook displays the server's error. */ }
     finally { setBusy(false) }
+  }
+  if (controlsOnly) {
+    const emptySeat = Array.from({ length: seatCount }, (_, index) => index).find((index) => !members.some((member) => member.seatIndex === index))
+    return (
+      <section className="taboo-voice-control" aria-label="Ses alanı">
+        {mySeat != null && onLeaveSeat
+          ? <button className="secondary-button" disabled={disabled || busy} onClick={() => void run(onLeaveSeat)}>Ses alanından ayrıl</button>
+          : <button className="secondary-button" disabled={disabled || busy || cooldownSeconds > 0 || emptySeat == null || !onTakeSeat}
+              onClick={() => { if (emptySeat != null && onTakeSeat) void run(() => onTakeSeat(emptySeat)) }}>
+              {cooldownSeconds > 0 ? `${cooldownSeconds} saniye bekle` : emptySeat == null ? 'Ses alanı dolu' : 'Ses alanına katıl'}
+            </button>}
+      </section>
+    )
   }
   return (
     <section className="room-seats" aria-label="Ses koltukları">

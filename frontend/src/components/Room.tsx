@@ -140,7 +140,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }, [setAvatar])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
-  const tabooPlaying = state?.activeGame === 'taboo' && state.taboo != null && !state.taboo.finished
+  const tabooActive = state?.activeGame === 'taboo'
   const listenerCount = state?.isPublic && state.seatsRequired
     ? state.members.filter((member) => member.seatIndex == null).length
     : null
@@ -574,7 +574,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         </section>
       )}
 
-      {!tabooPlaying && <RoomPeopleGrid
+      <RoomPeopleGrid
         members={state.members}
         me={state.you}
         canKick={state.canKick}
@@ -594,14 +594,14 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         canSendGifts={canSendGifts}
         onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
         sendingGiftTo={sendingGiftTo}
-        visibleMembers={state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? [] : state.members.filter((member) => member.mic)}
+        visibleMembers={tabooActive ? [] : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? [] : state.members.filter((member) => member.mic)}
         guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null) : state.members}
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
-      />}
-      {!tabooPlaying && state.isPublic && state.seatsRequired && (
+      />
+      {state.isPublic && state.seatsRequired && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={state.members}
@@ -611,6 +611,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           onTakeSeat={room.takeSeat}
           onLeaveSeat={room.leaveSeat}
           onSelectMember={setSelectedMemberId}
+          controlsOnly={tabooActive}
         />
       )}
 
@@ -655,17 +656,22 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
           <TabooGame
             state={state.taboo}
             members={state.members}
+            selections={state.tabooSelections}
             me={state.you}
             serverOffset={state.serverOffset}
             isPublic={state.isPublic}
             isOneToOne={state.isOneToOne}
             connected={status === 'online'}
+            canManage={canManageRoom}
             onStart={room.startTaboo}
+            onSelectTeam={room.selectTabooTeam}
+            onSelectMember={setSelectedMemberId}
             onCorrect={room.tabooCorrect}
             onSkip={room.tabooSkip}
             onBuzz={room.tabooBuzz}
             onEndTurn={room.tabooEndTurn}
             onEndGame={room.endTaboo}
+            onSetPaused={room.setTabooPaused}
             onClose={!state.isPublic && (state.isOneToOne || canManageRoom || me?.isHost) ? () => void selectGame(null) : undefined}
           />
         )}

@@ -32,7 +32,7 @@ public sealed class FriendsController(
             if (!Guid.TryParseExact(friendId, "N", out var id)) continue;
             var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}");
             if (account is not null)
-                friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode));
+                friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode, account.AvatarId));
         }
 
         var incoming = (await incomingTask)?.Values

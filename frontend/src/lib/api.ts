@@ -14,7 +14,16 @@ export type RoomInfo = {
   canKick?: boolean
   isOneToOne?: boolean
 }
-export type RoomSummary = RoomInfo & { createdAt: string; memberCount?: number; isOwner?: boolean }
+export type RoomVoicePreview = {
+  voiceCount: number
+  listenerCount: number
+  voiceMembers: { displayName: string; avatarId?: string | null }[]
+}
+export type RoomSummary = RoomInfo & RoomVoicePreview & {
+  createdAt: string
+  memberCount?: number
+  isOwner?: boolean
+}
 export type RoomCreateOptions = {
   isPublic?: boolean
   isOneToOne?: boolean
@@ -34,7 +43,7 @@ export type Account = {
 export type AuthResponse = { token: string; account: Account }
 export type GoldPackage = { id: string; gold: number; price: number }
 export type WalletOverview = { balance: number; packages: GoldPackage[] }
-export type Friend = { id: string; displayName: string; friendCode: string }
+export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
 export type RoomInvite = {
@@ -44,6 +53,7 @@ export type RoomInvite = {
   invitedBy: string
   createdAt: string
   requiresAcceptance: boolean
+  voicePreview?: RoomVoicePreview | null
 }
 export type DirectMessage = {
   id: string

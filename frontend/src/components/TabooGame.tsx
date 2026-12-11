@@ -1,52 +1,49 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Avatar } from '../lib/avatars'
-import type { Member, TabooState } from '../lib/types'
+import type { Member, TabooPlayer, TabooState } from '../lib/types'
 
 type Props = {
   state: TabooState | null
   members: Member[]
+  selections: TabooPlayer[]
   me: string
   serverOffset: number
   isPublic: boolean
   isOneToOne: boolean
   connected: boolean
+  canManage: boolean
   onStart: () => Promise<void | undefined>
+  onSelectTeam: (team: number) => Promise<void | undefined>
+  onSelectMember: (connectionId: string) => void
   onCorrect: () => Promise<void | undefined>
   onSkip: () => Promise<void | undefined>
   onBuzz: () => Promise<void | undefined>
   onEndTurn: () => Promise<void | undefined>
   onEndGame: () => Promise<void | undefined>
+  onSetPaused: (paused: boolean) => Promise<void | undefined>
   onClose?: () => void
 }
 
 export function TabooGame({
-  state, members, me, serverOffset, isPublic, isOneToOne, connected,
-  onStart, onCorrect, onSkip, onBuzz, onEndTurn, onEndGame,
+  state, members, selections, me, serverOffset, isPublic, isOneToOne, connected, canManage,
+  onStart, onSelectTeam, onSelectMember, onCorrect, onSkip, onBuzz, onEndTurn, onEndGame, onSetPaused,
   onClose,
 }: Props) {
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
-  const endingTurn = useRef<number | null>(null)
-  const eligible = members
-    .filter((member) => isPublic ? member.seatIndex != null : member.mic)
-    .sort((a, b) => isPublic
-      ? (a.seatIndex ?? 0) - (b.seatIndex ?? 0)
-      : a.displayName.localeCompare(b.displayName, 'tr'))
+  const member = members.find((item) => item.connectionId === me)
+  const inVoice = isOneToOne || (isPublic && member?.seatIndex != null && (member.expiresAt == null || member.expiresAt > now + serverOffset)) || (member?.expiresAt != null && member.expiresAt > now + serverOffset)
   const minimumPlayers = isOneToOne ? 2 : 4
-  const enoughPlayers = eligible.length >= minimumPlayers && eligible.length % 2 === 0
+  const counts = [0, 1].map((team) => selections.filter((player) => player.team === team).length)
+  const enoughPlayers = selections.length >= minimumPlayers && counts[0] === counts[1]
   const myPlayer = state?.players.find((player) => player.connectionId === me)
-  const remaining = state ? Math.max(0, Math.ceil((state.turnEndsAt - (now + serverOffset)) / 1000)) : 0
+  const mySelection = selections.find((player) => player.connectionId === me)
+  const remaining = state ? Math.max(0, Math.ceil(((state.transitionEndsAt ?? state.turnEndsAt) - (state.pausedAt ?? (now + serverOffset))) / 1000)) : 0
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(timer)
   }, [])
-
-  useEffect(() => {
-    if (!state || state.finished || !state.isClueGiver || remaining > 0 || endingTurn.current === state.turnNumber) return
-    endingTurn.current = state.turnNumber
-    void onEndTurn().catch(() => undefined)
-  }, [state, remaining, onEndTurn])
 
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -56,19 +53,15 @@ export function TabooGame({
     finally { setBusy(false) }
   }
 
-  const players = state?.players ?? eligible.map((member, index) => ({
-    connectionId: member.connectionId,
-    displayName: member.displayName,
-    avatarId: member.avatarId ?? null,
-    team: index % 2,
-  }))
+  const players = state && !state.finished ? state.players : selections
 
   return (
     <section className="taboo-game" aria-label="Tabu oyunu">
       <header className="taboo-heading">
         <div><p className="eyebrow">{isOneToOne ? 'İKİ KİŞİLİK KELİME OYUNU' : 'TAKIM OYUNU · TABU'}</p><h2>{isOneToOne ? 'Kelimeyi anlat, arkadaşın bulsun!' : 'Kelimeyi anlat, yasaklılara dikkat et!'}</h2></div>
         <div className="taboo-heading-actions">
-          {state && !state.finished && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onEndGame)}>Oyunu bitir</button>}
+          {state && !state.finished && myPlayer && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onEndGame)}>Oyunu bitir</button>}
+          {state && !state.finished && canManage && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(() => onSetPaused(!state.manuallyPaused))}>{!state.manuallyPaused ? 'Süreyi durdur' : 'Süreyi devam ettir'}</button>}
           {onClose && <button className="ghost-button" onClick={onClose}>Oyun modundan çık</button>}
         </div>
       </header>
@@ -77,12 +70,12 @@ export function TabooGame({
         <div className="taboo-circle-center">
           {state ? (
             <>
-              <span className="taboo-team-score team-a">{isOneToOne ? state.players[0]?.displayName : 'Takım A'} · {state.scores[0]}</span>
-              <span className="taboo-timer" role="timer" aria-label={`Kalan süre ${remaining} saniye`}>⏱ {remaining}s</span>
-              <span className="taboo-team-score team-b">{isOneToOne ? state.players[1]?.displayName : 'Takım B'} · {state.scores[1]}</span>
+              <span className="taboo-team-score team-a">{isOneToOne ? state.players.find((player) => player.team === 0)?.displayName ?? 'Oyuncu A' : 'Takım A'} · {state.scores[0]}</span>
+              <span className="taboo-timer" role="timer" aria-label={`Kalan süre ${remaining} saniye`}>{state.waitingForPlayers ? 'Oyuncu bekleniyor · ' : state.pausedAt != null ? 'Duraklatıldı · ' : state.transitionEndsAt != null ? 'Sonraki tur · ' : '⏱ '}{remaining}s</span>
+              <span className="taboo-team-score team-b">{isOneToOne ? state.players.find((player) => player.team === 1)?.displayName ?? 'Oyuncu B' : 'Takım B'} · {state.scores[1]}</span>
             </>
           ) : (
-            <><strong>{players.length} oyuncu</strong><span>mikrofon / koltuk</span></>
+            <><strong>{players.length} oyuncu</strong><span>takım seçti</span></>
           )}
         </div>
         {players.map((player, index) => {
@@ -93,35 +86,46 @@ export function TabooGame({
           return (
             <div className={`taboo-circle-player team-${player.team === 0 ? 'a' : 'b'}${isGiver ? ' clue-giver' : ''}${player.connectionId === me ? ' is-me' : ''}`}
               key={player.connectionId} style={style}>
-              <Avatar avatarId={player.avatarId} name={player.displayName} className="taboo-avatar" />
-              <strong>{player.displayName}{player.connectionId === me ? ' (sen)' : ''}</strong>
+              <button type="button" className="taboo-player-trigger" onClick={() => onSelectMember(player.connectionId)} aria-label={`${player.displayName} profilini aç`}>
+                <Avatar avatarId={player.avatarId} name={player.displayName} className="taboo-avatar" />
+                <strong>{player.displayName}{player.connectionId === me ? ' (sen)' : ''}</strong>
+              </button>
               <small>{isGiver ? 'İpucu veriyor' : isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}{member?.mic ? ' · 🎙️' : ''}</small>
             </div>
           )
         })}
       </div>
 
+      {(!state || state.finished || !myPlayer) && (
+        <div className="taboo-team-select">
+          <p>{!inVoice ? 'Takım seçmek için ses alanına katıl.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
+          {[0, 1].map((team) => (
+            <button key={team} className="secondary-button" disabled={!connected || !inVoice || busy || mySelection?.team === team}
+              onClick={() => void run(() => onSelectTeam(team))}>Takım {team === 0 ? 'A' : 'B'} · {counts[team]} kişi</button>
+          ))}
+        </div>
+      )}
       {!state ? (
         <div className="taboo-lobby">
           <p>
             {isOneToOne
-              ? 'İki mikrofon da açıkken başlayabilirsiniz. Sırayla kelimeyi anlatıp tahmin edin; yasaklı kelime yok.'
-              : `Oyuncular ${isPublic ? 'ses koltuklarına oturunca' : 'mikrofonlarını açınca'} başlar. En az ${minimumPlayers} oyuncu ve çift sayı gerekir.`}
+              ? 'İki oyuncu farklı takımları seçerek başlayabilir. Yasaklı kelime yok.'
+              : `En az ${minimumPlayers} oyuncu eşit takımları seçince oyun başlayabilir.`}
           </p>
-          <button className="primary-button" disabled={!connected || !enoughPlayers || !eligible.some((member) => member.connectionId === me) || busy}
+          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy}
             onClick={() => void run(onStart)}>Oyunu başlat</button>
         </div>
       ) : state.finished ? (
         <div className="taboo-result" role="status">
           <h3>{state.result}</h3>
-          <p>{isOneToOne ? state.players[0]?.displayName : 'Takım A'} {state.scores[0]} · {state.scores[1]} {isOneToOne ? state.players[1]?.displayName : 'Takım B'}</p>
-          <button className="primary-button" disabled={!connected || !myPlayer || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
+          <p>{isOneToOne ? state.players.find((player) => player.team === 0)?.displayName ?? 'Oyuncu A' : 'Takım A'} {state.scores[0]} · {state.scores[1]} {isOneToOne ? state.players.find((player) => player.team === 1)?.displayName ?? 'Oyuncu B' : 'Takım B'}</p>
+          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
         </div>
       ) : (
         <>
           <div className="taboo-card">
-            <p className="eyebrow">{!isOneToOne && `TAKIM ${state.currentTeam === 0 ? 'A' : 'B'} · `}{state.currentClueGiverName} İPUCU VERİYOR</p>
-            {state.word ? (
+            <p className="eyebrow">{!isOneToOne && `TAKIM ${state.currentTeam === 0 ? 'A' : 'B'} · `}{state.currentClueGiverName} {state.transitionEndsAt != null ? 'SIRADAKİ OYUNCU' : 'İPUCU VERİYOR'}</p>
+            {state.waitingForPlayers ? <p>İki takımda da oyuncu olduğunda oyun devam edecek.</p> : state.pausedAt != null ? <p>Süre yönetici tarafından durduruldu.</p> : state.transitionEndsAt != null ? <p>Sonraki tur {remaining} saniye içinde başlayacak.</p> : state.word ? (
               <>
                 <h3>{state.word}</h3>
                 <p>{isOneToOne ? 'Hedef kelimeyi söylemeden arkadaşına anlat.' : state.isClueGiver ? 'Bu kelimeyi takımına anlat. Aşağıdaki kelimeleri kullanma.' : 'Rakip takımın ipuçlarını takip et; yasaklı kelime söylenirse zile bas.'}</p>

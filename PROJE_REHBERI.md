@@ -92,7 +92,7 @@ Bu ayrım önemlidir: Bir özelliğin sunucu yeniden başladıktan sonra korunma
 5. [TabooCardService.cs](backend/WatchTogether.Api/Realtime/TabooCardService.cs), kartları Firebase'den okur; yeni kartları doğrular ve değişiklikleri kaydeder. Varsayılan kartlar, henüz kayıtlı deste yokken kullanılır.
 6. [AdminTabooCardsController.cs](backend/WatchTogether.Api/Controllers/AdminTabooCardsController.cs), kart listeleme, ekleme, düzenleme ve silme işlemlerini yalnızca yöneticiye açar.
 
-Tabu, iki kişilik özel odada iki mikrofon açıkken; diğer uygun odalarda en az dört ve çift sayıda aktif oyuncuyla başlar. İki kişilik oyunda oyuncular sırayla birbirine kelime anlatır ve doğru cevap anlatana puan kazandırır. Public odalarda oyuncular dolu ses koltuklarından, özel odalarda mikrofonu açık katılımcılardan belirlenir.
+Tabu, iki kişilik özel odada iki oyuncu; diğer uygun odalarda en az dört oyuncu eşit takımları seçince başlar. Ses alanındaki kişiler mikrofon kapalı olsa da takım seçebilir. Seçimlerde takım sayıları arasındaki fark en fazla bir olur; ayrılmalar farkı büyütürse sonraki seçim farkı azaltmalıdır. Oyun sürerken yeni oyuncular katılabilir ama takım değiştiremez. Ayrılan oyuncular oyundan çıkarılır; bir takım boşsa oyun süreyi dondurup oyuncu bekler. Turlar 60 saniye, tur geçişi beş saniyedir; kurucu ve moderatör süreyi durdurabilir. İki kişilik oyunda oyuncular sırayla birbirine kelime anlatır ve doğru cevap anlatana puan kazandırır.
 
 ## 7. Yerelde çalıştırma
 

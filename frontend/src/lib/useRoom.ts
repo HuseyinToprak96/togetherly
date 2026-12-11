@@ -95,6 +95,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
+    connection.on('tabooSelectionsChanged', (tabooSelections: RoomSnapshot['tabooSelections']) => update((r) => ({ ...r, tabooSelections })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
@@ -175,10 +176,12 @@ export function useRoom(code: string, displayName: string) {
       startMemoryMatch: () => invoke('StartMemoryMatch'),
       flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
       startTaboo: () => invoke('StartTaboo'),
+      selectTabooTeam: (team: number) => invoke('SelectTabooTeam', team),
       tabooCorrect: () => invoke('TabooCorrect'),
       tabooSkip: () => invoke('TabooSkip'),
       tabooBuzz: () => invoke('TabooBuzz'),
       tabooEndTurn: () => invoke('TabooEndTurn'),
+      setTabooPaused: (paused: boolean) => invoke('SetTabooPaused', paused),
       endTaboo: () => invoke('EndTaboo'),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),

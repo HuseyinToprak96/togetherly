@@ -38,7 +38,12 @@ public record RoomSummaryDto(
     string? Category = null,
     int MemberCount = 0,
     bool IsOneToOne = false,
-    bool IsOwner = false);
+    bool IsOwner = false,
+    int VoiceCount = 0,
+    int ListenerCount = 0,
+    IReadOnlyList<RoomVoiceMemberDto>? VoiceMembers = null);
+public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
+public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);
@@ -59,7 +64,7 @@ public record AccountDto(
     string? AvatarId = null,
     string? About = null);
 public record AuthResponse(string Token, AccountDto Account);
-public record FriendDto(Guid Id, string DisplayName, string FriendCode);
+public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? AvatarId = null);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
 public record AddFriendRequest(string? Username = null, string? FriendCode = null);
@@ -69,7 +74,8 @@ public record RoomInviteDto(
     string JoinCode,
     string InvitedBy,
     DateTime CreatedAt,
-    bool RequiresAcceptance = false);
+    bool RequiresAcceptance = false,
+    RoomVoicePreviewDto? VoicePreview = null);
 public record DirectMessageDto(Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt, long? SeenAt = null);
 public record SendDirectMessageRequest(string Text);
 public record InviteFriendRequest(Guid AccountId);

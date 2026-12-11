@@ -49,9 +49,7 @@ public sealed class RoomsController(
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public()
     {
         var publicRooms = await rooms.GetPublicRoomsAsync();
-        return Ok(publicRooms
-            .Select(room => room with { MemberCount = presence.GetMemberCount(room.Id) })
-            .ToArray());
+        return Ok(publicRooms.Select(WithVoicePreview).ToArray());
     }
 
     [Authorize]
@@ -60,7 +58,19 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return Ok(await rooms.GetOwnedRoomsAsync(accountId));
+        return Ok((await rooms.GetOwnedRoomsAsync(accountId)).Select(WithVoicePreview).ToArray());
+    }
+
+    private RoomSummaryDto WithVoicePreview(RoomSummaryDto room)
+    {
+        var preview = presence.GetVoicePreview(room.Id);
+        return room with
+        {
+            MemberCount = preview.VoiceCount + preview.ListenerCount,
+            VoiceCount = preview.VoiceCount,
+            ListenerCount = preview.ListenerCount,
+            VoiceMembers = preview.VoiceMembers
+        };
     }
 
     [Authorize]
@@ -107,7 +117,11 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return Ok(await rooms.GetInvitationsAsync(accountId));
+        return Ok((await rooms.GetInvitationsAsync(accountId))
+            .Select(invite => invite with
+            {
+                VoicePreview = invite.RequiresAcceptance ? null : presence.GetVoicePreview(invite.RoomId)
+            }).ToArray());
     }
 
     [Authorize]

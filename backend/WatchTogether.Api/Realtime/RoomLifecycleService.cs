@@ -39,11 +39,17 @@ public sealed class RoomLifecycleService(
             await room.ActivityChange.WaitAsync(cancellationToken);
             try
             {
-                foreach (var expired in presence.ExpireDueMembers(room, LiveRoom.Now()))
+                var expiredMembers = presence.ExpireDueMembers(room, LiveRoom.Now());
+                foreach (var expired in expiredMembers)
                 {
                     await hub.Clients.Group($"room:{room.Id}").SendAsync("memberUpdated", expired, cancellationToken);
                     await hub.Clients.Client(expired.ConnectionId).SendAsync("voiceExpired", cancellationToken);
                 }
+                bool tabooChanged;
+                lock (room.Sync)
+                    tabooChanged = room.ActiveGame == "taboo" && room.TabooGame?.AdvanceIfExpired(LiveRoom.Now()) == true;
+                if (tabooChanged || expiredMembers.Count > 0)
+                    await RoomHub.BroadcastTabooAsync(room, hub.Clients, cancellationToken);
             }
             finally { room.ActivityChange.Release(); }
         }

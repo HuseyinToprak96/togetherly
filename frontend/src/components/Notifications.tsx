@@ -18,6 +18,7 @@ import {
   type RoomInvite,
 } from '../lib/api'
 import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessageNotifications } from '../lib/deviceNotifications'
+import { Avatar } from '../lib/avatars'
 
 type Props = {
   onEnterRoom: (code: string, name: string) => void
@@ -117,6 +118,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
   const [actionId, setActionId] = useState<string | null>(null)
   const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
   const [conversation, setConversation] = useState<Conversation | null>(null)
+  const [friendAvatars, setFriendAvatars] = useState<Record<string, string | null | undefined>>({})
   const [messageDraft, setMessageDraft] = useState('')
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
@@ -164,6 +166,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
   const closeConversation = useCallback(() => {
     conversationRef.current = null
     setConversation(null)
+    setFriendAvatars({})
   }, [])
 
   useEffect(() => {
@@ -360,6 +363,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
       try {
         const [overview, invites] = await Promise.all([getFriends(), getRoomInvitations()])
         if (cancelled) return
+        setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
         const nextItems = createItems(overview.incomingRequests, invites)
         const previousIds = knownIds.current
         const received = nextItems.filter((item) =>
@@ -791,6 +795,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
           onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}
           aria-label={`Yeni mesaj: ${messageToast.fromDisplayName}. Mesajı aç`}
         >
+          <Avatar avatarId={friendAvatars[messageToast.fromAccountId]} name={messageToast.fromDisplayName} />
           <strong>Yeni mesaj · {messageToast.fromDisplayName}</strong>
           <span>{messageToast.text}</span>
           <small>Açmak için dokun</small>
@@ -805,6 +810,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         >
           <section className="direct-message-dialog" role="dialog" aria-modal="true" aria-label={`${conversation.friendName} ile mesajlaşma`}>
             <header className="direct-message-heading">
+              <Avatar avatarId={friendAvatars[conversation.friendId]} name={conversation.friendName} />
               <div>
                 <p className="eyebrow">ÖZEL MESAJ</p>
                 <h2>{conversation.friendName}</h2>
