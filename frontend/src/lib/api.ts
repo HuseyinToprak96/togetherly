@@ -76,6 +76,7 @@ export type BanModerator = { accountId: string; displayName: string; email: stri
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
 export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean }
+export type AdminTabooCard = { id: string; word: string; forbiddenWords: string[] }
 export type AdminAnalytics = {
   generatedAt: number
   registeredMembers: number
@@ -211,6 +212,14 @@ export const setGameVisibility = (game: GameId, visible: boolean) =>
     method: 'PUT',
     body: JSON.stringify({ visible }),
   })
+export const getAdminTabooCards = () => request<AdminTabooCard[]>('/api/admin/taboo-cards', { cache: 'no-store' })
+export const saveAdminTabooCard = (id: string | null, word: string, forbiddenWords: string[]) =>
+  request<void>(id ? `/api/admin/taboo-cards/${encodeURIComponent(id)}` : '/api/admin/taboo-cards', {
+    method: id ? 'PUT' : 'POST',
+    body: JSON.stringify({ word, forbiddenWords }),
+  })
+export const deleteAdminTabooCard = (id: string) =>
+  request<void>(`/api/admin/taboo-cards/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const createRecoveryCode = (username: string) =>
   request<{ code: string; expiresAt: number; displayName: string }>('/api/moderation/admin/recovery-code', {
     method: 'POST',

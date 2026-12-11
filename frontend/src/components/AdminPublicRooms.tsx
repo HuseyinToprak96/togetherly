@@ -37,8 +37,9 @@ export function AdminPublicRooms() {
       setError('Oda adı boş olamaz.')
       return
     }
-    if (!Number.isInteger(seatCount) || seatCount < 2 || seatCount > 20) {
-      setError('Ses koltuğu sayısı 2 ile 20 arasında olmalı.')
+    const minimumSeats = activity === 'game' && game === 'taboo' ? 4 : 2
+    if (!Number.isInteger(seatCount) || seatCount < minimumSeats || seatCount > 20) {
+      setError(`Ses koltuğu sayısı ${minimumSeats} ile 20 arasında olmalı.`)
       return
     }
     if (activity === 'game' && !gameVisibility?.[game]) {
@@ -131,9 +132,11 @@ export function AdminPublicRooms() {
               ))}
             </select></label>
           )}
-          {activity === 'game' && <p className="account-empty">Yalnızca koltukta oturan iki oyuncu oyuna katılabilir; diğerleri dinleyici olur.</p>}
+          {activity === 'game' && <p className="account-empty">{game === 'taboo'
+            ? 'En az 4 koltuk gerekir. Oyuna yalnızca dolu koltuklardaki çift sayıda oyuncu katılır.'
+            : 'Yalnızca koltukta oturan iki oyuncu oyuna katılabilir; diğerleri dinleyici olur.'}</p>}
           <label>Ses modu<select value={seatsRequired ? 'seats' : 'everyone'} disabled={activity === 'game'} onChange={(event) => setSeatsRequired(event.target.value === 'seats')}><option value="seats">Yalnızca koltuktakiler konuşabilir</option><option value="everyone">Herkes konuşabilir</option></select></label>
-          {seatsRequired && <label>Ses koltuğu sayısı<input type="number" min="2" max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
+          {seatsRequired && <label>Ses koltuğu sayısı<input type="number" min={activity === 'game' && game === 'taboo' ? 4 : 2} max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
           <button className="secondary-button" disabled={busy !== null || !rooms}>Odayı önizle</button>
         </form>
       ) : (
@@ -142,7 +145,9 @@ export function AdminPublicRooms() {
           <h3>{name.trim()}</h3>
           <p className="account-empty">Odada olanlar: Henüz katılımcı yok.</p>
           {seatsRequired ? <><RoomSeats seatCount={seatCount} members={[]} /><p className="account-empty">Koltuk almayanlar dinleyici olarak katılır ve sohbete yazabilir.</p></> : <p className="account-empty">Odaya giren herkes mikrofonunu açabilir.</p>}
-          {activity === 'game' ? <div className="admin-preview-chat"><strong>{GAMES.find((item) => item.id === game)?.name}</strong><small>Koltukta oturan iki oyuncu oynayabilir.</small></div>
+          {activity === 'game' ? <div className="admin-preview-chat"><strong>{GAMES.find((item) => item.id === game)?.name}</strong><small>{game === 'taboo'
+            ? 'Dolu koltuklardaki çift sayıda oyuncu iki takıma ayrılır.'
+            : 'Koltukta oturan iki oyuncu oynayabilir.'}</small></div>
             : activity === 'youtube' ? <div className="admin-preview-chat"><strong>YouTube</strong><small>Odadakiler videoları senkron izleyebilir.</small></div>
               : <div className="admin-preview-chat"><strong>Sohbet</strong><small>Mesajlar burada gösterilir.</small></div>}
           <div className="admin-item-actions">

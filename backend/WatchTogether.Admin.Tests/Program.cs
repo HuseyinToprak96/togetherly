@@ -31,6 +31,8 @@ var rooms = new RoomService(database, Array.Empty<IMediaProvider>());
 var presence = new RoomPresence();
 var moderation = new ModerationService(database, config);
 var games = new GameVisibilityService(database);
+var tabooCards = new TabooCardService(database);
+var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var wallet = new GoldWalletService(database);
 var usage = new RoomUsageService(database, wallet);
 var hub = new TestHubContext();
@@ -51,8 +53,32 @@ void Check(bool valid, string message)
 }
 As(gamesController, admin);
 As(roomsController, admin);
+As(tabooCardsController, other);
+Check(await tabooCardsController.Get(default) is ForbidResult &&
+      await tabooCardsController.Create(new("Deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is ForbidResult,
+    "non-admin cannot read or change Taboo cards");
+As(tabooCardsController, admin);
+var originalCards = await tabooCards.GetAsync();
+Check(originalCards.Length > 0, "default Taboo cards are available before initialization");
+Check(await tabooCardsController.Create(new("Deneme", ["bir"]), default) is BadRequestObjectResult,
+    "Taboo cards require five forbidden words");
+Check(await tabooCardsController.Create(new("Deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is NoContentResult,
+    "admin can add a Taboo card");
+var addedCard = (await tabooCards.GetAsync()).Single(card => card.Word == "Deneme");
+Check(await tabooCardsController.Create(new("deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is BadRequestObjectResult,
+    "duplicate Taboo target words are rejected");
+Check(await tabooCardsController.Update(addedCard.Id, new("Değişen", ["bir", "iki", "üç", "dört", "beş"]), default) is NoContentResult &&
+      (await tabooCards.GetAsync()).Any(card => card.Id == addedCard.Id && card.Word == "Değişen"),
+    "Taboo edits persist");
+var defaultCard = originalCards[0];
+Check(await tabooCardsController.Delete(defaultCard.Id, default) is NoContentResult &&
+      !(await tabooCards.GetAsync()).Any(card => card.Id == defaultCard.Id),
+    "default Taboo cards can be deleted without returning");
+Check(await tabooCardsController.Delete(addedCard.Id, default) is NoContentResult &&
+      await tabooCardsController.Update(addedCard.Id, new("Deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is NotFoundObjectResult,
+    "deleted Taboo cards cannot be edited");
 var defaults = await games.GetAsync();
-Check(!defaults["element-parkour"] && defaults["backgammon"] && defaults["memory-match"], "game defaults hide parkour only");
+Check(!defaults["element-parkour"] && defaults["backgammon"] && defaults["memory-match"] && defaults["taboo"], "game defaults hide parkour only");
 Check(await gamesController.Set("unknown", new(true), default) is BadRequestObjectResult, "unknown game rejected");
 Check(await gamesController.Set("element-parkour", new(null), default) is BadRequestObjectResult, "missing visibility rejected");
 As(gamesController, other);
@@ -65,7 +91,7 @@ var roomId = Guid.NewGuid();
 var live = presence.GetOrCreate(roomId, false, false, admin, true);
 live.Members.Add("player", new LiveMember("player", "Player", false, false, true, admin));
 presence.Track("player", roomId);
-var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games)
+var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards)
 {
     Context = new TestContext("player"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -106,6 +132,11 @@ Check(await roomsController.Create(new("Invalid room", 4, true, "chat", "memory-
     "admin cannot assign a game to a chat room");
 Check(await roomsController.Create(new("No seats", 4, false, "game", "memory-match")) is BadRequestObjectResult,
     "admin cannot create a game room without seats");
+var publicTabooRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Taboo room", 4, true, "game", "taboo"))).Value!;
+Check((await database.GetAsync<FirebaseRoomRecord>($"rooms/{publicTabooRoom.Id:N}")) is { ActiveGame: "taboo", SeatsRequired: true },
+    "admin can create a public Taboo room");
+Check(await roomsController.Create(new("Small Taboo room", 2, true, "game", "taboo")) is BadRequestObjectResult,
+    "public Taboo rooms require at least four seats");
 Check(await roomsController.SetMicrophoneMode(gameRoom.Id, new(false), default) is ConflictObjectResult,
     "admin cannot disable seats on a game room");
 
@@ -127,7 +158,7 @@ Check(removedLoser.SeatIndex is null && !removedLoser.Mic && removedLoser.SeatCo
       audienceRoom.SeatCooldowns[seatedLoser] == cooldownNow + 60_000,
     "loser leaves the seat and receives a 60-second cooldown when listeners are present");
 presence.Track("loser", audienceRoom.Id);
-var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("loser"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -149,7 +180,7 @@ publicGameLive.Members["public-player-two"] = new LiveMember("public-player-two"
 publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", "Spectator", false, false, false, spectatorAccount);
 presence.Track("public-player-one", publicGameLive.Id);
 presence.Track("public-spectator", publicGameLive.Id);
-var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("public-spectator"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -166,7 +197,7 @@ try
     throw new Exception("spectator changed the configured public game");
 }
 catch (HubException) { Console.WriteLine("PASS public room game selection is fixed"); }
-var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -176,13 +207,68 @@ Check(publicGameLive.MemoryMatch is not null &&
       publicGameLive.MemoryMatch.Snapshot().Players.OrderBy(id => id).SequenceEqual(new[] { publicPlayerOne, publicPlayerTwo }.OrderBy(id => id)),
     "seated members can start a public game");
 
+var tabooMembers = Enumerable.Range(0, 4)
+    .Select(index => new LiveMember($"taboo-{index}", $"Player {index}", false, false, false, Guid.NewGuid(), SeatIndex: index))
+    .ToArray();
+var taboo = new TabooGame(tabooMembers, 10_000, new Random(7));
+var clueGiverView = taboo.ViewFor(tabooMembers[0].ConnectionId);
+var teammateView = taboo.ViewFor(tabooMembers[2].ConnectionId);
+var opponentView = taboo.ViewFor(tabooMembers[1].ConnectionId);
+Check(clueGiverView.Word is not null && clueGiverView.ForbiddenWords.Length == 5 &&
+      teammateView.Word is null && opponentView.Word is not null && opponentView.CanBuzz,
+    "Taboo hides the card from teammates and shares it with the opposing team");
+Check(!TabooGame.CanStart(presence.GetOrCreate(Guid.NewGuid(), true, false, null, false), 3) &&
+      TabooGame.CanStart(presence.GetOrCreate(Guid.NewGuid(), true, false, null, false), 4),
+    "Taboo requires an even active player count");
+Check(taboo.Correct(tabooMembers[0].ConnectionId, 10_001) &&
+      taboo.ViewFor(tabooMembers[0].ConnectionId).Scores[0] == 1,
+    "Taboo correct answer awards a point");
+Check(taboo.EndTurn(tabooMembers[0].ConnectionId, 10_002) &&
+      taboo.ViewFor(tabooMembers[1].ConnectionId).CurrentTeam == 1,
+    "Taboo alternates team turns");
+var buzzerGame = new TabooGame(tabooMembers, 20_000, new Random(11));
+Check(buzzerGame.Buzz(tabooMembers[1].ConnectionId, 20_001) &&
+      buzzerGame.ViewFor(tabooMembers[0].ConnectionId).Scores[0] == -1 &&
+      buzzerGame.ViewFor(tabooMembers[0].ConnectionId).Scores[1] == 1,
+    "Taboo buzzer gives the opposing team a point and penalizes the active team");
+Check(buzzerGame.AdvanceIfExpired(80_000) && buzzerGame.ViewFor(tabooMembers[1].ConnectionId).CurrentTeam == 1,
+    "Taboo advances when the turn timer expires");
+var twoPlayerPrivate = presence.GetOrCreate(Guid.NewGuid(), false, false, admin, true);
+twoPlayerPrivate.ActiveGame = "taboo";
+twoPlayerPrivate.Members["private-one"] = new LiveMember("private-one", "One", true, false, true, Guid.NewGuid());
+twoPlayerPrivate.Members["private-two"] = new LiveMember("private-two", "Two", true, false, false, Guid.NewGuid());
+Check(TabooGame.CanStart(twoPlayerPrivate, TabooGame.EligiblePlayers(twoPlayerPrivate).Length),
+    "two-player private rooms can start Taboo");
+presence.Track("private-one", twoPlayerPrivate.Id);
+var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+{
+    Context = new TestContext("private-one"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+var savedCards = await database.GetAsync<TabooCardCollection>("settings/tabooCards");
+await database.UpdateAsync<TabooCardCollection>("settings/tabooCards", collection =>
+{
+    collection.Cards = new Dictionary<string, TabooCard> { ["only"] = new("Deneme", ["bir", "iki", "üç", "dört", "beş"]) };
+    return collection;
+});
+Check(await tabooCardsController.Delete("only", default) is BadRequestObjectResult,
+    "last Taboo card cannot be deleted");
+await twoPlayerTabooHub.StartTaboo();
+var activeTaboo = twoPlayerPrivate.TabooGame;
+Check(activeTaboo is not null && activeTaboo.ViewFor("private-one").Word == "Deneme",
+    "two-player private room starts Taboo with the saved cards");
+await tabooCardsController.Update("only", new("Yeni", ["bir", "iki", "üç", "dört", "beş"]), default);
+Check(activeTaboo!.ViewFor("private-one").Word == "Deneme" && (await tabooCards.GetAsync()).Single().Word == "Yeni",
+    "editing the deck does not change an ongoing game");
+await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/tabooCards"] = savedCards });
+
 var joiningAccount = Guid.NewGuid();
 var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.NameIdentifier, joiningAccount.ToString()),
     new Claim(ClaimTypes.Name, "Joining"),
     new Claim("username_unique", "true")
 ], "test"));
-var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("joining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -192,7 +278,7 @@ var joinedOpen = await joiningHub.JoinRoom(openMicRoom.JoinCode, "Joining");
 Check(joinedOpen.Members.Single().ExpiresAt is not null && (await usage.GetTodayUsageAsync(joiningAccount)).PublicRoomJoins == 1,
     "entering a seatless room starts voice time and consumes one allowance");
 await joiningHub.OnDisconnectedAsync(null);
-var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("rejoining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -204,7 +290,7 @@ Check(rejoinedOpen.Members.Single().ExpiresAt == joinedOpen.Members.Single().Exp
     "reconnecting restores the active voice timer without another charge");
 var limitedAccount = Guid.NewGuid();
 for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedAccount);
-var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("limited", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, limitedAccount.ToString()), new Claim("username_unique", "true")
@@ -216,7 +302,7 @@ var limitedSnapshot = await limitedHub.JoinRoom(openMicRoom.JoinCode, "Limited")
 Check(limitedSnapshot.VoiceEntryError is not null &&
       limitedSnapshot.Members.Single(member => member.ConnectionId == "limited").ExpiresAt is null,
     "a user without remaining voice allowance can still join as a listener");
-var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("anonymous"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -228,7 +314,7 @@ Check(anonymousSnapshot.Members.Single(member => member.ConnectionId == "anonymo
 try { await anonymousHub.SetMedia(true, false); throw new Exception("anonymous listener opened a microphone"); }
 catch (HubException) { Console.WriteLine("PASS voice requires a profile or account"); }
 var listenerAccount = Guid.NewGuid();
-var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("listener", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -242,7 +328,7 @@ Check(listenerSnapshot.Members.Single().ExpiresAt is null && (await usage.GetTod
 await listenerHub.TakeSeat(0);
 var seatedExpiry = presence.ForConnection("listener")!.Members["listener"].ExpiresAt;
 await listenerHub.OnDisconnectedAsync(null);
-var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games)
+var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext("listener-rejoin", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -263,7 +349,7 @@ publicLive.Members.Add("visitor2", new LiveMember("visitor2", "Second", false, f
 presence.Track("visitor2", created.Id);
 publicLive.Members.Add("visitor3", new LiveMember("visitor3", "Third", false, false, false, Guid.NewGuid()));
 presence.Track("visitor3", created.Id);
-RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games)
+RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards)
 {
     Context = new TestContext(id),
     Clients = new TestCallerClients(hub.Proxy),

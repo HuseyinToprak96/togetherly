@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility } from './api'
 import type { GameVisibility } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, TabooState } from './types'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -94,6 +94,7 @@ export function useRoom(code: string, displayName: string) {
       update((r) => ({ ...r, ...activity })))
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
+    connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
     connection.on('seatCountChanged', (microphoneSeats: number) => update((r) => ({ ...r, microphoneSeats })))
     connection.on('microphoneModeChanged', (seatsRequired: boolean, members: Member[]) =>
@@ -164,6 +165,12 @@ export function useRoom(code: string, displayName: string) {
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
       startMemoryMatch: () => invoke('StartMemoryMatch'),
       flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
+      startTaboo: () => invoke('StartTaboo'),
+      tabooCorrect: () => invoke('TabooCorrect'),
+      tabooSkip: () => invoke('TabooSkip'),
+      tabooBuzz: () => invoke('TabooBuzz'),
+      tabooEndTurn: () => invoke('TabooEndTurn'),
+      endTaboo: () => invoke('EndTaboo'),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),
       extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime'),

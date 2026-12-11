@@ -13,6 +13,7 @@ import { Player } from './Player'
 import { Queue } from './Queue'
 import { RoomSeats } from './RoomSeats'
 import { RoomChat, type RoomChatHandle } from './RoomChat'
+import { TabooGame } from './TabooGame'
 import { YouTubeSearch } from './YouTubeSearch'
 
 type Props = { code: string; name: string; onLeave: () => void; onMinimize: (roomName: string) => void }
@@ -64,8 +65,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }, [showRoomSettings])
 
   useEffect(() => {
-    if (showRoomSettings && state?.isOneToOne) void refreshGameVisibility()
-  }, [showRoomSettings, state?.isOneToOne, refreshGameVisibility])
+    if (showRoomSettings && state?.isPublic === false) void refreshGameVisibility()
+  }, [showRoomSettings, state?.isPublic, refreshGameVisibility])
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -139,6 +140,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
   }, [setAvatar])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
+  const tabooPlaying = state?.activeGame === 'taboo' && state.taboo != null && !state.taboo.finished
   const listenerCount = state?.isPublic && state.seatsRequired
     ? state.members.filter((member) => member.seatIndex == null).length
     : null
@@ -475,7 +477,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
               <span><strong>YouTube</strong><small>{state.canUseYouTube ? 'Açık · kapatmak için seç' : 'Birlikte video izle'}</small></span>
             </button>
           )}
-          {state.isOneToOne && (
+          {!state.isPublic && (
             <section className="room-settings-games" aria-labelledby="room-games-title">
               <h3 id="room-games-title">Oyunlar</h3>
               {room.gameVisibilityError ? (
@@ -485,9 +487,9 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
                 </div>
               ) : !room.gameVisibility ? (
                 <p className="room-settings-description">Oyunlar yükleniyor…</p>
-              ) : GAMES.every((game) => !room.gameVisibility?.[game.id]) ? (
+              ) : GAMES.filter((game) => game.id === 'taboo' || state.isOneToOne).every((game) => !room.gameVisibility?.[game.id]) ? (
                 <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
-              ) : GAMES.filter((game) => room.gameVisibility?.[game.id]).map((game) => (
+              ) : GAMES.filter((game) => (game.id === 'taboo' || state.isOneToOne) && room.gameVisibility?.[game.id]).map((game) => (
                 <button
                   key={game.id}
                   className="room-settings-choice"
@@ -572,7 +574,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         </section>
       )}
 
-      <RoomPeopleGrid
+      {!tabooPlaying && <RoomPeopleGrid
         members={state.members}
         me={state.you}
         canKick={state.canKick}
@@ -598,8 +600,8 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
-      />
-      {state.isPublic && state.seatsRequired && (
+      />}
+      {!tabooPlaying && state.isPublic && state.seatsRequired && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={state.members}
@@ -647,6 +649,24 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
             onStart={room.startMemoryMatch}
             onFlip={room.flipMemoryCard}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
+          />
+        )}
+        {state.activeGame === 'taboo' && (
+          <TabooGame
+            state={state.taboo}
+            members={state.members}
+            me={state.you}
+            serverOffset={state.serverOffset}
+            isPublic={state.isPublic}
+            isOneToOne={state.isOneToOne}
+            connected={status === 'online'}
+            onStart={room.startTaboo}
+            onCorrect={room.tabooCorrect}
+            onSkip={room.tabooSkip}
+            onBuzz={room.tabooBuzz}
+            onEndTurn={room.tabooEndTurn}
+            onEndGame={room.endTaboo}
+            onClose={!state.isPublic && (state.isOneToOne || canManageRoom || me?.isHost) ? () => void selectGame(null) : undefined}
           />
         )}
         {state.canUseYouTube && (

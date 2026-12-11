@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getGameVisibility, setGameVisibility } from '../lib/api'
 import { GAMES, type GameId, type GameVisibility } from '../lib/games'
+import { AdminTabooCards } from './AdminTabooCards'
 
 export function AdminGames() {
   const [visibility, setVisibility] = useState<GameVisibility | null>(null)
@@ -47,6 +48,7 @@ export function AdminGames() {
           >{busy === game.id ? 'Kaydediliyor…' : visibility[game.id] ? 'Gizle' : 'Göster'}</button>
         </article>
       ))}
+      <AdminTabooCards />
     </section>
   )
 }

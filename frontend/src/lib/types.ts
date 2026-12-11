@@ -62,6 +62,23 @@ export type MemoryMatchState = {
   winner: number | null
 }
 
+export type TabooPlayer = { connectionId: string; displayName: string; avatarId: string | null; team: number }
+export type TabooState = {
+  players: TabooPlayer[]
+  scores: number[]
+  currentTeam: number
+  currentClueGiver: string
+  currentClueGiverName: string
+  word: string | null
+  forbiddenWords: string[]
+  isClueGiver: boolean
+  canBuzz: boolean
+  turnEndsAt: number
+  finished: boolean
+  turnNumber: number
+  result: string | null
+}
+
 export type RoomSnapshot = {
   roomId: string
   name: string
@@ -85,6 +102,7 @@ export type RoomSnapshot = {
   activeGame: GameId | null
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null
+  taboo: TabooState | null
   voiceEntryError?: string | null
 }
 

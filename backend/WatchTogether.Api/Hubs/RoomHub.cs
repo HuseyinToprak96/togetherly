@@ -33,7 +33,8 @@ public sealed record RoomSnapshot(
     string? ActiveGame,
     BackgammonSnapshot? Backgammon,
     MemoryMatchSnapshot? MemoryMatch,
-    string? VoiceEntryError = null);
+    string? VoiceEntryError = null,
+    TabooSnapshot? Taboo = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -44,7 +45,8 @@ public sealed class RoomHub(
     RoomUsageService usage,
     GoldWalletService wallet,
     ModerationService moderation,
-    GameVisibilityService gameVisibility) : Hub
+    GameVisibilityService gameVisibility,
+    TabooCardService tabooCards) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const int MemberTimeExtensionGoldCost = 1;
@@ -179,7 +181,9 @@ public sealed class RoomHub(
                     room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                     room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
                     room.IsPublic, live.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick,
-                    room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError);
+                    room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
+                    live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
+                    live.TabooGame?.ViewFor(Context.ConnectionId));
             }
         }
         finally
@@ -203,10 +207,11 @@ public sealed class RoomHub(
             {
                 if (!enabled) PausePlayback(live);
                 live.CanUseYouTube = enabled;
-                if (enabled) { live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; }
+                if (enabled) { live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.TabooGame = null; }
                 activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
             }
             await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+            await BroadcastTaboo(live);
         }
         finally
         {
@@ -223,8 +228,11 @@ public sealed class RoomHub(
                 throw new HubException("Bu public odanın oyunu yönetici tarafından belirlenmiştir.");
             return;
         }
-        if (!live.IsOneToOne || (game is not null && !GameVisibilityService.IsKnown(game)))
+        if ((!live.IsOneToOne && game is not null && game != "taboo") || (game is not null && !GameVisibilityService.IsKnown(game)))
             throw new HubException("Bu oyun bu odada kullanılamıyor.");
+        if (!live.IsOneToOne && (game == "taboo" || live.ActiveGame == "taboo" && game is null) &&
+            !me.IsHost && !me.IsRoomOwner && !me.CanKick)
+            throw new HubException("Tabu oyununu yalnızca oda yöneticisi başlatabilir.");
 
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
@@ -244,11 +252,17 @@ public sealed class RoomHub(
                     PausePlayback(live);
                     live.CanUseYouTube = false;
                 }
-                if (live.ActiveGame != game) { live.Backgammon = null; live.MemoryMatch = null; }
+                if (live.ActiveGame != game)
+                {
+                    live.Backgammon = null;
+                    live.MemoryMatch = null;
+                    live.TabooGame = null;
+                }
                 live.ActiveGame = game;
                 activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
             }
             await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+            await BroadcastTaboo(live);
         }
         finally
         {
@@ -316,6 +330,76 @@ public sealed class RoomHub(
     }
 
     private static int RollDie() => RandomNumberGenerator.GetInt32(1, 7);
+
+    public async Task StartTaboo()
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var cards = await tabooCards.GetAsync(Context.ConnectionAborted);
+            lock (live.Sync)
+            {
+                if (live.ActiveGame != "taboo")
+                    throw new HubException("Bu odada Tabu seçili değil.");
+                if (live.TabooGame is { Finished: false })
+                    throw new HubException("Tabu oyunu zaten devam ediyor.");
+                var players = TabooGame.EligiblePlayers(live);
+                if (!TabooGame.CanStart(live, players.Length))
+                    throw new HubException(live.IsOneToOne
+                        ? "İki kişilik oyunu başlatmak için iki oyuncunun da mikrofonu açık olmalı."
+                        : "Tabu için en az dört oyuncu ve çift sayıda aktif oyuncu gerekli.");
+                if (!players.Any(player => player.ConnectionId == me.ConnectionId))
+                    throw new HubException("Tabu oyununu başlatmak için ses koltuğunda veya mikrofonda olmalısın.");
+                if (cards.Length == 0) throw new HubException("Tabu için kullanılabilir kart bulunamadı.");
+                live.TabooGame = new TabooGame(players, LiveRoom.Now(), cards: cards.Select(card => new TabooCard(card.Word, card.ForbiddenWords)));
+            }
+            await BroadcastTaboo(live);
+        }
+        finally
+        {
+            live.ActivityChange.Release();
+        }
+    }
+
+    public Task TabooCorrect() => ChangeTaboo((game, connectionId, now) => game.Correct(connectionId, now));
+    public Task TabooSkip() => ChangeTaboo((game, connectionId, now) => game.Skip(connectionId, now));
+    public Task TabooBuzz() => ChangeTaboo((game, connectionId, now) => game.Buzz(connectionId, now));
+    public Task TabooEndTurn() => ChangeTaboo((game, connectionId, now) => game.EndTurn(connectionId, now));
+    public Task EndTaboo() => ChangeTaboo((game, connectionId, _) => { game.EndGame(connectionId); return true; });
+
+    private async Task ChangeTaboo(Func<TabooGame, string, long, bool> change)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                if (live.ActiveGame != "taboo" || live.TabooGame is not { } game || !game.IsPlayer(me.ConnectionId))
+                    throw new HubException("Tabu oyununda oyuncu değilsin.");
+                try { change(game, me.ConnectionId, LiveRoom.Now()); }
+                catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+            }
+            await BroadcastTaboo(live);
+        }
+        finally
+        {
+            live.ActivityChange.Release();
+        }
+    }
+
+    private async Task BroadcastTaboo(LiveRoom live)
+    {
+        LiveMember[] members;
+        lock (live.Sync) members = live.Members.Values.ToArray();
+        foreach (var member in members)
+        {
+            TabooSnapshot? snapshot;
+            lock (live.Sync) snapshot = live.TabooGame?.ViewFor(member.ConnectionId);
+            await Clients.Client(member.ConnectionId).SendAsync("tabooChanged", snapshot);
+        }
+    }
 
     public Task StartMemoryMatch() => ChangeMemoryMatch((live, accountId) =>
     {
@@ -969,9 +1053,12 @@ public sealed class RoomHub(
             LiveMember? removed;
             LiveMember? newHost = null;
             ChatMessage? notice = null;
+            bool tabooEnded;
             lock (live.Sync)
             {
                 if (!live.Members.Remove(connectionId, out removed)) return;
+                tabooEnded = live.TabooGame?.IsPlayer(connectionId) == true;
+                if (tabooEnded) live.TabooGame = null;
                 live.GameStateSentAt.Remove(connectionId);
                 if (removed.IsHost && live.Members.Count > 0)
                 {
@@ -986,6 +1073,7 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
             await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
             if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);
+            if (tabooEnded) await BroadcastTaboo(live);
         }
         finally { live.ActivityChange.Release(); }
     }

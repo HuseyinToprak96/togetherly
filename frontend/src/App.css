@@ -273,6 +273,36 @@ input::placeholder { color: #5f5e66; }
 .room-settings-games { margin-top: 20px; }
 .room-settings-games h3 { font-size: 15px; }
 .room-settings-games .room-settings-choice { margin-top: 10px; }
+.taboo-game { width: min(940px, 100%); margin: 20px auto; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, rgba(35,31,42,.96), rgba(20,21,26,.98)); }
+.taboo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.taboo-heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.taboo-heading h2 { margin-top: 5px; font-size: clamp(18px, 3vw, 26px); }
+.taboo-circle { position: relative; display: grid; width: min(100%, 600px); aspect-ratio: 1; margin: 20px auto; place-items: center; border: 1px dashed rgba(var(--accent-rgb),.35); border-radius: 50%; background: radial-gradient(circle, rgba(var(--accent-rgb),.08), transparent 66%); }
+.taboo-circle-center { z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.taboo-circle-center strong { color: var(--ink); font-size: 18px; }
+.taboo-team-score { font-weight: 700; }
+.taboo-team-score.team-a { color: #a9d8ff; }
+.taboo-team-score.team-b { color: #ffc18b; }
+.taboo-timer { color: var(--lime); font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.taboo-circle-player { position: absolute; z-index: 2; top: 50%; left: 50%; display: flex; width: clamp(60px, calc(1200px / var(--player-count)), 118px); min-height: 100px; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 8px 4px; transform: translate(-50%, -50%) rotate(var(--player-angle)) translateY(clamp(-250px, -42vw, -100px)) rotate(calc(-1 * var(--player-angle))); border: 1px solid var(--line); border-radius: 14px; background: #1b1c22; text-align: center; }
+.taboo-circle-player.team-a { border-color: rgba(99,177,255,.55); }
+.taboo-circle-player.team-b { border-color: rgba(255,164,101,.55); }
+.taboo-circle-player.clue-giver { box-shadow: 0 0 0 2px var(--lime), 0 0 20px rgba(var(--accent-rgb),.22); }
+.taboo-circle-player.is-me { background: #292a31; }
+.taboo-circle-player strong { max-width: 100%; overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.taboo-circle-player small { color: var(--muted); font-size: 9px; }
+.taboo-avatar { width: 38px; height: 38px; }
+.taboo-lobby, .taboo-result { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.taboo-lobby p, .taboo-result p { color: var(--muted); font-size: 13px; }
+.taboo-card { max-width: 500px; margin: 22px auto 12px; padding: 20px; border: 1px solid rgba(var(--accent-rgb),.36); border-radius: 14px; background: rgba(0,0,0,.2); text-align: center; }
+.taboo-card h3 { margin: 12px 0; color: var(--lime); font-size: clamp(26px, 5vw, 38px); }
+.taboo-card > p:not(.eyebrow) { color: var(--muted); font-size: 12px; }
+.taboo-words { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.taboo-words li { padding: 7px 11px; border: 1px solid rgba(255,115,115,.32); border-radius: 99px; color: #ffb6b6; background: rgba(255,80,80,.08); font-size: 12px; font-weight: 700; }
+.taboo-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin: 14px 0; }
+.taboo-buzz-button { padding: 11px 18px; border: 1px solid rgba(255,95,95,.55); border-radius: 10px; color: #fff; background: #ae3039; font-weight: 800; }
+.taboo-buzz-button:hover:not(:disabled) { background: #d33f49; }
+.taboo-rules { max-width: 680px; margin: 18px auto 0; color: var(--muted); font-size: 11px; line-height: 1.65; text-align: center; }
 .room-settings-minimize { width: 100%; margin-top: 20px; }
 .banner { padding: 9px 20px; text-align: center; color: #2b2410; background: #f2b84b; font-size: 13px; }
 .banner.error { color: #ffd9d9; background: #4a2023; cursor: pointer; }
@@ -291,6 +321,9 @@ input::placeholder { color: #5f5e66; }
 .admin-item:first-of-type { margin-top: 12px; }
 .admin-item p { margin: 7px 0 0; color: #c6c5ca; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
 .admin-item-actions { display: flex; flex: none; gap: 8px; }
+.admin-taboo-cards { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+.admin-taboo-cards .account-form { margin-top: 16px; }
+.taboo-card-search { display: flex; flex-direction: column; gap: 6px; margin: 20px 0 8px; font-size: 13px; }
 .admin-seat-input { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
 .admin-seat-input input { width: 70px; }
 .admin-room-preview { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }

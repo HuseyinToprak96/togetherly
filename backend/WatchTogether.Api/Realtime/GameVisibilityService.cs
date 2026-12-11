@@ -10,6 +10,7 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         ["element-parkour"] = false,
         ["backgammon"] = true,
         ["memory-match"] = true,
+        ["taboo"] = true,
     };
 
     public static bool IsKnown(string game) => Defaults.ContainsKey(game);

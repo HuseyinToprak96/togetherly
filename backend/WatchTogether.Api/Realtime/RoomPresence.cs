@@ -33,6 +33,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public string? ActiveGame { get; set; }
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
+    public TabooGame? TabooGame { get; set; }
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public bool HasVoiceLimit => !IsOneToOne;
@@ -146,6 +147,7 @@ public sealed class RoomPresence
             var connections = room.Members.Keys.ToArray();
             foreach (var connection in connections) _connections.TryRemove(connection, out _);
             room.Members.Clear();
+            room.TabooGame = null;
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;
             room.DisconnectedVoice.Clear();
@@ -176,6 +178,7 @@ public sealed class RoomPresence
                 ((ICollection<KeyValuePair<string, Guid>>)_connections).Remove(new(connection, room.Id));
             room.Members.Clear();
             room.GameStateSentAt.Clear();
+            room.TabooGame = null;
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;
             room.DisconnectedVoice.Clear();
