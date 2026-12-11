@@ -139,6 +139,9 @@ export const createRoom = (hostName: string, name?: string, options: RoomCreateO
   })
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
+export const getRemovedAvatars = () => request<Record<string, boolean>>('/api/avatars/removed')
+export const removeAdminAvatar = (avatarId: string) =>
+  request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
 export const getCurrentAccount = () => request<Account>('/api/auth/me')
 export const getWallet = () => request<WalletOverview>('/api/wallet')
 export const startGoldCheckout = (details: {

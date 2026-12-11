@@ -92,13 +92,15 @@ public sealed class TabooGame
     private readonly int[] _teamTurns = [0, 0];
     private readonly Random _random;
     private readonly TabooCard[] _deck;
+    private readonly bool _isOneToOne;
     private int _deckIndex;
     private int _currentTeam;
     private TabooCard _card;
     private long _turnNumber = 1;
 
-    public TabooGame(IEnumerable<LiveMember> members, long now, Random? random = null, IEnumerable<TabooCard>? cards = null)
+    public TabooGame(IEnumerable<LiveMember> members, long now, Random? random = null, IEnumerable<TabooCard>? cards = null, bool isOneToOne = false)
     {
+        _isOneToOne = isOneToOne;
         _random = random ?? Random.Shared;
         _deck = (cards ?? DefaultCards).Select(card => new TabooCard(card.Word, (string[])card.ForbiddenWords.Clone())).ToArray();
         if (_deck.Length == 0) throw new ArgumentException("Tabu için en az bir kart gerekli.", nameof(cards));
@@ -154,6 +156,7 @@ public sealed class TabooGame
 
     public bool Buzz(string connectionId, long now)
     {
+        if (_isOneToOne) throw new InvalidOperationException("İki kişilik oyunda yasaklı kelime zili yok.");
         if (!EnsureActiveTurn(connectionId, now, clueGiverOnly: false)) return false;
         var player = _players.FirstOrDefault(item => item.ConnectionId == connectionId);
         if (player is null || player.Team == _currentTeam)
@@ -176,14 +179,16 @@ public sealed class TabooGame
         if (Finished) throw new InvalidOperationException("Oyun zaten bitti.");
         if (!IsPlayer(connectionId)) throw new InvalidOperationException("Oyuncu listesinde değilsin.");
         Finished = true;
-        Result = _scores[0] == _scores[1] ? "Berabere!" : $"Takım {(_scores[0] > _scores[1] ? "A" : "B")} kazandı!";
+        Result = _scores[0] == _scores[1] ? "Berabere!" : _isOneToOne
+            ? $"{_players.First(player => player.Team == (_scores[0] > _scores[1] ? 0 : 1)).DisplayName} kazandı!"
+            : $"Takım {(_scores[0] > _scores[1] ? "A" : "B")} kazandı!";
     }
 
     public TabooSnapshot ViewFor(string connectionId)
     {
         var player = _players.FirstOrDefault(item => item.ConnectionId == connectionId);
         var isClueGiver = player?.ConnectionId == CurrentClueGiver;
-        var canBuzz = !Finished && player is not null && player.Team != _currentTeam;
+        var canBuzz = !_isOneToOne && !Finished && player is not null && player.Team != _currentTeam;
         var showCard = isClueGiver || canBuzz;
         return new TabooSnapshot(
             (TabooPlayer[])_players.Clone(),
@@ -192,7 +197,7 @@ public sealed class TabooGame
             CurrentClueGiver,
             _players.First(item => item.ConnectionId == CurrentClueGiver).DisplayName,
             showCard ? _card.Word : null,
-            showCard ? (string[])_card.ForbiddenWords.Clone() : [],
+            showCard && !_isOneToOne ? (string[])_card.ForbiddenWords.Clone() : [],
             isClueGiver,
             canBuzz,
             TurnEndsAt,

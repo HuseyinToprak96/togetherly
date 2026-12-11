@@ -38,7 +38,7 @@ import {
   type RoomSummary,
   type WalletOverview,
 } from '../lib/api'
-import { AVATAR_OPTIONS, Avatar, avatarIdForDisplay } from '../lib/avatars'
+import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { SEASON_LABELS, type Season } from '../lib/season'
 
 type Props = {
@@ -57,6 +57,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
 }
 
 export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season }: Props) {
+  const { removed: removedAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
@@ -1151,8 +1152,11 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                 <h3>Avatarını seç</h3>
                 <p>Kendi avatarın odalarda ve sohbet mesajlarında görünür.</p>
               </div>
+              <p className="account-empty">Mevcut avatarın:</p>
+              <Avatar avatarId={account.avatarId} name={account.displayName} />
+              {!removedAvatars && <p className="account-empty">{avatarSettingsError ? 'Avatar seçenekleri alınamadı.' : 'Avatarlar yükleniyor…'}</p>}
               <div className="avatar-options" role="radiogroup" aria-label="Avatar seçenekleri">
-                {AVATAR_OPTIONS.map((option) => {
+                {removedAvatars && AVATAR_OPTIONS.filter((option) => option.id !== DEFAULT_AVATAR_ID && !removedAvatars[option.id]).map((option) => {
                   const selected = avatarIdForDisplay(account.avatarId, account.displayName) === option.id
                   return (
                     <button
@@ -1162,7 +1166,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                       aria-checked={selected}
                       aria-label={`${option.name} avatarı`}
                       className={`avatar-choice${selected ? ' selected' : ''}`}
-                      disabled={avatarBusy}
+                      disabled={avatarBusy || !!avatarSettingsError}
                       onClick={() => void selectAvatar(option.id)}
                     >
                       <Avatar avatarId={option.id} name={option.name} />

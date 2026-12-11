@@ -86,6 +86,7 @@ builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
 builder.Services.AddScoped<GameVisibilityService>();
+builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddScoped<TabooCardService>();
 builder.Services.AddSingleton<RoomPresence>();
 builder.Services.AddScoped<GoldWalletService>();

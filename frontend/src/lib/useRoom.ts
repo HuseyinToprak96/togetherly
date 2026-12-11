@@ -96,6 +96,8 @@ export function useRoom(code: string, displayName: string) {
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
+    connection.on('avatarRemoved', (avatarId: string) =>
+      window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
     connection.on('seatCountChanged', (microphoneSeats: number) => update((r) => ({ ...r, microphoneSeats })))
     connection.on('microphoneModeChanged', (seatsRequired: boolean, members: Member[]) =>
       update((r) => ({ ...r, seatsRequired, members })))
@@ -110,12 +112,19 @@ export function useRoom(code: string, displayName: string) {
     }
 
     connection.onreconnecting(() => setStatus('reconnecting'))
-    connection.onreconnected(() => void join().catch((e) => setError(errorMessage(e))))
+    connection.onreconnected(() => {
+      window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
+      void join().catch((e) => setError(errorMessage(e)))
+    })
     connection.onclose(() => !cancelled && setStatus('offline'))
 
     connection
       .start()
-      .then(() => (cancelled ? undefined : join()))
+      .then(() => {
+        if (cancelled) return undefined
+        window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
+        return join()
+      })
       .catch((e) => {
         if (cancelled) return
         setStatus('offline')

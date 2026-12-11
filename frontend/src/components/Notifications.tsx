@@ -407,6 +407,8 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Error)
       .build()
+    connection.on('avatarRemoved', (avatarId: string) =>
+      window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
     connection.on('friendRequestReceived', (accountId: string) => {
       announcedIds.current.add(`friend:${accountId}`)
       void refresh()
@@ -461,6 +463,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
     connection.onreconnected(() => {
       if (cancelled) return
       setConnected(true)
+      window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
       void refresh()
       void refreshUnread()
       window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))
@@ -471,6 +474,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         .then(() => {
           if (cancelled) return
           setConnected(true)
+          window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
           void refresh()
         })
         .catch(() => {

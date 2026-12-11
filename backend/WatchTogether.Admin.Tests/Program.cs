@@ -6,6 +6,7 @@ using System.Text.Json;
 using Google.Apis.Auth.OAuth2;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
@@ -15,6 +16,7 @@ using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Providers;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -32,6 +34,7 @@ var presence = new RoomPresence();
 var moderation = new ModerationService(database, config);
 var games = new GameVisibilityService(database);
 var tabooCards = new TabooCardService(database);
+var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var wallet = new GoldWalletService(database);
 var usage = new RoomUsageService(database, wallet);
@@ -91,7 +94,7 @@ var roomId = Guid.NewGuid();
 var live = presence.GetOrCreate(roomId, false, false, admin, true);
 live.Members.Add("player", new LiveMember("player", "Player", false, false, true, admin));
 presence.Track("player", roomId);
-var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards)
+var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("player"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -158,7 +161,7 @@ Check(removedLoser.SeatIndex is null && !removedLoser.Mic && removedLoser.SeatCo
       audienceRoom.SeatCooldowns[seatedLoser] == cooldownNow + 60_000,
     "loser leaves the seat and receives a 60-second cooldown when listeners are present");
 presence.Track("loser", audienceRoom.Id);
-var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("loser"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -180,7 +183,7 @@ publicGameLive.Members["public-player-two"] = new LiveMember("public-player-two"
 publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", "Spectator", false, false, false, spectatorAccount);
 presence.Track("public-player-one", publicGameLive.Id);
 presence.Track("public-spectator", publicGameLive.Id);
-var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("public-spectator"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -197,11 +200,16 @@ try
     throw new Exception("spectator changed the configured public game");
 }
 catch (HubException) { Console.WriteLine("PASS public room game selection is fixed"); }
-var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
 };
+foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "hero-nature", "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus" })
+{
+    await publicPlayerHub.SetAvatar(avatarId);
+    Check(publicGameLive.Members["public-player-one"].AvatarId == avatarId, $"{avatarId} can be selected in a room");
+}
 await publicPlayerHub.StartMemoryMatch();
 Check(publicGameLive.MemoryMatch is not null &&
       publicGameLive.MemoryMatch.Snapshot().Players.OrderBy(id => id).SequenceEqual(new[] { publicPlayerOne, publicPlayerTwo }.OrderBy(id => id)),
@@ -215,7 +223,7 @@ var clueGiverView = taboo.ViewFor(tabooMembers[0].ConnectionId);
 var teammateView = taboo.ViewFor(tabooMembers[2].ConnectionId);
 var opponentView = taboo.ViewFor(tabooMembers[1].ConnectionId);
 Check(clueGiverView.Word is not null && clueGiverView.ForbiddenWords.Length == 5 &&
-      teammateView.Word is null && opponentView.Word is not null && opponentView.CanBuzz,
+      teammateView.Word is null && opponentView.Word is not null && opponentView.ForbiddenWords.Length == 5 && opponentView.CanBuzz,
     "Taboo hides the card from teammates and shares it with the opposing team");
 Check(!TabooGame.CanStart(presence.GetOrCreate(Guid.NewGuid(), true, false, null, false), 3) &&
       TabooGame.CanStart(presence.GetOrCreate(Guid.NewGuid(), true, false, null, false), 4),
@@ -240,7 +248,7 @@ twoPlayerPrivate.Members["private-two"] = new LiveMember("private-two", "Two", t
 Check(TabooGame.CanStart(twoPlayerPrivate, TabooGame.EligiblePlayers(twoPlayerPrivate).Length),
     "two-player private rooms can start Taboo");
 presence.Track("private-one", twoPlayerPrivate.Id);
-var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("private-one"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -257,9 +265,30 @@ await twoPlayerTabooHub.StartTaboo();
 var activeTaboo = twoPlayerPrivate.TabooGame;
 Check(activeTaboo is not null && activeTaboo.ViewFor("private-one").Word == "Deneme",
     "two-player private room starts Taboo with the saved cards");
+var privateGiverView = activeTaboo!.ViewFor("private-one");
+var privateGuesserView = activeTaboo.ViewFor("private-two");
+var privateSpectatorView = activeTaboo.ViewFor("spectator");
+Check(privateGiverView.Word == "Deneme" && privateGiverView.ForbiddenWords.Length == 0 &&
+      privateGuesserView.Word is null && privateGuesserView.ForbiddenWords.Length == 0 && !privateGuesserView.CanBuzz &&
+      privateSpectatorView.Word is null && privateSpectatorView.ForbiddenWords.Length == 0 && !privateSpectatorView.CanBuzz,
+    "two-player mode shares only the target word with the clue giver");
+try { activeTaboo.Buzz("private-two", LiveRoom.Now()); throw new Exception("two-player buzzer succeeded"); }
+catch (InvalidOperationException) { }
+try { activeTaboo.Correct("private-two", LiveRoom.Now()); throw new Exception("guesser marked a correct answer"); }
+catch (InvalidOperationException) { }
+Check(activeTaboo.ViewFor("private-one").Scores.SequenceEqual(new[] { 0, 0 }),
+    "two-player buzzer and guesser cannot change the score");
 await tabooCardsController.Update("only", new("Yeni", ["bir", "iki", "üç", "dört", "beş"]), default);
-Check(activeTaboo!.ViewFor("private-one").Word == "Deneme" && (await tabooCards.GetAsync()).Single().Word == "Yeni",
+Check(activeTaboo.ViewFor("private-one").Word == "Deneme" && (await tabooCards.GetAsync()).Single().Word == "Yeni",
     "editing the deck does not change an ongoing game");
+var privateNow = LiveRoom.Now();
+Check(activeTaboo.Correct("private-one", privateNow) && activeTaboo.EndTurn("private-one", privateNow) &&
+      activeTaboo.ViewFor("private-one").Word is null &&
+      activeTaboo.ViewFor("private-two") is { Word: "Deneme", IsClueGiver: true, CanBuzz: false, ForbiddenWords.Length: 0 },
+    "two-player turns switch the clue giver and hide the word from the new guesser");
+activeTaboo.EndGame("private-two");
+Check(activeTaboo.ViewFor("private-two").Result == "One kazandı!",
+    "two-player results name the player whose clues earned more points");
 await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/tabooCards"] = savedCards });
 
 var joiningAccount = Guid.NewGuid();
@@ -268,7 +297,7 @@ var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.Name, "Joining"),
     new Claim("username_unique", "true")
 ], "test"));
-var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("joining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -278,7 +307,7 @@ var joinedOpen = await joiningHub.JoinRoom(openMicRoom.JoinCode, "Joining");
 Check(joinedOpen.Members.Single().ExpiresAt is not null && (await usage.GetTodayUsageAsync(joiningAccount)).PublicRoomJoins == 1,
     "entering a seatless room starts voice time and consumes one allowance");
 await joiningHub.OnDisconnectedAsync(null);
-var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("rejoining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -290,7 +319,7 @@ Check(rejoinedOpen.Members.Single().ExpiresAt == joinedOpen.Members.Single().Exp
     "reconnecting restores the active voice timer without another charge");
 var limitedAccount = Guid.NewGuid();
 for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedAccount);
-var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("limited", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, limitedAccount.ToString()), new Claim("username_unique", "true")
@@ -302,7 +331,7 @@ var limitedSnapshot = await limitedHub.JoinRoom(openMicRoom.JoinCode, "Limited")
 Check(limitedSnapshot.VoiceEntryError is not null &&
       limitedSnapshot.Members.Single(member => member.ConnectionId == "limited").ExpiresAt is null,
     "a user without remaining voice allowance can still join as a listener");
-var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("anonymous"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -314,7 +343,7 @@ Check(anonymousSnapshot.Members.Single(member => member.ConnectionId == "anonymo
 try { await anonymousHub.SetMedia(true, false); throw new Exception("anonymous listener opened a microphone"); }
 catch (HubException) { Console.WriteLine("PASS voice requires a profile or account"); }
 var listenerAccount = Guid.NewGuid();
-var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("listener", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -328,7 +357,7 @@ Check(listenerSnapshot.Members.Single().ExpiresAt is null && (await usage.GetTod
 await listenerHub.TakeSeat(0);
 var seatedExpiry = presence.ForConnection("listener")!.Members["listener"].ExpiresAt;
 await listenerHub.OnDisconnectedAsync(null);
-var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards)
+var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("listener-rejoin", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -349,7 +378,7 @@ publicLive.Members.Add("visitor2", new LiveMember("visitor2", "Second", false, f
 presence.Track("visitor2", created.Id);
 publicLive.Members.Add("visitor3", new LiveMember("visitor3", "Third", false, false, false, Guid.NewGuid()));
 presence.Track("visitor3", created.Id);
-RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards)
+RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext(id),
     Clients = new TestCallerClients(hub.Proxy),
@@ -579,6 +608,40 @@ summaries = (DirectConversationSummary[])((OkObjectResult)(await messagesControl
 Check(!summaries.Single(summary => summary.FriendId == other).HasUnread &&
       summaries.Single(summary => summary.FriendId == secondFriend).HasUnread,
     "reading one conversation does not clear another sender");
+
+var avatarController = new AvatarVisibilityController(avatars, moderation, hub);
+As(avatarController, other);
+Check(await avatarController.Remove("mushroom", default) is ForbidResult,
+    "non-admin cannot remove avatars");
+As(avatarController, admin);
+Check(await avatarController.Remove("default-profile", default) is BadRequestObjectResult &&
+      await avatarController.Remove("unknown", default) is BadRequestObjectResult,
+    "system default and unknown avatars cannot be removed");
+var affectedAvatarAccount = Guid.NewGuid();
+var unaffectedAvatarAccount = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{affectedAvatarAccount:N}", new FirebaseAccountRecord(
+    affectedAvatarAccount, "", "", "Affected", "", 0, AvatarId: "mushroom"));
+await database.TryCreateAsync($"accounts/{unaffectedAvatarAccount:N}", new FirebaseAccountRecord(
+    unaffectedAvatarAccount, "", "", "Unaffected", "", 0, AvatarId: "bee"));
+handler.FailNextPutPath = $"accounts/{affectedAvatarAccount:N}";
+try { await avatarController.Remove("mushroom", default); throw new Exception("avatar migration failure was hidden"); }
+catch (HttpRequestException) { }
+Check(!await avatars.IsSelectableAsync("mushroom") && hub.Proxy.Events.Contains("avatarRemoved"),
+    "removed avatars are blocked and announced even if account migration fails");
+Check(await avatarController.Remove("mushroom", default) is OkObjectResult &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{affectedAvatarAccount:N}"))?.AvatarId == "default-profile" &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{unaffectedAvatarAccount:N}"))?.AvatarId == "bee",
+    "retry resets affected accounts while preserving other selections");
+try { await publicPlayerHub.SetAvatar("mushroom"); throw new Exception("removed avatar was selectable in room"); }
+catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selected in a room"); }
+var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars);
+As(authController, affectedAvatarAccount);
+Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&
+      (await authController.ChangeAvatar(new("default-profile"), default)).Result is BadRequestObjectResult,
+    "removed and system default avatars cannot be chosen through the account API");
+Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{affectedAvatarAccount:N}"))?.AvatarId == "bee",
+    "an affected user can choose another available avatar");
 
 sealed class FakeFirebase : HttpMessageHandler
 {

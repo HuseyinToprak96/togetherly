@@ -3,6 +3,7 @@ import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
+import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import './App.css'
@@ -175,4 +176,6 @@ function App() {
   )
 }
 
-export default App
+export default function AppWithAvatarSettings() {
+  return <AvatarSettingsProvider><App /></AvatarSettingsProvider>
+}

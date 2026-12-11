@@ -11,6 +11,7 @@ GatherMates, kullanıcıların odalarda buluşarak sesli veya görüntülü konu
 - **Oyunlar:** Tavla, Eşini Bul, Tabu ve görünürlüğü yönetilebilen İkili Element Parkuru bulunur. Oyunun hangi odada seçilebildiği oyuna göre değişir.
 - **Sosyal özellikler:** Hesap, arkadaşlık, davet, bildirim ve bire bir mesajlaşma bulunur.
 - **Yönetim:** `/admin` üzerinden yetkili hesaplar public odaları, oyun görünürlüğünü, Tabu kartlarını ve diğer yönetim işlemlerini kullanır.
+- **Avatarlar:** Yönetici panelinden kaldırılan avatarlar seçilemez; kullanan hesaplar sistem varsayılanına döner. Sistem varsayılanı kaldırılamaz ve kullanıcı seçim listesinde yer almaz.
 
 ## 2. Genel mimari
 
@@ -87,11 +88,11 @@ Bu ayrım önemlidir: Bir özelliğin sunucu yeniden başladıktan sonra korunma
 1. [games.ts](frontend/src/lib/games.ts), arayüzde kullanılabilen oyun tanımlarını içerir.
 2. [Room.tsx](frontend/src/components/Room.tsx), Tabu seçildiğinde [TabooGame.tsx](frontend/src/components/TabooGame.tsx) bileşenini gösterir.
 3. `useRoom`, `StartTaboo`, `TabooCorrect`, `TabooSkip` ve diğer eylemleri `RoomHub` üzerindeki karşılıklarına iletir.
-4. [TabooGame.cs](backend/WatchTogether.Api/Realtime/TabooGame.cs), takımlar, tur, süre, kart ve puanlama durumunu yönetir. Kart içeriği herkese aynı şekilde gönderilmez: anlatan ve rakip takım kartı görebilir, anlatanın takım arkadaşı göremez.
+4. [TabooGame.cs](backend/WatchTogether.Api/Realtime/TabooGame.cs), takımlar, tur, süre, kart ve puanlama durumunu yönetir. Normal Tabu'da anlatan ve rakip takım kartı görebilir, anlatanın takım arkadaşı göremez. İki kişilik özel odada yalnızca anlatan hedef kelimeyi görür; yasaklı kelimeler ve zil kullanılmaz.
 5. [TabooCardService.cs](backend/WatchTogether.Api/Realtime/TabooCardService.cs), kartları Firebase'den okur; yeni kartları doğrular ve değişiklikleri kaydeder. Varsayılan kartlar, henüz kayıtlı deste yokken kullanılır.
 6. [AdminTabooCardsController.cs](backend/WatchTogether.Api/Controllers/AdminTabooCardsController.cs), kart listeleme, ekleme, düzenleme ve silme işlemlerini yalnızca yöneticiye açar.
 
-Tabu, iki kişilik özel odada iki mikrofon açıkken; diğer uygun odalarda en az dört ve çift sayıda aktif oyuncuyla başlar. Public odalarda oyuncular dolu ses koltuklarından, özel odalarda mikrofonu açık katılımcılardan belirlenir.
+Tabu, iki kişilik özel odada iki mikrofon açıkken; diğer uygun odalarda en az dört ve çift sayıda aktif oyuncuyla başlar. İki kişilik oyunda oyuncular sırayla birbirine kelime anlatır ve doğru cevap anlatana puan kazandırır. Public odalarda oyuncular dolu ses koltuklarından, özel odalarda mikrofonu açık katılımcılardan belirlenir.
 
 ## 7. Yerelde çalıştırma
 

@@ -46,7 +46,8 @@ public sealed class RoomHub(
     GoldWalletService wallet,
     ModerationService moderation,
     GameVisibilityService gameVisibility,
-    TabooCardService tabooCards) : Hub
+    TabooCardService tabooCards,
+    AvatarVisibilityService avatars) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const int MemberTimeExtensionGoldCost = 1;
@@ -352,7 +353,7 @@ public sealed class RoomHub(
                 if (!players.Any(player => player.ConnectionId == me.ConnectionId))
                     throw new HubException("Tabu oyununu başlatmak için ses koltuğunda veya mikrofonda olmalısın.");
                 if (cards.Length == 0) throw new HubException("Tabu için kullanılabilir kart bulunamadı.");
-                live.TabooGame = new TabooGame(players, LiveRoom.Now(), cards: cards.Select(card => new TabooCard(card.Word, card.ForbiddenWords)));
+                live.TabooGame = new TabooGame(players, LiveRoom.Now(), cards: cards.Select(card => new TabooCard(card.Word, card.ForbiddenWords)), isOneToOne: live.IsOneToOne);
             }
             await BroadcastTaboo(live);
         }
@@ -942,7 +943,7 @@ public sealed class RoomHub(
 
     public async Task SetAvatar(string avatarId)
     {
-        if (!AvatarCatalog.IsValid(avatarId))
+        if (!await avatars.IsSelectableAsync(avatarId, Context.ConnectionAborted))
             throw new HubException("Seçilen avatar geçersiz.");
         var (live, me) = Current();
         if (me.AccountId is null)

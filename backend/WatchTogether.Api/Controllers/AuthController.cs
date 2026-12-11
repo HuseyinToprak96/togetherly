@@ -21,7 +21,8 @@ public sealed class AuthController(
     FirebaseRealtimeDatabase db,
     IPasswordHasher<Account> passwordHasher,
     UsernameRegistry usernames,
-    GoldWalletService wallet) : ControllerBase
+    GoldWalletService wallet,
+    AvatarVisibilityService avatars) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -203,7 +204,7 @@ public sealed class AuthController(
     [HttpPut("avatar")]
     public async Task<ActionResult<AccountDto>> ChangeAvatar(ChangeAvatarRequest request, CancellationToken cancellationToken)
     {
-        if (!AvatarCatalog.IsValid(request.AvatarId))
+        if (!await avatars.IsSelectableAsync(request.AvatarId, cancellationToken))
             return BadRequest(new { detail = "Seçilen avatar geçersiz." });
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
@@ -216,6 +217,13 @@ public sealed class AuthController(
             path,
             current => current with { AvatarId = request.AvatarId },
             cancellationToken);
+        if (!await avatars.IsSelectableAsync(request.AvatarId, cancellationToken))
+        {
+            await db.UpdateAsync<FirebaseAccountRecord>(path,
+                current => current.AvatarId == request.AvatarId ? current with { AvatarId = AvatarCatalog.DefaultId } : current,
+                cancellationToken);
+            return BadRequest(new { detail = "Bu avatar artık kullanılamıyor." });
+        }
         if (!updated.IsGuest) await wallet.EnsureWalletAsync(accountId);
         var usernameUnique = await usernames.TryClaimAsync(updated.DisplayName, accountId);
         return Ok(ToDto(updated, usernameUnique, await wallet.GetBalanceAsync(accountId)));
