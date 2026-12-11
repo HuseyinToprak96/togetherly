@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
 import { AUTH_TOKEN_KEY, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
@@ -16,9 +16,15 @@ import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
 import { YouTubeSearch } from './YouTubeSearch'
 
-type Props = { code: string; name: string; onLeave: () => void; onMinimize: (roomName: string) => void }
+type Props = {
+  code: string
+  name: string
+  onLeave: () => void
+  onMinimize: (roomName: string) => void
+  notificationHostRef: RefCallback<HTMLDivElement>
+}
 
-export function Room({ code, name, onLeave, onMinimize }: Props) {
+export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: Props) {
   const room = useRoom(code, name)
   const { room: state, status } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
@@ -423,6 +429,7 @@ export function Room({ code, name, onLeave, onMinimize }: Props) {
               <span>altın</span>
             </div>
           )}
+          <div className="notification-host" ref={notificationHostRef} />
           {state.isPublic ? (
             <button className="share-button" onClick={share}>
               {copied ? '✓ Link kopyalandı' : '🔗 Oda linki'}

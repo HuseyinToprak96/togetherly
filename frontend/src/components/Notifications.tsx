@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
+import { createPortal } from 'react-dom'
 import {
   API_BASE,
   AUTH_TOKEN_KEY,
@@ -21,6 +22,7 @@ import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessa
 import { Avatar } from '../lib/avatars'
 
 type Props = {
+  host: HTMLElement | null
   onEnterRoom: (code: string, name: string) => void
   onUnreadSendersChanged: (senders: string[]) => void
   onUnreadErrorChanged: (error: string | null) => void
@@ -71,11 +73,10 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[]): 
   ]
 }
 
-export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
+export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [items, setItems] = useState<NotificationItem[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
-  const [toasts, setToasts] = useState<NotificationItem[]>([])
   const [open, setOpen] = useState(false)
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -252,7 +253,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         announcedIds.current.clear()
         setItems([])
         setRoomArrivals([])
-        setToasts([])
         setMessageToast(null)
         setConversation(null)
         conversationRef.current = null
@@ -332,9 +332,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         const previousIds = knownIds.current
         const received = nextItems.filter((item) =>
           previousIds ? !previousIds.has(item.id) || announcedIds.current.has(item.id) : announcedIds.current.has(item.id))
-        if (received.length > 0) {
-          setToasts((current) => [...received, ...current.filter((item) => !received.some((newItem) => newItem.id === item.id))].slice(0, 4))
-        }
         received.forEach((item) => announcedIds.current.delete(item.id))
         knownIds.current = new Set(nextItems.map((item) => item.id))
         setItems(nextItems)
@@ -400,7 +397,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         joinCode: event.joinCode,
       }
       setRoomArrivals((current) => [item, ...current].slice(0, 8))
-      setToasts((current) => [item, ...current].slice(0, 4))
     })
     connection.on('directMessageReceived', (message: DirectMessage) => {
       unreadRevision.current++
@@ -488,7 +484,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
   }, [hasSession])
 
   const dismissToast = (id: string) => {
-    setToasts((current) => current.filter((item) => item.id !== id))
     setRoomArrivals((current) => current.filter((item) => item.id !== id))
   }
 
@@ -515,7 +510,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         setActionId(null)
       }
       setOpen(false)
-      setToasts([])
       onEnterRoom(item.invite.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')
       return
     }
@@ -524,7 +518,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
     setError(null)
     try {
       await acceptFriendRequest(item.request.accountId)
-      dismissToast(item.id)
       await refreshRef.current?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Arkadaşlık isteği kabul edilemedi.')
@@ -539,7 +532,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
     setError(null)
     try {
       await declineRoomInvitation(item.invite.roomId)
-      dismissToast(item.id)
       await refreshRef.current?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Oda daveti reddedilemedi.')
@@ -584,7 +576,7 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
     }
   }
 
-  if (!hasSession) return null
+  if (!hasSession || !host) return null
 
   const pendingNotificationCount = items.length + roomArrivals.length
 
@@ -612,11 +604,9 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
     </article>
   )
 
-  return (
+  return createPortal((
     <>
-      <div
-        className="notification-widget"
-      >
+      <div className="notification-widget">
         <button
           className="notification-bell"
           aria-label={`Bildirimler, ${pendingNotificationCount} bekleyen`}
@@ -624,9 +614,12 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
           aria-controls="notification-panel"
           onClick={() => setOpen((value) => !value)}
         >
-          <span aria-hidden="true">♢</span>
-          <span>Bildirimler</span>
-          {pendingNotificationCount > 0 && <span className="notification-count">{pendingNotificationCount}</span>}
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+          </svg>
+          {pendingNotificationCount > 0 && (
+            <span className="notification-count">{pendingNotificationCount > 99 ? '99+' : pendingNotificationCount}</span>
+          )}
         </button>
         {open && (
           <section className="notification-panel" id="notification-panel" aria-label="Bildirimler">
@@ -667,11 +660,6 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
             )}
             {error && <p className="form-error">{error}</p>}
           </section>
-        )}
-        {toasts.length > 0 && !open && (
-          <div className="notification-toasts" aria-live="polite" aria-label="Yeni bildirimler">
-            {toasts.map((item) => renderItem(item, true))}
-          </div>
         )}
       </div>
       {messageToast && (
@@ -736,5 +724,5 @@ export function Notifications({ onEnterRoom, onUnreadSendersChanged, onUnreadErr
         </div>
       )}
     </>
-  )
+  ), host)
 }

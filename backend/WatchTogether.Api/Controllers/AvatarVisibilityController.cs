@@ -67,7 +67,7 @@ public sealed class AvatarVisibilityController(
         if (name.Length is < 2 or > 30)
             return BadRequest(new { detail = "Avatar adı 2-30 karakter olmalı." });
         if (image is null || image.Length == 0 || image.Length > MaximumUploadBytes)
-            return BadRequest(new { detail = "PNG, JPEG veya WebP dosyası en fazla 256 KB olmalı." });
+            return BadRequest(new { detail = "PNG, JPEG veya WebP biçiminde geçerli bir görsel seç." });
 
         await using var stream = new MemoryStream((int)image.Length);
         await image.CopyToAsync(stream, cancellationToken);

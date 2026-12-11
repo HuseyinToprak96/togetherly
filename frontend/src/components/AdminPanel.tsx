@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
 import { AdminAnalytics } from './AdminAnalytics'
 import { AdminMembers } from './AdminMembers'
 import { AdminGames } from './AdminGames'
@@ -29,6 +29,7 @@ type Props = {
   onClose: () => void
   seasonPreview: Season | null
   onSeasonPreviewChange: (season: Season | null) => void
+  notificationHostRef: RefCallback<HTMLDivElement>
 }
 const sections = [
   ['overview', 'Analizler'], ['members', 'Üyeler'], ['gold', 'Altın tanımla'],
@@ -43,7 +44,7 @@ const getSection = (): Section => {
 
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
-export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange }: Props) {
+export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, notificationHostRef }: Props) {
   const [access, setAccess] = useState<ModerationAccess | null>(null)
   const [currentAccount, setCurrentAccount] = useState<Account | null>(null)
   const [reports, setReports] = useState<ModerationReport[]>([])
@@ -293,6 +294,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange }: Pr
     <main className="lobby">
       <header className="lobby-brand">
         <span className="brand-mark">◒</span> GatherMates · yönetim
+        <div className="notification-host" ref={notificationHostRef} />
         <button className="ghost-button admin-close" onClick={onClose}>Siteye dön</button>
       </header>
       <section className="admin-panel">

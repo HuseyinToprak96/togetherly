@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
 import {
   AUTH_TOKEN_KEY,
   ApiError,
@@ -49,6 +49,7 @@ type Props = {
   unreadMessageSenders: string[]
   unreadMessageError: string | null
   season: Season
+  notificationHostRef: RefCallback<HTMLDivElement>
 }
 
 const NAME_KEY = 'togetherly:name'
@@ -76,7 +77,7 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
   )
 }
 
-export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season }: Props) {
+export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season, notificationHostRef }: Props) {
   const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
@@ -781,6 +782,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
           <span className="brand-mark">◒</span> GatherMates
         </div>
         <div className="lobby-topbar-actions">
+          <div className="notification-host" ref={notificationHostRef} />
           <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
             <span aria-hidden="true">🪙</span>
             {accountLoading ? (

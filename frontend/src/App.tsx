@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
@@ -26,13 +26,39 @@ function App() {
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const [season, setSeason] = useState(() => getSeason(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
+  const [notificationHost, setNotificationHost] = useState<HTMLDivElement | null>(null)
   const displayedSeason = seasonPreview ?? localTheme ?? season
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
+  const notificationHosts = useRef<{ lobby: HTMLDivElement | null; room: HTMLDivElement | null; admin: HTMLDivElement | null }>({
+    lobby: null,
+    room: null,
+    admin: null,
+  })
+  const activeNotificationHost = adminPage ? 'admin' : session && !roomMinimized ? 'room' : 'lobby'
+  const activeNotificationHostRef = useRef(activeNotificationHost)
+  const registerNotificationHost = useCallback((key: 'lobby' | 'room' | 'admin', element: HTMLDivElement | null) => {
+    notificationHosts.current[key] = element
+    if (activeNotificationHostRef.current === key) setNotificationHost(element)
+  }, [])
+  const registerLobbyNotificationHost = useCallback((element: HTMLDivElement | null) => {
+    registerNotificationHost('lobby', element)
+  }, [registerNotificationHost])
+  const registerRoomNotificationHost = useCallback((element: HTMLDivElement | null) => {
+    registerNotificationHost('room', element)
+  }, [registerNotificationHost])
+  const registerAdminNotificationHost = useCallback((element: HTMLDivElement | null) => {
+    registerNotificationHost('admin', element)
+  }, [registerNotificationHost])
 
   useLayoutEffect(() => {
     document.documentElement.dataset.season = displayedSeason
     return () => { delete document.documentElement.dataset.season }
   }, [displayedSeason])
+
+  useLayoutEffect(() => {
+    activeNotificationHostRef.current = activeNotificationHost
+    setNotificationHost(notificationHosts.current[activeNotificationHost])
+  }, [activeNotificationHost])
 
   useEffect(() => {
     const updateSeason = () => setSeason(getSeason(new Date()))
@@ -101,9 +127,15 @@ function App() {
           ))}
         </div>
       )}
-      <Notifications onEnterRoom={enterRoom} onUnreadSendersChanged={setUnreadMessageSenders} onUnreadErrorChanged={setUnreadMessageError} />
+      <Notifications
+        host={notificationHost}
+        onEnterRoom={enterRoom}
+        onUnreadSendersChanged={setUnreadMessageSenders}
+        onUnreadErrorChanged={setUnreadMessageError}
+      />
       {adminPage ? (
         <AdminPanel
+          notificationHostRef={registerAdminNotificationHost}
           seasonPreview={seasonPreview}
           onSeasonPreviewChange={setSeasonPreview}
           onClose={() => {
@@ -120,6 +152,7 @@ function App() {
                 key={session.code}
                 code={session.code}
                 name={session.name}
+                notificationHostRef={registerRoomNotificationHost}
                 onMinimize={(roomName) => {
                   setMinimizedRoomName(roomName)
                   setRoomMinimized(true)
@@ -142,6 +175,7 @@ function App() {
               unreadMessageSenders={unreadMessageSenders}
               unreadMessageError={unreadMessageError}
               season={displayedSeason}
+              notificationHostRef={registerLobbyNotificationHost}
             />
           )}
           {session && roomMinimized && (

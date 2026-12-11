@@ -34,7 +34,7 @@ export function AdminAvatars() {
       return
     }
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(avatarFile.type) || avatarFile.size > 256 * 1024) {
-      setError('PNG, JPEG veya WebP biçiminde, en fazla 256 KB bir görsel seç.')
+      setError('PNG, JPEG veya WebP biçiminde geçerli bir görsel seç.')
       return
     }
 
@@ -69,7 +69,7 @@ export function AdminAvatars() {
           <span>Görsel dosyası</span>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" required onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)} />
         </label>
-        <small>PNG, JPEG veya WebP · 256 KB’a kadar · en fazla 1024 × 1024 piksel</small>
+        <small>PNG, JPEG veya WebP biçimleri desteklenir.</small>
         <button type="submit" className="primary-button" disabled={busy !== null || !!settingsError || avatarName.trim().length < 2 || !avatarFile}>
           {busy === 'upload' ? 'Yükleniyor…' : 'Avatarı ekle'}
         </button>
