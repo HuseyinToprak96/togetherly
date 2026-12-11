@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -13,7 +14,9 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/messages")]
 public sealed class MessagesController(
     FirebaseRealtimeDatabase db,
-    IHubContext<RoomHub> hub) : ControllerBase
+    IHubContext<RoomHub> hub,
+    SocialFeatureSettings features,
+    SocialOperations operations) : ControllerBase
 {
     private const int MessageLimit = 200;
 
@@ -57,27 +60,82 @@ public sealed class MessagesController(
     [HttpPost("{friendId:guid}")]
     public async Task<ActionResult<DirectMessageDto>> Send(Guid friendId, SendDirectMessageRequest request)
     {
+        await features.ChangeGate.WaitAsync();
+        try { return await SendCore(friendId, request); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    [HttpGet("{friendId:guid}/access")]
+    public async Task<IActionResult> Access(Guid friendId)
+    {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        await features.ChangeGate.WaitAsync();
+        try
+        {
+            await operations.RecoverMessageAsync(accountId, friendId);
+            var tariff = await features.GetTariffAsync(SocialFeatureSettings.Messages);
+            var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
+            Response.Headers.CacheControl = "no-store";
+            return Ok(new MessageAccess(
+                SocialOperations.HasMessageAccess(conversation, tariff, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+                conversation?.SocialAccessExpiresAt, tariff.Price, tariff.DurationMinutes));
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<ActionResult<DirectMessageDto>> SendCore(Guid friendId, SendDirectMessageRequest request)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if ((request.OperationId is null || request.OperationId == Guid.Empty) &&
+            !await features.IsEnabledAsync(SocialFeatureSettings.Messages))
+            return Conflict(new { detail = "Özel mesaj gönderimi yönetici tarafından kapatıldı." });
         if (friendId == accountId || !await AreFriendsAsync(accountId, friendId)) return Forbid();
 
         var text = request.Text?.Trim() ?? "";
         if (text.Length == 0 || text.Length > 2000)
             return BadRequest(new { detail = "Mesaj 1-2000 karakter arasında olmalı." });
 
+        try
+        {
+            if (request.OperationId is Guid priorId && priorId != Guid.Empty &&
+                await operations.ResumeMessageAsync(accountId, friendId, priorId, text) is { } priorMessage)
+                return Ok(priorMessage);
+        }
+        catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        catch (MessageTermsChangedException exception) { return Conflict(new { detail = exception.Message }); }
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.Messages))
+            return Conflict(new { detail = "Özel mesaj gönderimi yönetici tarafından kapatıldı." });
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (sender is null) return Unauthorized();
-
-        var message = new DirectMessageDto(
-            Guid.NewGuid(),
-            accountId,
-            friendId,
-            sender.DisplayName,
-            text,
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        await AppendMessageAsync(accountId, friendId, message);
-        await Task.WhenAll(
-            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageReceived", message),
-            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageSent", message));
+        await operations.RecoverMessageAsync(accountId, friendId);
+        var tariff = await features.GetTariffAsync(SocialFeatureSettings.Messages);
+        var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
+        var alreadySent = request.OperationId is Guid existingId &&
+            conversation?.SocialMessageOperations.ContainsKey(existingId.ToString("N")) == true;
+        var active = SocialOperations.HasMessageAccess(conversation, tariff, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        if (!alreadySent && !active && ((request.ExpectedPrice ?? 0) != tariff.Price ||
+                                      request.ExpectedDurationMinutes != tariff.DurationMinutes))
+            return Conflict(new { detail = "Mesajlaşma koşulları değişti; güncel ücreti ve süreyi kontrol et." });
+        if (!alreadySent && !active && tariff.Price > 0 && !request.ConfirmStart)
+            return Conflict(new { detail = "Ücretli mesajlaşmayı başlatmak için ücreti onayla." });
+        if (!active && tariff.Price > 0 && (request.OperationId is null || request.OperationId == Guid.Empty))
+            return BadRequest(new { detail = "Ücretli işlem için işlem kimliği gerekli." });
+        var operationId = request.OperationId is Guid supplied && supplied != Guid.Empty ? supplied : Guid.NewGuid();
+        var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        try
+        {
+            await operations.ExecuteAsync(new SocialOperation(operationId, accountId, friendId,
+                SocialFeatureSettings.Messages, tariff.Price, sender.DisplayName, "", createdAt,
+                text, tariff.DurationMinutes, !active && (tariff.Price == 0 || request.ConfirmStart)));
+        }
+        catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        catch (MessageTermsChangedException exception) { return Conflict(new { detail = exception.Message }); }
+        var stored = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
+        var message = stored?.Messages.SingleOrDefault(item => item.Id == operationId);
+        if (message is null) throw new InvalidOperationException("Gönderilen mesaj bulunamadı.");
         return Ok(message);
     }
 
@@ -131,30 +189,6 @@ public sealed class MessagesController(
         return firstIsFriend && secondIsFriend;
     }
 
-    private async Task AppendMessageAsync(Guid firstAccountId, Guid secondAccountId, DirectMessageDto message)
-    {
-        var path = ConversationPath(firstAccountId, secondAccountId);
-        while (true)
-        {
-            try
-            {
-                await db.UpdateAsync<FirebaseDirectConversationRecord>(path, conversation =>
-                {
-                    conversation.Messages.Add(message);
-                    if (conversation.Messages.Count > MessageLimit)
-                        conversation.Messages.RemoveRange(0, conversation.Messages.Count - MessageLimit);
-                    return conversation;
-                });
-                return;
-            }
-            catch (KeyNotFoundException)
-            {
-                var initial = new FirebaseDirectConversationRecord { Messages = [message] };
-                if (await db.TryCreateAsync(path, initial)) return;
-            }
-        }
-    }
-
     private static string ConversationPath(Guid firstAccountId, Guid secondAccountId)
     {
         var first = firstAccountId.CompareTo(secondAccountId) < 0 ? firstAccountId : secondAccountId;
@@ -170,3 +204,4 @@ public sealed record DirectConversationSummary(Guid FriendId, DirectMessageDto L
 public sealed record MarkDirectMessagesReadRequest(Guid ThroughMessageId);
 public sealed record DirectMessageReceipt(Guid MessageId, long SeenAt);
 public sealed record DirectMessagesRead(Guid ReaderAccountId, Guid FriendId, DirectMessageReceipt[] Receipts);
+public sealed record MessageAccess(bool Active, long? ExpiresAt, int Price, int? DurationMinutes);

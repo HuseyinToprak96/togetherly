@@ -45,6 +45,11 @@ export type GoldPackage = { id: string; gold: number; price: number }
 export type WalletOverview = { balance: number; packages: GoldPackage[] }
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null }
+export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
+export type SocialFeatures = Record<SocialFeatureId, boolean>
+export type SocialTariff = { price: number; durationMinutes: number | null }
+export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
+export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number | null }
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendMissedCall = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
@@ -191,18 +196,115 @@ export const declineRoomInvitation = (roomId: string) =>
 export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
 export const getFriends = () => request<FriendsOverview>('/api/friends')
-export const sendFriendRequest = (username: string, friendCode?: string) =>
-  request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
-    method: 'POST',
-    body: JSON.stringify({ username, friendCode }),
+export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })
+export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
+export const setSocialTariff = (feature: SocialFeatureId, tariff: SocialTariff) =>
+  request<SocialTariffs>(`/api/admin/social/tariffs/${encodeURIComponent(feature)}`, {
+    method: 'PUT',
+    body: JSON.stringify(tariff),
   })
+export const getCallDuration = () =>
+  request<{ durationMinutes: number | null }>('/api/social/call-duration', { cache: 'no-store' })
+export const setCallDuration = (durationMinutes: number | null) =>
+  request<{ durationMinutes: number | null }>('/api/admin/social/call-duration', {
+    method: 'PUT',
+    body: JSON.stringify({ durationMinutes }),
+  })
+export const setSocialFeature = (feature: SocialFeatureId, enabled: boolean) =>
+  request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ enabled }),
+  })
+export class SocialActionCancelled extends Error {}
+
+type SocialTerms = { operationId?: string; expectedPrice: number; expectedDurationMinutes: number | null; confirmStart: boolean }
+type PendingSocialTerms = SocialTerms & { operationId: string; fingerprint: string }
+
+async function socialAction<T>(
+  feature: SocialFeatureId,
+  identity: string,
+  payload: string,
+  tariff: SocialTariff,
+  confirmStart: boolean,
+  run: (terms: SocialTerms) => Promise<T>,
+): Promise<T> {
+  const basic = { expectedPrice: tariff.price, expectedDurationMinutes: tariff.durationMinutes, confirmStart }
+  if ((!globalThis.crypto?.randomUUID || !globalThis.crypto.subtle) && tariff.price === 0) return run(basic)
+  if (!globalThis.crypto?.randomUUID || !globalThis.crypto.subtle)
+    throw new Error('Ücretli işlem için güvenli bağlantı gerekli.')
+  const sessionToken = localStorage.getItem(AUTH_TOKEN_KEY)
+  const account = await getCurrentAccount()
+  if (localStorage.getItem(AUTH_TOKEN_KEY) !== sessionToken) throw new Error('Oturum değişti; işlemi yeniden başlat.')
+  const hash = async (value: string) => {
+    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+    return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  }
+  const key = `togetherly:social-operation:${account.id}:${feature}:${await hash(identity)}`
+  const fingerprint = await hash(payload)
+  const stored = localStorage.getItem(key)
+  let terms: PendingSocialTerms
+  if (stored) {
+    let parsed: unknown
+    try { parsed = JSON.parse(stored) } catch { throw new Error('Bekleyen işlem bilgisi okunamadı.') }
+    if (typeof parsed !== 'object' || parsed === null || !('operationId' in parsed) ||
+        typeof parsed.operationId !== 'string' || !('fingerprint' in parsed) || typeof parsed.fingerprint !== 'string' ||
+        !('expectedPrice' in parsed) || typeof parsed.expectedPrice !== 'number' ||
+        !('expectedDurationMinutes' in parsed) ||
+        !(parsed.expectedDurationMinutes === null || typeof parsed.expectedDurationMinutes === 'number') ||
+        !('confirmStart' in parsed) || typeof parsed.confirmStart !== 'boolean')
+      throw new Error('Bekleyen işlem bilgisi geçersiz.')
+    terms = {
+      operationId: parsed.operationId,
+      fingerprint: parsed.fingerprint,
+      expectedPrice: parsed.expectedPrice,
+      expectedDurationMinutes: parsed.expectedDurationMinutes,
+      confirmStart: parsed.confirmStart,
+    }
+    if (terms.fingerprint !== fingerprint)
+      throw new Error('Önce bekleyen işlemi aynı içerikle tekrar dene.')
+  } else {
+    if (tariff.price === 0 && feature !== 'direct-messages') return run(basic)
+    if (confirmStart) {
+      const duration = tariff.durationMinutes === null ? '' : `, ${tariff.durationMinutes} dakika`
+      if (!window.confirm(`Ücret: ${tariff.price} altın${duration}. Devam edilsin mi?`)) throw new SocialActionCancelled()
+    }
+    terms = { ...basic, operationId: crypto.randomUUID(), fingerprint }
+    localStorage.setItem(key, JSON.stringify(terms))
+  }
+  try {
+    if (localStorage.getItem(AUTH_TOKEN_KEY) !== sessionToken) throw new Error('Oturum değişti; işlemi yeniden başlat.')
+    const result = await run(terms)
+    localStorage.removeItem(key)
+    void getWallet().then(({ balance }) => {
+      if (localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken)
+        window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance }))
+    })
+      .catch((error: unknown) => console.error('Altın bakiyesi yenilenemedi.', error))
+    return result
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 402 || error.status === 409)) localStorage.removeItem(key)
+    throw error
+  }
+}
+
+export async function sendFriendRequest(username: string, friendCode?: string) {
+  const tariff = (await getSocialTariffs())['friend-requests']
+  return socialAction('friend-requests', `${username}|${friendCode ?? ''}`, JSON.stringify([username, friendCode]), tariff, tariff.price > 0,
+    (terms) => request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
+      method: 'POST',
+      body: JSON.stringify({ username, friendCode, ...terms }),
+    }))
+}
 export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
 export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getFriendPokes = () => request<FriendPoke[]>('/api/friends/pokes', { cache: 'no-store' })
-export const sendFriendPoke = (accountId: string) =>
-  request<void>(`/api/friends/${encodeURIComponent(accountId)}/poke`, { method: 'POST' })
+export async function sendFriendPoke(accountId: string) {
+  const tariff = (await getSocialTariffs()).pokes
+  return socialAction('pokes', accountId, accountId, tariff, tariff.price > 0,
+    (terms) => request<void>(`/api/friends/${encodeURIComponent(accountId)}/poke`, { method: 'POST', body: JSON.stringify(terms) }))
+}
 export const dismissFriendPoke = (id: string) =>
   request<void>(`/api/friends/pokes/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getMissedCalls = () => request<FriendMissedCall[]>('/api/friends/missed-calls', { cache: 'no-store' })
@@ -217,11 +319,16 @@ export const markDirectMessagesRead = (friendId: string, throughMessageId: strin
     method: 'POST',
     body: JSON.stringify({ throughMessageId }),
   })
-export const sendDirectMessage = (friendId: string, text: string) =>
-  request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
-    method: 'POST',
-    body: JSON.stringify({ text }),
-  })
+export const getMessageAccess = (friendId: string) =>
+  request<MessageAccess>(`/api/messages/${encodeURIComponent(friendId)}/access`, { cache: 'no-store' })
+export async function sendDirectMessage(friendId: string, text: string) {
+  const access = await getMessageAccess(friendId)
+  return socialAction('direct-messages', friendId, text, access, !access.active && access.price > 0,
+    (terms) => request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
+      method: 'POST',
+      body: JSON.stringify({ text, ...terms }),
+    }))
+}
 export const inviteFriendToRoom = (roomId: string, accountId: string) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/invitations`, { method: 'POST', body: JSON.stringify({ accountId }) })
 export const setRoomPermissions = (roomId: string, accountId: string, canInvite: boolean, canKick: boolean) =>

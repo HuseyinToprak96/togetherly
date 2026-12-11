@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.RateLimiting;
 using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -15,7 +17,9 @@ namespace WatchTogether.Api.Controllers;
 public sealed class FriendsController(
     FirebaseRealtimeDatabase db,
     UsernameRegistry usernames,
-    IHubContext<RoomHub> hub) : ControllerBase
+    IHubContext<RoomHub> hub,
+    SocialFeatureSettings features,
+    SocialOperations operations) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<FriendsOverviewDto>> Get()
@@ -49,6 +53,13 @@ public sealed class FriendsController(
 
     [HttpPost("requests")]
     public async Task<IActionResult> Add(AddFriendRequest request)
+    {
+        await features.ChangeGate.WaitAsync();
+        try { return await AddCore(request); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<IActionResult> AddCore(AddFriendRequest request)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
@@ -84,6 +95,17 @@ public sealed class FriendsController(
         if (targetIdResolved == accountId)
             return BadRequest(new { detail = "Kendi arkadaş kodunu ekleyemezsin." });
 
+        try
+        {
+            if (request.OperationId is Guid priorId && request.ExpectedPrice is int priorPrice &&
+                await operations.ResumeIfKnownAsync(accountId, priorId, SocialFeatureSettings.FriendRequests, targetIdResolved, priorPrice))
+                return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
+        }
+        catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.FriendRequests))
+            return Conflict(new { detail = "Arkadaşlık istekleri yönetici tarafından kapatıldı." });
+
         if (await db.GetAsync<bool>($"friendships/{accountId:N}/{targetIdResolved:N}") == true)
             return Conflict(new { detail = "Bu kişi zaten arkadaş listende." });
 
@@ -101,7 +123,23 @@ public sealed class FriendsController(
         if (sender is null)
             return NotFound(new { detail = "Hesap bulunamadı." });
 
+        var tariff = await features.GetTariffAsync(SocialFeatureSettings.FriendRequests);
+        if ((request.ExpectedPrice ?? 0) != tariff.Price)
+            return Conflict(new { detail = "Arkadaşlık isteği ücreti değişti; güncel ücreti kontrol et." });
         var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (tariff.Price > 0)
+        {
+            if (request.OperationId is not Guid operationId || operationId == Guid.Empty)
+                return BadRequest(new { detail = "Ücretli işlem için işlem kimliği gerekli." });
+            try
+            {
+                await operations.ExecuteAsync(new SocialOperation(operationId, accountId, targetIdResolved,
+                    SocialFeatureSettings.FriendRequests, tariff.Price, sender.DisplayName, target.DisplayName, createdAt));
+                return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
+            }
+            catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
+            catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        }
         var record = new FirebaseFriendRequestRecord(accountId, sender.DisplayName, createdAt);
         await db.PatchRootAsync(new Dictionary<string, object?>
         {
@@ -115,7 +153,16 @@ public sealed class FriendsController(
     [HttpPost("requests/{requesterId:guid}/accept")]
     public async Task<IActionResult> Accept(Guid requesterId)
     {
+        await features.ChangeGate.WaitAsync();
+        try { return await AcceptCore(requesterId); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<IActionResult> AcceptCore(Guid requesterId)
+    {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.FriendRequests))
+            return Conflict(new { detail = "Arkadaşlık istekleri yönetici tarafından kapatıldı." });
         if (requesterId == accountId) return BadRequest(new { detail = "İstek geçersiz." });
         if (await db.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{accountId:N}/{requesterId:N}") is null)
             return NotFound(new { detail = "Arkadaşlık isteği bulunamadı." });
@@ -153,15 +200,48 @@ public sealed class FriendsController(
 
     [HttpPost("{friendId:guid}/poke")]
     [EnableRateLimiting("friend-pokes")]
-    public async Task<IActionResult> Poke(Guid friendId)
+    public async Task<IActionResult> Poke(Guid friendId, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SocialActionRequest? request = null)
+    {
+        await features.ChangeGate.WaitAsync();
+        try { return await PokeCore(friendId, request); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<IActionResult> PokeCore(Guid friendId, SocialActionRequest? request)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        try
+        {
+            if (request?.OperationId is Guid priorId && request.ExpectedPrice is int priorPrice &&
+                await operations.ResumeIfKnownAsync(accountId, priorId, SocialFeatureSettings.Pokes, friendId, priorPrice))
+                return NoContent();
+        }
+        catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.Pokes))
+            return Conflict(new { detail = "Dürtme yönetici tarafından kapatıldı." });
         if (friendId == accountId ||
             !await db.GetAsync<bool>($"friendships/{accountId:N}/{friendId:N}") ||
             !await db.GetAsync<bool>($"friendships/{friendId:N}/{accountId:N}"))
             return Forbid();
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (sender is null) return Unauthorized();
+        var tariff = await features.GetTariffAsync(SocialFeatureSettings.Pokes);
+        if ((request?.ExpectedPrice ?? 0) != tariff.Price)
+            return Conflict(new { detail = "Dürtme ücreti değişti; güncel ücreti kontrol et." });
+        if (tariff.Price > 0)
+        {
+            if (request?.OperationId is not Guid operationId || operationId == Guid.Empty)
+                return BadRequest(new { detail = "Ücretli işlem için işlem kimliği gerekli." });
+            try
+            {
+                await operations.ExecuteAsync(new SocialOperation(operationId, accountId, friendId,
+                    SocialFeatureSettings.Pokes, tariff.Price, sender.DisplayName, "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+                return NoContent();
+            }
+            catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
+            catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        }
         var poke = new FriendPoke(Guid.NewGuid(), accountId, sender.DisplayName, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         await db.PatchRootAsync(new Dictionary<string, object?> { [$"friendPokes/{friendId:N}/{poke.Id:N}"] = poke });
         await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendPokeReceived");
@@ -178,6 +258,13 @@ public sealed class FriendsController(
 
     [HttpDelete("{friendId:guid}")]
     public async Task<IActionResult> Remove(Guid friendId)
+    {
+        await features.ChangeGate.WaitAsync();
+        try { return await RemoveCore(friendId); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<IActionResult> RemoveCore(Guid friendId)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (friendId == accountId) return BadRequest(new { detail = "İşlem geçersiz." });
@@ -202,8 +289,6 @@ public sealed class FriendsController(
                 hub.Clients.Group($"room:{roomId}").SendAsync("roomDeleted"))));
         return NoContent();
     }
-
-    public sealed record FriendPoke(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 
     private async Task<List<Guid>> AddOneToOneRoomDeletionsAsync(
         Dictionary<string, object?> updates,
@@ -268,3 +353,6 @@ public sealed class FriendsController(
     private bool TryGetAccountId(out Guid accountId) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out accountId);
 }
+
+public sealed record FriendPoke(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
+public sealed record SocialActionRequest(Guid? OperationId, int? ExpectedPrice);

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefCallback } from 'r
 import { AdminAnalytics } from './AdminAnalytics'
 import { AdminMembers } from './AdminMembers'
 import { AdminGames } from './AdminGames'
+import { AdminSocialFeatures } from './AdminSocialFeatures'
 import { AdminAvatars } from './AdminAvatars'
 import { AdminPublicRooms } from './AdminPublicRooms'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
@@ -34,7 +35,7 @@ type Props = {
 const sections = [
   ['overview', 'Analizler'], ['members', 'Üyeler'], ['gold', 'Altın tanımla'],
   ['recovery', 'Hesap kurtarma'], ['ban', 'Ban uygula'], ['bans', 'Aktif banlar'],
-  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'], ['themes', 'Mevsim temaları'], ['games', 'Oyunlar'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
+  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'], ['themes', 'Mevsim temaları'], ['games', 'Oyunlar'], ['social', 'Sosyal özellikler'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
 ] as const
 type Section = typeof sections[number][0]
 const getSection = (): Section => {
@@ -319,6 +320,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
             </nav>
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
+            {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
             {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms />}
             {access.isAdmin && section === 'themes' && (

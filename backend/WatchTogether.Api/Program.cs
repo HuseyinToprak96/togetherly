@@ -100,9 +100,13 @@ builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddScoped<TabooCardService>();
 builder.Services.AddSingleton<RoomPresence>();
 builder.Services.AddSingleton<PrivateCallRegistry>();
+builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
+builder.Services.AddScoped<SocialOperations>();
 builder.Services.AddScoped<RoomUsageService>();
 builder.Services.AddHostedService<RoomLifecycleService>();
+builder.Services.AddHostedService<PrivateCallLifecycleService>();
+builder.Services.AddHostedService<SocialOperationsLifecycleService>();
 
 var oembedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
 oembedHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Togetherly/1.0");

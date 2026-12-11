@@ -77,6 +77,13 @@ public sealed class FirebaseRoomRecord
 public sealed class FirebaseDirectConversationRecord
 {
     public List<DirectMessageDto> Messages { get; set; } = [];
+    public bool SocialAccessActive { get; set; }
+    public long? SocialAccessExpiresAt { get; set; }
+    public int SocialAccessPrice { get; set; }
+    public int? SocialAccessDurationMinutes { get; set; }
+    public Guid? PendingSocialOperationId { get; set; }
+    public Guid? PendingSocialAccountId { get; set; }
+    public Dictionary<string, bool> SocialMessageOperations { get; set; } = new();
 }
 
 public sealed class FirebaseDailyRoomUsageRecord
@@ -91,6 +98,8 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseWalletTransactionRecord> Transactions { get; set; } = new();
     public Dictionary<string, FirebaseDailyRoomUsageRecord> DailyUsage { get; set; } = new();
     public Dictionary<string, long> OwnedAvatars { get; set; } = new();
+    public Dictionary<string, FirebaseSocialPaymentRecord> SocialPayments { get; set; } = new();
 }
 
 public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt);
+public sealed record FirebaseSocialPaymentRecord(string Feature, Guid TargetId, int Amount, string State, long CreatedAt);

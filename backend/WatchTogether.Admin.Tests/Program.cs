@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using WatchTogether.Api.Controllers;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
@@ -38,6 +40,7 @@ var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var wallet = new GoldWalletService(database);
 var usage = new RoomUsageService(database, wallet);
+var socialFeatures = new SocialFeatureSettings(database);
 var hub = new TestHubContext();
 var gamesController = new GameVisibilityController(games, moderation, hub);
 var roomsController = new AdminPublicRoomsController(rooms, database, moderation, presence, hub, games);
@@ -54,6 +57,87 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+var settingsCalls = new PrivateCallRegistry();
+var settingsCallHub = new TestPrivateCallHubContext();
+var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub);
+As(socialController, other);
+Check((await socialFeatures.GetAsync()).Values.All(enabled => enabled),
+    "social features default to enabled");
+Check(await socialFeatures.GetCallDurationAsync() is null,
+    "private calls default to unlimited duration");
+Check(await socialController.Set(SocialFeatureSettings.Calls, new(false), default) is ForbidResult,
+    "non-admin cannot change social features");
+Check(await socialController.SetCallDuration(new(5), default) is ForbidResult,
+    "non-admin cannot change call duration");
+Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is ForbidResult,
+    "non-admin cannot set social tariffs");
+As(socialController, admin);
+Check(await socialController.Set("unknown", new(true), default) is BadRequestObjectResult &&
+      await socialController.Set(SocialFeatureSettings.Calls, new(null), default) is BadRequestObjectResult,
+    "invalid social feature changes are rejected");
+Check(await socialController.SetCallDuration(new(0), default) is BadRequestObjectResult &&
+      await socialController.SetCallDuration(new(43201), default) is BadRequestObjectResult,
+    "invalid call durations are rejected");
+Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(-1, null), default) is BadRequestObjectResult &&
+      await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, 5), default) is BadRequestObjectResult,
+    "invalid social tariffs are rejected");
+Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(3, null), default) is OkObjectResult &&
+      await socialFeatures.GetTariffAsync(SocialFeatureSettings.Pokes) == new SocialTariff(3, null),
+    "admin can configure a social price");
+await socialController.SetTariff(SocialFeatureSettings.Pokes, new(0, null), default);
+Check(await socialController.SetCallDuration(new(5), default) is OkObjectResult &&
+      await socialFeatures.GetCallDurationAsync() == 5,
+    "admin can set call duration");
+Check(await socialController.SetCallDuration(new(null), default) is OkObjectResult &&
+      await socialFeatures.GetCallDurationAsync() is null,
+    "admin can restore unlimited calls");
+var settingsCaller = Guid.NewGuid();
+var settingsRecipient = Guid.NewGuid();
+var settingsCallId = Guid.NewGuid();
+settingsCalls.Connect(settingsCaller, "settings-caller");
+settingsCalls.Connect(settingsRecipient, "settings-recipient");
+settingsCalls.Start(settingsCallId, settingsCaller, settingsRecipient, "settings-caller");
+settingsCalls.Accept(settingsCallId, settingsRecipient, "settings-recipient");
+Check(await socialController.Set(SocialFeatureSettings.Calls, new(false), default) is OkObjectResult &&
+      !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Calls) &&
+      settingsCallHub.Proxy.Events.Count(name => name == "callDisabled") == 2 &&
+      hub.Proxy.Events.Contains("socialFeaturesChanged"),
+    "disabling calls ends active calls and notifies both users");
+try
+{
+    settingsCalls.SignalTarget(settingsCallId, settingsCaller, "settings-caller");
+    throw new Exception("disabled call remains active");
+}
+catch (InvalidOperationException) { Console.WriteLine("PASS disabled call cannot continue signaling"); }
+Check(await socialController.Set(SocialFeatureSettings.Calls, new(true), default) is OkObjectResult &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Calls),
+    "admin can re-enable calls");
+var timedCalls = new PrivateCallRegistry();
+var timedCaller = Guid.NewGuid();
+var timedRecipient = Guid.NewGuid();
+var timedCallId = Guid.NewGuid();
+timedCalls.Connect(timedCaller, "timed-caller");
+timedCalls.Connect(timedRecipient, "timed-recipient");
+timedCalls.Start(timedCallId, timedCaller, timedRecipient, "timed-caller", durationMinutes: 5);
+Check(timedCalls.ExpireDue(long.MaxValue).Length == 0,
+    "a ringing call does not expire before it is answered");
+var acceptedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var timedCall = timedCalls.Accept(timedCallId, timedRecipient, "timed-recipient");
+var timedExpiry = timedCall.ExpiresAt ?? throw new Exception("timed call has no expiration");
+Check(timedExpiry >= acceptedAt + 5 * 60_000 &&
+      timedCalls.ExpireDue(timedExpiry - 1).Length == 0,
+    "call duration starts when it is answered");
+Check(timedCalls.ExpireDue(timedExpiry).Single().Id == timedCallId &&
+      timedCalls.ExpireDue(timedExpiry).Single().Id == timedCallId,
+    "expired calls remain queued until participants are notified");
+timedCalls.AcknowledgeExpiry(timedCallId);
+Check(timedCalls.ExpireDue(long.MaxValue).Length == 0,
+    "expiry notification can be acknowledged");
+var unlimitedCallId = Guid.NewGuid();
+timedCalls.Start(unlimitedCallId, timedCaller, timedRecipient, "timed-caller");
+Check(timedCalls.Accept(unlimitedCallId, timedRecipient, "timed-recipient").ExpiresAt is null &&
+      timedCalls.ExpireDue(long.MaxValue).Length == 0,
+    "unlimited calls do not expire");
 As(gamesController, admin);
 As(roomsController, admin);
 As(tabooCardsController, other);
@@ -364,7 +448,8 @@ await privateRoomOwnerHub.JoinRoom(privatePreviewRoom.JoinCode, "Owner");
 Check(privateRoomOwnerClients.GroupEvents.Where(e => e.Method == "privateRoomParticipantJoined")
         .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewInvitee)]),
     "owner arrival is sent to the absent invitee's account group");
-var friendsController = new FriendsController(database, new UsernameRegistry(database), hub);
+var friendsController = new FriendsController(database, new UsernameRegistry(database), hub, socialFeatures,
+    new SocialOperations(database, wallet, hub));
 As(friendsController, previewOwner);
 var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
 Check(friendOverview.Friends.Single().AvatarId == "hero-star", "friends API returns the current account avatar");
@@ -376,6 +461,20 @@ As(friendsController, previewInvitee);
 var receivedPokes = (FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!;
 Check(receivedPokes.Length == 1 && receivedPokes[0].FromAccountId == previewOwner,
     "poke is persisted for the recipient");
+await socialFeatures.SetAsync(SocialFeatureSettings.Pokes, false);
+As(friendsController, previewOwner);
+Check(await friendsController.Poke(previewInvitee) is ConflictObjectResult,
+    "disabled pokes cannot be sent");
+As(friendsController, previewInvitee);
+Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!).Length == 1,
+    "existing pokes remain readable when disabled");
+await socialFeatures.SetAsync(SocialFeatureSettings.Pokes, true);
+await socialFeatures.SetAsync(SocialFeatureSettings.FriendRequests, false);
+Check(await friendsController.Add(new("anyone")) is ConflictObjectResult &&
+      await friendsController.Accept(previewOwner) is ConflictObjectResult &&
+      (await friendsController.Get()).Result is OkObjectResult,
+    "disabled friend requests cannot be sent or accepted but remain readable");
+await socialFeatures.SetAsync(SocialFeatureSettings.FriendRequests, true);
 As(friendsController, previewOutsider);
 await friendsController.DismissPoke(receivedPokes[0].Id);
 As(friendsController, previewInvitee);
@@ -384,6 +483,39 @@ Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Resul
 await friendsController.DismissPoke(receivedPokes[0].Id);
 Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!).Length == 0,
     "recipient can dismiss the persisted poke");
+await database.TryCreateAsync($"wallets/{previewOwner:N}", new FirebaseWalletRecord { Balance = 4 });
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(1, null));
+As(friendsController, previewOwner);
+var paidPokeId = Guid.NewGuid();
+Check(await friendsController.Poke(previewInvitee) is ConflictObjectResult,
+    "paid pokes require confirmed price");
+Check(await friendsController.Poke(previewInvitee, new(paidPokeId, 1)) is NoContentResult &&
+      await friendsController.Poke(previewInvitee, new(paidPokeId, 1)) is NoContentResult &&
+      await wallet.GetBalanceAsync(previewOwner) == 3,
+    "a retried paid poke is charged once");
+handler.FailNextPatch = true;
+var retryPokeId = Guid.NewGuid();
+try
+{
+    await friendsController.Poke(previewInvitee, new(retryPokeId, 1));
+    throw new Exception("failed poke write was hidden");
+}
+catch (HttpRequestException) { }
+Check(await wallet.GetBalanceAsync(previewOwner) == 2 &&
+      await friendsController.Poke(previewInvitee, new(retryPokeId, 1)) is NoContentResult &&
+      await wallet.GetBalanceAsync(previewOwner) == 2,
+    "a paid poke resumes after a delivery write failure without a second charge");
+var guestPokeAccount = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{guestPokeAccount:N}"] = new FirebaseAccountRecord(guestPokeAccount, "", "", "Guest", "", 0, IsGuest: true),
+    [$"friendships/{guestPokeAccount:N}/{previewInvitee:N}"] = true,
+    [$"friendships/{previewInvitee:N}/{guestPokeAccount:N}"] = true
+});
+As(friendsController, guestPokeAccount);
+Check(await friendsController.Poke(previewInvitee, new(Guid.NewGuid(), 1)) is ObjectResult { StatusCode: 402 },
+    "guests do not bypass paid social actions");
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(0, null));
 var privateCalls = new PrivateCallRegistry();
 var callerAccount = Guid.NewGuid();
 var recipientAccount = Guid.NewGuid();
@@ -397,7 +529,7 @@ privateCalls.Start(callId, callerAccount, recipientAccount, "caller");
 try { privateCalls.SignalTarget(callId, callerAccount, "caller"); throw new Exception("unaccepted call signaled"); }
 catch (InvalidOperationException) { }
 var missedRegistry = new PrivateCallRegistry();
-var callerCallHub = new PrivateCallHub(missedRegistry, database)
+var callerCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance)
 {
     Context = new TestContext("missed-caller", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, previewOwner.ToString()), new Claim(ClaimTypes.Name, "Owner")
@@ -405,7 +537,7 @@ var callerCallHub = new PrivateCallHub(missedRegistry, database)
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups
 };
-var recipientCallHub = new PrivateCallHub(missedRegistry, database)
+var recipientCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance)
 {
     Context = new TestContext("missed-recipient", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, previewInvitee.ToString()), new Claim(ClaimTypes.Name, "Friend")
@@ -414,6 +546,14 @@ var recipientCallHub = new PrivateCallHub(missedRegistry, database)
     Groups = hub.Groups
 };
 await callerCallHub.OnConnectedAsync();
+await socialFeatures.SetCallDurationAsync(5);
+try
+{
+    await callerCallHub.Start(Guid.NewGuid(), previewInvitee);
+    throw new Exception("call started with stale duration");
+}
+catch (HubException) { Console.WriteLine("PASS changed call duration requires confirmation again"); }
+await socialFeatures.SetCallDurationAsync(null);
 Check(!await callerCallHub.Start(Guid.NewGuid(), previewInvitee), "offline call is recorded without ringing");
 As(friendsController, previewInvitee);
 var missedCalls = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
@@ -425,6 +565,43 @@ Check(((FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCa
     "another account cannot dismiss the missed call");
 await friendsController.DismissMissedCall(missedCalls[0].Id);
 await recipientCallHub.OnConnectedAsync();
+await socialFeatures.SetCallDurationAsync(5);
+var quotedCallId = Guid.NewGuid();
+Check(await callerCallHub.StartWithTerms(quotedCallId, previewInvitee, 5),
+    "caller can start a call with the confirmed duration");
+await socialFeatures.SetCallDurationAsync(null);
+var quotedExpiry = await recipientCallHub.Accept(quotedCallId);
+Check(quotedExpiry >= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 4 * 60_000,
+    "changing duration while ringing preserves the caller's confirmed terms");
+await callerCallHub.End(quotedCallId);
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Calls, new SocialTariff(2, 5));
+var paidUnansweredId = Guid.NewGuid();
+Check(await callerCallHub.StartWithTariff(paidUnansweredId, previewInvitee, 5, 2),
+    "paid call can ring");
+await callerCallHub.End(paidUnansweredId);
+Check(await wallet.GetBalanceAsync(previewOwner) == 2, "unanswered calls are not charged");
+As(friendsController, previewInvitee);
+var paidMissed = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
+foreach (var missed in paidMissed) await friendsController.DismissMissedCall(missed.Id);
+var paidCallId = Guid.NewGuid();
+await callerCallHub.StartWithTariff(paidCallId, previewInvitee, 5, 2);
+await recipientCallHub.Accept(paidCallId);
+Check(await wallet.GetBalanceAsync(previewOwner) == 0, "answered calls charge only the caller");
+await callerCallHub.End(paidCallId);
+var noFundsCallId = Guid.NewGuid();
+await callerCallHub.StartWithTariff(noFundsCallId, previewInvitee, 5, 2);
+try
+{
+    await recipientCallHub.Accept(noFundsCallId);
+    throw new Exception("paid call accepted without funds");
+}
+catch (HubException)
+{
+    Check(await wallet.GetBalanceAsync(previewOwner) == 0 && hub.Proxy.Events.Contains("callPaymentFailed"),
+        "insufficient funds prevent acceptance and notify the caller");
+}
+await recipientCallHub.End(noFundsCallId);
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Calls, new SocialTariff(0, null));
 var unansweredId = Guid.NewGuid();
 Check(await callerCallHub.Start(unansweredId, previewInvitee), "online private call rings");
 await callerCallHub.End(unansweredId);
@@ -864,8 +1041,14 @@ await database.PatchRootAsync(new Dictionary<string, object?>
         Messages = [new DirectMessageDto(Guid.NewGuid(), oneWayFriend, admin, "Former friend", "Private", 40)]
     }
 });
-var messagesController = new MessagesController(database, hub);
+var messagesController = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub));
 As(messagesController, admin);
+await socialFeatures.SetAsync(SocialFeatureSettings.Messages, false);
+Check((await messagesController.Send(other, new("blocked"))).Result is ConflictObjectResult &&
+      (await messagesController.Get(other)).Result is OkObjectResult &&
+      (await messagesController.List()).Result is OkObjectResult,
+    "disabled messages cannot be sent but history remains readable");
+await socialFeatures.SetAsync(SocialFeatureSettings.Messages, true);
 var summaries = (DirectConversationSummary[])((OkObjectResult)(await messagesController.List()).Result!).Value!;
 Check(summaries.Length == 2 && summaries[0].FriendId == other && summaries[0].LastMessage.Text == "Latest" &&
       summaries[0].LastMessage.FromAccountId == admin && summaries[1].FriendId == secondFriend &&
@@ -1000,10 +1183,241 @@ Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjec
       await database.GetAsync<FirebaseWalletRecord>($"wallets/{avatarGuest:N}") is null,
     "guest avatar ownership does not create a gold wallet");
 
+var socialPayer = Guid.NewGuid();
+var socialTarget = Guid.NewGuid();
+var socialOperation = Guid.NewGuid();
+await database.TryCreateAsync($"wallets/{socialPayer:N}", new FirebaseWalletRecord { Balance = 3 });
+await wallet.ReserveSocialPaymentAsync(socialPayer, socialOperation, SocialFeatureSettings.Pokes, socialTarget, 2);
+await wallet.ReserveSocialPaymentAsync(socialPayer, socialOperation, SocialFeatureSettings.Pokes, socialTarget, 2);
+Check(await wallet.GetBalanceAsync(socialPayer) == 1, "retrying a social payment does not charge twice");
+try
+{
+    await wallet.ReserveSocialPaymentAsync(socialPayer, socialOperation, SocialFeatureSettings.Pokes, Guid.NewGuid(), 2);
+    throw new Exception("payment id reused for a different recipient");
+}
+catch (GoldTransactionConflictException) { Console.WriteLine("PASS social payment ids are bound to their recipient"); }
+await wallet.SettleSocialPaymentAsync(socialPayer, socialOperation, true);
+await wallet.SettleSocialPaymentAsync(socialPayer, socialOperation, true);
+Check(await wallet.GetBalanceAsync(socialPayer) == 3, "retrying a social refund does not credit twice");
+try
+{
+    await wallet.SettleSocialPaymentAsync(socialPayer, socialOperation, false);
+    throw new Exception("refunded payment completed");
+}
+catch (GoldTransactionConflictException) { Console.WriteLine("PASS refunded social payment cannot be completed"); }
+try
+{
+    await wallet.ReserveSocialPaymentAsync(socialPayer, Guid.NewGuid(), SocialFeatureSettings.Pokes, socialTarget, 4);
+    throw new Exception("social payment succeeded without enough gold");
+}
+catch (GoldWalletInsufficientFundsException)
+{
+    Check(await wallet.GetBalanceAsync(socialPayer) == 3, "insufficient funds do not change the balance");
+}
+Check((await socialFeatures.GetTariffsAsync()).Values.All(tariff => tariff.Price == 0 && tariff.DurationMinutes is null),
+    "social tariffs default to free and unlimited");
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(2, 180));
+Check(await socialFeatures.GetTariffAsync(SocialFeatureSettings.Messages) == new SocialTariff(2, 180),
+    "message price and duration persist together");
+var messagePayer = Guid.NewGuid();
+var messageFriend = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{messagePayer:N}"] = new FirebaseAccountRecord(messagePayer, "", "", "Payer", "", 0),
+    [$"accounts/{messageFriend:N}"] = new FirebaseAccountRecord(messageFriend, "", "", "Friend", "", 0),
+    [$"friendships/{messagePayer:N}/{messageFriend:N}"] = true,
+    [$"friendships/{messageFriend:N}/{messagePayer:N}"] = true,
+    [$"wallets/{messagePayer:N}"] = new FirebaseWalletRecord { Balance = 3 }
+});
+var firstPaidMessage = Guid.NewGuid();
+As(messagesController, messagePayer);
+Check((await messagesController.Send(messageFriend, new("Merhaba", firstPaidMessage, 2, 180))).Result is ConflictObjectResult &&
+      await wallet.GetBalanceAsync(messagePayer) == 3,
+    "paid messaging requires confirmation");
+Check((await messagesController.Send(messageFriend, new("Merhaba", firstPaidMessage, 2, 180, true))).Result is OkObjectResult &&
+      (await messagesController.Send(messageFriend, new("Merhaba", firstPaidMessage, 2, 180, true))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messagePayer) == 1,
+    "a paid conversation starts on the first message and retry does not charge again");
+As(messagesController, messageFriend);
+Check((await messagesController.Send(messagePayer, new("Selam"))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messageFriend) == 0,
+    "both friends can send messages under the same paid access");
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(4, 5));
+Check(((MessageAccess)((OkObjectResult)await messagesController.Access(messagePayer)).Value!).Active &&
+      (await messagesController.Send(messagePayer, new("Mevcut hak"))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messageFriend) == 0,
+    "changing the tariff preserves already purchased messaging access");
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(2, 180));
+await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(messagePayer, messageFriend), conversation =>
+{
+    conversation.SocialAccessExpiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1;
+    return conversation;
+});
+Check((await messagesController.Send(messagePayer, new("Sonra", Guid.NewGuid(), 2, 180, true))).Result is ObjectResult { StatusCode: 402 } &&
+      await wallet.GetBalanceAsync(messageFriend) == 0,
+    "expired access requires a new payment and blocks insufficient funds");
+As(messagesController, messagePayer);
+await wallet.CreditAsync(messagePayer, 2, "social-test-credit", "Test");
+var retryMessageId = Guid.NewGuid();
+handler.FailNextPutPath = $"wallets/{messagePayer:N}";
+try
+{
+    await messagesController.Send(messageFriend, new("Tekrar", retryMessageId, 2, 180, true));
+    throw new Exception("failed message payment was hidden");
+}
+catch (HttpRequestException) { }
+Check((await messagesController.Send(messageFriend, new("Tekrar", retryMessageId, 2, 180, true))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messagePayer) == 1,
+    "pending message payment recovers after a wallet write failure without charging twice");
+await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(messagePayer, messageFriend), conversation =>
+{
+    conversation.SocialAccessExpiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1;
+    return conversation;
+});
+await wallet.CreditAsync(messagePayer, 2, "social-test-credit-2", "Test");
+var finalizationMessageId = Guid.NewGuid();
+handler.FailPutPathOnAttempt = ConversationPath(messagePayer, messageFriend);
+handler.FailPutCountdown = 2;
+try
+{
+    await messagesController.Send(messageFriend, new("Kurtar", finalizationMessageId, 2, 180, true));
+    throw new Exception("failed message finalization was hidden");
+}
+catch (HttpRequestException) { }
+Check(await wallet.GetBalanceAsync(messagePayer) == 1 &&
+      (await messagesController.Send(messageFriend, new("Kurtar", finalizationMessageId, 2, 180, true))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messagePayer) == 1,
+    "message finalization resumes after charging without a duplicate debit");
+await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(messagePayer, messageFriend), conversation =>
+{
+    conversation.SocialAccessExpiresAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1;
+    return conversation;
+});
+await wallet.CreditAsync(messagePayer, 2, "social-test-credit-3", "Test");
+var queuedMessageId = Guid.NewGuid();
+handler.FailNextPutPath = ConversationPath(messagePayer, messageFriend);
+try
+{
+    await messagesController.Send(messageFriend, new("Eski tarife", queuedMessageId, 2, 180, true));
+    throw new Exception("failed message reservation was hidden");
+}
+catch (HttpRequestException) { }
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(4, 5));
+Check((await messagesController.Send(messageFriend, new("Eski tarife", queuedMessageId, 2, 180, true))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messagePayer) == 1 &&
+      (await messagesController.Send(messageFriend, new("Eski tarife", queuedMessageId, 2, 180, true))).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(messagePayer) == 1,
+    "queued message resumes at its original tariff after a reservation failure and tariff change");
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(2, 180));
+var expiredFriend = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"friendships/{messagePayer:N}/{expiredFriend:N}"] = true,
+    [$"friendships/{expiredFriend:N}/{messagePayer:N}"] = true
+});
+var expiredOperation = new SocialOperation(Guid.NewGuid(), messagePayer, expiredFriend, SocialFeatureSettings.Messages,
+    2, "Payer", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "No consent", 180, false);
+try
+{
+    await new SocialOperations(database, wallet, hub).ExecuteAsync(expiredOperation);
+    throw new Exception("expired access started a paid session without confirmation");
+}
+catch (MessageTermsChangedException)
+{
+    Check(await wallet.GetBalanceAsync(messagePayer) == 1 &&
+          await database.GetAsync<SocialOperation>($"socialOperations/{messagePayer:N}/{expiredOperation.Id:N}") is null,
+        "expiry during send cannot start a paid session without confirmation");
+}
+
+var requestSender = Guid.NewGuid();
+var requestTarget = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{requestSender:N}"] = new FirebaseAccountRecord(requestSender, "", "", "Sender", "", 0),
+    [$"accounts/{requestTarget:N}"] = new FirebaseAccountRecord(requestTarget, "", "", "Target", "", 0, FriendCode: "ABCD1234"),
+    ["friendCodes/ABCD1234"] = requestTarget.ToString("N"),
+    [$"wallets/{requestSender:N}"] = new FirebaseWalletRecord { Balance = 2 }
+});
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(1, null));
+As(friendsController, requestSender);
+((ClaimsIdentity)friendsController.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+var requestOperation = Guid.NewGuid();
+var paidRequest = new AddFriendRequest(FriendCode: "ABCD1234", OperationId: requestOperation, ExpectedPrice: 1);
+Check(await friendsController.Add(paidRequest) is AcceptedResult &&
+      await friendsController.Add(paidRequest) is AcceptedResult &&
+      await wallet.GetBalanceAsync(requestSender) == 1 &&
+      await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{requestTarget:N}/{requestSender:N}") is not null,
+    "paid friend request is delivered and retries are charged once");
+
+var concurrentA = Guid.NewGuid();
+var concurrentB = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{concurrentA:N}"] = new FirebaseAccountRecord(concurrentA, "", "", "A", "", 0),
+    [$"accounts/{concurrentB:N}"] = new FirebaseAccountRecord(concurrentB, "", "", "B", "", 0),
+    [$"friendships/{concurrentA:N}/{concurrentB:N}"] = true,
+    [$"friendships/{concurrentB:N}/{concurrentA:N}"] = true,
+    [$"wallets/{concurrentA:N}"] = new FirebaseWalletRecord { Balance = 10 },
+    [$"wallets/{concurrentB:N}"] = new FirebaseWalletRecord { Balance = 10 }
+});
+var concurrentControllerA = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub));
+var concurrentControllerB = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub));
+As(concurrentControllerA, concurrentA);
+As(concurrentControllerB, concurrentB);
+await socialFeatures.ChangeGate.WaitAsync();
+var concurrentSendA = concurrentControllerA.Send(concurrentB, new("A", Guid.NewGuid(), 2, 180, true));
+var concurrentSendB = concurrentControllerB.Send(concurrentA, new("B", Guid.NewGuid(), 2, 180, true));
+Check(!concurrentSendA.IsCompleted && !concurrentSendB.IsCompleted,
+    "simultaneous conversation starts wait for the social transaction gate");
+socialFeatures.ChangeGate.Release();
+var concurrentResults = await Task.WhenAll(concurrentSendA, concurrentSendB);
+Check(concurrentResults.All(result => result.Result is OkObjectResult) &&
+      await wallet.GetBalanceAsync(concurrentA) + await wallet.GetBalanceAsync(concurrentB) == 18,
+    "simultaneous first messages create one shared paid access");
+
+var recoveryAccount = Guid.NewGuid();
+var recoveryTarget = Guid.NewGuid();
+var refundCall = Guid.NewGuid();
+var completedCall = Guid.NewGuid();
+await database.TryCreateAsync($"wallets/{recoveryAccount:N}", new FirebaseWalletRecord { Balance = 10 });
+await wallet.ReserveSocialPaymentAsync(recoveryAccount, refundCall, SocialFeatureSettings.Calls, recoveryTarget, 1);
+await wallet.ReserveSocialPaymentAsync(recoveryAccount, completedCall, SocialFeatureSettings.Calls, recoveryTarget, 2);
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"socialCallPayments/{recoveryAccount:N}/{refundCall:N}"] = new SocialCallPayment(refundCall, recoveryAccount, recoveryTarget, 1, 1, false),
+    [$"socialCallPayments/{recoveryAccount:N}/{completedCall:N}"] = new SocialCallPayment(completedCall, recoveryAccount, recoveryTarget, 2, 1, true)
+});
+using (var services = new ServiceCollection()
+    .AddSingleton(database)
+    .AddSingleton(wallet)
+    .AddSingleton(new SocialOperations(database, wallet, hub))
+    .BuildServiceProvider())
+{
+    var lifecycle = new SocialOperationsLifecycleService(services.GetRequiredService<IServiceScopeFactory>(),
+        socialFeatures, NullLogger<SocialOperationsLifecycleService>.Instance);
+    await lifecycle.StartAsync(default);
+    for (var attempt = 0; attempt < 100; attempt++)
+    {
+        if (await database.GetAsync<SocialCallPayment>($"socialCallPayments/{recoveryAccount:N}/{refundCall:N}") is null &&
+            await database.GetAsync<SocialCallPayment>($"socialCallPayments/{recoveryAccount:N}/{completedCall:N}") is null) break;
+        await Task.Delay(20);
+    }
+    await lifecycle.StopAsync(default);
+}
+var recoveryWallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{recoveryAccount:N}");
+Check(recoveryWallet?.Balance == 8 &&
+      recoveryWallet.SocialPayments[refundCall.ToString("N")].State == "refunded" &&
+      recoveryWallet.SocialPayments[completedCall.ToString("N")].State == "completed",
+    "recovery refunds unanswered calls and completes answered call payments");
+
 sealed class FakeFirebase : HttpMessageHandler
 {
     private readonly JsonObject _root = [];
+    private readonly object _sync = new();
     public string? FailNextPutPath { get; set; }
+    public bool FailNextPatch { get; set; }
+    public string? FailPutPathOnAttempt { get; set; }
+    public int FailPutCountdown { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -1011,28 +1425,51 @@ sealed class FakeFirebase : HttpMessageHandler
         if (path.EndsWith(".json")) path = path[..^5];
         if (request.Method == HttpMethod.Get)
         {
-            var response = Json(Read(path)?.ToJsonString() ?? "null");
-            response.Headers.TryAddWithoutValidation("ETag", "\"test\"");
-            return response;
+            lock (_sync)
+            {
+                var json = Read(path)?.ToJsonString() ?? "null";
+                var response = Json(json);
+                response.Headers.TryAddWithoutValidation("ETag", ETag(json));
+                return response;
+            }
         }
         var body = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(cancellationToken));
-        if (request.Method == HttpMethod.Put)
+        lock (_sync)
         {
-            if (path == FailNextPutPath)
+            if (request.Method == HttpMethod.Put)
             {
-                FailNextPutPath = null;
-                return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("test failure") };
+                if (path == FailPutPathOnAttempt && --FailPutCountdown == 0)
+                {
+                    FailPutPathOnAttempt = null;
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("test failure") };
+                }
+                if (path == FailNextPutPath)
+                {
+                    FailNextPutPath = null;
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("test failure") };
+                }
+                if (request.Headers.TryGetValues("If-Match", out var matches) &&
+                    matches.Single() != ETag(Read(path)?.ToJsonString() ?? "null"))
+                    return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
+                Write(path, body);
             }
-            Write(path, body);
+            else if (request.Method == HttpMethod.Patch)
+            {
+                if (FailNextPatch)
+                {
+                    FailNextPatch = false;
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("test failure") };
+                }
+                foreach (var item in body!.AsObject()) Write(item.Key, item.Value?.DeepClone());
+            }
+            else if (request.Method == HttpMethod.Delete) Write(path, null);
+            else throw new InvalidOperationException($"Unexpected request: {request.Method}");
+            return Json("{}");
         }
-        else if (request.Method == HttpMethod.Patch)
-        {
-            foreach (var item in body!.AsObject()) Write(item.Key, item.Value?.DeepClone());
-        }
-        else if (request.Method == HttpMethod.Delete) Write(path, null);
-        else throw new InvalidOperationException($"Unexpected request: {request.Method}");
-        return Json("{}");
     }
+
+    private static string ETag(string json) =>
+        $"\"{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(json)))}\"";
 
     private JsonNode? Read(string path)
     {
@@ -1088,6 +1525,12 @@ sealed class TestHubContext : IHubContext<RoomHub>, IGroupManager
         GroupsRemoved.Add(connectionId);
         return Task.CompletedTask;
     }
+}
+sealed class TestPrivateCallHubContext : IHubContext<PrivateCallHub>
+{
+    public TestProxy Proxy { get; } = new();
+    public IHubClients Clients => new TestClients(Proxy);
+    public IGroupManager Groups { get; } = new TestHubContext();
 }
 sealed class TestClients(IClientProxy proxy) : IHubClients
 {

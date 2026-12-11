@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import {
   API_BASE,
   AUTH_TOKEN_KEY,
+  SocialActionCancelled,
   acceptFriendRequest,
   acceptRoomInvitation,
   declineRoomInvitation,
@@ -14,6 +15,7 @@ import {
   getFriends,
   getFriendPokes,
   getMissedCalls,
+  getMessageAccess,
   getRoomInvitations,
   markDirectMessagesRead,
   sendDirectMessage,
@@ -22,10 +24,12 @@ import {
   type FriendRequest,
   type FriendPoke,
   type FriendMissedCall,
+  type MessageAccess,
   type RoomInvite,
 } from '../lib/api'
 import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessageNotifications } from '../lib/deviceNotifications'
 import { Avatar } from '../lib/avatars'
+import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type Props = {
   host: HTMLElement | null
@@ -89,6 +93,7 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
 }
 
 export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
+  const { features } = useSocialFeatures()
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [items, setItems] = useState<NotificationItem[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
@@ -106,6 +111,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [messageDraft, setMessageDraft] = useState('')
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
+  const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [readError, setReadError] = useState<string | null>(null)
   const [readRetry, setReadRetry] = useState(0)
@@ -139,6 +145,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setMessageError(null)
     setReadError(null)
     setMessageDraft('')
+    setMessageAccess(null)
     setMessagesLoading(true)
   }, [])
 
@@ -147,6 +154,21 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setConversation(null)
     setFriendAvatars({})
   }, [])
+
+  useEffect(() => {
+    if (!conversation) return
+    let active = true
+    const refresh = () => {
+      void getMessageAccess(conversation.friendId).then((result) => {
+        if (active) setMessageAccess(result)
+      }).catch((e: unknown) => {
+        if (active) setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.')
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [conversation])
 
   useEffect(() => {
     onUnreadSendersChanged([...unreadSenders])
@@ -462,6 +484,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       void refreshUnread()
     })
     connection.on('friendshipUpdated', () => { void refresh(); void refreshUnread() })
+    connection.on('socialFeaturesChanged', () => { window.dispatchEvent(new Event('togetherly:social-features-changed')) })
     connection.onreconnecting(() => !cancelled && setConnected(false))
     connection.onreconnected(() => {
       if (cancelled) return
@@ -589,8 +612,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], [message]),
       }))
       setMessageDraft('')
+      void getMessageAccess(conversation.friendId).then(setMessageAccess)
+        .catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.'))
     } catch (e) {
-      setMessageError(e instanceof Error ? e.message : 'Mesaj gönderilemedi.')
+      if (!(e instanceof SocialActionCancelled)) setMessageError(e instanceof Error ? e.message : 'Mesaj gönderilemedi.')
     } finally {
       setMessageBusy(false)
     }
@@ -623,7 +648,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         <span>{item.detail}</span>
       </div>
       <div className="notification-item-actions">
-        <button className="secondary-button" disabled={actionId !== null} onClick={() => void handleAction(item)}>
+        <button className="secondary-button" disabled={actionId !== null || (item.kind === 'friend' && !features?.['friend-requests'])} onClick={() => void handleAction(item)}>
           {actionId === item.id ? 'Bekle…' : item.kind === 'poke' || item.kind === 'missed-call' ? 'Kapat' : item.kind === 'friend' ? 'Kabul et' : item.kind === 'room' && item.invite.requiresAcceptance ? 'Kabul et' : 'Odaya git'}
         </button>
         {item.kind === 'room' && item.invite.requiresAcceptance && (
@@ -743,6 +768,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             </div>
             {messageError && <p className="form-error small">{messageError}</p>}
             {readError && <div><p className="form-error small">{readError}</p><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
+            {messageAccess && <small className="account-empty">{messageAccess.active
+              ? messageAccess.expiresAt === null ? 'Mesajlaşma hakkı: sınırsız' : `Mesajlaşma hakkı: ${new Date(messageAccess.expiresAt).toLocaleString()} tarihine kadar`
+              : `Mesajlaşma: ${messageAccess.price === 0 ? 'ücretsiz' : `${messageAccess.price} altın`} · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>}
+            {!features?.['direct-messages'] && <p className="account-empty">{features ? 'Mesaj gönderme yönetici tarafından kapatıldı.' : 'Mesaj ayarları yüklenemedi.'}</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
               <input
                 value={messageDraft}
@@ -751,8 +780,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 placeholder="Mesaj yaz…"
                 aria-label="Mesaj yaz"
                 autoComplete="off"
+                disabled={!features?.['direct-messages']}
               />
-              <button className="primary-button" disabled={messageBusy || !messageDraft.trim()}>
+              <button className="primary-button" disabled={!features?.['direct-messages'] || messageBusy || !messageDraft.trim()}>
                 {messageBusy ? '…' : 'Gönder'}
               </button>
             </form>

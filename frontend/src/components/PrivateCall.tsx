@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getIceServers, type Friend } from '../lib/api'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getIceServers, getSocialTariffs, getWallet, type Friend } from '../lib/api'
 import { Avatar } from '../lib/avatars'
 
 type Call = {
@@ -9,6 +9,9 @@ type Call = {
   friendName: string
   avatarId?: string | null
   phase: 'preparing' | 'incoming' | 'ringing' | 'connecting' | 'active'
+  durationMinutes?: number | null
+  expiresAt?: number | null
+  price?: number
 }
 type CallSignal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
 type OutputAudio = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
@@ -23,6 +26,7 @@ export function PrivateCall() {
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([])
   const [outputId, setOutputId] = useState('default')
   const [outputSupported, setOutputSupported] = useState(false)
+  const [now, setNow] = useState(0)
   const current = useRef<Call | null>(null)
   const connection = useRef<HubConnection | null>(null)
   const peer = useRef<RTCPeerConnection | null>(null)
@@ -58,6 +62,12 @@ export function PrivateCall() {
   const setPhase = (id: string, phase: Call['phase']) => {
     if (current.current?.id === id) updateCall({ ...current.current, phase })
   }
+
+  useEffect(() => {
+    if (!call?.expiresAt) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [call?.expiresAt])
 
   const end = async () => {
     const active = current.current
@@ -132,10 +142,10 @@ export function PrivateCall() {
       .configureLogging(LogLevel.Error)
       .build()
     connection.current = hub
-    hub.on('incomingCall', (event: { callId: string; friendId: string; friendName: string; avatarId?: string | null }) => {
+    hub.on('incomingCall', (event: { callId: string; friendId: string; friendName: string; avatarId?: string | null; durationMinutes?: number | null }) => {
       if (!event?.callId || !event.friendId || !event.friendName || current.current) return
       setMessage(null)
-      updateCall({ id: event.callId, friendId: event.friendId, friendName: event.friendName, avatarId: event.avatarId, phase: 'incoming' })
+      updateCall({ id: event.callId, friendId: event.friendId, friendName: event.friendName, avatarId: event.avatarId, durationMinutes: event.durationMinutes, phase: 'incoming' })
     })
     hub.on('callAnsweredElsewhere', (id: string) => {
       if (current.current?.id === id) reset('Arama başka bir sekmede yanıtlandı.')
@@ -143,11 +153,28 @@ export function PrivateCall() {
     hub.on('callEnded', (id: string) => {
       if (current.current?.id === id) reset('Arama sona erdi.')
     })
+    hub.on('callDisabled', (id: string) => {
+      if (current.current?.id === id) reset('Bire bir aramalar yönetici tarafından kapatıldı.')
+    })
+    hub.on('callExpired', (id: string) => {
+      if (current.current?.id === id) reset('Arama süresi doldu.')
+    })
+    hub.on('callPaymentFailed', (id: string, detail: string) => {
+      if (current.current?.id === id) reset(detail)
+    })
+    hub.on('callBillingPending', (id: string) => {
+      if (current.current?.id === id) setMessage('Arama ödemesi doğrulanıyor.')
+    })
     hub.on('missedCallReceived', () => { window.dispatchEvent(new Event('togetherly:missed-call')) })
-    hub.on('callAccepted', (id: string) => {
+    hub.on('callAccepted', (id: string, expiresAt: number | null) => {
       const pc = peer.current
       if (current.current?.id !== id || !pc) return
-      setPhase(id, 'connecting')
+      if ((current.current.price ?? 0) > 0) {
+        void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
+          .catch((e: unknown) => setMessage(e instanceof Error ? e.message : 'Altın bakiyesi yenilenemedi.'))
+      }
+      setNow(Date.now())
+      updateCall({ ...current.current, phase: 'connecting', expiresAt })
       void (async () => {
         await pc.setLocalDescription(await pc.createOffer())
         await hub.invoke('Signal', id, { description: pc.localDescription?.toJSON() })
@@ -212,10 +239,19 @@ export function PrivateCall() {
       updateCall({ id, friendId: friend.id, friendName: friend.displayName, avatarId: friend.avatarId, phase: 'preparing' })
       void (async () => {
         try {
+          const { durationMinutes, price } = (await getSocialTariffs())['private-calls']
+          if (generation.current !== revision || current.current?.id !== id) return
+          const priceText = price === 0 ? 'Ücretsiz' : `${price} altın; yalnızca yanıtlanırsa alınır`
+          const durationText = durationMinutes === null ? 'sınırsız' : `${durationMinutes} dakika`
+          if ((price > 0 || durationMinutes !== null) && !window.confirm(`${priceText}. Süre: ${durationText}. Devam edilsin mi?`)) {
+            reset()
+            return
+          }
+          updateCall({ ...current.current, durationMinutes, price })
           if (!await prepare(id, revision)) return
           starting.current = id
           try {
-            const started = await hub.invoke<boolean>('Start', id, friend.id)
+            const started = await hub.invoke<boolean>('StartWithTariff', id, friend.id, durationMinutes, price)
             if (!started) {
               if (generation.current === revision) reset('Arkadaşın çevrimdışı; cevapsız arama bildirimi bırakıldı.')
               return
@@ -246,7 +282,11 @@ export function PrivateCall() {
     setPhase(incoming.id, 'connecting')
     try {
       if (!await prepare(incoming.id, revision)) return
-      await hub.invoke('Accept', incoming.id)
+      const expiresAt = await hub.invoke<number | null>('Accept', incoming.id)
+      if (current.current?.id === incoming.id) {
+        setNow(Date.now())
+        updateCall({ ...current.current, expiresAt })
+      }
     } catch (e) {
       if (generation.current === revision) {
         try { await hub.invoke('End', incoming.id) } catch (endError) { console.error('Arama kapatılamadı.', endError) }
@@ -286,6 +326,9 @@ export function PrivateCall() {
             <Avatar avatarId={call.avatarId} name={call.friendName} />
             <h2>{call.friendName}</h2>
             <p>{call.phase === 'incoming' ? 'Gelen arama' : call.phase === 'preparing' ? 'Mikrofon hazırlanıyor…' : call.phase === 'ringing' ? 'Aranıyor…' : call.phase === 'connecting' ? 'Bağlanıyor…' : 'Sesli arama'}</p>
+            {call.expiresAt
+              ? <small>Kalan süre: {Math.max(0, Math.ceil((call.expiresAt - now) / 1000))} saniye</small>
+              : call.durationMinutes != null && <small>Süre: {call.durationMinutes} dakika</small>}
             {call.phase === 'incoming' ? (
               <div className="private-call-actions"><button className="primary-button" onClick={() => void accept()}>Yanıtla</button><button className="delete-room-button" onClick={() => void end()}>Reddet</button></div>
             ) : (

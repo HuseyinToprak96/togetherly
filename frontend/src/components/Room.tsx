@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -14,6 +14,7 @@ import { Queue } from './Queue'
 import { RoomSeats } from './RoomSeats'
 import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
+import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
 
 type Props = {
@@ -25,6 +26,7 @@ type Props = {
 }
 
 export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: Props) {
+  const { features: socialFeatures } = useSocialFeatures()
   const room = useRoom(code, name)
   const { room: state, status } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
@@ -344,7 +346,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
         }
       }
     } catch (e) {
-      setSocialError(e instanceof Error ? e.message : 'Arkadaşlık isteği gönderilemedi.')
+      if (!(e instanceof SocialActionCancelled)) setSocialError(e instanceof Error ? e.message : 'Arkadaşlık isteği gönderilemedi.')
     }
   }
 
@@ -598,6 +600,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
         onKick={(connectionId) => void kickMember(connectionId)}
         onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
         onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
+        friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
         friendIds={friends.map((friend) => friend.id)}
         friendsLoaded={friendsLoaded}
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}

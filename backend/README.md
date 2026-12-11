@@ -25,6 +25,9 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 - `GET /api/auth/me`, `POST /api/auth/logout` — Bearer oturumu
 - `GET /api/rooms/mine`, `DELETE /api/rooms/{roomId}` — kullanıcının odaları ve oda silme
 - `GET /api/friends`, `POST /api/friends/requests`, `POST /api/friends/requests/{accountId}/accept`, `DELETE /api/friends/{accountId}` — arkadaş kodu ve karşılıklı istek/kabul akışı
+- `GET /api/social/features`, `GET /api/social/tariffs` — sosyal özelliklerin durumu, ücretleri ve süreleri
+- `PUT /api/admin/social/features/{feature}`, `PUT /api/admin/social/tariffs/{feature}` — sosyal özellik ve tarife ayarları; yalnızca admin
+- `GET /api/messages/{friendId}/access` — seçilen arkadaşla geçerli mesajlaşma hakkı ve güncel tarife
 - `GET /api/rooms/invitations` — gelen oda davetleri
 - `POST /api/rooms/{roomId}/invitations` — kurucu veya davet yetkili moderatör tarafından arkadaş daveti
 - `PUT /api/rooms/{roomId}/permissions` — yalnızca kurucu, odadaki üyeye davet/çıkarma yetkisi atayabilir
@@ -40,6 +43,10 @@ Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `memberExpire
 Tek arkadaşla sınırlı özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Açık public odalar misafirlere açıktır. Public oda katılımı hesap başına Türkiye günüyle 20, süre uzatma 10 defadır. Katılımcılar 500 saniye, kurucu 4000 saniye alır; uzatmalar 500 saniyedir. Kurucu süresi dolarsa veya kurucu bilerek ayrılırsa oda kapanır; kurucu bağlantısı beklenmedik biçimde kesilirse 2 dakikalık yeniden bağlanma süresi tanınır.
 
 Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemciler sunucu saat farkını hesaba katarak beklenen konumu hesaplar ve sapmayı düzeltir. Canlı durum (kimler çevrimiçi, oynatma, son 100 mesaj) bellektedir; üyelikler, odalar ve video sırası Firebase Realtime Database'dedir.
+
+Sosyal işlemler varsayılan olarak ücretsizdir; arama ve mesajlaşma süresi varsayılan olarak sınırsızdır. Ücretli işlemlerde onaylanan tarife ve işlem kimliği sunucuya gönderilir. Ödemeler ve bekleyen işlem kayıtları Firebase'de saklanır; kesinti sonrası bekleyen işlemler yeniden işlenir. Canlı aramalar ve eşzamanlama kilitleri sunucu belleğinde olduğundan mevcut yapı tek API örneğiyle çalıştırılmalıdır.
+
+Arama süresi dolduğunda sunucu sinyallemeyi durdurur ve istemcilere aramayı kapatma bildirimi gönderir. Ses doğrudan WebRTC ile aktığı için değiştirilmiş bir istemcinin mevcut medya bağlantısını sürdürmesi sunucu tarafından kesin olarak engellenemez. Arama kabulünün ödeme kaydı Firebase'e yazılamadan kesinti olması durumunda kurtarma işlemi ücreti iade edebilir.
 
 Başlık/küçük resim YouTube, Spotify, SoundCloud ve Vimeo'nun anahtarsız oEmbed uç noktalarından alınır; ulaşılamazsa varsayılan başlık kullanılır.
 

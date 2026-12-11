@@ -125,6 +125,7 @@ export function RoomPeopleGrid({
   onKick,
   onToggleModerator,
   onAddFriend,
+  friendRequestsEnabled,
   friendIds,
   friendsLoaded,
   canReport,
@@ -151,6 +152,7 @@ export function RoomPeopleGrid({
   onKick: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onAddFriend: (username: string, friendCode?: string) => void
+  friendRequestsEnabled: boolean
   friendIds: string[]
   friendsLoaded: boolean
   canReport: boolean
@@ -295,7 +297,7 @@ export function RoomPeopleGrid({
                   return (
                     <>
                       {canAddFriend && (
-                        <button className="member-action" onClick={() => onAddFriend(selectedMember.displayName, selectedMember.friendCode ?? undefined)}>
+                        <button className="member-action" disabled={!friendRequestsEnabled} title={!friendRequestsEnabled ? 'Arkadaşlık istekleri şu anda kapalı.' : undefined} onClick={() => onAddFriend(selectedMember.displayName, selectedMember.friendCode ?? undefined)}>
                           Arkadaş ekle
                         </button>
                       )}

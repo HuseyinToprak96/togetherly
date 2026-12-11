@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefCallback } from 'r
 import {
   AUTH_TOKEN_KEY,
   ApiError,
+  SocialActionCancelled,
   acceptFriendRequest,
   acceptRoomInvitation,
   changeUsername,
@@ -44,6 +45,7 @@ import {
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { SEASON_LABELS, type Season } from '../lib/season'
+import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type Props = {
   initialCode: string | null
@@ -80,6 +82,7 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
 }
 
 export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season, notificationHostRef }: Props) {
+  const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
@@ -285,6 +288,16 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       })
     return () => { cancelled = true }
   }, [accountId, isGuestAccount])
+  useEffect(() => {
+    const handleBalance = (event: Event) => {
+      const balance = (event as CustomEvent<unknown>).detail
+      if (typeof balance !== 'number') return
+      setAccount((current) => current ? { ...current, goldBalance: balance } : current)
+      setWalletOverview((current) => current ? { ...current, balance } : current)
+    }
+    window.addEventListener('togetherly:wallet-balance-changed', handleBalance)
+    return () => window.removeEventListener('togetherly:wallet-balance-changed', handleBalance)
+  }, [])
 
   useEffect(() => {
     if (!focusGoldWallet || activeTab !== 'profile') return
@@ -708,7 +721,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
         setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
         await refreshSocial()
       })
-      .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'İstek gönderilemedi.'))
+      .catch((e: unknown) => { if (!(e instanceof SocialActionCancelled)) setSocialError(e instanceof Error ? e.message : 'İstek gönderilemedi.') })
       .finally(() => setSocialBusy(null))
   }
 
@@ -747,7 +760,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       await sendFriendPoke(friend.id)
       setSocialMessage(`${friend.displayName} dürtüldü.`)
     } catch (e) {
-      setSocialError(e instanceof Error ? e.message : 'Dürtme gönderilemedi.')
+      if (!(e instanceof SocialActionCancelled)) setSocialError(e instanceof Error ? e.message : 'Dürtme gönderilemedi.')
     } finally {
       setSocialBusy(null)
     }
@@ -1347,6 +1360,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
               <h3>Arkadaşların</h3>
               <span>{friends.length}</span>
             </div>
+            {socialFeaturesError && <div><p className="form-error">Sosyal ayarlar alınamadı: {socialFeaturesError}</p><button className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
+            {socialFeatures && !socialFeatures['friend-requests'] && <p className="account-empty">Arkadaşlık istekleri yönetici tarafından kapatıldı.</p>}
             <form className="friend-add-form" onSubmit={addFriend}>
               <input
                 value={friendUsername}
@@ -1355,7 +1370,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                 placeholder="Kullanıcı adı veya arkadaş kodu"
                 aria-label="Kullanıcı adı veya arkadaş kodu"
               />
-              <button className="secondary-button" disabled={!account.usernameUnique || socialBusy !== null || friendUsername.trim().length < 2}>
+              <button className="secondary-button" disabled={!socialFeatures?.['friend-requests'] || !account.usernameUnique || socialBusy !== null || friendUsername.trim().length < 2}>
                 {socialBusy === 'friend' ? 'Gönderiliyor…' : 'Arkadaş ekle'}
               </button>
             </form>
@@ -1366,7 +1381,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                 {incomingRequests.map((request) => (
                   <article className="owned-room" key={request.accountId}>
                     <div className="owned-room-info"><strong>{request.displayName}</strong><small>Arkadaş olmak istiyor</small></div>
-                    <button className="secondary-button" disabled={socialBusy !== null} onClick={() => void acceptRequest(request)}>
+                    <button className="secondary-button" disabled={!socialFeatures?.['friend-requests'] || socialBusy !== null} onClick={() => void acceptRequest(request)}>
                       {socialBusy === request.accountId ? '…' : 'Kabul et'}
                     </button>
                   </article>
@@ -1388,10 +1403,10 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                     >
                       Mesaj yaz
                     </button>
-                    <button className="secondary-button" disabled={socialBusy !== null} onClick={() => void poke(friend)}>
+                    <button className="secondary-button" disabled={!socialFeatures?.pokes || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : undefined} onClick={() => void poke(friend)}>
                       Dürt
                     </button>
-                    <button className="secondary-button" onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
+                    <button className="secondary-button" disabled={!socialFeatures?.['private-calls']} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : undefined} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
                       Ara
                     </button>
                     <button className="delete-room-button" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>

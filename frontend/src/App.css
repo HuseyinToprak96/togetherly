@@ -386,6 +386,8 @@ input::placeholder { color: #5f5e66; }
 .taboo-card-search { display: flex; flex-direction: column; gap: 6px; margin: 20px 0 8px; font-size: 13px; }
 .admin-seat-input { display: grid; gap: 4px; color: var(--muted); font-size: 11px; }
 .admin-seat-input input { width: 70px; }
+.admin-social-tariff { display: grid; gap: 5px; width: min(100%, 220px); color: var(--muted); font-size: 11px; }
+.admin-social-tariff input { width: 100%; }
 .admin-room-preview { margin-top: 16px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .admin-room-preview h3 { margin-top: 8px; }
 .admin-room-preview .admin-item-actions { margin-top: 12px; }

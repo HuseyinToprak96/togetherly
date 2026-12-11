@@ -82,6 +82,58 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         return wallet.Balance;
     }
 
+    public async Task<FirebaseSocialPaymentRecord> ReserveSocialPaymentAsync(
+        Guid accountId, Guid operationId, string feature, Guid targetId, int amount)
+    {
+        if (operationId == Guid.Empty || targetId == Guid.Empty || amount <= 0 ||
+            !SocialFeatureSettings.IsKnown(feature))
+            throw new ArgumentException("Sosyal ödeme bilgileri geçersiz.");
+        await EnsureWalletAsync(accountId);
+        var key = operationId.ToString("N");
+        var wallet = await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (current.SocialPayments.TryGetValue(key, out var existing))
+            {
+                if (existing.Feature != feature || existing.TargetId != targetId || existing.Amount != amount)
+                    throw new GoldTransactionConflictException("Bu işlem kimliği başka bir ödeme için kullanılmış.");
+                if (existing.State == "refunded")
+                    throw new GoldTransactionConflictException("İade edilen işlem yeniden kullanılamaz.");
+                return current;
+            }
+            if (current.Balance < amount)
+                throw new GoldWalletInsufficientFundsException($"Bu işlem için {amount} altın gerekli; bakiyen yetersiz.");
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            current.Balance = checked(current.Balance - amount);
+            current.SocialPayments[key] = new(feature, targetId, amount, "reserved", now);
+            current.Transactions[$"social:{key}"] = new("debit", -amount, $"Sosyal işlem: {feature}", now);
+            return current;
+        });
+        return wallet.SocialPayments[key];
+    }
+
+    public async Task<FirebaseSocialPaymentRecord> SettleSocialPaymentAsync(Guid accountId, Guid operationId, bool refund)
+    {
+        var key = operationId.ToString("N");
+        var wallet = await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (!current.SocialPayments.TryGetValue(key, out var payment))
+                throw new KeyNotFoundException("Sosyal ödeme bulunamadı.");
+            var targetState = refund ? "refunded" : "completed";
+            if (payment.State == targetState) return current;
+            if (payment.State != "reserved")
+                throw new GoldTransactionConflictException("Sosyal ödeme daha önce sonuçlandırılmış.");
+            if (refund)
+            {
+                current.Balance = checked(current.Balance + payment.Amount);
+                current.Transactions[$"social-refund:{key}"] =
+                    NewTransaction("credit", payment.Amount, "Tamamlanmayan sosyal işlem iadesi");
+            }
+            current.SocialPayments[key] = payment with { State = targetState };
+            return current;
+        });
+        return wallet.SocialPayments[key];
+    }
+
     public async Task<FirebaseWalletRecord> GetAvatarWalletAsync(Guid accountId)
     {
         var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}")

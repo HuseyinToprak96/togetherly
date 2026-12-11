@@ -4,6 +4,7 @@ import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
 import { PrivateCall } from './components/PrivateCall'
+import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
@@ -213,5 +214,5 @@ function App() {
 }
 
 export default function AppWithAvatarSettings() {
-  return <AvatarSettingsProvider><App /></AvatarSettingsProvider>
+  return <AvatarSettingsProvider><SocialFeaturesProvider><App /></SocialFeaturesProvider></AvatarSettingsProvider>
 }

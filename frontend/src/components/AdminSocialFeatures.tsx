@@ -1,0 +1,102 @@
+import { useEffect, useState } from 'react'
+import { getSocialFeatures, getSocialTariffs, setSocialFeature, setSocialTariff, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
+
+const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
+  { id: 'private-calls', name: 'Bire bir arama' },
+  { id: 'pokes', name: 'Dürtme' },
+  { id: 'direct-messages', name: 'Özel mesajlaşma' },
+  { id: 'friend-requests', name: 'Arkadaşlık istekleri' },
+]
+
+export function AdminSocialFeatures() {
+  const [features, setFeatures] = useState<SocialFeatures | null>(null)
+  const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
+  const [durations, setDurations] = useState<Partial<Record<SocialFeatureId, string>>>({})
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<SocialFeatureId | null>(null)
+  const setDrafts = (tariffs: SocialTariffs) => {
+    setPrices(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, String(tariffs[id].price)])))
+    setDurations(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, tariffs[id].durationMinutes?.toString() ?? ''])))
+  }
+  const load = async () => {
+    setError(null)
+    try {
+      const [settings, tariffs] = await Promise.all([getSocialFeatures(), getSocialTariffs()])
+      setFeatures(settings)
+      setDrafts(tariffs)
+    }
+    catch (e) { setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') }
+  }
+  useEffect(() => {
+    let active = true
+    Promise.all([getSocialFeatures(), getSocialTariffs()]).then(([result, tariffs]) => {
+      if (active) {
+        setFeatures(result)
+        setDrafts(tariffs)
+      }
+    })
+      .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') })
+    return () => { active = false }
+  }, [])
+  const toggle = async (id: SocialFeatureId, enabled: boolean) => {
+    setBusy(id)
+    setError(null)
+    try {
+      setFeatures(await setSocialFeature(id, enabled))
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Sosyal ayar değiştirilemedi.') }
+    finally { setBusy(null) }
+  }
+  const saveTariff = async (id: SocialFeatureId) => {
+    const priceText = prices[id] ?? ''
+    const price = priceText === '' ? NaN : Number(priceText)
+    const durationText = durations[id] ?? ''
+    const minutes = durationText === '' ? null : Number(durationText)
+    if (!Number.isInteger(price) || price < 0 || price > 1000000 ||
+        (minutes !== null && (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200))) {
+      setError('Ücret 0 ile 1000000 altın, süre 1 ile 43200 dakika arasında veya sınırsız olmalı.')
+      return
+    }
+    setBusy(id)
+    setError(null)
+    try {
+      const result = await setSocialTariff(id, { price, durationMinutes: minutes })
+      setPrices((current) => ({ ...current, [id]: String(result[id].price) }))
+      setDurations((current) => ({ ...current, [id]: result[id].durationMinutes?.toString() ?? '' }))
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ücret ve süre kaydedilemedi.') }
+    finally { setBusy(null) }
+  }
+  return (
+    <section className="admin-section">
+      <h2>Sosyal özellikler</h2>
+      <p className="account-empty">Aramayı kapatmak devam eden aramaları da sonlandırır. Mesajlar ve istekler görüntülenmeye devam eder.</p>
+      {error && <p className="form-error">{error}</p>}
+      {!features ? (
+        error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Yükleniyor…</p>
+      ) : SOCIAL_FEATURES.map(({ id, name }) => (
+        <article className="admin-item" key={id}>
+          <div className="owned-room-info"><strong>{name}</strong><small>{features[id] ? 'Açık' : 'Kapalı'}</small></div>
+          <button type="button" className="secondary-button" disabled={busy !== null}
+            aria-label={`${name} ${features[id] ? 'kapat' : 'aç'}`}
+            onClick={() => void toggle(id, !features[id])}>
+            {busy === id ? 'Kaydediliyor…' : features[id] ? 'Kapat' : 'Aç'}
+          </button>
+          <div className="admin-social-tariff">
+            <label htmlFor={`social-price-${id}`}>Ücret (altın)</label>
+            <input id={`social-price-${id}`} type="number" min="0" max="1000000" step="1"
+              value={prices[id] ?? ''} onChange={(event) => setPrices((current) => ({ ...current, [id]: event.target.value }))} />
+            {(id === 'private-calls' || id === 'direct-messages') && <>
+              <label htmlFor={`social-duration-${id}`}>Süre (dakika; boş = sınırsız)</label>
+              <input id={`social-duration-${id}`} type="number" min="1" max="43200" step="1"
+                value={durations[id] ?? ''} onChange={(event) => setDurations((current) => ({ ...current, [id]: event.target.value }))} />
+            </>}
+            <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => void saveTariff(id)}>
+              Kaydet
+            </button>
+          </div>
+        </article>
+      ))}
+    </section>
+  )
+}

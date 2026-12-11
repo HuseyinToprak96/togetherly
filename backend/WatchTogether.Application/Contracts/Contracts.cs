@@ -68,7 +68,7 @@ public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? 
 public record FriendMissedCall(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
-public record AddFriendRequest(string? Username = null, string? FriendCode = null);
+public record AddFriendRequest(string? Username = null, string? FriendCode = null, Guid? OperationId = null, int? ExpectedPrice = null);
 public record RoomInviteDto(
     Guid RoomId,
     string RoomName,
@@ -78,7 +78,8 @@ public record RoomInviteDto(
     bool RequiresAcceptance = false,
     RoomVoicePreviewDto? VoicePreview = null);
 public record DirectMessageDto(Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt, long? SeenAt = null);
-public record SendDirectMessageRequest(string Text);
+public record SendDirectMessageRequest(string Text, Guid? OperationId = null, int? ExpectedPrice = null,
+    int? ExpectedDurationMinutes = null, bool ConfirmStart = false);
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
 
