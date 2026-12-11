@@ -40,6 +40,21 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return ToDto(room, accountId);
     }
 
+    public async Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId)
+    {
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
+        if (room is null || !room.IsOneToOne || !CanAccess(room, accountId))
+            return null;
+
+        if (room.OwnerAccountId != accountId)
+            return room.OwnerAccountId;
+
+        return room.InvitedAccountIds
+            .Where(id => id != accountId && room.AcceptedAccountIds.Contains(id) && !room.KickedAccountIds.Contains(id))
+            .Select(id => (Guid?)id)
+            .FirstOrDefault();
+    }
+
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
     {
         if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))

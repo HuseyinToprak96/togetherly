@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.RateLimiting;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
@@ -124,6 +125,57 @@ public sealed class FriendsController(
         return NoContent();
     }
 
+    [HttpGet("pokes")]
+    public async Task<ActionResult<IReadOnlyList<FriendPoke>>> GetPokes()
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        var pokes = await db.GetAsync<Dictionary<string, FriendPoke>>($"friendPokes/{accountId:N}");
+        return Ok((pokes?.Values.AsEnumerable() ?? Enumerable.Empty<FriendPoke>())
+            .OrderByDescending(poke => poke.CreatedAt).ToArray());
+    }
+
+    [HttpGet("missed-calls")]
+    public async Task<ActionResult<IReadOnlyList<FriendMissedCall>>> GetMissedCalls()
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        var calls = await db.GetAsync<Dictionary<string, FriendMissedCall>>($"missedCalls/{accountId:N}");
+        return Ok((calls?.Values.AsEnumerable() ?? Enumerable.Empty<FriendMissedCall>())
+            .OrderByDescending(call => call.CreatedAt).ToArray());
+    }
+
+    [HttpDelete("missed-calls/{callId:guid}")]
+    public async Task<IActionResult> DismissMissedCall(Guid callId)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        await db.DeleteAsync($"missedCalls/{accountId:N}/{callId:N}");
+        return NoContent();
+    }
+
+    [HttpPost("{friendId:guid}/poke")]
+    [EnableRateLimiting("friend-pokes")]
+    public async Task<IActionResult> Poke(Guid friendId)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (friendId == accountId ||
+            !await db.GetAsync<bool>($"friendships/{accountId:N}/{friendId:N}") ||
+            !await db.GetAsync<bool>($"friendships/{friendId:N}/{accountId:N}"))
+            return Forbid();
+        var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
+        if (sender is null) return Unauthorized();
+        var poke = new FriendPoke(Guid.NewGuid(), accountId, sender.DisplayName, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        await db.PatchRootAsync(new Dictionary<string, object?> { [$"friendPokes/{friendId:N}/{poke.Id:N}"] = poke });
+        await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendPokeReceived");
+        return NoContent();
+    }
+
+    [HttpDelete("pokes/{pokeId:guid}")]
+    public async Task<IActionResult> DismissPoke(Guid pokeId)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        await db.DeleteAsync($"friendPokes/{accountId:N}/{pokeId:N}");
+        return NoContent();
+    }
+
     [HttpDelete("{friendId:guid}")]
     public async Task<IActionResult> Remove(Guid friendId)
     {
@@ -150,6 +202,8 @@ public sealed class FriendsController(
                 hub.Clients.Group($"room:{roomId}").SendAsync("roomDeleted"))));
         return NoContent();
     }
+
+    public sealed record FriendPoke(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 
     private async Task<List<Guid>> AddOneToOneRoomDeletionsAsync(
         Dictionary<string, object?> updates,

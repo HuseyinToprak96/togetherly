@@ -46,6 +46,26 @@ export const AVATAR_OPTIONS = [
 export type AvatarId = typeof AVATAR_OPTIONS[number]['id'] | `upload-${string}`
 export const DEFAULT_AVATAR_ID: AvatarId = 'default-profile'
 export type UploadedAvatar = { id: `upload-${string}`; name: string; imageUrl: string }
+type AvatarChoice = { id: string; name: string; shape?: string }
+
+export function groupAvatars(
+  currentId: string,
+  owned: Record<string, number>,
+  removed: Record<string, boolean>,
+  customAvatars: UploadedAvatar[],
+): { owned: AvatarChoice[]; free: AvatarChoice[]; paid: AvatarChoice[] } {
+  const options: AvatarChoice[] = [
+    ...AVATAR_OPTIONS.filter((option) => option.id === currentId || (option.id !== DEFAULT_AVATAR_ID && !removed[option.id])),
+    ...customAvatars,
+  ]
+  return {
+    owned: options.filter((option) => option.id === currentId || option.id in owned)
+      .sort((a, b) => a.id === currentId ? -1 : b.id === currentId ? 1 : (owned[b.id] ?? 0) - (owned[a.id] ?? 0)),
+    free: options.filter((option) => option.shape !== 'featured' && option.id !== currentId && !(option.id in owned)),
+    paid: options.filter((option) => option.shape === 'featured' && option.id !== currentId && !(option.id in owned)),
+  }
+}
+
 export const AvatarSettingsContext = createContext<{
   removed: Record<string, boolean> | null
   customAvatars: UploadedAvatar[]

@@ -16,6 +16,7 @@ import {
   getFriends,
   getModerationAccess,
   getMyRooms,
+  getOwnedAvatars,
   getPublicRooms,
   getRoom,
   getRoomInvitations,
@@ -25,7 +26,9 @@ import {
   removeFriend,
   registerAccount,
   recoverAccount,
+  purchaseAvatar,
   sendFriendRequest,
+  sendFriendPoke,
   startGoldCheckout,
   type Account,
   type Friend,
@@ -39,9 +42,8 @@ import {
   type RoomVoicePreview,
   type WalletOverview,
 } from '../lib/api'
-import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
+import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { SEASON_LABELS, type Season } from '../lib/season'
-import { VoiceRoomPreview } from './VoiceRoomPreview'
 
 type Props = {
   initialCode: string | null
@@ -122,11 +124,13 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
+  const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
+  const [ownedAvatars, setOwnedAvatars] = useState<Record<string, number> | null>(null)
+  const avatarDialogRef = useRef<HTMLDialogElement>(null)
   const [aboutDraft, setAboutDraft] = useState('')
   const [aboutBusy, setAboutBusy] = useState(false)
   const [aboutError, setAboutError] = useState<string | null>(null)
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
-  const [accountIdCopied, setAccountIdCopied] = useState(false)
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
   const [walletAccountId, setWalletAccountId] = useState<string | null>(null)
   const [walletError, setWalletError] = useState<string | null>(null)
@@ -208,6 +212,24 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   const isGuestAccount = account?.isGuest ?? false
   const unreadMessageCount = unreadMessageSenders.length
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
+  useEffect(() => {
+    const dialog = avatarDialogRef.current
+    if (!dialog) return
+    if (avatarDialogOpen && !dialog.open) dialog.showModal()
+    if (!avatarDialogOpen && dialog.open) dialog.close()
+  }, [avatarDialogOpen, activeTab, profileSubtab, accountId])
+
+  useEffect(() => {
+    if (!avatarDialogOpen || !accountId) return
+    let cancelled = false
+    getOwnedAvatars()
+      .then(({ owned }) => { if (!cancelled) setOwnedAvatars(owned ?? {}) })
+      .catch((e: unknown) => {
+        if (!cancelled) setAvatarError(e instanceof Error ? e.message : 'Avatarlar yüklenemedi.')
+      })
+    return () => { cancelled = true }
+  }, [avatarDialogOpen, accountId])
+
   useEffect(() => {
     if (!accountId) return
     let cancelled = false
@@ -506,11 +528,23 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
     setAvatarBusy(true)
     setAvatarError(null)
     try {
+      const option = AVATAR_OPTIONS.find((item) => item.id === avatarId)
+      if (option?.shape === 'featured' && !(avatarId in (ownedAvatars ?? {}))) {
+        if (account.isGuest) throw new Error('Avatar satın almak için üye olmalısın.')
+        if (!window.confirm(`${option.name} avatarını 10 altına almak istiyor musun?`)) return
+        const result = await purchaseAvatar(avatarId)
+        setOwnedAvatars(result.owned ?? {})
+        setAccount((current) => current?.id === account.id ? { ...current, goldBalance: result.balance } : current)
+        setWalletOverview((current) => current ? { ...current, balance: result.balance } : current)
+        window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: result.balance }))
+      }
       const updated = await changeAvatar(avatarId)
       setAccount(updated)
       window.dispatchEvent(new CustomEvent('togetherly:avatar-changed', {
         detail: { avatarId: updated.avatarId },
       }))
+      const ownership = await getOwnedAvatars()
+      setOwnedAvatars(ownership.owned ?? {})
     } catch (e) {
       setAvatarError(e instanceof Error ? e.message : 'Avatar kaydedilemedi.')
     } finally {
@@ -520,19 +554,20 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
 
   const renderAvatarChoice = (option: { id: string; name: string; shape?: string }, selectedAvatarId: string | null | undefined) => {
     const selected = avatarIdForDisplay(selectedAvatarId, account?.displayName ?? '') === option.id
+    const paid = option.shape === 'featured' && !(option.id in (ownedAvatars ?? {}))
     return (
       <button
         key={option.id}
         type="button"
-        role="radio"
-        aria-checked={selected}
-        aria-label={`${option.name} avatarı`}
+        aria-pressed={selected}
+        aria-label={`${option.name} avatarı${paid ? ', 10 altın' : ''}`}
         className={`avatar-choice${selected ? ' selected' : ''}${option.shape === 'featured' ? ' featured-avatar-choice' : ''}`}
-        disabled={avatarBusy || !!avatarSettingsError}
+        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars}
         onClick={() => void selectAvatar(option.id)}
       >
         <Avatar avatarId={option.id} name={option.name} />
         <span>{option.name}</span>
+        {paid && <strong>10 altın</strong>}
       </button>
     )
   }
@@ -704,6 +739,20 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
     }
   }
 
+  const poke = async (friend: Friend) => {
+    setSocialBusy(friend.id)
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      await sendFriendPoke(friend.id)
+      setSocialMessage(`${friend.displayName} dürtüldü.`)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Dürtme gönderilemedi.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
   const copyFriendCode = async () => {
     if (!account) return
     try {
@@ -712,17 +761,6 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       window.setTimeout(() => setFriendCodeCopied(false), 2000)
     } catch {
       setSocialError('Arkadaş kodu kopyalanamadı. Kodu seçip elle kopyala.')
-    }
-  }
-
-  const copyAccountId = async () => {
-    if (!account) return
-    try {
-      await navigator.clipboard.writeText(account.id)
-      setAccountIdCopied(true)
-      window.setTimeout(() => setAccountIdCopied(false), 2000)
-    } catch {
-      setSocialError('Hesap ID’si kopyalanamadı. ID’yi seçip elle kopyala.')
     }
   }
 
@@ -774,6 +812,9 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       {authError && <p className="form-error">{authError}</p>}
     </>
   )
+
+  const currentAvatarId = account ? avatarIdForDisplay(account.avatarId, account.displayName) : DEFAULT_AVATAR_ID
+  const avatarGroups = groupAvatars(currentAvatarId, ownedAvatars ?? {}, removedAvatars ?? {}, customAvatars)
 
   return (
     <main className="lobby">
@@ -1179,60 +1220,45 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             {profileSubtab === 'profile' && (
             <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
             <div className="account-heading">
-              <div>
-                <p className="eyebrow">{account.isGuest ? 'MİSAFİR PROFİLİ' : 'ÜYELİĞİN'}</p>
-                <h2>Merhaba, {account.displayName}</h2>
-                {!account.isGuest && <p className="account-email">{account.email}</p>}
-                {!account.isGuest && <p className="account-id">Hesap ID: <code>{account.id}</code> <button className="account-id-copy" onClick={() => void copyAccountId()}>{accountIdCopied ? 'Kopyalandı' : 'Kopyala'}</button></p>}
-                {account.isGuest &&                 <p className="account-email">Misafir profili bu tarayıcıda saklanır. Tarayıcı verileri silinirse erişim kaybolur.</p>}
-              </div>
+              <button type="button" className="profile-avatar-button" aria-label="Avatar seç"
+                onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarDialogOpen(true) }}>
+                <Avatar avatarId={account.avatarId} name={account.displayName} />
+              </button>
+              <h2>{account.displayName}</h2>
               <div className="account-header-actions">
                 {moderationAccess?.canBan && <a className="secondary-button" href="/admin">Yönetim paneli</a>}
-                {!account.isGuest && <button className="ghost-button" onClick={signOut}>Çıkış yap</button>}
+                <button className="ghost-button" onClick={signOut}>Çıkış yap</button>
               </div>
-              {!account.usernameUnique && (
-                <>
-                  <p className="form-error">Bu ad daha önce birden fazla hesapta kullanılmış. Arkadaş eklemek ve odaya katılmak için benzersiz bir kullanıcı adı seç.</p>
-                  <form className="friend-add-form" onSubmit={updateUsername}>
-                    <input
-                      value={newUsername}
-                      maxLength={30}
-                      minLength={2}
-                      required
-                      onChange={(e) => setNewUsername(e.target.value)}
-                      placeholder="Yeni benzersiz kullanıcı adı"
-                      aria-label="Yeni benzersiz kullanıcı adı"
-                    />
-                    <button className="secondary-button" disabled={socialBusy !== null || newUsername.trim().length < 2}>
-                      {socialBusy === 'username' ? 'Kaydediliyor…' : 'Kullanıcı adını güncelle'}
-                    </button>
-                  </form>
-                </>
-              )}
             </div>
-            <section className="avatar-picker" aria-label="Avatar seçimi">
-              <div>
-                <h3>Avatarını seç</h3>
-                <p>Kendi avatarın odalarda ve sohbet mesajlarında görünür.</p>
-              </div>
-              <VoiceRoomPreview avatarId={account.avatarId} name={account.displayName} />
-              <p className="account-empty">Mevcut avatarın:</p>
-              <Avatar avatarId={account.avatarId} name={account.displayName} />
+            {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
+            <form className="friend-add-form username-form" onSubmit={updateUsername}>
+              <input value={newUsername} maxLength={30} minLength={2} required
+                onChange={(e) => setNewUsername(e.target.value)} placeholder="Kullanıcı adı" aria-label="Kullanıcı adı" />
+              <button className="secondary-button" disabled={socialBusy !== null || newUsername.trim().length < 2}>
+                {socialBusy === 'username' ? 'Kaydediliyor…' : 'Güncelle'}
+              </button>
+            </form>
+            {socialMessage && <p className="social-message">{socialMessage}</p>}
+            {socialError && <p className="form-error">{socialError}</p>}
+            <dialog ref={avatarDialogRef} className="avatar-dialog" aria-labelledby="avatar-dialog-title"
+              onClose={() => setAvatarDialogOpen(false)}>
+              <header className="avatar-dialog-heading">
+                <h3 id="avatar-dialog-title">Avatarlar</h3>
+                <button type="button" className="ghost-button" onClick={() => setAvatarDialogOpen(false)}>Kapat</button>
+              </header>
               {!removedAvatars && <p className="account-empty">{avatarSettingsError ? 'Avatar seçenekleri alınamadı.' : 'Avatarlar yükleniyor…'}</p>}
-              <div className="avatar-options" role="radiogroup" aria-label="Avatar seçenekleri">
-                {removedAvatars && <>
-                  <h4 className="avatar-options-heading" aria-hidden="true">Yeni ses avatarları</h4>
-                  <p className="avatar-options-description" aria-hidden="true">Ses odasında daha büyük ve kolay ayırt edilir görünmeleri için tasarlandı.</p>
-                  {AVATAR_OPTIONS.filter((option) => option.shape === 'featured' && !removedAvatars[option.id]).map((option) => renderAvatarChoice(option, account.avatarId))}
-                  {!!customAvatars.length && <h4 className="avatar-options-heading" aria-hidden="true">Yüklenen avatarlar</h4>}
-                  {customAvatars.map((option) => renderAvatarChoice(option, account.avatarId))}
-                  <h4 className="avatar-options-heading" aria-hidden="true">Diğer avatarlar</h4>
-                  {AVATAR_OPTIONS.filter((option) => option.id !== DEFAULT_AVATAR_ID && option.shape !== 'featured' && !removedAvatars[option.id]).map((option) => renderAvatarChoice(option, account.avatarId))}
-                </>}
-              </div>
+              {removedAvatars && !ownedAvatars && !avatarError && <p className="account-empty">Avatarlar yükleniyor…</p>}
+              {removedAvatars && ownedAvatars && <>
+                <h4 className="avatar-options-heading">Sahip olunan</h4>
+                <div className="avatar-options">{avatarGroups.owned.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
+                <h4 className="avatar-options-heading">Ücretsiz</h4>
+                <div className="avatar-options">{avatarGroups.free.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
+                <h4 className="avatar-options-heading">Ücretli</h4>
+                <div className="avatar-options">{avatarGroups.paid.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
+              </>}
               {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
               {avatarError && <p className="form-error">{avatarError}</p>}
-            </section>
+            </dialog>
             <form className="account-about-form" onSubmit={saveAbout}>
               <div className="account-about-heading">
                 <label htmlFor="account-about">Hakkında</label>
@@ -1253,15 +1279,6 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                 </button>
               </div>
             </form>
-            <div className="friend-code-row">
-              <div>
-                <small>Arkadaş kodun</small>
-                <strong>{account.friendCode}</strong>
-              </div>
-              <button className="secondary-button" onClick={() => void copyFriendCode()}>
-                {friendCodeCopied ? 'Kopyalandı' : 'Kodu kopyala'}
-              </button>
-            </div>
             </div>
             )}
             {profileSubtab === 'wallet' && (
@@ -1320,6 +1337,12 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             )}
             {profileSubtab === 'friends' && (
             <div id="account-friends-panel" role="tabpanel" aria-labelledby="account-friends-tab">
+            <div className="friend-code-row">
+              <div><small>Arkadaş kodun</small><strong>{account.friendCode}</strong></div>
+              <button className="secondary-button" onClick={() => void copyFriendCode()}>
+                {friendCodeCopied ? 'Kopyalandı' : 'Kodu kopyala'}
+              </button>
+            </div>
             <div className="account-room-heading">
               <h3>Arkadaşların</h3>
               <span>{friends.length}</span>
@@ -1353,19 +1376,28 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             {friends.length > 0 && (
               <div className="friend-list">
                 {friends.map((friend) => (
-                  <article className="owned-room" key={friend.id}>
-                    <div className="owned-room-info"><strong>{friend.displayName}</strong><small>Kod · {friend.friendCode}</small></div>
+                  <article className="owned-room friend-row" key={friend.id}>
+                    <Avatar avatarId={friend.avatarId} name={friend.displayName} />
+                    <div className="owned-room-info"><strong>{friend.displayName}</strong></div>
+                    <div className="friend-actions">
                     <button
                       className="secondary-button friend-message-button"
                       onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
                         detail: { friendId: friend.id, friendName: friend.displayName },
                       }))}
                     >
-                      Mesaj
+                      Mesaj yaz
+                    </button>
+                    <button className="secondary-button" disabled={socialBusy !== null} onClick={() => void poke(friend)}>
+                      Dürt
+                    </button>
+                    <button className="secondary-button" onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
+                      Ara
                     </button>
                     <button className="delete-room-button" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
-                      Kaldır
+                      Sil
                     </button>
+                    </div>
                   </article>
                 ))}
               </div>

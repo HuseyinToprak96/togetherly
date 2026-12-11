@@ -3,6 +3,11 @@ namespace WatchTogether.Domain.Entities;
 public static class AvatarCatalog
 {
     public const string DefaultId = "default-profile";
+    private static readonly HashSet<string> PaidIds = new(StringComparer.Ordinal)
+    {
+        "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon",
+        "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny"
+    };
     private static readonly HashSet<string> ValidIds = new(StringComparer.Ordinal)
     {
         "fox", "cat", "owl", "bear", "bunny", "panda",
@@ -18,4 +23,7 @@ public static class AvatarCatalog
 
     public static bool IsSelectable(string? avatarId) =>
         avatarId != DefaultId && IsValid(avatarId);
+
+    public static bool IsPaid(string? avatarId) =>
+        avatarId is not null && PaidIds.Contains(avatarId);
 }

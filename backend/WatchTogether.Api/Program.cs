@@ -59,6 +59,16 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+    options.AddPolicy("friend-pokes", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                AutoReplenishment = true,
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"];
@@ -89,6 +99,7 @@ builder.Services.AddScoped<GameVisibilityService>();
 builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddScoped<TabooCardService>();
 builder.Services.AddSingleton<RoomPresence>();
+builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<RoomUsageService>();
 builder.Services.AddHostedService<RoomLifecycleService>();
@@ -132,6 +143,7 @@ app.MapGet("/api/config/ice", (IConfiguration config) =>
 
 app.MapControllers();
 app.MapHub<WatchTogether.Api.Hubs.RoomHub>("/hubs/room");
+app.MapHub<WatchTogether.Api.Hubs.PrivateCallHub>("/hubs/private-call");
 app.MapFallbackToFile("index.html");
 app.Run();
 

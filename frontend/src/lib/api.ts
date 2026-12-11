@@ -43,7 +43,10 @@ export type Account = {
 export type AuthResponse = { token: string; account: Account }
 export type GoldPackage = { id: string; gold: number; price: number }
 export type WalletOverview = { balance: number; packages: GoldPackage[] }
+export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null }
+export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
+export type FriendMissedCall = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
 export type RoomInvite = {
@@ -197,6 +200,14 @@ export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
 export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
+export const getFriendPokes = () => request<FriendPoke[]>('/api/friends/pokes', { cache: 'no-store' })
+export const sendFriendPoke = (accountId: string) =>
+  request<void>(`/api/friends/${encodeURIComponent(accountId)}/poke`, { method: 'POST' })
+export const dismissFriendPoke = (id: string) =>
+  request<void>(`/api/friends/pokes/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const getMissedCalls = () => request<FriendMissedCall[]>('/api/friends/missed-calls', { cache: 'no-store' })
+export const dismissMissedCall = (id: string) =>
+  request<void>(`/api/friends/missed-calls/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getDirectConversationSummaries = () =>
   request<DirectConversationSummary[]>('/api/messages', { cache: 'no-store' })
 export const getDirectMessages = (friendId: string) =>
@@ -293,6 +304,9 @@ export const changeUsername = (displayName: string) =>
   request<Account>('/api/auth/username', { method: 'PUT', body: JSON.stringify({ displayName }) })
 export const changeAvatar = (avatarId: string) =>
   request<Account>('/api/auth/avatar', { method: 'PUT', body: JSON.stringify({ avatarId }) })
+export const getOwnedAvatars = () => request<AvatarOwnership>('/api/auth/avatars/owned')
+export const purchaseAvatar = (avatarId: string) =>
+  request<AvatarOwnership>(`/api/auth/avatars/${encodeURIComponent(avatarId)}/purchase`, { method: 'POST' })
 export const changeAbout = (about: string) =>
   request<Account>('/api/auth/about', { method: 'PUT', body: JSON.stringify({ about }) })
 

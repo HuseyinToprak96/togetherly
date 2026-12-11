@@ -205,6 +205,12 @@ var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, ga
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
 };
+await database.TryCreateAsync($"accounts/{publicPlayerOne:N}", new FirebaseAccountRecord(publicPlayerOne, "", "", "One", "", 0));
+await database.TryCreateAsync($"wallets/{publicPlayerOne:N}", new FirebaseWalletRecord());
+try { await publicPlayerHub.SetAvatar("aurora-fox"); throw new Exception("unowned paid avatar was selectable in room"); }
+catch (HubException) { }
+foreach (var avatarId in new[] { "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
+    await wallet.AddAvatarAsync(publicPlayerOne, avatarId, purchase: false);
 foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "hero-nature", "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus", "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
 {
     await publicPlayerHub.SetAvatar(avatarId);
@@ -308,7 +314,11 @@ As(publicRoomsController, previewInvitee);
 var pendingPreviews = (RoomInviteDto[])((OkObjectResult)(await publicRoomsController.Invitations()).Result!).Value!;
 Check(pendingPreviews.Single(invite => invite.RoomId == privatePreviewRoom.Id).VoicePreview is null,
     "pending private invitation does not expose a voice preview");
+Check(await rooms.GetOtherPrivateParticipantAsync(privatePreviewRoom.Id, previewOwner) is null,
+    "pending invitee does not receive a room arrival notification");
 Check(await rooms.AcceptInvitationAsync(privatePreviewRoom.Id, previewInvitee), "private preview invitation accepted");
+Check(await rooms.GetOtherPrivateParticipantAsync(privatePreviewRoom.Id, previewOutsider) is null,
+    "an unauthorized account cannot obtain the private room participant");
 var acceptedPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(acceptedPreviews.Single(room => room.Id == privatePreviewRoom.Id).VoiceCount == 1,
     "accepted private room participant receives the voice preview");
@@ -317,20 +327,141 @@ var privateRoomJoiner = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.Name, "Friend"),
     new Claim("username_unique", "true")
 ], "test"));
+var privateRoomClients = new TestCallerClients(hub.Proxy);
 var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext("private-invitee", privateRoomJoiner),
-    Clients = new TestCallerClients(hub.Proxy),
+    Clients = privateRoomClients,
     Groups = hub.Groups,
 };
 var privateRoomArrivalEvents = hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined");
 await privateRoomJoinHub.JoinRoom(privatePreviewRoom.JoinCode, "Friend");
+Check(hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined") == privateRoomArrivalEvents,
+    "private room owner already in the room receives no arrival notification");
+privatePreviewLive.Members.Remove("owner");
+await privateRoomJoinHub.JoinRoom(privatePreviewRoom.JoinCode, "Friend");
 Check(hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined") == privateRoomArrivalEvents + 1,
-    "private room owner receives a notification when the invited participant joins");
+    "absent private room owner receives a notification when the invited participant joins");
+Check(privateRoomClients.GroupEvents.Where(e => e.Method == "privateRoomParticipantJoined")
+        .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewOwner)]),
+    "invitee arrival is sent to the owner's account group");
+var privateRoomOwnerClients = new TestCallerClients(hub.Proxy);
+var privateRoomOwnerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+{
+    Context = new TestContext("private-owner", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, previewOwner.ToString()),
+        new Claim(ClaimTypes.Name, "Owner"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = privateRoomOwnerClients,
+    Groups = hub.Groups,
+};
+await privateRoomOwnerHub.JoinRoom(privatePreviewRoom.JoinCode, "Owner");
+Check(!privateRoomOwnerClients.GroupEvents.Any(e => e.Method == "privateRoomParticipantJoined"),
+    "invitee already in the room receives no arrival notification");
+privatePreviewLive.Members.Remove("private-invitee");
+await privateRoomOwnerHub.JoinRoom(privatePreviewRoom.JoinCode, "Owner");
+Check(privateRoomOwnerClients.GroupEvents.Where(e => e.Method == "privateRoomParticipantJoined")
+        .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewInvitee)]),
+    "owner arrival is sent to the absent invitee's account group");
 var friendsController = new FriendsController(database, new UsernameRegistry(database), hub);
 As(friendsController, previewOwner);
 var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
 Check(friendOverview.Friends.Single().AvatarId == "hero-star", "friends API returns the current account avatar");
+Check(await friendsController.Poke(previewOutsider) is ForbidResult &&
+      await friendsController.Poke(previewOwner) is ForbidResult,
+    "pokes cannot be sent to non-friends or oneself");
+Check(await friendsController.Poke(previewInvitee) is NoContentResult, "friend can be poked");
+As(friendsController, previewInvitee);
+var receivedPokes = (FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!;
+Check(receivedPokes.Length == 1 && receivedPokes[0].FromAccountId == previewOwner,
+    "poke is persisted for the recipient");
+As(friendsController, previewOutsider);
+await friendsController.DismissPoke(receivedPokes[0].Id);
+As(friendsController, previewInvitee);
+Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!).Length == 1,
+    "another account cannot dismiss the recipient's poke");
+await friendsController.DismissPoke(receivedPokes[0].Id);
+Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!).Length == 0,
+    "recipient can dismiss the persisted poke");
+var privateCalls = new PrivateCallRegistry();
+var callerAccount = Guid.NewGuid();
+var recipientAccount = Guid.NewGuid();
+var callId = Guid.NewGuid();
+privateCalls.Connect(callerAccount, "caller");
+Check(privateCalls.Start(callId, callerAccount, recipientAccount, "caller") is null,
+    "offline recipient does not create an active call");
+privateCalls.Connect(recipientAccount, "recipient");
+privateCalls.Connect(recipientAccount, "recipient-other-tab");
+privateCalls.Start(callId, callerAccount, recipientAccount, "caller");
+try { privateCalls.SignalTarget(callId, callerAccount, "caller"); throw new Exception("unaccepted call signaled"); }
+catch (InvalidOperationException) { }
+var missedRegistry = new PrivateCallRegistry();
+var callerCallHub = new PrivateCallHub(missedRegistry, database)
+{
+    Context = new TestContext("missed-caller", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, previewOwner.ToString()), new Claim(ClaimTypes.Name, "Owner")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups
+};
+var recipientCallHub = new PrivateCallHub(missedRegistry, database)
+{
+    Context = new TestContext("missed-recipient", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, previewInvitee.ToString()), new Claim(ClaimTypes.Name, "Friend")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups
+};
+await callerCallHub.OnConnectedAsync();
+Check(!await callerCallHub.Start(Guid.NewGuid(), previewInvitee), "offline call is recorded without ringing");
+As(friendsController, previewInvitee);
+var missedCalls = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
+Check(missedCalls.Length == 1 && missedCalls[0].FromAccountId == previewOwner, "offline missed call persists for the recipient");
+As(friendsController, previewOutsider);
+await friendsController.DismissMissedCall(missedCalls[0].Id);
+As(friendsController, previewInvitee);
+Check(((FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!).Length == 1,
+    "another account cannot dismiss the missed call");
+await friendsController.DismissMissedCall(missedCalls[0].Id);
+await recipientCallHub.OnConnectedAsync();
+var unansweredId = Guid.NewGuid();
+Check(await callerCallHub.Start(unansweredId, previewInvitee), "online private call rings");
+await callerCallHub.End(unansweredId);
+missedCalls = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
+Check(missedCalls.Length == 1 && missedCalls[0].FromAccountId == previewOwner, "caller cancellation records a missed call");
+await friendsController.DismissMissedCall(missedCalls[0].Id);
+var declinedId = Guid.NewGuid();
+await callerCallHub.Start(declinedId, previewInvitee);
+await recipientCallHub.End(declinedId);
+Check(((FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!).Length == 0,
+    "explicitly declined calls do not create missed call notifications");
+var answeredId = Guid.NewGuid();
+await callerCallHub.Start(answeredId, previewInvitee);
+await recipientCallHub.Accept(answeredId);
+await callerCallHub.End(answeredId);
+Check(((FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!).Length == 0,
+    "answered calls do not create missed call notifications");
+var disconnectedId = Guid.NewGuid();
+await callerCallHub.Start(disconnectedId, previewInvitee);
+await callerCallHub.OnDisconnectedAsync(null);
+missedCalls = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
+Check(missedCalls.Length == 1 && missedCalls[0].FromAccountId == previewOwner,
+    "caller disconnect before an answer records a missed call");
+await friendsController.DismissMissedCall(missedCalls[0].Id);
+try { privateCalls.Start(Guid.NewGuid(), recipientAccount, callerAccount, "recipient"); throw new Exception("busy call accepted"); }
+catch (InvalidOperationException) { }
+privateCalls.Accept(callId, recipientAccount, "recipient");
+Check(privateCalls.SignalTarget(callId, callerAccount, "caller") == "recipient" &&
+      privateCalls.SignalTarget(callId, recipientAccount, "recipient") == "caller",
+    "accepted private call signals only its selected connections");
+try { privateCalls.SignalTarget(callId, recipientAccount, "recipient-other-tab"); throw new Exception("other tab signaled"); }
+catch (InvalidOperationException) { }
+Check(privateCalls.Disconnect(recipientAccount, "recipient-other-tab") is null &&
+      privateCalls.Disconnect(recipientAccount, "recipient")?.Id == callId,
+    "only the active call connection disconnect ends the call");
+try { privateCalls.SignalTarget(callId, callerAccount, "caller"); throw new Exception("ended call signaled"); }
+catch (InvalidOperationException) { }
 var simultaneousRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
 simultaneousRoom.ActiveGame = "taboo";
 var simultaneousHubs = Enumerable.Range(0, 2).Select(index =>
@@ -830,6 +961,44 @@ Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is Ba
 Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult &&
       (await database.GetAsync<FirebaseAccountRecord>($"accounts/{affectedAvatarAccount:N}"))?.AvatarId == "bee",
     "an affected user can choose another available avatar");
+var avatarBuyer = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{avatarBuyer:N}", new FirebaseAccountRecord(avatarBuyer, "", "", "Buyer", "", 0));
+await database.TryCreateAsync($"wallets/{avatarBuyer:N}", new FirebaseWalletRecord { Balance = 20 });
+As(authController, avatarBuyer);
+Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is BadRequestObjectResult,
+    "unowned paid avatar cannot be selected");
+Check(await authController.PurchaseAvatar("aurora-fox", default) is OkObjectResult &&
+      await authController.PurchaseAvatar("aurora-fox", default) is OkObjectResult &&
+      await wallet.GetBalanceAsync(avatarBuyer) == 10,
+    "paid avatar purchase is idempotent and costs exactly 10 gold");
+Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is OkObjectResult &&
+      (await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult,
+    "owned paid and free avatars can be selected");
+Check(await authController.PurchaseAvatar("moon-cat", default) is OkObjectResult &&
+      await authController.PurchaseAvatar("panda-star", default) is BadRequestObjectResult &&
+      await wallet.GetBalanceAsync(avatarBuyer) == 0,
+    "insufficient funds cannot purchase an avatar");
+var buyerWallet = await wallet.GetAvatarWalletAsync(avatarBuyer);
+Check(buyerWallet.OwnedAvatars.ContainsKey("bee") &&
+      buyerWallet.OwnedAvatars["moon-cat"] > buyerWallet.OwnedAvatars["aurora-fox"],
+    "avatar ownership preserves acquisition order");
+var legacyAvatarAccount = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{legacyAvatarAccount:N}",
+    new FirebaseAccountRecord(legacyAvatarAccount, "", "", "Legacy", "", 123, AvatarId: "cloud-dragon"));
+As(authController, legacyAvatarAccount);
+Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult &&
+      (await wallet.GetAvatarWalletAsync(legacyAvatarAccount)).OwnedAvatars.ContainsKey("cloud-dragon"),
+    "previously selected paid avatar remains owned when changing avatars");
+var avatarGuest = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{avatarGuest:N}",
+    new FirebaseAccountRecord(avatarGuest, "", "", "Guest", "", 0, IsGuest: true));
+As(authController, avatarGuest);
+Check(await authController.PurchaseAvatar("aurora-fox", default) is BadRequestObjectResult,
+    "guests cannot purchase paid avatars");
+Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult &&
+      (await wallet.GetAvatarWalletAsync(avatarGuest)).OwnedAvatars.ContainsKey("bee") &&
+      await database.GetAsync<FirebaseWalletRecord>($"wallets/{avatarGuest:N}") is null,
+    "guest avatar ownership does not create a gold wallet");
 
 sealed class FakeFirebase : HttpMessageHandler
 {
@@ -934,18 +1103,27 @@ sealed class TestClients(IClientProxy proxy) : IHubClients
 }
 sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
 {
+    public List<(string Group, string Method)> GroupEvents { get; } = [];
     public IClientProxy All => proxy;
     public IClientProxy Caller => proxy;
     public IClientProxy Others => proxy;
     public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Client(string connectionId) => proxy;
     public IClientProxy Clients(IReadOnlyList<string> connectionIds) => proxy;
-    public IClientProxy Group(string groupName) => proxy;
+    public IClientProxy Group(string groupName) => new TestGroupProxy(proxy, groupName, GroupEvents);
     public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Groups(IReadOnlyList<string> groupNames) => proxy;
     public IClientProxy OthersInGroup(string groupName) => proxy;
     public IClientProxy User(string userId) => proxy;
     public IClientProxy Users(IReadOnlyList<string> userIds) => proxy;
+}
+sealed class TestGroupProxy(IClientProxy inner, string groupName, List<(string Group, string Method)> events) : IClientProxy
+{
+    public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
+    {
+        events.Add((groupName, method));
+        return inner.SendCoreAsync(method, args, cancellationToken);
+    }
 }
 sealed class TestContext(string id, ClaimsPrincipal? user = null) : HubCallerContext
 {

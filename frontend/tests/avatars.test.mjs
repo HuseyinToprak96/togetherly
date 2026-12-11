@@ -19,7 +19,18 @@ const compiled = ts.transpileModule(source, {
   .replace('from \'react\'', `from '${import.meta.resolve('react')}'`)
   .replace('from "./featuredAvatars"', `from "${featuredModuleUrl}"`)
   .replace('from \'./featuredAvatars\'', `from '${featuredModuleUrl}'`)
-const { AVATAR_OPTIONS, Avatar, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { AVATAR_OPTIONS, Avatar, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+test('avatar groups put current first, then owned by acquisition date, with free and paid options separate', () => {
+  const custom = { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' }
+  const groups = groupAvatars('bee', { 'moon-cat': 10, 'aurora-fox': 20, bee: 1 }, { 'cloud-dragon': true }, [custom])
+  assert.deepEqual(groups.owned.map((option) => option.id), ['bee', 'aurora-fox', 'moon-cat'])
+  assert.ok(groups.free.some((option) => option.id === custom.id))
+  assert.ok(groups.free.some((option) => option.id === 'fox'))
+  assert.ok(groups.paid.some((option) => option.id === 'panda-star'))
+  assert.ok(!groups.paid.some((option) => option.id === 'cloud-dragon'))
+  assert.ok(!groups.free.some((option) => option.id === 'bee'))
+})
 
 test('new avatar can be selected without changing existing fallback avatars', () => {
   assert.ok(AVATAR_OPTIONS.some((option) => option.id === 'pink-cat'))

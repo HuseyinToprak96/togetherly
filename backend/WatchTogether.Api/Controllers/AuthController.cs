@@ -201,6 +201,44 @@ public sealed class AuthController(
     }
 
     [Authorize]
+    [HttpGet("avatars/owned")]
+    public async Task<IActionResult> OwnedAvatars()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
+        if (account is null) return Unauthorized();
+        var avatarWallet = await wallet.GetAvatarWalletAsync(accountId);
+        return Ok(new { owned = avatarWallet.OwnedAvatars, balance = avatarWallet.Balance });
+    }
+
+    [Authorize]
+    [HttpPost("avatars/{avatarId}/purchase")]
+    public async Task<IActionResult> PurchaseAvatar(string avatarId, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        if (account is null) return Unauthorized();
+        if (!AvatarCatalog.IsPaid(avatarId) || !await avatars.IsSelectableAsync(avatarId, cancellationToken))
+            return BadRequest(new { detail = "Seçilen avatar geçersiz." });
+        var existing = await wallet.GetAvatarWalletAsync(accountId);
+        if (existing.OwnedAvatars.ContainsKey(avatarId))
+            return Ok(new { owned = existing.OwnedAvatars, balance = existing.Balance });
+        if (account.IsGuest)
+            return BadRequest(new { detail = "Avatar satın almak için üye olmalısın." });
+        try
+        {
+            var updated = await wallet.AddAvatarAsync(accountId, avatarId, purchase: true);
+            return Ok(new { owned = updated.OwnedAvatars, balance = updated.Balance });
+        }
+        catch (GoldWalletInsufficientFundsException e)
+        {
+            return BadRequest(new { detail = e.Message });
+        }
+    }
+
+    [Authorize]
     [HttpPut("avatar")]
     public async Task<ActionResult<AccountDto>> ChangeAvatar(ChangeAvatarRequest request, CancellationToken cancellationToken)
     {
@@ -212,6 +250,12 @@ public sealed class AuthController(
         var path = $"accounts/{accountId:N}";
         var account = await db.GetAsync<FirebaseAccountRecord>(path, cancellationToken);
         if (account is null) return Unauthorized();
+
+        var avatarWallet = await wallet.GetAvatarWalletAsync(accountId);
+        if (AvatarCatalog.IsPaid(request.AvatarId) && !avatarWallet.OwnedAvatars.ContainsKey(request.AvatarId!))
+            return BadRequest(new { detail = "Bu avatarı önce satın almalısın." });
+        if (!AvatarCatalog.IsPaid(request.AvatarId))
+            await wallet.AddAvatarAsync(accountId, request.AvatarId!, purchase: false);
 
         var updated = await db.UpdateAsync<FirebaseAccountRecord>(
             path,

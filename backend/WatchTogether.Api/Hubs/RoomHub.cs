@@ -109,6 +109,9 @@ public sealed class RoomHub(
                     !live.Members.Values.Any(existing => existing.AccountId == accountId))
                     throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
             }
+            var otherParticipantId = room.IsOneToOne && accountId is { } joiningAccountId
+                ? await rooms.GetOtherPrivateParticipantAsync(room.Id, joiningAccountId)
+                : null;
             var reconnectingOwner = accountId is { } reconnectingAccountId &&
                 presence.TryGetReconnectOwner(live, reconnectingAccountId, LiveRoom.Now(), out var restoredOwner)
                     ? restoredOwner
@@ -135,6 +138,7 @@ public sealed class RoomHub(
 
             LiveMember member;
             ChatMessage notice;
+            bool otherParticipantPresent;
             lock (live.Sync)
             {
                 if (live.IsClosed)
@@ -166,6 +170,8 @@ public sealed class RoomHub(
                 else if (live.HasVoiceLimit && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()) };
                 live.Members[Context.ConnectionId] = member;
+                otherParticipantPresent = otherParticipantId is { } otherId &&
+                    live.Members.Values.Any(existing => existing.AccountId == otherId);
                 notice = SystemMessage($"{name} odaya katıldı");
                 live.AddChat(notice);
             }
@@ -173,10 +179,9 @@ public sealed class RoomHub(
             await Groups.AddToGroupAsync(Context.ConnectionId, Group(room.Id));
             await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
             await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
-            if (live.IsOneToOne && room.OwnerAccountId is { } ownerAccountId &&
-                accountId is { } participantAccountId && participantAccountId != ownerAccountId)
+            if (!otherParticipantPresent && otherParticipantId is { } recipientAccountId)
             {
-                await Clients.Group(AccountGroup(ownerAccountId)).SendAsync("privateRoomParticipantJoined", new
+                await Clients.Group(AccountGroup(recipientAccountId)).SendAsync("privateRoomParticipantJoined", new
                 {
                     roomId = room.Id,
                     roomName = room.Name,
@@ -1044,6 +1049,9 @@ public sealed class RoomHub(
         var (live, me) = Current();
         if (me.AccountId is null)
             throw new HubException("Avatar seçmek için profil oluşturmalısın.");
+        if (AvatarCatalog.IsPaid(avatarId) &&
+            !(await wallet.GetAvatarWalletAsync(me.AccountId.Value)).OwnedAvatars.ContainsKey(avatarId))
+            throw new HubException("Bu avatarı önce satın almalısın.");
 
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try

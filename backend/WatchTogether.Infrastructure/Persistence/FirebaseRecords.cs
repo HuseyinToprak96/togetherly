@@ -90,6 +90,7 @@ public sealed class FirebaseWalletRecord
     public int Balance { get; set; }
     public Dictionary<string, FirebaseWalletTransactionRecord> Transactions { get; set; } = new();
     public Dictionary<string, FirebaseDailyRoomUsageRecord> DailyUsage { get; set; } = new();
+    public Dictionary<string, long> OwnedAvatars { get; set; } = new();
 }
 
 public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt);

@@ -27,7 +27,7 @@ public sealed class SessionAuthenticationHandler(
         var authorization = Request.Headers["Authorization"].ToString();
         var token = authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
             ? authorization["Bearer ".Length..].Trim()
-            : Request.Path.StartsWithSegments("/hubs/room")
+            : Request.Path.StartsWithSegments("/hubs/room") || Request.Path.StartsWithSegments("/hubs/private-call")
                 ? Request.Query["access_token"].ToString()
                 : "";
         if (string.IsNullOrWhiteSpace(token))

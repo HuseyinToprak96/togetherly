@@ -7,15 +7,21 @@ import {
   acceptFriendRequest,
   acceptRoomInvitation,
   declineRoomInvitation,
+  dismissFriendPoke,
+  dismissMissedCall,
   getDirectConversationSummaries,
   getDirectMessages,
   getFriends,
+  getFriendPokes,
+  getMissedCalls,
   getRoomInvitations,
   markDirectMessagesRead,
   sendDirectMessage,
   type DirectMessage,
   type DirectMessagesRead,
   type FriendRequest,
+  type FriendPoke,
+  type FriendMissedCall,
   type RoomInvite,
 } from '../lib/api'
 import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessageNotifications } from '../lib/deviceNotifications'
@@ -32,6 +38,8 @@ type NotificationItem =
   | { id: string; kind: 'friend'; title: string; detail: string; request: FriendRequest }
   | { id: string; kind: 'room'; title: string; detail: string; invite: RoomInvite }
   | { id: string; kind: 'room-arrival'; title: string; detail: string; joinCode: string }
+  | { id: string; kind: 'poke'; title: string; detail: string; poke: FriendPoke }
+  | { id: string; kind: 'missed-call'; title: string; detail: string; missedCall: FriendMissedCall }
 
 type SocialUpdate = {
   friends: Awaited<ReturnType<typeof getFriends>>['friends']
@@ -54,8 +62,15 @@ function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): Dir
   return [...messages.values()].sort((left, right) => left.createdAt - right.createdAt)
 }
 
-function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[]): NotificationItem[] {
+function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], pokes: FriendPoke[], missedCalls: FriendMissedCall[]): NotificationItem[] {
   return [
+    ...missedCalls.map((missedCall): NotificationItem => ({
+      id: `missed-call:${missedCall.id}`, kind: 'missed-call', title: 'Cevapsız arama',
+      detail: `${missedCall.fromDisplayName} seni aradı.`, missedCall,
+    })),
+    ...pokes.map((poke): NotificationItem => ({
+      id: `poke:${poke.id}`, kind: 'poke', title: 'Dürtme', detail: `${poke.fromDisplayName} seni dürttü.`, poke,
+    })),
     ...incomingRequests.map((request): NotificationItem => ({
       id: `friend:${request.accountId}`,
       kind: 'friend',
@@ -148,6 +163,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     window.addEventListener('togetherly:open-direct-message', handleOpenConversation)
     return () => window.removeEventListener('togetherly:open-direct-message', handleOpenConversation)
   }, [openConversation])
+
+  useEffect(() => {
+    const handleMissedCall = () => { void refreshRef.current?.() }
+    window.addEventListener('togetherly:missed-call', handleMissedCall)
+    return () => window.removeEventListener('togetherly:missed-call', handleMissedCall)
+  }, [])
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return
@@ -325,10 +346,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       }
       refreshing = true
       try {
-        const [overview, invites] = await Promise.all([getFriends(), getRoomInvitations()])
+        const [overview, invites, pokes, missedCalls] = await Promise.all([getFriends(), getRoomInvitations(), getFriendPokes(), getMissedCalls()])
         if (cancelled) return
         setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
-        const nextItems = createItems(overview.incomingRequests, invites)
+        const nextItems = createItems(overview.incomingRequests, invites, pokes, missedCalls)
         const previousIds = knownIds.current
         const received = nextItems.filter((item) =>
           previousIds ? !previousIds.has(item.id) || announcedIds.current.has(item.id) : announcedIds.current.has(item.id))
@@ -378,6 +399,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       announcedIds.current.add(`friend:${accountId}`)
       void refresh()
     })
+    connection.on('friendPokeReceived', () => { void refresh() })
     connection.on('roomInvitationReceived', (roomId: string) => {
       announcedIds.current.add(`room:${roomId}`)
       void refresh()
@@ -392,7 +414,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       const item: NotificationItem = {
         id: `arrival:${event.roomId}:${Date.now()}`,
         kind: 'room-arrival',
-        title: 'Özel odana biri katıldı',
+        title: 'Özel odaya katılım',
         detail: `${event.participantName}, “${event.roomName}” odasına girdi.`,
         joinCode: event.joinCode,
       }
@@ -488,6 +510,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   }
 
   const handleAction = async (item: NotificationItem) => {
+    if (item.kind === 'poke' || item.kind === 'missed-call') {
+      setActionId(item.id)
+      setError(null)
+      try {
+        if (item.kind === 'poke') await dismissFriendPoke(item.poke.id)
+        else await dismissMissedCall(item.missedCall.id)
+        await refreshRef.current?.()
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Bildirim kapatılamadı.')
+      } finally {
+        setActionId(null)
+      }
+      return
+    }
     if (item.kind === 'room-arrival') {
       dismissToast(item.id)
       setOpen(false)
@@ -588,7 +624,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       </div>
       <div className="notification-item-actions">
         <button className="secondary-button" disabled={actionId !== null} onClick={() => void handleAction(item)}>
-          {actionId === item.id ? 'Bekle…' : item.kind === 'friend' ? 'Kabul et' : item.kind === 'room' && item.invite.requiresAcceptance ? 'Kabul et' : 'Odaya git'}
+          {actionId === item.id ? 'Bekle…' : item.kind === 'poke' || item.kind === 'missed-call' ? 'Kapat' : item.kind === 'friend' ? 'Kabul et' : item.kind === 'room' && item.invite.requiresAcceptance ? 'Kabul et' : 'Odaya git'}
         </button>
         {item.kind === 'room' && item.invite.requiresAcceptance && (
           <button className="ghost-button" disabled={actionId !== null} onClick={() => void declineRoom(item)}>

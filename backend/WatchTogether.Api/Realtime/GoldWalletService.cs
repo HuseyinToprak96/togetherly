@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
@@ -79,6 +80,50 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
             return current;
         });
         return wallet.Balance;
+    }
+
+    public async Task<FirebaseWalletRecord> GetAvatarWalletAsync(Guid accountId)
+    {
+        var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}")
+            ?? throw new KeyNotFoundException("Hesap bulunamadı.");
+        var path = account.IsGuest ? $"guestAvatarWallets/{accountId:N}" : WalletPath(accountId);
+        await database.TryCreateAsync(path, new FirebaseWalletRecord());
+        var existing = await database.GetAsync<FirebaseWalletRecord>(path)
+            ?? throw new KeyNotFoundException("Cüzdan bulunamadı.");
+        if ((!AvatarCatalog.IsSelectable(account.AvatarId) && !AvatarVisibilityService.IsUploadedAvatarId(account.AvatarId)) ||
+            existing.OwnedAvatars.ContainsKey(account.AvatarId!))
+            return existing;
+
+        return await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
+        {
+            current.OwnedAvatars.TryAdd(account.AvatarId!, account.CreatedAt);
+            return current;
+        });
+    }
+
+    public async Task<FirebaseWalletRecord> AddAvatarAsync(Guid accountId, string avatarId, bool purchase)
+    {
+        var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}")
+            ?? throw new KeyNotFoundException("Hesap bulunamadı.");
+        var path = account.IsGuest ? $"guestAvatarWallets/{accountId:N}" : WalletPath(accountId);
+        if (account.IsGuest && purchase)
+            throw new InvalidOperationException("Avatar satın almak için üye olmalısın.");
+        await database.TryCreateAsync(path, new FirebaseWalletRecord());
+        return await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
+        {
+            if (current.OwnedAvatars.ContainsKey(avatarId)) return current;
+            var acquiredAt = Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                current.OwnedAvatars.Values.DefaultIfEmpty(0).Max() + 1);
+            if (purchase)
+            {
+                if (current.Balance < 10)
+                    throw new GoldWalletInsufficientFundsException("Bu avatar için 10 altın gerekli; bakiyen yetersiz.");
+                current.Balance -= 10;
+                current.Transactions[$"avatar:{avatarId}"] = new("debit", -10, $"Avatar: {avatarId}", acquiredAt);
+            }
+            current.OwnedAvatars[avatarId] = acquiredAt;
+            return current;
+        });
     }
 
     public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount)

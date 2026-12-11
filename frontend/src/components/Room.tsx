@@ -145,6 +145,15 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
     return () => window.removeEventListener('togetherly:avatar-changed', handleAvatarChanged)
   }, [setAvatar])
 
+  useEffect(() => {
+    const handleBalanceChanged = (event: Event) => {
+      const balance = (event as CustomEvent<unknown>).detail
+      if (typeof balance === 'number') updateWalletBalance(balance)
+    }
+    window.addEventListener('togetherly:wallet-balance-changed', handleBalanceChanged)
+    return () => window.removeEventListener('togetherly:wallet-balance-changed', handleBalanceChanged)
+  }, [updateWalletBalance])
+
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = state?.activeGame === 'taboo'
   const listenerCount = state?.isPublic && state.seatsRequired

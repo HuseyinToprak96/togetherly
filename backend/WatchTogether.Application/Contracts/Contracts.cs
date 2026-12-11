@@ -65,6 +65,7 @@ public record AccountDto(
     string? About = null);
 public record AuthResponse(string Token, AccountDto Account);
 public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? AvatarId = null);
+public record FriendMissedCall(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
 public record AddFriendRequest(string? Username = null, string? FriendCode = null);
@@ -85,6 +86,7 @@ public interface IRoomService
 {
     Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null);
     Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null);
+    Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId);
     Task<RoomDto> CreateAsync(CreateRoomRequest request);
     Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();

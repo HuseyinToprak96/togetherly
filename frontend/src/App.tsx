@@ -3,6 +3,7 @@ import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
+import { PrivateCall } from './components/PrivateCall'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
@@ -133,6 +134,7 @@ function App() {
         onUnreadSendersChanged={setUnreadMessageSenders}
         onUnreadErrorChanged={setUnreadMessageError}
       />
+      <PrivateCall />
       {adminPage ? (
         <AdminPanel
           notificationHostRef={registerAdminNotificationHost}
