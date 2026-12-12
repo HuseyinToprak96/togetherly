@@ -88,12 +88,15 @@ input::placeholder { color: #5f5e66; }
 .public-room-info strong { max-width: 100%; overflow: hidden; color: var(--ink); font-size: 15px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .public-room-category { color: var(--room-accent); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .public-room-join { padding: 9px 12px; }
-.room-voice-preview { display: grid; gap: 5px; max-width: 100%; }
+.room-voice-preview { display: grid; gap: 5px; width: 100%; min-width: 0; max-width: 100%; }
 .room-voice-preview small { color: var(--muted); font-size: 11px; }
 .room-voice-count { display: inline-flex; align-items: center; gap: 4px; }
 .room-voice-count svg { width: 15px; height: 15px; }
-.room-voice-members { display: flex; flex-wrap: wrap; gap: 5px 8px; }
-.room-voice-member { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink); font-size: 11px; }
+.room-voice-members, .private-room-members { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
+.room-voice-members::-webkit-scrollbar, .private-room-members::-webkit-scrollbar { display: none; }
+.room-voice-members:focus-visible, .private-room-members:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
+.room-voice-members { display: flex; flex-wrap: nowrap; gap: 5px 8px; min-width: 0; }
+.room-voice-member { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; color: var(--ink); font-size: 11px; white-space: nowrap; }
 .room-voice-member .avatar-art { width: 22px; height: 22px; }
 .private-rooms-section { width: 100%; margin-top: 24px; }
 .private-room-list { display: grid; gap: 16px; }
@@ -107,8 +110,10 @@ input::placeholder { color: #5f5e66; }
 .private-room-owner { display: grid; justify-items: center; gap: 8px; min-width: 0; }
 .private-room-owner .avatar-art { width: 92px; height: 92px; border: 2px solid var(--lime); border-radius: 50%; box-shadow: 0 0 24px rgba(var(--accent-rgb),.25); }
 .private-room-owner strong { max-width: 100%; color: var(--ink); font-size: 14px; overflow-wrap: anywhere; text-align: center; }
-.private-room-members { display: flex; justify-content: center; align-items: flex-start; flex-wrap: wrap; gap: clamp(8px, 3vw, 24px); }
-.private-room-member { display: grid; justify-items: center; gap: 6px; width: 62px; min-width: 0; }
+.private-room-members { display: flex; align-items: flex-start; flex-wrap: nowrap; gap: clamp(8px, 3vw, 24px); min-width: 0; }
+.private-room-member { display: grid; flex: 0 0 auto; justify-items: center; gap: 6px; width: 62px; min-width: 0; }
+.private-room-member:first-child { margin-left: auto; }
+.private-room-member:last-child { margin-right: auto; }
 .private-room-member .avatar-art { width: 48px; height: 48px; border: 1px solid rgba(var(--accent-rgb),.5); border-radius: 50%; }
 .private-room-member span { width: 100%; overflow: hidden; color: #d3d5df; font-size: 10px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .private-room-actions { display: flex; justify-content: center; gap: 8px; }

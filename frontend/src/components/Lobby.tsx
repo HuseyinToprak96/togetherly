@@ -71,6 +71,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Dertleşme: { className: 'topic-support', icon: '☁' },
   İlişkiler: { className: 'topic-relationships', icon: '♡' },
   Müzik: { className: 'topic-music', icon: '♫' },
+  Sohbet: { className: 'topic-default', icon: '☕' },
 }
 
 function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' }) {
@@ -106,7 +107,7 @@ function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePr
         ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} activity={<RoomActivityBadge activity={preview.activity} />} />
         : <small><RoomVoiceCount count={preview.voiceCount} capacity={preview.voiceCapacity} /><span aria-hidden="true"> seste</span> · {preview.listenerCount} dinleyici <RoomActivityBadge activity={preview.activity} /></small>}
       {preview.voiceMembers.length > 0 && (
-        <div className="room-voice-members" aria-label="Sesteki kişiler">
+        <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
           {preview.voiceMembers.map((member, index) => (
             <span className="room-voice-member" key={`${member.displayName}-${index}`}>
               <Avatar avatarId={member.avatarId} name={member.displayName} />
@@ -1230,7 +1231,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <Avatar avatarId={owner.avatarId} name={owner.displayName} />
                         <strong>{owner.displayName}</strong>
                       </div>}
-                      {others.length > 0 && <div className="private-room-members" aria-label="Sesteki diğer kişiler">
+                      {others.length > 0 && <div className="private-room-members" role="region" tabIndex={0} aria-label="Sesteki diğer kişiler">
                         {others.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
                           <Avatar avatarId={member.avatarId} name={member.displayName} />
                           <span title={member.displayName}>{member.displayName}</span>

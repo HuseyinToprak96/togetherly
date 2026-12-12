@@ -923,6 +923,11 @@ privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, fa
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
 var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
+Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
+      publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
+      (await rooms.GetByCodeAsync("PUB005"))?.Name == "Bi Kahve" &&
+      (await rooms.GetByCodeAsync("PUB006"))?.Name == "Bi Mola",
+    "new public rooms are listed and accessible by their join codes");
 Check(publicCards.Single(room => room.Id == gameRoom.Id) is { VoiceCount: 0, VoiceCapacity: 4 } &&
       publicCards.Single(room => room.Id == openMicRoom.Id).VoiceCapacity is null &&
       publicCards.Single(room => room.JoinCode == "PUB003").VoiceCapacity is null,

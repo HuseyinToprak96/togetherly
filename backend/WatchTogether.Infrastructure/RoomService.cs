@@ -22,7 +22,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         (Guid.Parse("c0000000-0000-0000-0000-000000000001"), "PUB001", "Derdini Anlat", "Dertleşme"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000002"), "PUB002", "İlişkiler", "İlişkiler"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000003"), YouTubePublicRoomCode, "Şarkı Dinle", "Müzik"),
-        (Guid.Parse("c0000000-0000-0000-0000-000000000004"), "PUB004", "Şarkı Söyle", "Müzik")
+        (Guid.Parse("c0000000-0000-0000-0000-000000000004"), "PUB004", "Şarkı Söyle", "Müzik"),
+        (Guid.Parse("c0000000-0000-0000-0000-000000000005"), "PUB005", "Bi Kahve", "Sohbet"),
+        (Guid.Parse("c0000000-0000-0000-0000-000000000006"), "PUB006", "Bi Mola", "Sohbet")
     ];
 
     public async Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null)
