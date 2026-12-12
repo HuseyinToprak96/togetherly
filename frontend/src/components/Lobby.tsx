@@ -53,6 +53,7 @@ import { useSocialFeatures } from './SocialFeaturesProvider'
 import { RoomLockIcon } from './RoomLockIcon'
 import { RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { GAMES } from '../lib/games'
+import { sortRooms } from '../lib/roomSorting'
 
 type Props = {
   initialCode: string | null
@@ -316,8 +317,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
-  const openPrivateRooms = [...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)]
-  const oneToOneRooms = accountId ? ownedRooms.filter((room) => room.isOneToOne) : []
+  const openPrivateRooms = sortRooms([...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)])
+  const oneToOneRooms = accountId ? sortRooms(ownedRooms.filter((room) => room.isOneToOne)) : []
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
@@ -1063,7 +1064,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               <p className="account-empty">Public odalar yükleniyor…</p>
             ) : (
               <div className="public-room-list">
-                {publicRooms.map((room) => (
+                {sortRooms(publicRooms).map((room) => (
                   <article className={`public-room ${PUBLIC_ROOM_THEMES[room.category ?? '']?.className ?? 'topic-default'}`} key={room.id}>
                     <div className="public-room-icon" aria-hidden="true">
                       {PUBLIC_ROOM_THEMES[room.category ?? '']?.icon ?? '☻'}

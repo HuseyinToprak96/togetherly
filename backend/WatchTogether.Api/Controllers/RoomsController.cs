@@ -95,7 +95,7 @@ public sealed class RoomsController(
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public()
     {
         var publicRooms = await rooms.GetPublicRoomsAsync();
-        return Ok(publicRooms.Select(WithVoicePreview).ToArray());
+        return Ok(publicRooms.Select(room => WithVoicePreview(room)).ToArray());
     }
 
     [Authorize]
@@ -104,27 +104,24 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return Ok((await rooms.GetOwnedRoomsAsync(accountId)).Select(room =>
-        {
-            var summary = WithVoicePreview(room);
-            return room.IsPublic ? summary : summary with { Participants = presence.GetPrivateRoomParticipants(room.Id) };
-        }).ToArray());
+        return Ok((await rooms.GetOwnedRoomsAsync(accountId))
+            .Select(room => WithVoicePreview(room, includeParticipants: !room.IsPublic)).ToArray());
     }
 
     [HttpGet("groups")]
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Groups()
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
-        var result = (await rooms.GetGroupRoomsAsync(accountId)).Select(room => WithVoicePreview(room) with
-        {
-            Participants = presence.GetPrivateRoomParticipants(room.Id)
-        }).ToArray();
+        var result = (await rooms.GetGroupRoomsAsync(accountId))
+            .Select(room => WithVoicePreview(room, includeParticipants: true)).ToArray();
         return Ok(result);
     }
 
-    private RoomSummaryDto WithVoicePreview(RoomSummaryDto room)
+    private RoomSummaryDto WithVoicePreview(RoomSummaryDto room, bool includeParticipants = false)
     {
-        var preview = presence.GetVoicePreview(room.Id);
+        var (preview, participants) = includeParticipants
+            ? presence.GetRoomCardPreview(room.Id)
+            : (presence.GetVoicePreview(room.Id), null);
         return room with
         {
             MemberCount = preview.VoiceCount + preview.ListenerCount,
@@ -132,6 +129,8 @@ public sealed class RoomsController(
             ListenerCount = preview.ListenerCount,
             VoiceMembers = preview.VoiceMembers,
             Activity = preview.Activity,
+            OwnerExpiresAt = preview.OwnerExpiresAt,
+            Participants = participants,
             OwnerDisplayName = null,
             OwnerAvatarId = null
         };

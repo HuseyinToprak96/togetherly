@@ -25,6 +25,7 @@ export type RoomVoicePreview = {
 export type RoomSummary = RoomInfo & RoomVoicePreview & {
   createdAt: string
   memberCount?: number
+  ownerExpiresAt?: number | null
   isOwner?: boolean
   ownerDisplayName?: string | null
   ownerAvatarId?: string | null

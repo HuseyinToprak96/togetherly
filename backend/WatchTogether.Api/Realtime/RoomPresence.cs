@@ -72,6 +72,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public LiveMember? DisconnectedOwner { get; set; }
     public long? OwnerReconnectUntil { get; set; }
     public bool OwnerTimeExpired { get; set; }
+    public long? BotOwnerExpiresAt { get; set; }
     public Dictionary<Guid, (long ExpiresAt, long ReconnectUntil, int? SeatIndex, bool InTabooVoice)> DisconnectedVoice { get; } = new();
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -222,16 +223,32 @@ public sealed class RoomPresence
     public RoomVoicePreviewDto GetVoicePreview(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return new(0, 0, []);
+        lock (room.Sync) return GetVoicePreview(room, LiveRoom.Now());
+    }
+
+    public (RoomVoicePreviewDto Preview, IReadOnlyList<RoomCardMemberDto> Participants) GetRoomCardPreview(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return (new(0, 0, []), []);
         lock (room.Sync)
         {
-            if (room.IsClosed) return new(0, 0, []);
             var now = LiveRoom.Now();
-            var voice = room.Members.Values.Where(member => room.IsInVoice(member, now)).ToArray();
-            return new(voice.Length + room.BotSpeakers.Length, room.Members.Count - voice.Length + room.Bots.Length,
-                voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId))
-                    .Concat(room.BotSpeakers.Select(bot => new RoomVoiceMemberDto(bot.DisplayName, bot.AvatarId))).ToArray(),
-                GetPrivateRoomActivity(room));
+            return (GetVoicePreview(room, now), GetPrivateRoomParticipants(room, now));
         }
+    }
+
+    private static RoomVoicePreviewDto GetVoicePreview(LiveRoom room, long now)
+    {
+        if (room.IsClosed) return new(0, 0, []);
+        var voice = room.Members.Values.Where(member => room.IsInVoice(member, now)).ToArray();
+        var ownerExpiry = room.OwnerAccountId is { } ownerId
+            ? room.Members.Values.FirstOrDefault(member => member.AccountId == ownerId)?.ExpiresAt
+                ?? (room.OwnerReconnectUntil > now ? room.DisconnectedOwner?.ExpiresAt : null)
+                ?? room.BotOwnerExpiresAt
+            : null;
+        return new(voice.Length + room.BotSpeakers.Length, room.Members.Count - voice.Length + room.Bots.Length,
+            voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId))
+                .Concat(room.BotSpeakers.Select(bot => new RoomVoiceMemberDto(bot.DisplayName, bot.AvatarId))).ToArray(),
+            GetPrivateRoomActivity(room), ownerExpiry > now ? ownerExpiry : null);
     }
 
     private static string? GetPrivateRoomActivity(LiveRoom room)
@@ -251,17 +268,16 @@ public sealed class RoomPresence
     public IReadOnlyList<RoomCardMemberDto> GetPrivateRoomParticipants(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return [];
-        lock (room.Sync)
-        {
-            if (room.IsClosed || room.IsPublic && !room.IsGroupRoom) return [];
-            var now = LiveRoom.Now();
-            return room.Members.Values.Where(member => room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
-                member.DisplayName, member.AvatarId,
-                room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId))
-                .Concat(room.BotSpeakers.Select(bot => new RoomCardMemberDto(bot.DisplayName, bot.AvatarId,
-                    room.OwnerAccountId is Guid ownerId && Guid.TryParseExact(bot.Id, "N", out var id) && id == ownerId))).ToArray();
-        }
+        lock (room.Sync) return GetPrivateRoomParticipants(room, LiveRoom.Now());
     }
+
+    private static IReadOnlyList<RoomCardMemberDto> GetPrivateRoomParticipants(LiveRoom room, long now) =>
+        room.IsClosed || room.IsPublic && !room.IsGroupRoom ? [] :
+        room.Members.Values.Where(member => room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
+            member.DisplayName, member.AvatarId,
+            room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId))
+            .Concat(room.BotSpeakers.Select(bot => new RoomCardMemberDto(bot.DisplayName, bot.AvatarId,
+                room.OwnerAccountId is Guid ownerId && Guid.TryParseExact(bot.Id, "N", out var id) && id == ownerId))).ToArray();
 
     public int GetOccupiedSeatCount(Guid roomId)
     {

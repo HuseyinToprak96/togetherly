@@ -80,6 +80,7 @@ public sealed class PrivateRoomBots(
             live.IsLocked = true;
             live.BotSpeakers = room.Speakers.Select(id => profiles[id]).ToArray();
             live.Bots = room.Listeners.Select(id => profiles[id]).ToArray();
+            live.BotOwnerExpiresAt = room.ClosesAt;
         }
     }
 

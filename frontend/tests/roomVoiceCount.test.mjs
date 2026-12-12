@@ -16,6 +16,11 @@ const membersCompiled = ts.transpileModule(membersSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const { roomPresenceCounts } = await import(`data:text/javascript;base64,${Buffer.from(membersCompiled).toString('base64')}`)
+const sortingSource = await readFile(new URL('../src/lib/roomSorting.ts', import.meta.url), 'utf8')
+const sortingCompiled = ts.transpileModule(sortingSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { sortRooms } = await import(`data:text/javascript;base64,${Buffer.from(sortingCompiled).toString('base64')}`)
 const barSource = await readFile(new URL('../src/components/MinimizedRoomBar.tsx', import.meta.url), 'utf8')
 const barCompiled = ts.transpileModule(barSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -47,6 +52,21 @@ test('room cards show voice and listener counts with icons, without visible labe
   assert.match(markup, />0\/4<\/span>/)
   assert.match(markup, />5<\/span>/)
   assert.doesNotMatch(markup, />[^<]*(?:seste|dinleyici|kişi içeride)/)
+})
+
+test('room order uses total participants, speakers and founder expiry in that order', () => {
+  const rooms = [
+    { name: 'empty', voiceCount: 0, listenerCount: 0, ownerExpiresAt: null },
+    { name: 'five speakers', voiceCount: 5, listenerCount: 5, ownerExpiresAt: 9000 },
+    { name: 'shorter', voiceCount: 6, listenerCount: 4, ownerExpiresAt: 1000 },
+    { name: 'longer', voiceCount: 6, listenerCount: 4, ownerExpiresAt: 2000 },
+    { name: 'more people', voiceCount: 1, listenerCount: 10, ownerExpiresAt: null },
+    { name: 'no founder', voiceCount: 6, listenerCount: 4, ownerExpiresAt: null },
+    { name: 'another no founder', voiceCount: 6, listenerCount: 4, ownerExpiresAt: null },
+  ]
+  assert.deepEqual(sortRooms(rooms).map(room => room.name),
+    ['more people', 'longer', 'shorter', 'no founder', 'another no founder', 'five speakers', 'empty'])
+  assert.equal(rooms[0].name, 'empty')
 })
 
 test('minimized room counts follow seats, expiry and listener-only rooms', () => {

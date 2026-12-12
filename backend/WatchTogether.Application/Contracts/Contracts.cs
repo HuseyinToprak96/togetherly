@@ -52,10 +52,11 @@ public record RoomSummaryDto(
     IReadOnlyList<RoomCardMemberDto>? Participants = null,
     bool IsLocked = false,
     string? Activity = null,
-    int? VoiceCapacity = null);
+    int? VoiceCapacity = null,
+    long? OwnerExpiresAt = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
-public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers, string? Activity = null);
+public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers, string? Activity = null, long? OwnerExpiresAt = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);

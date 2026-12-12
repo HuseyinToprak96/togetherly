@@ -336,6 +336,7 @@ using (var botServices = new ServiceCollection()
     var privateSerialized = JsonSerializer.Serialize(botPrivateCard);
     var privateProfiles = await botDatabase.GetAsync<Dictionary<string, RoomBot>>("privateRoomBotProfiles");
     Check(botPrivateCard is { IsLocked: true, VoiceCount: 8, ListenerCount: 2 } &&
+          botPrivateCard.OwnerExpiresAt == botPrivateRoom.ClosesAt &&
           botPrivateRoom.Listeners.All(id => !privateSerialized.Contains(privateProfiles![id].DisplayName, StringComparison.Ordinal)),
         "private room cards show speakers but do not expose listeners");
     await privateBots.UpdateAsync(botPrivateRoom.Id, 20, 10);
@@ -991,8 +992,53 @@ seatedGroupPreview.Members["voice"] = new LiveMember("voice", "Seated", false, f
 Check(presence.GetVoicePreview(seatedGroupPreview.Id) is { VoiceCount: 1, ListenerCount: 1 } &&
       presence.GetPrivateRoomParticipants(seatedGroupPreview.Id).Single().DisplayName == "Seated",
     "group previews list only occupied voice seats and count a listening founder");
+var founderExpiry = LiveRoom.Now() + 120_000;
+seatedGroupPreview.Members["listener"] = seatedGroupPreview.Members["listener"] with { ExpiresAt = founderExpiry, SeatIndex = 1 };
+seatedGroupPreview.Members["voice"] = seatedGroupPreview.Members["voice"] with { ExpiresAt = founderExpiry + 60_000, IsHost = true };
+Check(presence.GetVoicePreview(seatedGroupPreview.Id).OwnerExpiresAt == founderExpiry,
+    "room preview uses the founder's remaining time rather than the host's");
+seatedGroupPreview.Members["listener"] = seatedGroupPreview.Members["listener"] with { ExpiresAt = LiveRoom.Now() - 1 };
+Check(presence.GetVoicePreview(seatedGroupPreview.Id).OwnerExpiresAt is null,
+    "expired founder time is not used for room ordering");
+seatedGroupPreview.Members["listener"] = seatedGroupPreview.Members["listener"] with { ExpiresAt = founderExpiry };
+seatedGroupPreview.DisconnectedOwner = seatedGroupPreview.Members["listener"];
+seatedGroupPreview.OwnerReconnectUntil = LiveRoom.Now() + 30_000;
+seatedGroupPreview.Members.Remove("listener");
+Check(presence.GetVoicePreview(seatedGroupPreview.Id).OwnerExpiresAt == founderExpiry,
+    "founder expiry is preserved during the reconnect grace period");
+seatedGroupPreview.OwnerReconnectUntil = LiveRoom.Now() - 1;
+Check(presence.GetVoicePreview(seatedGroupPreview.Id).OwnerExpiresAt is null &&
+      presence.GetVoicePreview(previewRoom.Id).OwnerExpiresAt is null,
+    "absent founders and rooms without founders have no founder expiry");
 groupPreview.Members.Clear();
 seatedGroupPreview.Members.Clear();
+var snapshotPresence = new RoomPresence();
+var snapshotRoom = snapshotPresence.GetOrCreate(Guid.NewGuid(), true, false, Guid.NewGuid(), false);
+using (var snapshotStart = new ManualResetEventSlim())
+{
+    var writer = Task.Run(() =>
+    {
+        snapshotStart.Wait();
+        for (var i = 0; i < 10_000; i++)
+        {
+            lock (snapshotRoom.Sync)
+            {
+                if (i % 2 == 0) snapshotRoom.Members["speaker"] = new LiveMember("speaker", "Speaker", false, false, false, SeatIndex: 0);
+                else snapshotRoom.Members.Remove("speaker");
+            }
+            Thread.Yield();
+        }
+    });
+    snapshotStart.Set();
+    var snapshotsMatch = true;
+    for (var i = 0; i < 10_000; i++)
+    {
+        var (snapshot, participants) = snapshotPresence.GetRoomCardPreview(snapshotRoom.Id);
+        snapshotsMatch &= snapshot.VoiceCount == participants.Count;
+    }
+    await writer;
+    Check(snapshotsMatch, "room card counts and participants remain consistent during concurrent changes");
+}
 As(publicRoomsController, previewOutsider);
 var outsiderPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(outsiderPreviews.All(room => room.Id != privatePreviewRoom.Id), "unauthorized account cannot see private room preview");
@@ -2186,6 +2232,10 @@ var managedSnapshot = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owne
 Check(managedSnapshot.Members.Single(member => member.ConnectionId == "managed-owner").SeatIndex == 0 &&
       (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1,
     "founder automatically takes the first seat using a voice allowance");
+groupCapacityCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Groups()).Result!).Value!;
+Check(groupCapacityCards.Single(room => room.Id == managedRoom.Id).OwnerExpiresAt ==
+      managedSnapshot.Members.Single(member => member.ConnectionId == "managed-owner").ExpiresAt,
+    "group room cards expose the live founder expiry for ordering");
 var oldManagedOwnerHub = managedOwnerHub;
 managedOwnerHub = ManagedHub("managed-owner-replacement", managedOwner);
 var replacementSnapshot = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
