@@ -37,7 +37,8 @@ public sealed record RoomSnapshot(
     TabooSnapshot? Taboo = null,
     TabooPlayer[]? TabooSelections = null,
     Guid[]? TabooBlockedAccounts = null,
-    bool IsLocked = false);
+    bool IsLocked = false,
+    ScreenShareState? ScreenShare = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -265,7 +266,7 @@ public sealed class RoomHub(
                     room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
                     live.TabooGame?.ViewFor(Context.ConnectionId),
-                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked);
+                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare);
             }
         }
         finally
@@ -1663,6 +1664,68 @@ public sealed class RoomHub(
         }));
     }
 
+    public async Task<ScreenShareState> StartScreenShare()
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            ScreenShareState share;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || live.OwnerAccountId is null || !live.Members.TryGetValue(me.ConnectionId, out var actor))
+                    throw new HubException("Ekran paylaşımı yalnızca özel odalarda kullanılabilir.");
+                if (!actor.IsRoomOwner && !actor.CanInvite && !actor.CanKick)
+                    throw new HubException("Ekran paylaşımını yalnızca kurucu veya moderatör başlatabilir.");
+                if (live.ScreenShare is not null)
+                    throw new HubException("Odada zaten bir ekran paylaşılıyor.");
+                share = new ScreenShareState(me.ConnectionId, Guid.NewGuid());
+                live.ScreenShare = share;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", share);
+            return share;
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task StopScreenShare(Guid shareId)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                if (!live.Members.TryGetValue(me.ConnectionId, out var actor) || live.IsClosed)
+                    throw new HubException("Önce odaya katılmalısın.");
+                if (live.ScreenShare is not { } share || share.ShareId != shareId)
+                    throw new HubException("Ekran paylaşımı artık aktif değil.");
+                if (share.ConnectionId != me.ConnectionId && !actor.IsRoomOwner && !actor.CanInvite && !actor.CanKick)
+                    throw new HubException("Ekran paylaşımını yalnızca paylaşan kişi veya oda yöneticisi durdurabilir.");
+                live.ScreenShare = null;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task ScreenSignal(string targetConnectionId, Guid shareId, JsonElement payload)
+    {
+        var (live, me) = Current();
+        lock (live.Sync)
+        {
+            if (live.IsClosed || live.OwnerAccountId is null || live.ScreenShare is not { } share ||
+                share.ShareId != shareId || !live.Members.ContainsKey(me.ConnectionId) ||
+                !live.Members.ContainsKey(targetConnectionId) || targetConnectionId == me.ConnectionId ||
+                share.ConnectionId != me.ConnectionId && share.ConnectionId != targetConnectionId)
+                throw new HubException("Ekran paylaşımı bağlantısı geçersiz.");
+            if (share.ConnectionId != me.ConnectionId &&
+                (ContainsSendingMediaSdp(payload, "audio") || ContainsSendingMediaSdp(payload, "video")))
+                throw new HubException("İzleyici ekran paylaşımına medya gönderemez.");
+        }
+        await Clients.Client(targetConnectionId).SendAsync("screenSignal", me.ConnectionId, shareId, payload);
+    }
+
     /// <summary>Relays WebRTC offers/answers/ICE candidates between two members of the same room.</summary>
     public async Task Signal(string targetConnectionId, JsonElement payload)
     {
@@ -1747,9 +1810,12 @@ public sealed class RoomHub(
         LiveMember? newHost = null;
         ChatMessage? notice = null;
         bool tabooChanged;
+        bool screenShareEnded;
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            screenShareEnded = live.ScreenShare?.ConnectionId == connectionId;
+            if (screenShareEnded) live.ScreenShare = null;
             tabooChanged = live.RemoveTabooPlayer(connectionId, LiveRoom.Now());
             live.GameStateSentAt.Remove(connectionId);
             if (removed.IsHost && live.Members.Count > 0)
@@ -1763,6 +1829,7 @@ public sealed class RoomHub(
         }
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
+        if (screenShareEnded) await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);
         if (tabooChanged) await BroadcastTaboo(live);

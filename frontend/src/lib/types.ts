@@ -40,6 +40,7 @@ export type QueueItem = {
 export type Playback = { itemId: string | null; playing: boolean; position: number; updatedAt: number; source?: 'local' }
 
 export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null }
+export type ScreenShare = { connectionId: string; shareId: string }
 
 export type BackgammonMove = { from: number; to: number; die: number }
 export type BackgammonState = {
@@ -105,6 +106,7 @@ export type RoomSnapshot = {
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean
+  screenShare: ScreenShare | null
   microphoneSeats: number
   seatsRequired: boolean
   activeGame: GameId | null

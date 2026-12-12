@@ -567,6 +567,12 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-no-actions { width: 100%; margin: 0; color: var(--dim); font-size: 11px; text-align: center; }
 
 .room-content { width: min(1120px, calc(100% - 32px)); margin: 20px auto 0; }
+.screen-share-panel { margin: 20px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.screen-share-panel video { display: block; width: 100%; max-height: 70vh; margin-top: 12px; background: #000; border-radius: 8px; }
+.screen-share-panel p { margin: 10px 0 0; }
+.screen-share-control svg { width: 22px; height: 22px; }
+.screen-share-control.on { color: #20241a; border-color: transparent; background: var(--lime); }
 .room-content > .call-panel { padding: 0; border: 0; }
 .room-content > .coop-game, .room-content > .backgammon, .room-content > .memory-match { width: 100%; margin: 20px 0 0; }
 .room-activity { margin-top: 20px; }

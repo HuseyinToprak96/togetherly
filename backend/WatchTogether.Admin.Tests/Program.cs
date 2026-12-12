@@ -747,6 +747,12 @@ var persistentOwnerHub = PrivateLeaveHub("persistent-owner", persistentOwner);
 var persistentFriendHub = PrivateLeaveHub("persistent-friend", persistentFriend);
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
+try { await persistentFriendHub.StartScreenShare(); throw new Exception("non-moderator started screen sharing"); }
+catch (HubException) { }
+var twoPersonScreen = await persistentOwnerHub.StartScreenShare();
+await persistentOwnerHub.StopScreenShare(twoPersonScreen.ShareId);
+Check(presence.ForRoom(persistentRoom.Id)!.ScreenShare is null,
+    "founder can start and stop screen sharing in a two-person room");
 var privateClosures = hub.Proxy.Events.Count(name => name == "roomClosed");
 await persistentOwnerHub.LeaveRoom();
 Check(presence.ForConnection("persistent-owner") is null &&
@@ -1657,6 +1663,73 @@ Check(await creationController.SetPermissions(controlRoom.Id, new(controlModerat
       await creationController.SetPermissions(controlRoom.Id, new(controlOtherModerator, true, true)) is NoContentResult,
     "founder grants moderation to present participants and updates live roles");
 var controlLive = presence.ForRoom(controlRoom.Id)!;
+async Task<ScreenShareState?> TryStartScreen(RoomHub participant)
+{
+    try { return await participant.StartScreenShare(); }
+    catch (HubException) { return null; }
+}
+try { await controlMemberHub.StartScreenShare(); throw new Exception("member started screen sharing"); }
+catch (HubException) { }
+Check(controlLive.ScreenShare is null, "ordinary members cannot start screen sharing");
+var simultaneousScreens = await Task.WhenAll(TryStartScreen(controlModHub), TryStartScreen(controlOwnerHub));
+Check(simultaneousScreens.Count(share => share is not null) == 1,
+    "simultaneous screen share attempts admit only one presenter");
+await controlOwnerHub.StopScreenShare(simultaneousScreens.Single(share => share is not null)!.ShareId);
+var screenShare = await controlModHub.StartScreenShare();
+Check(controlLive.ScreenShare == screenShare && screenShare.ConnectionId == "control-moderator",
+    "a moderator can start a private-room screen share");
+try { await controlOwnerHub.StartScreenShare(); throw new Exception("second screen share accepted"); }
+catch (HubException) { }
+try { await controlOtherModHub.StopScreenShare(Guid.NewGuid()); throw new Exception("stale screen share stopped"); }
+catch (HubException) { }
+var screenViewerId = Guid.NewGuid();
+var screenViewerHub = ManagedHub("control-screen-viewer", screenViewerId);
+var screenViewerSnapshot = await screenViewerHub.JoinRoom(controlRoom.JoinCode, "Viewer");
+Check(screenViewerSnapshot.ScreenShare == screenShare, "a late participant sees the active screen share");
+using (var ready = JsonDocument.Parse("""{"ready":true}"""))
+{
+    await screenViewerHub.ScreenSignal("control-moderator", screenShare.ShareId, ready.RootElement);
+    Check(((TestCallerClients)screenViewerHub.Clients).ClientEvents.Any(item =>
+        item.Connection == "control-moderator" && item.Method == "screenSignal"),
+        "screen signaling is routed to the active presenter");
+    try { await screenViewerHub.ScreenSignal("control-owner", screenShare.ShareId, ready.RootElement); throw new Exception("unrelated screen signaling accepted"); }
+    catch (HubException) { }
+}
+using (var sending = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"}}"""))
+{
+    try { await screenViewerHub.ScreenSignal("control-moderator", screenShare.ShareId, sending.RootElement); throw new Exception("viewer sent media through screen share"); }
+    catch (HubException) { }
+    await controlModHub.ScreenSignal("control-screen-viewer", screenShare.ShareId, sending.RootElement);
+}
+try { await screenViewerHub.StopScreenShare(screenShare.ShareId); throw new Exception("viewer stopped screen share"); }
+catch (HubException) { }
+await controlOtherModHub.StopScreenShare(screenShare.ShareId);
+Check(controlLive.ScreenShare is null, "moderator can stop a screen share");
+screenShare = await controlModHub.StartScreenShare();
+var screenEventsBeforeRevocation = hub.Proxy.Events.Count(name => name == "screenShareChanged");
+Check(await creationController.SetPermissions(controlRoom.Id, new(controlModerator, false, false)) is NoContentResult &&
+      controlLive.ScreenShare is null &&
+      hub.Proxy.Events.Count(name => name == "screenShareChanged") == screenEventsBeforeRevocation + 1,
+    "revoking a presenter's moderator permissions ends and broadcasts the screen share");
+try { await controlModHub.StartScreenShare(); throw new Exception("former moderator started screen sharing"); }
+catch (HubException) { }
+Check(await creationController.SetPermissions(controlRoom.Id, new(controlModerator, true, true)) is NoContentResult,
+    "moderator permissions can be restored after screen sharing ends");
+var departingPresenterId = Guid.NewGuid();
+var departingPresenterHub = ManagedHub("control-screen-presenter", departingPresenterId);
+await departingPresenterHub.JoinRoom(controlRoom.JoinCode, "Presenter");
+Check(await creationController.SetPermissions(controlRoom.Id, new(departingPresenterId, true, true)) is NoContentResult,
+    "a screen presenter can be granted moderator permissions");
+screenShare = await departingPresenterHub.StartScreenShare();
+await departingPresenterHub.OnDisconnectedAsync(null);
+Check(controlLive.ScreenShare is null && ((TestCallerClients)departingPresenterHub.Clients).GroupEvents
+    .Any(item => item.Group == $"room:{controlRoom.Id}" && item.Method == "screenShareChanged"),
+    "a presenter's disconnect ends and broadcasts the screen share");
+var publicScreenHub = ManagedHub("public-screen", Guid.NewGuid());
+await publicScreenHub.JoinRoom(created.JoinCode, "Public");
+try { await publicScreenHub.StartScreenShare(); throw new Exception("screen sharing in a public room accepted"); }
+catch (HubException) { }
+await publicScreenHub.LeaveRoom();
 try { await controlMemberHub.SetMemberMuted("control-moderator", true); throw new Exception("member muted moderator"); }
 catch (HubException) { }
 try { await controlModHub.SetMemberMuted("control-owner", true); throw new Exception("moderator muted founder"); }

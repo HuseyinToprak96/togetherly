@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility, getOperationTariffs } from './api'
 import type { GameVisibility } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, TabooState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, ScreenShare, TabooState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
 export type SignalPayload = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+export type ScreenSignalPayload = SignalPayload & { ready?: boolean }
+export type ScreenSignalHandler = (from: string, shareId: string, payload: ScreenSignalPayload) => void
 export type GamePlayerHandler = (state: GamePlayerState) => void
 
 type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
@@ -32,6 +34,8 @@ export function useRoom(code: string, displayName: string) {
   const connectionRef = useRef<HubConnection | null>(null)
   const leavingRef = useRef(false)
   const signalHandlers = useRef(new Set<SignalHandler>())
+  const screenSignalHandlers = useRef(new Set<ScreenSignalHandler>())
+  const screenShareRef = useRef<ScreenShare | null>(null)
   const gamePlayerHandlers = useRef(new Set<GamePlayerHandler>())
   const roomRef = useRef<RoomState | null>(null)
   const visibilityRequest = useRef(0)
@@ -81,6 +85,12 @@ export function useRoom(code: string, displayName: string) {
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
+    connection.on('screenSignal', (from: string, shareId: string, payload: ScreenSignalPayload) =>
+      screenSignalHandlers.current.forEach((handler) => handler(from, shareId, payload)))
+    connection.on('screenShareChanged', (screenShare: ScreenShare | null) => {
+      screenShareRef.current = screenShare
+      update((r) => ({ ...r, screenShare }))
+    })
     connection.on('gamePlayer', (player: GamePlayerState) => gamePlayerHandlers.current.forEach((handler) => handler(player)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
     connection.on('roomClosed', () => {
@@ -130,13 +140,17 @@ export function useRoom(code: string, displayName: string) {
     const join = async () => {
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (cancelled) return
+      screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
       setRoom({ ...rest, serverOffset: serverTime - Date.now() })
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
     }
 
-    connection.onreconnecting(() => setStatus('reconnecting'))
+    connection.onreconnecting(() => {
+      screenShareRef.current = null
+      setStatus('reconnecting')
+    })
     connection.onreconnected(() => {
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
       void join().catch((e) => {
@@ -146,7 +160,10 @@ export function useRoom(code: string, displayName: string) {
         setError(errorMessage(e))
       })
     })
-    connection.onclose(() => !cancelled && setStatus('offline'))
+    connection.onclose(() => {
+      screenShareRef.current = null
+      if (!cancelled) setStatus('offline')
+    })
 
     connection
       .start()
@@ -242,6 +259,24 @@ export function useRoom(code: string, displayName: string) {
       moveToListener: (connectionId: string) => invoke('MoveToListener', connectionId),
       setRoomLocked: (locked: boolean) => invoke('SetRoomLocked', locked),
       setMemberMuted: (connectionId: string, muted: boolean) => invoke('SetMemberMuted', connectionId, muted),
+      startScreenShare: async () => {
+        const share = await invoke<ScreenShare>('StartScreenShare')
+        if (!share) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        return share
+      },
+      stopScreenShare: async (shareId: string) => {
+        if (!connectionRef.current) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await invoke('StopScreenShare', shareId)
+      },
+      screenSignal: async (to: string, shareId: string, payload: ScreenSignalPayload) => {
+        if (!connectionRef.current) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await invoke('ScreenSignal', to, shareId, payload)
+      },
+      onScreenSignal: (handler: ScreenSignalHandler) => {
+        screenSignalHandlers.current.add(handler)
+        return () => void screenSignalHandlers.current.delete(handler)
+      },
+      getScreenShare: () => screenShareRef.current,
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
       setYouTubeEnabled: async (enabled: boolean) => {
         const price = enabled && roomRef.current?.isOneToOne ? await confirmActivityPrice('youtube') : 0

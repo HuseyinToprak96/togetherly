@@ -12,6 +12,8 @@ import { Player } from './Player'
 import { Queue } from './Queue'
 import { RoomSeats } from './RoomSeats'
 import { RoomLockIcon } from './RoomLockIcon'
+import { ScreenShareControl, ScreenSharePanel } from './ScreenShare'
+import { useScreenShare } from '../lib/useScreenShare'
 import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
@@ -52,6 +54,17 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
     allowMicrophone,
     voicePosition,
     microphoneMuted: me?.isMuted === true,
+  })
+  const screen = useScreenShare({
+    enabled: privateRoom && status === 'online' && !room.roomClosed && !room.roomRemoved && !room.roomExpired,
+    me: state?.you,
+    share: state?.screenShare,
+    members: state?.members ?? [],
+    getShare: room.getScreenShare,
+    startShare: room.startScreenShare,
+    stopShare: room.stopScreenShare,
+    signal: room.screenSignal,
+    onSignal: room.onScreenSignal,
   })
   const { stopAllMedia, stopMicrophone } = call
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
@@ -663,6 +676,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
               <p className="room-settings-description">Odada ne yapmak istediğini seç.</p>
             </div>
             <div className="room-settings-actions">
+              {privateRoom && canModerate && <ScreenShareControl screen={screen} share={state.screenShare} me={state.you} connected={status === 'online'} />}
               <button type="button" className="ghost-button room-toolbar-icon" onClick={minimizeRoom} aria-label="Odayı küçült" title="Odayı küçült">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -676,6 +690,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
               </button>
             </div>
           </header>
+          {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
           {canManageRoom && (
             <form className="room-settings-name-form" onSubmit={(event) => void renameRoom(event)}>
               <label htmlFor="room-name-setting">Oda adı</label>
@@ -899,6 +914,10 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       <div className="room-content">
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
+        {screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
+        {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
+          name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
+          canModerate={canModerate} />}
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}

@@ -27,6 +27,7 @@ public sealed record LiveMember(
     bool IsMuted = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
+public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
 
 public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true)
 {
@@ -58,6 +59,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public QueueItemDto? CurrentItem { get; set; }
     public bool IsClosed { get; set; }
     public bool IsLocked { get; set; }
+    public ScreenShareState? ScreenShare { get; set; }
     public LiveMember? DisconnectedOwner { get; set; }
     public long? OwnerReconnectUntil { get; set; }
     public bool OwnerTimeExpired { get; set; }
@@ -272,6 +274,7 @@ public sealed class RoomPresence
             var connections = room.Members.Keys.ToArray();
             foreach (var connection in connections) _connections.TryRemove(connection, out _);
             room.Members.Clear();
+            room.ScreenShare = null;
             room.TabooGame = null;
             room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
@@ -303,6 +306,7 @@ public sealed class RoomPresence
             foreach (var connection in connections)
                 ((ICollection<KeyValuePair<string, Guid>>)_connections).Remove(new(connection, room.Id));
             room.Members.Clear();
+            room.ScreenShare = null;
             room.GameStateSentAt.Clear();
             room.TabooGame = null;
             room.TabooSelections.Clear();

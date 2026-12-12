@@ -323,13 +323,23 @@ public sealed class RoomsController(
                     return Conflict(new { detail = "Moderatör yetkisi yalnızca odadaki kişilere verilebilir." });
             if (!await rooms.SetPermissionsAsync(roomId, accountId, request.AccountId, request.CanInvite, request.CanKick))
                 return Forbid();
+            var screenShareEnded = false;
             lock (live.Sync)
             {
                 foreach (var member in live.Members.Values.Where(member => member.AccountId == request.AccountId).ToArray())
                     live.Members[member.ConnectionId] = member with { CanInvite = request.CanInvite, CanKick = request.CanKick };
+                if (!request.CanInvite && !request.CanKick && live.ScreenShare is { } share &&
+                    live.Members.TryGetValue(share.ConnectionId, out var presenter) &&
+                    presenter.AccountId == request.AccountId && !presenter.IsRoomOwner)
+                {
+                    live.ScreenShare = null;
+                    screenShareEnded = true;
+                }
             }
             await hub.Clients.Group($"room:{roomId}").SendAsync(
                 "permissionsChanged", request.AccountId, request.CanInvite, request.CanKick);
+            if (screenShareEnded)
+                await hub.Clients.Group($"room:{roomId}").SendAsync("screenShareChanged", (ScreenShareState?)null);
             return NoContent();
         }
         finally { live.ActivityChange.Release(); }
