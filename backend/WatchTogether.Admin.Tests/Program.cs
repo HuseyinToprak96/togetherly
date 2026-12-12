@@ -168,12 +168,19 @@ Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalan
     "stale prices, stale fees, unknown gifts and concurrent changes never transfer gold");
 await socialFeatures.SetGiftsAsync(defaultGifts);
 As(socialController, other);
-Check((await socialFeatures.GetAsync()).Values.All(enabled => enabled),
-    "social features default to enabled");
+var defaultFeatures = await socialFeatures.GetAsync();
+Check(defaultFeatures.Where(item => item.Key != SocialFeatureSettings.ScreenShare).All(item => item.Value) &&
+      !defaultFeatures[SocialFeatureSettings.ScreenShare] &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomLock) &&
+      !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.ScreenShare),
+    "room lock defaults to visible and screen sharing to hidden, including with existing settings");
 Check(await socialFeatures.GetCallDurationAsync() is null,
     "private calls default to unlimited duration");
 Check(await socialController.Set(SocialFeatureSettings.Calls, new(false), default) is ForbidResult,
     "non-admin cannot change social features");
+Check(await socialController.Set(SocialFeatureSettings.RoomLock, new(false), default) is ForbidResult &&
+      await socialController.Set(SocialFeatureSettings.ScreenShare, new(true), default) is ForbidResult,
+    "non-admin cannot change room feature visibility");
 Check(await socialController.SetCallDuration(new(5), default) is ForbidResult,
     "non-admin cannot change call duration");
 Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is ForbidResult,
@@ -284,6 +291,19 @@ Check((await creationController.Create(privateCreation with { ExpectedPrice = 2 
     "private room creation charges its own confirmed tariff");
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 As(socialController, admin);
+var roomFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
+Check(await socialController.Set(SocialFeatureSettings.RoomLock, new(false), default) is OkObjectResult &&
+      await socialController.Set(SocialFeatureSettings.ScreenShare, new(true), default) is OkObjectResult,
+    "admin can change room feature visibility");
+var persistedFeatures = await new SocialFeatureSettings(database).GetAsync();
+Check(!persistedFeatures[SocialFeatureSettings.RoomLock] && persistedFeatures[SocialFeatureSettings.ScreenShare] &&
+      hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == roomFeatureEvents + 2,
+    "room feature visibility persists and is broadcast");
+Check(await socialController.SetTariff(SocialFeatureSettings.RoomLock, new(1, null), default) is BadRequestObjectResult &&
+      await socialController.SetTariff(SocialFeatureSettings.ScreenShare, new(1, null), default) is BadRequestObjectResult,
+    "room visibility features do not accept social tariffs");
+await socialController.Set(SocialFeatureSettings.RoomLock, new(true), default);
+await socialController.Set(SocialFeatureSettings.ScreenShare, new(false), default);
 Check(await socialController.Set("unknown", new(true), default) is BadRequestObjectResult &&
       await socialController.Set(SocialFeatureSettings.Calls, new(null), default) is BadRequestObjectResult,
     "invalid social feature changes are rejected");

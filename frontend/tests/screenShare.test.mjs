@@ -118,7 +118,10 @@ test('screen controls show the current presenter and reserve moderation actions 
 test('screen sharing control is limited to private room managers in room settings', async () => {
   const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
   const settings = room.slice(room.indexOf('className="room-settings-actions"'), room.indexOf('className="room-settings-name-form"'))
-  assert.match(settings, /privateRoom && canModerate && <ScreenShareControl/)
+  assert.match(settings, /privateRoom && canModerate && socialFeatures\?\.\['screen-share'\] && <ScreenShareControl/)
+  assert.match(settings, /privateRoom && canModerate && socialFeatures\?\.\['room-lock'\]/)
+  assert.match(settings, /<RoomLockIcon locked=\{state\.isLocked\}/)
+  assert.equal((room.match(/<RoomLockIcon/g) ?? []).length, 1)
   assert.equal((room.match(/<ScreenShareControl/g) ?? []).length, 1)
   assert.doesNotMatch(room, /screenControl=/)
 })

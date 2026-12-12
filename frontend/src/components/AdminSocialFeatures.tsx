@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, type GiftTariff, type OperationTariffs, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, type GiftTariff, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
   { id: 'pokes', name: 'Dürtme' },
   { id: 'direct-messages', name: 'Özel mesajlaşma' },
   { id: 'friend-requests', name: 'Arkadaşlık istekleri' },
+]
+
+const ROOM_FEATURES: { id: RoomFeatureId; name: string }[] = [
+  { id: 'room-lock', name: 'Oda kilitleme' },
+  { id: 'screen-share', name: 'Ekran paylaşımı' },
 ]
 
 const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
@@ -146,7 +151,7 @@ export function AdminSocialFeatures() {
   const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [durations, setDurations] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<SocialFeatureId | 'gold' | null>(null)
+  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | 'gold' | null>(null)
   const setDrafts = (tariffs: SocialTariffs) => {
     setPrices(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, String(tariffs[id].price)])))
     setDurations(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, tariffs[id].durationMinutes?.toString() ?? ''])))
@@ -171,7 +176,7 @@ export function AdminSocialFeatures() {
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') })
     return () => { active = false }
   }, [])
-  const toggle = async (id: SocialFeatureId | 'gold', enabled: boolean) => {
+  const toggle = async (id: SocialFeatureId | RoomFeatureId | 'gold', enabled: boolean) => {
     setBusy(id)
     setError(null)
     try {
@@ -237,6 +242,20 @@ export function AdminSocialFeatures() {
               Kaydet
             </button>
           </div>
+        </article>
+      ))}
+    </section>
+    <section className="admin-section">
+      <h2>Oda özellikleri</h2>
+      <p className="account-empty">Simgeleri gizlemek mevcut kilitleri veya devam eden ekran paylaşımlarını değiştirmez.</p>
+      {features && ROOM_FEATURES.map(({ id, name }) => (
+        <article className="admin-item" key={id}>
+          <div className="owned-room-info"><strong>{name}</strong><small>{features[id] ? 'Görünür' : 'Gizli'}</small></div>
+          <button type="button" className="secondary-button" disabled={busy !== null}
+            aria-label={`${name} ${features[id] ? 'gizle' : 'göster'}`}
+            onClick={() => void toggle(id, !features[id])}>
+            {busy === id ? 'Kaydediliyor…' : features[id] ? 'Gizle' : 'Göster'}
+          </button>
         </article>
       ))}
     </section>

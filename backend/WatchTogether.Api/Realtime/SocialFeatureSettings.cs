@@ -27,8 +27,10 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string Messages = "direct-messages";
     public const string FriendRequests = "friend-requests";
     public const string Gold = "gold";
+    public const string RoomLock = "room-lock";
+    public const string ScreenShare = "screen-share";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
-    private static readonly string[] Features = [Calls, Pokes, Messages, FriendRequests, Gold];
+    private static readonly string[] Features = [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare];
     private static readonly GiftTariff[] DefaultGifts =
     [
         new("rocket", "Roket", 1500, 75), new("galaxy", "Galaksi", 1000, 50),
@@ -45,6 +47,8 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
     public static bool IsKnown(string feature) => Features.Contains(feature);
+    public static bool HasTariff(string feature) => TariffFeatures.Contains(feature);
+    private static bool DefaultEnabled(string feature) => feature != ScreenShare;
 
     public async Task<GiftTariff[]> GetGiftsAsync(CancellationToken cancellationToken = default)
     {
@@ -100,13 +104,13 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     {
         var saved = await database.GetAsync<Dictionary<string, bool>>(Path, cancellationToken);
         return Features.ToDictionary(feature => feature,
-            feature => saved is null || !saved.TryGetValue(feature, out var enabled) || enabled);
+            feature => saved is not null && saved.TryGetValue(feature, out var enabled) ? enabled : DefaultEnabled(feature));
     }
 
     public async Task<bool> IsEnabledAsync(string feature, CancellationToken cancellationToken = default)
     {
         if (!IsKnown(feature)) throw new ArgumentException("Bilinmeyen özellik.", nameof(feature));
-        return await database.GetAsync<bool?>($"{Path}/{feature}", cancellationToken) ?? true;
+        return await database.GetAsync<bool?>($"{Path}/{feature}", cancellationToken) ?? DefaultEnabled(feature);
     }
 
     public async Task SetAsync(string feature, bool enabled)

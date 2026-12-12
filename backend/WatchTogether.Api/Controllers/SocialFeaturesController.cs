@@ -137,7 +137,7 @@ public sealed class SocialFeaturesController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
             !moderation.IsAdmin(accountId)) return Forbid();
-        if (!SocialFeatureSettings.IsKnown(feature) || feature == SocialFeatureSettings.Gold || request.Price is null or < 0 or > 1000000 ||
+        if (!SocialFeatureSettings.HasTariff(feature) || request.Price is null or < 0 or > 1000000 ||
             request.DurationMinutes is <= 0 or > 43200 ||
             (feature is SocialFeatureSettings.Pokes or SocialFeatureSettings.FriendRequests && request.DurationMinutes is not null))
             return BadRequest(new { detail = "Ücret veya süre geçersiz." });

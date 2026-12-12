@@ -56,7 +56,8 @@ export type WalletTransaction = { type: string; amount: number; description: str
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
-export type SocialFeatures = Record<SocialFeatureId | 'gold', boolean>
+export type RoomFeatureId = 'room-lock' | 'screen-share'
+export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | 'gold', boolean>
 export type SocialTariff = { price: number; durationMinutes: number | null }
 export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
 export type OperationTariffs = {
@@ -260,7 +261,7 @@ export const setCallDuration = (durationMinutes: number | null) =>
     method: 'PUT',
     body: JSON.stringify({ durationMinutes }),
   })
-export const setSocialFeature = (feature: SocialFeatureId | 'gold', enabled: boolean) =>
+export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | 'gold', enabled: boolean) =>
   request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
     method: 'PUT',
     body: JSON.stringify({ enabled }),

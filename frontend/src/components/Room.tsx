@@ -621,15 +621,6 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
               {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
             </button>
           ) : null}
-          {privateRoom && canModerate && (
-            <button type="button" className="ghost-button room-toolbar-icon"
-              disabled={roomLockBusy || status !== 'online'} aria-pressed={state.isLocked}
-              aria-label={state.isLocked ? 'Odanın kilidini aç' : 'Odayı kilitle'}
-              title={state.isLocked ? 'Odanın kilidini aç' : 'Odayı kilitle'}
-              onClick={() => void setRoomLock(!state.isLocked)}>
-              <RoomLockIcon locked={state.isLocked} />
-            </button>
-          )}
           <button
             type="button"
             className="ghost-button room-toolbar-icon"
@@ -676,7 +667,16 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
               <p className="room-settings-description">Odada ne yapmak istediğini seç.</p>
             </div>
             <div className="room-settings-actions">
-              {privateRoom && canModerate && <ScreenShareControl screen={screen} share={state.screenShare} me={state.you} connected={status === 'online'} />}
+              {privateRoom && canModerate && socialFeatures?.['room-lock'] && (
+                <button type="button" className="ghost-button room-toolbar-icon"
+                  disabled={roomLockBusy || status !== 'online'} aria-pressed={state.isLocked}
+                  aria-label={state.isLocked ? 'Odanın kilidini aç' : 'Odayı kilitle'}
+                  title={state.isLocked ? 'Odanın kilidini aç' : 'Odayı kilitle'}
+                  onClick={() => void setRoomLock(!state.isLocked)}>
+                  <RoomLockIcon locked={state.isLocked} />
+                </button>
+              )}
+              {privateRoom && canModerate && socialFeatures?.['screen-share'] && <ScreenShareControl screen={screen} share={state.screenShare} me={state.you} connected={status === 'online'} />}
               <button type="button" className="ghost-button room-toolbar-icon" onClick={minimizeRoom} aria-label="Odayı küçült" title="Odayı küçült">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -690,7 +690,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
               </button>
             </div>
           </header>
-          {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
+          {screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
+          {socialError && <p className="form-error" role="alert" onClick={() => setSocialError(null)}>{socialError}</p>}
           {canManageRoom && (
             <form className="room-settings-name-form" onSubmit={(event) => void renameRoom(event)}>
               <label htmlFor="room-name-setting">Oda adı</label>
@@ -764,7 +765,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
           {room.error} <span>✕</span>
         </div>
       )}
-      {socialError && (
+      {!showRoomSettings && socialError && (
         <div className="banner error" onClick={() => setSocialError(null)}>
           {socialError} <span>✕</span>
         </div>
@@ -914,7 +915,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       <div className="room-content">
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
-        {screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
+        {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}

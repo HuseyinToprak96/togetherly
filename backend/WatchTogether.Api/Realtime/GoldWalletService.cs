@@ -84,7 +84,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         Guid accountId, Guid operationId, string feature, Guid targetId, int amount)
     {
         if (operationId == Guid.Empty || targetId == Guid.Empty || amount <= 0 ||
-            !SocialFeatureSettings.IsKnown(feature))
+            !SocialFeatureSettings.IsKnown(feature) ||
+            feature is SocialFeatureSettings.RoomLock or SocialFeatureSettings.ScreenShare)
             throw new ArgumentException("Sosyal ödeme bilgileri geçersiz.");
         await EnsureWalletAsync(accountId);
         var key = operationId.ToString("N");
