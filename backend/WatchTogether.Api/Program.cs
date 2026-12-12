@@ -111,6 +111,7 @@ builder.Services.AddHostedService(provider => provider.GetRequiredService<Public
 builder.Services.AddSingleton<PrivateRoomBots>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PrivateRoomBots>());
 builder.Services.AddHostedService<RoomLifecycleService>();
+builder.Services.AddHostedService<ChatReplyLifecycleService>();
 builder.Services.AddHostedService<PrivateCallLifecycleService>();
 builder.Services.AddHostedService<SocialOperationsLifecycleService>();
 

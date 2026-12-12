@@ -4,6 +4,7 @@ import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility, getOperation
 import type { GameVisibility } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
+import { useTypingState } from './useTyping'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -15,6 +16,7 @@ export type GamePlayerHandler = (state: GamePlayerState) => void
 type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 
 export function useRoom(code: string, displayName: string) {
+  const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const [room, setRoom] = useState<RoomState | null>(null)
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [gameVisibility, setGameVisibility] = useState<GameVisibility | null>(null)
@@ -87,6 +89,7 @@ export function useRoom(code: string, displayName: string) {
         visible: chatOpen.current && document.visibilityState === 'visible' && document.hasFocus(),
       })
     })
+    connection.on('roomTyping', (id: string, name: string, active: boolean) => updateTyping(id, name, active))
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
@@ -143,6 +146,7 @@ export function useRoom(code: string, displayName: string) {
       update((r) => ({ ...r, seatsRequired, members })))
 
     const join = async () => {
+      clearTyping()
       listenersDuringJoin = null
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (cancelled) return
@@ -190,7 +194,7 @@ export function useRoom(code: string, displayName: string) {
       connectionRef.current = null
       void connection.stop()
     }
-  }, [code, displayName, refreshGameVisibility])
+  }, [code, displayName, refreshGameVisibility, updateTyping, clearTyping])
 
   useEffect(() => {
     const markVisibleChatRead = () => {
@@ -243,6 +247,11 @@ export function useRoom(code: string, displayName: string) {
   const actions = useMemo(
     () => ({
       sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
+      setChatTyping: async (typing: boolean) => {
+        const connection = connectionRef.current
+        if (!connection || connection.state !== HubConnectionState.Connected) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await connection.invoke('SetChatTyping', typing)
+      },
       addToQueue: (url: string) => invoke<QueueItem>('AddToQueue', url),
       playYouTubeNow: (videoId: string, title: string, author: string) => invoke('PlayYouTubeNow', videoId, title, author),
       removeFromQueue: (id: string) => invoke('RemoveFromQueue', id).catch(() => undefined),
@@ -369,7 +378,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

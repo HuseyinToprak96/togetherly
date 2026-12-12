@@ -65,6 +65,21 @@ public sealed class MessagesController(
         finally { features.ChangeGate.Release(); }
     }
 
+    [HttpPost("{friendId:guid}/typing")]
+    public async Task<IActionResult> SetTyping(Guid friendId, DirectTypingRequest request)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        if (request.Typing is null) return BadRequest(new { detail = "Yazma durumu belirtilmeli." });
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.Messages))
+            return Conflict(new { detail = "Özel mesaj gönderimi yönetici tarafından kapatıldı." });
+        var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
+        if (sender is null) return Unauthorized();
+        await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync(
+            "directTyping", accountId, accountId.ToString("N"), sender.DisplayName, request.Typing.Value);
+        return NoContent();
+    }
+
     [HttpGet("{friendId:guid}/access")]
     public async Task<IActionResult> Access(Guid friendId)
     {
@@ -211,3 +226,4 @@ public sealed record MarkDirectMessagesReadRequest(Guid ThroughMessageId);
 public sealed record DirectMessageReceipt(Guid MessageId, long SeenAt);
 public sealed record DirectMessagesRead(Guid ReaderAccountId, Guid FriendId, DirectMessageReceipt[] Receipts);
 public sealed record MessageAccess(bool Active, long? ExpiresAt, int Price, int? DurationMinutes);
+public sealed record DirectTypingRequest(bool? Typing);

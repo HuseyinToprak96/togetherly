@@ -282,29 +282,32 @@ public sealed class SocialOperations(
                 await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, false);
             }
         }
-        DirectMessageDto? reply = null;
         var target = await database.GetAsync<FirebaseAccountRecord>($"accounts/{operation.TargetId:N}");
+        PendingDirectReply? replyPending = null;
         if (target is { IsBot: true })
         {
-            await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(operation.AccountId, operation.TargetId), conversation =>
+            var conversation = await database.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(operation.AccountId, operation.TargetId))
+                ?? throw new InvalidOperationException("Mesajlaşma kaydı bulunamadı.");
+            if (!conversation.AutomatedReplies.ContainsKey(operation.Id.ToString("N")))
             {
-                var key = operation.Id.ToString("N");
-                if (conversation.AutomatedReplies.TryGetValue(key, out var replyId))
-                    reply = conversation.Messages.FirstOrDefault(message => message.Id == replyId);
-                else
+                var pending = new PendingDirectReply(operation.Id, operation.AccountId, operation.TargetId,
+                    target.DisplayName, LiveRoom.Now() + 5_000);
+                var path = ChatReplyLifecycleService.DirectReplyPath(operation.AccountId, operation.Id);
+                replyPending = await database.TryCreateAsync(path, pending)
+                    ? pending : await database.GetAsync<PendingDirectReply>(path);
+                if (replyPending is null)
                 {
-                    reply = new DirectMessageDto(Guid.NewGuid(), operation.TargetId, operation.AccountId,
-                        target.DisplayName, "selam", Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), operation.CreatedAt + 1));
-                    conversation.Messages.Add(reply);
-                    if (conversation.Messages.Count > 200) conversation.Messages.RemoveRange(0, conversation.Messages.Count - 200);
-                    conversation.AutomatedReplies[key] = reply.Id;
+                    var refreshed = await database.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(operation.AccountId, operation.TargetId));
+                    if (refreshed?.AutomatedReplies.ContainsKey(operation.Id.ToString("N")) != true)
+                        throw new InvalidOperationException("Mesaj yanıtı planlanamadı.");
                 }
-                return conversation;
-            });
+            }
         }
         await NotifyMessageAsync(new DirectMessageDto(operation.Id, operation.AccountId, operation.TargetId,
             operation.SenderName, operation.MessageText!, operation.CreatedAt));
-        if (reply is not null) await NotifyMessageAsync(reply);
+        if (replyPending is not null && target is not null && replyPending.DueAt > LiveRoom.Now())
+            await hub.Clients.Group(RoomHub.AccountGroup(operation.AccountId)).SendAsync(
+                "directTyping", operation.TargetId, operation.Id.ToString("N"), target.DisplayName, true);
         await database.DeleteAsync(QueuePath(operation.AccountId, operation.Id));
     }
 

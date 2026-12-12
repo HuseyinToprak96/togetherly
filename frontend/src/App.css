@@ -740,6 +740,7 @@ select:focus { outline: 1px solid #6f7450; }
 .chat { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .chat-list { flex: 1; min-height: 160px; overflow-y: auto; padding-right: 4px; }
 .chat-empty { color: #6f6e75; font-size: 13px; text-align: center; margin-top: 30px; }
+.chat-typing { color: var(--muted); font-size: 12px; padding: 5px 2px; }
 .chat-system { margin: 8px 0; color: #66656c; font-size: 11px; text-align: center; }
 .chat-message { display: flex; gap: 10px; margin: 12px 0; }
 .chat-message div { flex: 1; min-width: 0; }

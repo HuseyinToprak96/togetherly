@@ -70,6 +70,7 @@ var botRooms = new RoomService(botDatabase, Array.Empty<IMediaProvider>());
 var botPresence = new RoomPresence();
 var botHubContext = new TestHubContext();
 using (var botServices = new ServiceCollection()
+    .AddSingleton(botDatabase)
     .AddSingleton<IRoomService>(botRooms)
     .AddSingleton(new AvatarVisibilityService(botDatabase))
     .BuildServiceProvider())
@@ -177,21 +178,53 @@ using (var botServices = new ServiceCollection()
           (await botMessages.Send(targetId, botMessageRequest)).Result is OkObjectResult &&
           (await botMessages.Send(targetId, botMessageRequest)).Result is OkObjectResult,
         "bot messages are free and retries succeed");
+    var pendingDirectReply = await botDatabase.GetAsync<PendingDirectReply>(ChatReplyLifecycleService.DirectReplyPath(humanAccount, botMessageId));
+    var replyService = new ChatReplyLifecycleService(botPresence, botServices.GetRequiredService<IServiceScopeFactory>(),
+        botHubContext, NullLogger<ChatReplyLifecycleService>.Instance);
+    Check(pendingDirectReply is not null, "direct message schedules a reply");
+    await replyService.ProcessDirectRepliesAsync(pendingDirectReply!.DueAt - 1);
     var botConversation = await botDatabase.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(humanAccount, targetId));
+    Check(botConversation!.Messages.Count == 1 && pendingDirectReply.DueAt >= botConversation.Messages[0].CreatedAt + 5_000 &&
+          botHubContext.Proxy.Arguments.Any(item => item.Method == "directTyping" && item.Args.Last() is true),
+        "direct reply shows typing without sending before five seconds");
+    botHubContext.Proxy.FailNextSend = true;
+    try { await replyService.ProcessDirectRepliesAsync(pendingDirectReply.DueAt); throw new Exception("notification failure was ignored"); }
+    catch (IOException) { }
+    await replyService.ProcessDirectRepliesAsync(pendingDirectReply.DueAt);
+    await replyService.ProcessDirectRepliesAsync(pendingDirectReply.DueAt + 1);
+    botConversation = await botDatabase.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(humanAccount, targetId));
     Check(botConversation!.Messages.Count == 2 && botConversation.Messages[1] is { Text: "selam" } reply &&
           reply.FromAccountId == targetId && reply.ToAccountId == humanAccount &&
-          await botWallet.GetBalanceAsync(humanAccount) == 0,
-        "bot replies once to each message without charging");
+          await botWallet.GetBalanceAsync(humanAccount) == 0 &&
+          botHubContext.Proxy.Arguments.Any(item => item.Method == "directTyping" && item.Args.Last() is false),
+        "bot replies once after five seconds even after notification failure");
+    Check(await botMessages.SetTyping(targetId, new(true)) is NoContentResult &&
+          await botMessages.SetTyping(Guid.NewGuid(), new(true)) is ForbidResult,
+        "private typing is allowed only between friends");
     var botFriendOverview = (FriendsOverviewDto)((OkObjectResult)(await botFriends.Get()).Result!).Value!;
     Check(botFriendOverview.Friends.Single(friend => friend.Id == targetId).IsOnline,
         "a bot present in a room appears online to friends");
     var testGift = (await socialFeatures.GetGiftsAsync()).First();
     try { await realJoin.SendGift(targetBot.Id, testGift.Id, testGift.Amount, testGift.Fee); throw new Exception("paid gift to bot was allowed"); }
     catch (HubException exception) when (exception.Message.Contains("hediye gönderilemiyor")) { }
+    await realJoin.SetChatTyping(true);
+    Check(botHubContext.Proxy.Events.Contains("roomTyping"), "room participants can publish typing status");
     await realJoin.SendChat("selam herkese");
+    var pendingRoomReply = roomWithBots.PendingReplies.Single();
+    await replyService.ProcessRoomRepliesAsync(pendingRoomReply.DueAt - 1);
+    Check(roomWithBots.Chat.Last().Text == "selam herkese", "room replies do not appear before five seconds");
+    await replyService.ProcessRoomRepliesAsync(pendingRoomReply.DueAt);
     Check(roomWithBots.Chat.TakeLast(2).Select(message => message.Text).SequenceEqual(["selam herkese", "Aleykümselam"]) &&
           roomWithBots.Bots.Any(bot => bot.Id == roomWithBots.Chat.Last().ConnectionId),
         "a room greeting receives a response from a present bot");
+    await realJoin.SendChat("merhaba");
+    var leavingReply = roomWithBots.PendingReplies.Single();
+    var savedBots = roomWithBots.Bots;
+    roomWithBots.Bots = savedBots.Where(bot => bot.Id != leavingReply.Message.ConnectionId).ToArray();
+    await replyService.ProcessRoomRepliesAsync(leavingReply.DueAt);
+    Check(roomWithBots.Chat.Last().Text == "merhaba" && roomWithBots.PendingReplies.Count == 0,
+        "a departed participant does not send a pending room reply");
+    roomWithBots.Bots = savedBots;
     await realJoin.LeaveRoom();
     var musicSnapshot = await realJoin.JoinRoom("PUB003", "Human");
     Check(musicSnapshot.ListenerOnly && musicSnapshot.Members.Single().ExpiresAt is null &&

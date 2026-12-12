@@ -28,6 +28,7 @@ public sealed record LiveMember(
     bool IsMuted = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
+public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
 public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
 public sealed record RoomBot(string Id, string DisplayName, string AvatarId);
 
@@ -61,6 +62,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     private int _nextGreetingBot;
     public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
+    public List<PendingRoomReply> PendingReplies { get; } = [];
     public Dictionary<Guid, long> SeatCooldowns { get; } = new();
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
     public QueueItemDto? CurrentItem { get; set; }

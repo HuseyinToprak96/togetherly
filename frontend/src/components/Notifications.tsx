@@ -22,6 +22,7 @@ import {
   markDirectMessagesRead,
   markNotificationsSeen,
   sendDirectMessage,
+  setDirectTyping,
   type DirectMessage,
   type DirectMessagesRead,
   type FriendRequest,
@@ -35,6 +36,7 @@ import { notifyMessageIfBackground } from '../lib/deviceNotifications'
 import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
 import { Avatar } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useTypingSender, useTypingState } from '../lib/useTyping'
 
 type Props = {
   host: HTMLElement | null
@@ -151,6 +153,14 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const markingSeen = useRef<symbol | null>(null)
   const readsInFlight = useRef(new Set<string>())
   const conversationRef = useRef<Conversation | null>(null)
+  const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
+  const { change: changeTyping, stop: stopTyping } = useTypingSender(
+    (active) => {
+      const friendId = conversationRef.current?.friendId
+      return friendId ? setDirectTyping(friendId, active) : Promise.resolve()
+    },
+    (error) => setMessageError(error instanceof Error ? error.message : 'Yazma durumu gönderilemedi.'),
+  )
   const messageToastTimer = useRef<number | null>(null)
   const messageListRef = useRef<HTMLDivElement>(null)
   const messages = useMemo(
@@ -184,6 +194,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   }, [open, visibleItems, seenNotificationIds, seenLoaded, seenError, sessionToken])
 
   const openConversation = useCallback((friendId: string, friendName: string) => {
+    stopTyping()
+    clearTyping()
     setMessageToast(null)
     if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
     const nextConversation = { friendId, friendName }
@@ -194,13 +206,15 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setMessageDraft('')
     setMessageAccess(null)
     setMessagesLoading(true)
-  }, [])
+  }, [stopTyping, clearTyping])
 
   const closeConversation = useCallback(() => {
+    stopTyping()
+    clearTyping()
     conversationRef.current = null
     setConversation(null)
     setFriendAvatars({})
-  }, [])
+  }, [stopTyping, clearTyping])
 
   useEffect(() => {
     if (!conversation) return
@@ -500,6 +514,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           messages: mergeMessages(current.friendId === activeConversation.friendId ? current.messages : [], [message]),
         }))
     })
+    connection.on('directTyping', (accountId: string, id: string, name: string, active: boolean) => {
+      if (conversationRef.current?.friendId === accountId) updateTyping(id, name, active)
+    })
     connection.on('directMessageSent', (message: DirectMessage) => {
       window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
       const active = conversationRef.current
@@ -559,7 +576,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       refreshRef.current = null
       if (connection) void connection.stop()
     }
-  }, [hasSession, sessionToken])
+  }, [hasSession, sessionToken, updateTyping])
 
   const handleAction = async (item: NotificationItem) => {
     if (item.kind === 'poke' || item.kind === 'missed-call') {
@@ -639,6 +656,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!conversation || !messageDraft.trim() || messageBusy) return
+    stopTyping()
     setMessageBusy(true)
     setMessageError(null)
     try {
@@ -769,6 +787,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 )
               })}
             </div>
+            {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
             {messageError && <p className="form-error small">{messageError}</p>}
             {readError && <div><p className="form-error small">{readError}</p><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
             {messageAccess && <small className="account-empty">{messageAccess.active
@@ -787,7 +806,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               <input
                 value={messageDraft}
                 maxLength={2000}
-                onChange={(event) => setMessageDraft(event.target.value)}
+                onChange={(event) => { setMessageDraft(event.target.value); changeTyping(Boolean(event.target.value.trim())) }}
+                onBlur={stopTyping}
                 placeholder="Mesaj yaz…"
                 aria-label="Mesaj yaz"
                 autoComplete="off"

@@ -7,6 +7,8 @@ type Props = {
   messages: ChatMessage[]
   me: string
   onSend: (text: string) => void
+  onTyping: (active: boolean) => Promise<unknown>
+  typingNames: string[]
   portalContainer: Element
   unreadCount: number
   onOpenChange: (open: boolean) => void
@@ -15,7 +17,7 @@ type Props = {
 
 export type RoomChatHandle = { closeForMinimize: () => void }
 
-export function RoomChat({ messages, me, onSend, portalContainer, unreadCount, onOpenChange, chatRef }: Props) {
+export function RoomChat({ messages, me, onSend, onTyping, typingNames, portalContainer, unreadCount, onOpenChange, chatRef }: Props) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -64,7 +66,7 @@ export function RoomChat({ messages, me, onSend, portalContainer, unreadCount, o
             <h2>Mesajlar</h2>
             <button ref={closeRef} type="button" className="ghost-button" onClick={close} aria-label="Mesajları kapat">Kapat</button>
           </div>
-          <Chat messages={messages} me={me} onSend={onSend} visible={open} />
+          <Chat messages={messages} me={me} onSend={onSend} onTyping={onTyping} typingNames={typingNames} visible={open} />
         </section>,
         portalContainer,
       )}

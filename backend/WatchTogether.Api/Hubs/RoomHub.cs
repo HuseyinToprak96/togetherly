@@ -1205,12 +1205,23 @@ public sealed class RoomHub(
                     throw new HubException("Önce odaya katılmalısın.");
                 live.AddChat(message);
                 reply = live.ReplyToGreeting(message.Text);
-                if (reply is not null) live.AddChat(reply);
+                if (reply is not null) live.PendingReplies.Add(new PendingRoomReply(reply, LiveRoom.Now() + 5_000));
             }
             await Clients.Group(Group(live.Id)).SendAsync("chat", message);
-            if (reply is not null) await Clients.Group(Group(live.Id)).SendAsync("chat", reply);
+            if (reply is not null) await Clients.Group(Group(live.Id)).SendAsync("roomTyping", reply.Id, reply.DisplayName, true);
         }
         finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task SetChatTyping(bool typing)
+    {
+        var (live, me) = Current();
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                throw new HubException("Önce odaya katılmalısın.");
+        }
+        await Clients.OthersInGroup(Group(live.Id)).SendAsync("roomTyping", me.ConnectionId, me.DisplayName, typing);
     }
 
     public async Task SendGamePlayer(GamePlayerUpdate update)

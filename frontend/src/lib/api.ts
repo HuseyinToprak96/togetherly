@@ -374,6 +374,8 @@ export const getDirectConversationSummaries = () =>
   request<DirectConversationSummary[]>('/api/messages', { cache: 'no-store' })
 export const getDirectMessages = (friendId: string) =>
   request<DirectMessage[]>(`/api/messages/${encodeURIComponent(friendId)}`)
+export const setDirectTyping = (friendId: string, typing: boolean) =>
+  request<void>(`/api/messages/${encodeURIComponent(friendId)}/typing`, { method: 'POST', body: JSON.stringify({ typing }) })
 export const markDirectMessagesRead = (friendId: string, throughMessageId: string) =>
   request<DirectMessagesRead>(`/api/messages/${encodeURIComponent(friendId)}/read`, {
     method: 'POST',
