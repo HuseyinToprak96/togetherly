@@ -56,6 +56,13 @@ input::placeholder { color: #5f5e66; }
 .room-section-tabs button.active { color: #24261e; background: var(--lime); }
 .room-section-count { display: inline-block; min-width: 22px; margin-left: 4px; padding: 3px 6px; border-radius: 12px; color: var(--ink); background: #35363c; font-size: 11px; }
 .room-section-tabs button.active .room-section-count { color: #24261e; background: rgba(0,0,0,.12); }
+.private-room-subtabs { display: flex; gap: 20px; width: min(720px, 100%); margin-top: 24px; padding: 0 4px; border-bottom: 1px solid var(--line); }
+.private-room-subtabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; font-size: 13px; font-weight: 600; }
+.private-room-subtabs button:hover { color: var(--ink); }
+.private-room-subtabs button.active { border-bottom-color: var(--lime); color: var(--lime); }
+.private-room-subtabs button:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
+.private-room-subtabs button span { padding: 2px 6px; border-radius: 10px; color: var(--muted); background: #292a31; font-size: 10px; }
+.private-room-subtabs + .private-rooms-section { margin-top: 16px; }
 .profile-section-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 16px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #111216; }
 .profile-section-tabs button { display: inline-flex; flex: 1 0 44px; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 8px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 650; white-space: nowrap; }
 .profile-section-tabs button > svg { width: 20px; height: 20px; flex: none; }

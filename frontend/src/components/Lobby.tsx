@@ -179,6 +179,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls' | 'gold-history'>('profile')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'profile' : profileSubtab
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
+  const [privateRoomSection, setPrivateRoomSection] = useState<'open' | 'oneToOne'>('open')
   const [invited, setInvited] = useState<RoomInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -305,7 +306,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
-  const privateRooms = [...groupRooms, ...ownedRooms.filter((room) => !room.isPublic)]
+  const openPrivateRooms = [...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)]
+  const oneToOneRooms = accountId ? ownedRooms.filter((room) => room.isOneToOne) : []
+  const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
+  const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
+  const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
   const unreadMessageCount = unreadMessageSenders.length
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
   useEffect(() => {
@@ -1181,15 +1186,33 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </div>
             </section>
           )}
+          {oneToOneRooms.length > 0 && (
+            <nav className="private-room-subtabs" role="tablist" aria-label="Özel oda türü">
+              <button id="private-open-tab" type="button" role="tab"
+                aria-selected={visiblePrivateRoomSection === 'open'} aria-controls="private-rooms-panel"
+                className={visiblePrivateRoomSection === 'open' ? 'active' : ''}
+                onClick={() => setPrivateRoomSection('open')}>
+                Herkese Açık <span>{openPrivateRooms.length}</span>
+              </button>
+              <button id="private-one-to-one-tab" type="button" role="tab"
+                aria-selected={visiblePrivateRoomSection === 'oneToOne'} aria-controls="private-rooms-panel"
+                className={visiblePrivateRoomSection === 'oneToOne' ? 'active' : ''}
+                onClick={() => setPrivateRoomSection('oneToOne')}>
+                İkili Odalar <span>{oneToOneRooms.length}</span>
+              </button>
+            </nav>
+          )}
           {(
-            <section className="private-rooms-section">
-              {privateRooms.length === 0 ? (
+            <section className="private-rooms-section" id="private-rooms-panel"
+              role={oneToOneRooms.length > 0 ? 'tabpanel' : undefined}
+              aria-labelledby={oneToOneRooms.length > 0 ? (visiblePrivateRoomSection === 'open' ? 'private-open-tab' : 'private-one-to-one-tab') : undefined}>
+              {visiblePrivateRooms.length === 0 ? (
                 <p className="account-empty">
-                  Henüz açık oda yok.
+                  {visiblePrivateRoomSection === 'oneToOne' ? 'Henüz ikili oda yok.' : 'Henüz açık oda yok.'}
                 </p>
               ) : (
                 <div className="private-room-list">
-                  {privateRooms.map((room) => {
+                  {visiblePrivateRooms.map((room) => {
                     const participants = room.participants ?? []
                     const owner = participants.find((member) => member.isOwner)
                     const others = participants.filter((member) => !member.isOwner)
