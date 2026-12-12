@@ -179,6 +179,9 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
   const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 5
   const canPayForExtension = (room.walletBalance ?? 0) >= 1
   const leaveRoom = () => {
+    if (isOwner && (isGroupRoom || state?.isOneToOne)) {
+      if (!window.confirm('Kurucu ayrılırsa oda kapanacak. Devam edilsin mi?')) return
+    }
     void room.leave().catch(() => undefined).finally(() => {
       stopAllMedia()
       onLeave()

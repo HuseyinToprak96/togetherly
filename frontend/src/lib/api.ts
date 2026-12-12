@@ -31,6 +31,8 @@ export type RoomCreateOptions = {
   isPublic?: boolean
   isOneToOne?: boolean
   invitedFriendAccountId?: string
+  publicSeatCount?: number
+  publicSeatsRequired?: boolean
 }
 export type Account = {
   id: string

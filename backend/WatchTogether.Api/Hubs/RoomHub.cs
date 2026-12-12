@@ -125,8 +125,11 @@ public sealed class RoomHub(
                 : null;
             if (live.IsGroupRoom && reconnectingOwner is not null && reconnectingVoice is null && accountId is { } returningOwner)
             {
-                presence.RequestClose(live, returningOwner);
-                throw new HubException("Kurucunun ses süresi dolduğu için oda kapatıldı.");
+                if (!live.OwnerTimeExpired)
+                {
+                    presence.RequestClose(live, returningOwner);
+                    throw new HubException("Kurucunun ses süresi dolduğu için oda kapatıldı.");
+                }
             }
             bool autoSeatOwner;
             lock (live.Sync)
@@ -179,7 +182,8 @@ public sealed class RoomHub(
                     SeatCooldownUntil: accountId is { } memberId && live.SeatCooldowns.TryGetValue(memberId, out var cooldownUntil) && cooldownUntil > LiveRoom.Now()
                         ? cooldownUntil
                         : null,
-                    CanUseCamera: room.CanUseCamera);
+                    CanUseCamera: room.CanUseCamera,
+                    SeatBlocked: reconnectingOwner?.SeatBlocked ?? false);
                 if (reconnectingVoice is { } restoredVoice)
                     member = member with { ExpiresAt = restoredVoice.ExpiresAt, SeatIndex = restoredVoice.SeatIndex };
                 else if (autoSeatOwner && voiceEntryError is null)
@@ -756,6 +760,23 @@ public sealed class RoomHub(
     public async Task LeaveRoom()
     {
         var (live, me) = Current();
+        if (live.IsOneToOne && me.IsRoomOwner && me.AccountId is { } privateOwnerId)
+        {
+            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                if (!await rooms.DeleteOwnedAsync(privateOwnerId, live.Id))
+                    throw new HubException("Özel oda kapatılamadı.");
+                if (!presence.BeginAdminClose(live))
+                    throw new HubException("Oda zaten kapatıldı.");
+                var connectionIds = presence.FinishAdminClose(live);
+                await Clients.Group(Group(live.Id)).SendAsync("roomClosed");
+                foreach (var connectionId in connectionIds)
+                    await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
+            }
+            finally { live.ActivityChange.Release(); }
+            return;
+        }
         if (live.IsPublic && me.IsRoomOwner && me.AccountId is { } ownerAccountId)
         {
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -1000,6 +1021,8 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
+                if (current.SeatBlocked)
+                    throw new HubException("Ses süren dolduğu için tekrar koltuğa oturamazsın.");
                 if (!live.SeatsRequired)
                     throw new HubException("Bu odada ses koltukları kapalı.");
                 if (seatIndex < 0 || seatIndex >= live.MicrophoneSeats)
@@ -1278,7 +1301,8 @@ public sealed class RoomHub(
                             other.ConnectionId != Context.ConnectionId && other.AccountId == member.AccountId && other.SeatIndex is not null))
                     {
                         live.DisconnectedOwner = member;
-                        live.OwnerReconnectUntil = LiveRoom.Now() + 30_000L;
+                        if (!live.OwnerTimeExpired)
+                            live.OwnerReconnectUntil = LiveRoom.Now() + 30_000L;
                     }
                 }
                 var previous = presence.Untrack(Context.ConnectionId);

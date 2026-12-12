@@ -19,8 +19,6 @@ public sealed class RoomsController(
     [HttpPost]
     public async Task<ActionResult<RoomDto>> Create(CreateRoomRequest request)
     {
-        if (request.PublicSeatCount is not null || request.PublicSeatsRequired is not null)
-            return BadRequest(new { detail = "Ses koltuğu sayısını yalnızca yönetici belirleyebilir." });
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var ownerId))
             return Unauthorized();
         if (bool.TryParse(User.FindFirstValue("is_guest"), out var isGuest) && isGuest)

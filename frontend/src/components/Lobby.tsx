@@ -124,6 +124,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   const [editingUsername, setEditingUsername] = useState(false)
   const [roomName, setRoomName] = useState('')
   const [createType, setCreateType] = useState<'open' | 'oneToOne'>('open')
+  const [publicSeatCount, setPublicSeatCount] = useState(10)
   const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
@@ -531,8 +532,10 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
     e?.preventDefault()
     void run(async () => {
       if (createType === 'oneToOne' && !selectedFriendId) throw new Error('Özel oda için arkadaşlarından birini seç.')
+      if (createType === 'open' && (!Number.isInteger(publicSeatCount) || publicSeatCount < 2 || publicSeatCount > 20))
+        throw new Error('Ses koltuğu sayısı 2 ile 20 arasında olmalı.')
       const options = createType === 'open'
-        ? { isPublic: true }
+        ? { isPublic: true, publicSeatCount, publicSeatsRequired: true }
         : { isOneToOne: true, invitedFriendAccountId: selectedFriendId }
       const room = await createRoom(remember(), roomName.trim() || undefined, options)
       onEnter(room.joinCode, name.trim())
@@ -1070,6 +1073,19 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                           <option value="">Arkadaş seç</option>
                           {friends.map((friend) => <option key={friend.id} value={friend.id}>{friend.displayName}</option>)}
                         </select>
+                      </label>
+                    )}
+                    {createType === 'open' && (
+                      <label>
+                        Ses koltuğu sayısı
+                        <input
+                          type="number"
+                          min="2"
+                          max="20"
+                          required
+                          value={publicSeatCount}
+                          onChange={(event) => setPublicSeatCount(Number(event.target.value))}
+                        />
                       </label>
                     )}
                     <label>

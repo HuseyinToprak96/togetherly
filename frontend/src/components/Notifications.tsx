@@ -27,7 +27,7 @@ import {
   type MessageAccess,
   type RoomInvite,
 } from '../lib/api'
-import { browserNotificationsAvailable, notifyMessageIfBackground, registerMessageNotifications } from '../lib/deviceNotifications'
+import { notifyMessageIfBackground } from '../lib/deviceNotifications'
 import { Avatar } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
@@ -55,6 +55,7 @@ type SocialUpdate = {
 const SESSION_CHANGED_EVENT = 'togetherly:session-changed'
 const SOCIAL_UPDATED_EVENT = 'togetherly:notifications-updated'
 const DISPLAY_NAME_KEY = 'togetherly:name'
+const SEEN_NOTIFICATIONS_KEY = 'togetherly:seen-notifications'
 type Conversation = { friendId: string; friendName: string }
 
 function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): DirectMessage[] {
@@ -98,12 +99,15 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [items, setItems] = useState<NotificationItem[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
   const [open, setOpen] = useState(false)
-  const [connected, setConnected] = useState(false)
+  const [seenNotificationIds, setSeenNotificationIds] = useState<Set<string>>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem(SEEN_NOTIFICATIONS_KEY) ?? '[]')
+      return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [])
+    } catch {
+      return new Set()
+    }
+  })
   const [error, setError] = useState<string | null>(null)
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>(
-    () => browserNotificationsAvailable() ? Notification.permission : 'unsupported',
-  )
-  const [notificationError, setNotificationError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
   const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
   const [conversation, setConversation] = useState<Conversation | null>(null)
@@ -135,6 +139,18 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     () => conversation?.friendId === messageHistory.friendId ? messageHistory.messages : [],
     [conversation?.friendId, messageHistory],
   )
+
+  useEffect(() => {
+    if (!open) return
+    const ids = [...items, ...roomArrivals].map((item) => item.id)
+    if (ids.length === 0) return
+    setSeenNotificationIds((current) => {
+      const next = new Set(current)
+      ids.forEach((id) => next.add(id))
+      localStorage.setItem(SEEN_NOTIFICATIONS_KEY, JSON.stringify([...next].slice(-500)))
+      return next
+    })
+  }, [open, items, roomArrivals])
 
   const openConversation = useCallback((friendId: string, friendName: string) => {
     setMessageToast(null)
@@ -206,14 +222,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     navigator.serviceWorker.addEventListener('message', handleNotificationClick)
     return () => navigator.serviceWorker.removeEventListener('message', handleNotificationClick)
   }, [openConversation])
-
-  useEffect(() => {
-    const syncPermission = () => {
-      setNotificationPermission(browserNotificationsAvailable() ? Notification.permission : 'unsupported')
-    }
-    window.addEventListener('focus', syncPermission)
-    return () => window.removeEventListener('focus', syncPermission)
-  }, [])
 
   useEffect(() => {
     conversationRef.current = conversation
@@ -306,7 +314,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setReadError(null)
         setMessagesLoading(false)
         if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
-        setConnected(false)
         setError(null)
       }
     }
@@ -448,7 +455,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
       void notifyMessageIfBackground(message).catch((e: unknown) => {
         console.error('Cihaz bildirimi gösterilemedi.', e)
-        setNotificationError('Cihaz bildirimi gösterilemedi. Tarayıcı ve cihaz bildirim ayarlarını kontrol et.')
       })
       setMessageToast(message)
       if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
@@ -485,10 +491,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     })
     connection.on('friendshipUpdated', () => { void refresh(); void refreshUnread() })
     connection.on('socialFeaturesChanged', () => { window.dispatchEvent(new Event('togetherly:social-features-changed')) })
-    connection.onreconnecting(() => !cancelled && setConnected(false))
+    connection.onreconnecting(() => undefined)
     connection.onreconnected(() => {
       if (cancelled) return
-      setConnected(true)
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
       void refresh()
       void refreshUnread()
@@ -499,20 +504,17 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       void connection.start()
         .then(() => {
           if (cancelled) return
-          setConnected(true)
           window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
           void refresh()
         })
         .catch(() => {
           if (!cancelled) {
-            setConnected(false)
             reconnectTimer = window.setTimeout(startConnection, 5000)
           }
         })
     }
     connection.onclose(() => {
       if (cancelled) return
-      setConnected(false)
       reconnectTimer = window.setTimeout(startConnection, 5000)
     })
     startConnection()
@@ -621,28 +623,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
   }
 
-  const enableBrowserNotifications = async () => {
-    if (!browserNotificationsAvailable()) {
-      setNotificationPermission('unsupported')
-      return
-    }
-    setNotificationError(null)
-    try {
-      const permission = await Notification.requestPermission()
-      setNotificationPermission(permission)
-      if (permission === 'granted') await registerMessageNotifications()
-    } catch (e) {
-      console.error('Cihaz bildirimleri etkinleştirilemedi.', e)
-      setNotificationError('Cihaz bildirimleri etkinleştirilemedi. Tarayıcı ayarlarını kontrol edip tekrar dene.')
-    }
-  }
-
   if (!hasSession || !host) return null
 
-  const pendingNotificationCount = items.length + roomArrivals.length
+  const unreadNotificationCount = [...items, ...roomArrivals].filter((item) => !seenNotificationIds.has(item.id)).length
 
-  const renderItem = (item: NotificationItem, dismissible = false) => (
-    <article className="notification-item" key={item.id}>
+  const renderItem = (item: NotificationItem) => (
+    <article className={`notification-item${seenNotificationIds.has(item.id) ? '' : ' unread'}`} key={item.id}>
       <div className="notification-item-copy">
         <strong>{item.title}</strong>
         <span>{item.detail}</span>
@@ -656,11 +642,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             Reddet
           </button>
         )}
-        {dismissible && (
-          <button className="notification-dismiss" aria-label="Bildirimi kapat" onClick={() => dismissToast(item.id)}>
-            ×
-          </button>
-        )}
       </div>
     </article>
   )
@@ -669,8 +650,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     <>
       <div className="notification-widget">
         <button
-          className="notification-bell"
-          aria-label={`Bildirimler, ${pendingNotificationCount} bekleyen`}
+          className={`notification-bell${unreadNotificationCount > 0 ? ' has-unread' : ''}`}
+          aria-label="Bildirimler"
           aria-expanded={open}
           aria-controls="notification-panel"
           onClick={() => setOpen((value) => !value)}
@@ -678,44 +659,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
           </svg>
-          {pendingNotificationCount > 0 && (
-            <span className="notification-count">{pendingNotificationCount > 99 ? '99+' : pendingNotificationCount}</span>
-          )}
         </button>
         {open && (
           <section className="notification-panel" id="notification-panel" aria-label="Bildirimler">
             <header className="notification-heading">
-              <div>
-                <p className="eyebrow">GELENLER</p>
-                <h2>Bildirimler</h2>
-              </div>
+              <h2>Bildirimler</h2>
               <button className="notification-dismiss" aria-label="Bildirimleri kapat" onClick={() => setOpen(false)}>
                 ×
               </button>
             </header>
-            <p className={`notification-connection${connected ? ' online' : ''}`}>
-              {connected ? 'Anlık bildirimler açık' : 'Yeniden bağlanıyor; bu sırada yeni mesaj bildirimleri gelmeyebilir'}
-            </p>
-            <div className="notification-device">
-              <p>Site açıkken başka bir sekmedeysen yeni mesajları cihaz bildirimi olarak al.</p>
-              {notificationPermission === 'granted' && !notificationError ? (
-                <span>Cihaz bildirimlerine izin verildi.</span>
-              ) : notificationPermission === 'denied' ? (
-                <span>Cihaz bildirimleri engelli. Açmak için tarayıcının site izinlerini değiştir.</span>
-              ) : notificationPermission === 'unsupported' ? (
-                <span>Bu tarayıcı veya bağlantı cihaz bildirimlerini desteklemiyor.</span>
-              ) : (
-                <button className="secondary-button" onClick={() => void enableBrowserNotifications()}>
-                  {notificationError ? 'Tekrar dene' : 'Cihaz bildirimlerini aç'}
-                </button>
-              )}
-              {notificationError && <p className="form-error">{notificationError}</p>}
-            </div>
             {items.length === 0 && roomArrivals.length === 0 ? (
               <p className="account-empty">Şimdilik yeni bildirimin yok.</p>
             ) : (
               <div className="notification-list">
-                {roomArrivals.map((item) => renderItem(item, true))}
+                {roomArrivals.map((item) => renderItem(item))}
                 {items.map((item) => renderItem(item))}
               </div>
             )}

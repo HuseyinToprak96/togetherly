@@ -19,6 +19,7 @@ export type Member = {
   seatCooldownUntil?: number | null
   extensionsUsedToday?: number
   seatIndex?: number | null
+  seatBlocked?: boolean
 }
 
 export type QueueItem = {

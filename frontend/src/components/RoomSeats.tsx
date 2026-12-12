@@ -37,16 +37,15 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
   }
   const leaveSeat = () => {
     if (!onLeaveSeat) return
-    if (privateRoom && myMember?.isRoomOwner && !window.confirm('Koltuktan kalkarsan oda kapanacak. Devam edilsin mi?')) return
     void run(onLeaveSeat)
   }
   if (controlsOnly) {
     const emptySeat = Array.from({ length: seatCount }, (_, index) => index).find((index) => !members.some((member) => member.seatIndex === index))
     return (
       <section className="taboo-voice-control" aria-label="Ses alanı">
-        {mySeat != null && onLeaveSeat
-          ? <button className="secondary-button" disabled={disabled || busy} onClick={leaveSeat}>{privateRoom && myMember?.isRoomOwner ? 'Kalk ve odayı kapat' : 'Ses alanından ayrıl'}</button>
-          : <button className="secondary-button" disabled={disabled || busy || cooldownSeconds > 0 || emptySeat == null || !onTakeSeat}
+        {mySeat != null && onLeaveSeat && !(privateRoom && myMember?.isRoomOwner)
+          ? <button className="secondary-button" disabled={disabled || busy} onClick={leaveSeat}>Ses alanından ayrıl</button>
+          : <button className="secondary-button" disabled={disabled || busy || cooldownSeconds > 0 || emptySeat == null || !onTakeSeat || Boolean(privateRoom && myMember?.isRoomOwner && myMember?.seatBlocked)}
               onClick={() => { if (emptySeat != null && onTakeSeat) void run(() => onTakeSeat(emptySeat)) }}>
               {cooldownSeconds > 0 ? `${cooldownSeconds} saniye bekle` : emptySeat == null ? 'Ses alanı dolu' : 'Ses alanına katıl'}
             </button>}
@@ -67,7 +66,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
             <div className="room-seat-details">
               {!privateRoom && <small>{occupant.mic ? '🎙️ Mikrofon açık' : 'Mikrofon kapalı'}</small>}
               {remainingSeconds !== null && <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>}
-              {occupant.connectionId === me && onLeaveSeat && <button type="button" className="ghost-button" disabled={disabled || busy} onClick={leaveSeat}>{privateRoom && occupant.isRoomOwner ? 'Kalk ve odayı kapat' : 'Kalk'}</button>}
+              {occupant.connectionId === me && onLeaveSeat && !(privateRoom && occupant.isRoomOwner) && <button type="button" className="ghost-button" disabled={disabled || busy} onClick={leaveSeat}>Kalk</button>}
             </div>
           )
           const seat = occupant ? (

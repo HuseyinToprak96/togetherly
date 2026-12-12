@@ -246,6 +246,7 @@ input::placeholder { color: #5f5e66; }
 .notification-host { display: flex; flex: 0 0 auto; align-items: center; }
 .notification-widget { position: relative; z-index: 35; display: flex; align-items: center; }
 .notification-bell { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid rgba(var(--accent-rgb),.3); border-radius: 50%; color: var(--ink); background: var(--season-surface); box-shadow: 0 8px 26px rgba(0,0,0,.25); }
+.notification-bell.has-unread { border-color: var(--lime); box-shadow: 0 0 18px rgba(var(--accent-rgb),.22), 0 8px 26px rgba(0,0,0,.25); }
 .notification-bell svg { width: 20px; height: 20px; fill: none; stroke: var(--lime); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .notification-count { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 4px; border: 2px solid #17181d; border-radius: 12px; color: #24261e; background: var(--lime); font-size: 10px; font-weight: 700; line-height: 1; }
 .notification-panel { position: absolute; top: calc(100% + 14px); right: 0; z-index: 40; width: min(390px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow-y: auto; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #17181d; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
@@ -258,6 +259,7 @@ input::placeholder { color: #5f5e66; }
 .notification-device .secondary-button { padding: 8px 10px; font-size: 11px; }
 .notification-list { margin-top: 12px; }
 .notification-item { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.notification-item.unread { margin: 6px -8px; padding: 12px 8px; border: 1px solid rgba(var(--accent-rgb),.38); border-radius: 10px; background: rgba(var(--accent-rgb),.10); }
 .notification-item-copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 5px; }
 .notification-item-copy strong { color: var(--ink); font-size: 13px; }
 .notification-item-copy span { color: var(--muted); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }

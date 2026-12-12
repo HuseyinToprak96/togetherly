@@ -21,7 +21,8 @@ public sealed record LiveMember(
     string? About = null,
     int? SeatIndex = null,
     long? SeatCooldownUntil = null,
-    bool CanUseCamera = false);
+    bool CanUseCamera = false,
+    bool SeatBlocked = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 
@@ -55,6 +56,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsClosed { get; set; }
     public LiveMember? DisconnectedOwner { get; set; }
     public long? OwnerReconnectUntil { get; set; }
+    public bool OwnerTimeExpired { get; set; }
     public Dictionary<Guid, (long ExpiresAt, long ReconnectUntil, int? SeatIndex)> DisconnectedVoice { get; } = new();
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -292,7 +294,19 @@ public sealed class RoomPresence
             {
                 if (room.IsGroupRoom && member.IsRoomOwner && member.AccountId is { } expiredMemberOwnerId)
                 {
-                    expiredOwner = expiredMemberOwnerId;
+                    var expiredOwnerMember = member with
+                    {
+                        Mic = false,
+                        SeatIndex = null,
+                        ExpiresAt = null,
+                        SeatBlocked = true
+                    };
+                    room.Members[member.ConnectionId] = expiredOwnerMember;
+                    room.OwnerTimeExpired = true;
+                    room.DisconnectedOwner = expiredOwnerMember;
+                    room.OwnerReconnectUntil = now + 30_000L;
+                    room.RemoveTabooPlayer(member.ConnectionId, now);
+                    expiredMembers.Add(expiredOwnerMember);
                     continue;
                 }
                 var updated = member with { Mic = false, SeatIndex = null, ExpiresAt = null };
