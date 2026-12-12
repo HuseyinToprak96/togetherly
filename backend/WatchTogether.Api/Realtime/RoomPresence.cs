@@ -118,6 +118,16 @@ public sealed class RoomPresence
         lock (room.Sync) return room.IsClosed ? 0 : room.Members.Count;
     }
 
+    public bool IsInRoom(Guid accountId)
+    {
+        foreach (var room in _rooms.Values)
+        {
+            lock (room.Sync)
+                if (!room.IsClosed && room.Members.Values.Any(member => member.AccountId == accountId)) return true;
+        }
+        return false;
+    }
+
     public RoomVoicePreviewDto GetVoicePreview(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return new(0, 0, []);
@@ -137,7 +147,8 @@ public sealed class RoomPresence
         lock (room.Sync)
         {
             if (room.IsClosed || room.IsPublic && !room.IsGroupRoom) return [];
-            return room.Members.Values.Select(member => new RoomCardMemberDto(
+            var now = LiveRoom.Now();
+            return room.Members.Values.Where(member => room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
                 member.DisplayName, member.AvatarId,
                 room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId)).ToArray();
         }

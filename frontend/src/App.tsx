@@ -24,13 +24,21 @@ function App() {
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
   const [unreadMessageSenders, setUnreadMessageSenders] = useState<string[]>([])
   const [unreadMessageError, setUnreadMessageError] = useState<string | null>(null)
+  const [unreadRoomChatCount, setUnreadRoomChatCount] = useState(0)
   const [roomMinimized, setRoomMinimized] = useState(false)
+  const [callActive, setCallActive] = useState(false)
+  const [roomEntryError, setRoomEntryError] = useState<string | null>(null)
+  const callActiveRef = useRef(false)
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const [season, setSeason] = useState(() => getSeason(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
   const [notificationHost, setNotificationHost] = useState<HTMLDivElement | null>(null)
   const displayedSeason = seasonPreview ?? localTheme ?? season
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
+  const handleCallStatusChange = useCallback((active: boolean) => {
+    callActiveRef.current = active
+    setCallActive(active)
+  }, [])
   const notificationHosts = useRef<{ lobby: HTMLDivElement | null; room: HTMLDivElement | null; admin: HTMLDivElement | null }>({
     lobby: null,
     room: null,
@@ -104,6 +112,10 @@ function App() {
   }, [roomMinimized])
 
   const enterRoom = (code: string, name: string) => {
+    if (callActiveRef.current) {
+      setRoomEntryError('Arama devam ederken odalara katılamazsın.')
+      return
+    }
     if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
     setAdminPage(false)
     setRoomMinimized(false)
@@ -135,7 +147,8 @@ function App() {
         onUnreadSendersChanged={setUnreadMessageSenders}
         onUnreadErrorChanged={setUnreadMessageError}
       />
-      <PrivateCall />
+      <PrivateCall onCallStatusChange={handleCallStatusChange} />
+      {roomEntryError && <div className="private-call-message" role="alert">{roomEntryError}<button onClick={() => setRoomEntryError(null)} aria-label="Kapat">×</button></div>}
       {adminPage ? (
         <AdminPanel
           notificationHostRef={registerAdminNotificationHost}
@@ -156,6 +169,7 @@ function App() {
                 code={session.code}
                 name={session.name}
                 notificationHostRef={registerRoomNotificationHost}
+                onUnreadChatCountChange={setUnreadRoomChatCount}
                 onMinimize={(roomName) => {
                   setMinimizedRoomName(roomName)
                   setRoomMinimized(true)
@@ -174,9 +188,12 @@ function App() {
             <Lobby
               key={inviteCode ?? 'new'}
               initialCode={roomMinimized ? null : inviteCode}
+              roomEntryBlocked={callActive}
               onEnter={enterRoom}
               unreadMessageSenders={unreadMessageSenders}
               unreadMessageError={unreadMessageError}
+              unreadRoomChatCount={roomMinimized ? unreadRoomChatCount : 0}
+              onRestoreRoom={() => setRoomMinimized(false)}
               notificationHostRef={registerLobbyNotificationHost}
             />
           )}

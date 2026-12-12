@@ -6,8 +6,11 @@ namespace WatchTogether.Api.Realtime;
 public sealed class SocialOperationsLifecycleService(
     IServiceScopeFactory scopes,
     SocialFeatureSettings features,
+    PrivateCallRegistry calls,
     ILogger<SocialOperationsLifecycleService> logger) : BackgroundService
 {
+    private readonly HashSet<Guid> _ambiguousPayments = [];
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
@@ -46,6 +49,20 @@ public sealed class SocialOperationsLifecycleService(
                         var path = $"socialCallPayments/{payment.AccountId:N}/{payment.Id:N}";
                         var current = await database.GetAsync<SocialCallPayment>(path, stoppingToken);
                         if (current is null) continue;
+                        if (!current.Accepted && current.CallId is Guid callId && current.Kind is not null &&
+                            calls.HasCompletedPayment(callId, current.TargetId, current.Id, current.Kind))
+                        {
+                            await database.PatchRootAsync(new Dictionary<string, object?> { [$"{path}/accepted"] = true }, stoppingToken);
+                            current = current with { Accepted = true };
+                        }
+                        if (!current.Accepted && current.Kind is not null && calls.PaymentPredatesRegistry(current.CreatedAt))
+                        {
+                            if (_ambiguousPayments.Add(current.Id))
+                                logger.LogError("Call payment {PaymentId} predates this server instance and needs manual reconciliation.", current.Id);
+                            continue;
+                        }
+                        if (current.Accepted && current.CallId is Guid completedCallId && current.Kind is not null)
+                            calls.AcknowledgePayment(completedCallId, current.TargetId, current.Id, current.Kind);
                         var wallet = scope.ServiceProvider.GetRequiredService<GoldWalletService>();
                         var accountWallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{current.AccountId:N}", stoppingToken);
                         var recorded = accountWallet?.SocialPayments.GetValueOrDefault(current.Id.ToString("N"));
@@ -56,6 +73,7 @@ public sealed class SocialOperationsLifecycleService(
                             await wallet.SettleSocialPaymentAsync(current.AccountId, current.Id, !current.Accepted);
                         }
                         await database.DeleteAsync(path, stoppingToken);
+                        _ambiguousPayments.Remove(current.Id);
                     }
                     catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                     {

@@ -1,126 +1,163 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getIceServers, getSocialTariffs, getWallet, type Friend } from '../lib/api'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getSocialTariffs, getWallet, type Friend } from '../lib/api'
 import { Avatar } from '../lib/avatars'
+import { useCall } from '../lib/useCall'
+import type { SignalHandler, SignalPayload } from '../lib/useRoom'
+import type { Member } from '../lib/types'
+import { CameraPreviewDialog, MediaElement } from './CallPanel'
 
+type CallMember = { id: string; name: string; avatarId?: string | null; cam: boolean; participationId: string }
+type CallState = { callId: string; expiresAt: number | null; participants: CallMember[] }
 type Call = {
   id: string
   friendId: string
   friendName: string
   avatarId?: string | null
+  invitationId?: string
   phase: 'preparing' | 'incoming' | 'ringing' | 'connecting' | 'active'
+  participants: CallMember[]
   durationMinutes?: number | null
   expiresAt?: number | null
   price?: number
 }
-type CallSignal = { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
 type OutputAudio = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
 type OutputDevices = MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> }
 
-export function PrivateCall() {
+function RemoteAudio({ stream, outputId, retry, onError }: { stream: MediaStream; outputId: string; retry: number; onError: (message: string) => void }) {
+  const ref = useRef<OutputAudio>(null)
+  useEffect(() => {
+    const audio = ref.current
+    if (!audio) return
+    audio.srcObject = stream
+    const play = () => void audio.play().catch(() => onError('Ses otomatik başlatılamadı. Ses aç düğmesine dokun.'))
+    play()
+    stream.addEventListener('addtrack', play)
+    return () => { stream.removeEventListener('addtrack', play); audio.srcObject = null }
+  }, [stream, onError, retry])
+  useEffect(() => {
+    const audio = ref.current
+    if (!audio?.setSinkId) return
+    void audio.setSinkId(outputId).catch((e: unknown) => onError(errorMessage(e)))
+  }, [outputId, onError])
+  return <audio ref={ref} autoPlay />
+}
+
+export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (active: boolean) => void }) {
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
+  const [accountId, setAccountId] = useState<string | null>(null)
   const [call, setCall] = useState<Call | null>(null)
   const [message, setMessage] = useState<string | null>(null)
-  const [muted, setMuted] = useState(false)
-  const [mediaReady, setMediaReady] = useState(false)
+  const [friends, setFriends] = useState<Friend[] | null>(null)
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const [inviting, setInviting] = useState<string | null>(null)
+  const [pendingInvites, setPendingInvites] = useState<{ id: string; friendId: string; name: string }[]>([])
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([])
   const [outputId, setOutputId] = useState('default')
-  const [outputSupported, setOutputSupported] = useState(false)
+  const [audioRetry, setAudioRetry] = useState(0)
   const [now, setNow] = useState(0)
+  const [minimized, setMinimized] = useState(false)
   const current = useRef<Call | null>(null)
   const connection = useRef<HubConnection | null>(null)
-  const peer = useRef<RTCPeerConnection | null>(null)
-  const stream = useRef<MediaStream | null>(null)
-  const audio = useRef<OutputAudio>(null)
   const generation = useRef(0)
-  const signalQueue = useRef(Promise.resolve())
-  const pendingCandidates = useRef<RTCIceCandidateInit[]>([])
   const starting = useRef<string | null>(null)
+  const invitingRef = useRef<string | null>(null)
+  const inviteNames = useRef(new Map<string, string>())
+  const serverCamera = useRef(false)
+  const signalHandlers = useRef(new Set<SignalHandler>())
+  const pendingSignals = useRef<{ callId: string; from: string; payload: SignalPayload }[]>([])
+  const knownParticipants = useRef(new Set<string>())
+  const signalSelf = useRef<string | null>(null)
+  const mediaRef = useRef<ReturnType<typeof useCall> | null>(null)
+  const accountIdRef = useRef(accountId)
+  accountIdRef.current = accountId
 
-  const updateCall = (next: Call | null) => {
+  const updateCall = useCallback((next: Call | null) => {
     current.current = next
+    onCallStatusChange(Boolean(next && next.phase !== 'incoming'))
     setCall(next)
-  }
-
-  const reset = (notice?: string) => {
-    generation.current++
-    peer.current?.close()
-    peer.current = null
-    stream.current?.getTracks().forEach((track) => track.stop())
-    stream.current = null
-    if (audio.current) audio.current.srcObject = null
-    pendingCandidates.current = []
-    signalQueue.current = Promise.resolve()
-    setMuted(false)
-    setMediaReady(false)
-    setOutputs([])
-    setOutputId('default')
-    updateCall(null)
-    if (notice) setMessage(notice)
-  }
-
-  const setPhase = (id: string, phase: Call['phase']) => {
-    if (current.current?.id === id) updateCall({ ...current.current, phase })
-  }
-
-  useEffect(() => {
-    if (!call?.expiresAt) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [call?.expiresAt])
-
-  const end = async () => {
+  }, [onCallStatusChange])
+  const showError = useCallback((detail: string) => setMessage(detail), [])
+  const signal = useCallback((targetId: string, payload: SignalPayload) => {
     const active = current.current
     const hub = connection.current
-    if (!active) return
-    reset()
-    if (active.phase === 'preparing' || starting.current === active.id) return
-    if (hub?.state !== HubConnectionState.Connected) {
-      setMessage('Arama bağlantısı kesildi.')
+    if (!active || !hub || hub.state !== HubConnectionState.Connected) return
+    const target = active.participants.find((member) => member.participationId === targetId)
+    if (!target) return
+    void hub.invoke('SignalTo', active.id, target.id, payload).catch((e: unknown) => showError(errorMessage(e)))
+  }, [showError])
+  const flushSignals = useCallback(() => {
+    const active = current.current
+    const self = active?.participants.find((member) => member.id === accountIdRef.current)
+    if (!active || !self || signalSelf.current !== self.participationId || signalHandlers.current.size === 0) return
+    const remaining: typeof pendingSignals.current = []
+    for (const pending of pendingSignals.current) {
+      if (pending.callId !== active.id) continue
+      if (active.participants.some((member) => member.participationId === pending.from))
+        signalHandlers.current.forEach((handler) => handler(pending.from, pending.payload))
+      else if (!knownParticipants.current.has(pending.from)) remaining.push(pending)
+    }
+    pendingSignals.current = remaining
+  }, [])
+  const onSignal = useCallback((handler: SignalHandler) => {
+    signalHandlers.current.add(handler)
+    signalSelf.current = current.current?.participants.find((member) => member.id === accountIdRef.current)?.participationId ?? null
+    flushSignals()
+    return () => { signalHandlers.current.delete(handler); if (signalHandlers.current.size === 0) signalSelf.current = null }
+  }, [flushSignals])
+  const setMedia = useCallback(async (_mic: boolean, cam: boolean) => {
+    if (serverCamera.current === cam) return
+    const active = current.current
+    const hub = connection.current
+    if (!active || !hub || hub.state !== HubConnectionState.Connected) {
+      if (cam) throw new Error('Arama bağlantısı hazır değil.')
+      serverCamera.current = false
       return
     }
-    try { await hub.invoke('End', active.id) }
-    catch (e) { setMessage(errorMessage(e)) }
-  }
+    const balance = await hub.invoke<number>('SetCamera', active.id, cam)
+    if (current.current?.id !== active.id) throw new Error('Arama sona erdi.')
+    serverCamera.current = cam
+    window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance }))
+  }, [])
+  const members = useMemo<Member[]>(() => (call?.participants ?? []).map((member) => ({
+    connectionId: member.participationId,
+    displayName: member.name,
+    accountId: member.id,
+    avatarId: member.avatarId,
+    mic: true,
+    cam: member.cam,
+    isHost: false,
+  })), [call?.participants])
+  const media = useCall({
+    me: call?.participants.find((member) => member.id === accountId)?.participationId,
+    members,
+    signal,
+    onSignal,
+    setMedia,
+    allowCamera: Boolean(call && (call.phase === 'connecting' || call.phase === 'active')),
+    allowMicrophone: hasSession,
+  })
+  mediaRef.current = media
 
-  const prepare = async (id: string, revision: number) => {
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Arama için HTTPS ve mikrofon desteği gerekli.')
-    const local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
-    if (generation.current !== revision || current.current?.id !== id) {
-      local.getTracks().forEach((track) => track.stop())
-      return false
-    }
-    stream.current = local
-    const servers = await getIceServers()
-    if (generation.current !== revision || current.current?.id !== id) return false
-    const pc = new RTCPeerConnection({ iceServers: servers })
-    peer.current = pc
-    local.getTracks().forEach((track) => pc.addTrack(track, local))
-    setMediaReady(true)
-    pc.onicecandidate = ({ candidate }) => {
-      if (!candidate || connection.current?.state !== HubConnectionState.Connected) return
-      void connection.current.invoke('Signal', id, { candidate: candidate.toJSON() })
-        .catch((e: unknown) => setMessage(errorMessage(e)))
-    }
-    pc.ontrack = ({ track, streams }) => {
-      const element = audio.current
-      if (!element) return
-      const remote = streams[0] ?? new MediaStream([track])
-      element.srcObject = remote
-      void element.play().catch(() => setMessage('Ses otomatik başlatılamadı. Ses aç düğmesine dokun.'))
-    }
-    pc.onconnectionstatechange = () => {
-      if (current.current?.id !== id) return
-      if (pc.connectionState === 'connected') setPhase(id, 'active')
-      if (pc.connectionState === 'failed') setMessage('Ses bağlantısı kurulamadı. Ağ bağlantını kontrol et.')
-    }
-    setOutputSupported(typeof audio.current?.setSinkId === 'function')
-    if (navigator.mediaDevices.enumerateDevices) {
-      try { setOutputs((await navigator.mediaDevices.enumerateDevices()).filter((device) => device.kind === 'audiooutput')) }
-      catch (e) { setMessage(e instanceof Error ? e.message : 'Ses çıkışları alınamadı.') }
-    }
-    return generation.current === revision && current.current?.id === id
-  }
+  const reset = useCallback((notice?: string) => {
+    generation.current++
+    mediaRef.current?.resetCall()
+    serverCamera.current = false
+    pendingSignals.current = []
+    knownParticipants.current.clear()
+    signalSelf.current = null
+    setFriends(null)
+    setInviteOpen(false)
+    setInviting(null)
+    invitingRef.current = null
+    setPendingInvites([])
+    inviteNames.current.clear()
+    setOutputs([])
+    setOutputId('default')
+    setMinimized(false)
+    updateCall(null)
+    if (notice) setMessage(notice)
+  }, [updateCall])
 
   useEffect(() => {
     const syncSession = () => setHasSession(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
@@ -134,6 +171,21 @@ export function PrivateCall() {
 
   useEffect(() => {
     if (!hasSession) return
+    let cancelled = false
+    getCurrentAccount()
+      .then((account) => { if (!cancelled) setAccountId(account.id) })
+      .catch((e: unknown) => { if (!cancelled) setMessage(errorMessage(e)) })
+    return () => { cancelled = true; setAccountId(null) }
+  }, [hasSession])
+
+  useEffect(() => {
+    if (!call?.expiresAt) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [call?.expiresAt])
+
+  useEffect(() => {
+    if (!hasSession) return
     let disposed = false
     let retry = 0
     const hub = new HubConnectionBuilder()
@@ -142,11 +194,14 @@ export function PrivateCall() {
       .configureLogging(LogLevel.Error)
       .build()
     connection.current = hub
-    hub.on('incomingCall', (event: { callId: string; friendId: string; friendName: string; avatarId?: string | null; durationMinutes?: number | null }) => {
+    const incoming = (event: { callId: string; friendId: string; friendName: string; avatarId?: string | null; durationMinutes?: number | null; invitationId?: string }) => {
       if (!event?.callId || !event.friendId || !event.friendName || current.current) return
       setMessage(null)
-      updateCall({ id: event.callId, friendId: event.friendId, friendName: event.friendName, avatarId: event.avatarId, durationMinutes: event.durationMinutes, phase: 'incoming' })
-    })
+      updateCall({ id: event.callId, friendId: event.friendId, friendName: event.friendName, avatarId: event.avatarId,
+        invitationId: event.invitationId, durationMinutes: event.durationMinutes, phase: 'incoming', participants: [] })
+    }
+    hub.on('incomingCall', incoming)
+    hub.on('incomingGroupCall', incoming)
     hub.on('callAnsweredElsewhere', (id: string) => {
       if (current.current?.id === id) reset('Arama başka bir sekmede yanıtlandı.')
     })
@@ -154,7 +209,7 @@ export function PrivateCall() {
       if (current.current?.id === id) reset('Arama sona erdi.')
     })
     hub.on('callDisabled', (id: string) => {
-      if (current.current?.id === id) reset('Bire bir aramalar yönetici tarafından kapatıldı.')
+      if (current.current?.id === id) reset('Aramalar yönetici tarafından kapatıldı.')
     })
     hub.on('callExpired', (id: string) => {
       if (current.current?.id === id) reset('Arama süresi doldu.')
@@ -165,45 +220,50 @@ export function PrivateCall() {
     hub.on('callBillingPending', (id: string) => {
       if (current.current?.id === id) setMessage('Arama ödemesi doğrulanıyor.')
     })
-    hub.on('missedCallReceived', () => { window.dispatchEvent(new Event('togetherly:missed-call')) })
+    hub.on('callHistoryFailed', (id: string) => {
+      if (current.current?.id === id) setMessage('Arama geçmişi kaydedilemedi; yeniden denenecek.')
+    })
+    hub.on('callInvitationPaymentFailed', (id: string, detail: string) => {
+      if (current.current?.id === id) setMessage(detail)
+    })
+    hub.on('callInvitationSent', (id: string, invitationId: string, friendId: string) => {
+      if (current.current?.id !== id) return
+      setPendingInvites((previous) => [...previous.filter((item) => item.friendId !== friendId),
+        { id: invitationId, friendId, name: inviteNames.current.get(friendId) ?? 'Arkadaşın' }])
+    })
+    hub.on('callInvitationCancelled', (id: string, friendId: string) => {
+      if (current.current?.id !== id) return
+      setPendingInvites((previous) => previous.filter((item) => item.friendId !== friendId))
+      setMessage('Arama daveti kabul edilmedi veya iptal edildi.')
+    })
+    hub.on('missedCallReceived', () => window.dispatchEvent(new Event('togetherly:missed-call')))
     hub.on('callAccepted', (id: string, expiresAt: number | null) => {
-      const pc = peer.current
-      if (current.current?.id !== id || !pc) return
+      if (current.current?.id !== id) return
       if ((current.current.price ?? 0) > 0) {
         void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
-          .catch((e: unknown) => setMessage(e instanceof Error ? e.message : 'Altın bakiyesi yenilenemedi.'))
+          .catch((e: unknown) => setMessage(errorMessage(e)))
       }
       setNow(Date.now())
       updateCall({ ...current.current, phase: 'connecting', expiresAt })
-      void (async () => {
-        await pc.setLocalDescription(await pc.createOffer())
-        await hub.invoke('Signal', id, { description: pc.localDescription?.toJSON() })
-      })().catch((e: unknown) => {
-        setMessage(errorMessage(e))
-        void end()
-      })
     })
-    hub.on('callSignal', (id: string, payload: CallSignal) => {
-      if (current.current?.id !== id || !peer.current) return
-      signalQueue.current = signalQueue.current.then(async () => {
-        const pc = peer.current
-        if (!pc || current.current?.id !== id) return
-        if (payload.description) {
-          await pc.setRemoteDescription(payload.description)
-          for (const candidate of pendingCandidates.current.splice(0)) await pc.addIceCandidate(candidate)
-          if (payload.description.type === 'offer') {
-            await pc.setLocalDescription(await pc.createAnswer())
-            await hub.invoke('Signal', id, { description: pc.localDescription?.toJSON() })
-          }
-        } else if (payload.candidate) {
-          if (pc.remoteDescription) await pc.addIceCandidate(payload.candidate)
-          else pendingCandidates.current.push(payload.candidate)
-        }
-      }).catch((e: unknown) => setMessage(errorMessage(e)))
+    hub.on('callMembers', (state: CallState) => {
+      if (!state?.callId || current.current?.id !== state.callId) return
+      setNow(Date.now())
+      updateCall({ ...current.current, participants: state.participants, expiresAt: state.expiresAt, phase: 'active' })
+      setPendingInvites((previous) => previous.filter((item) => !state.participants.some((member) => member.id === item.friendId)))
+      state.participants.forEach((member) => knownParticipants.current.add(member.participationId))
+      flushSignals()
+      void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
+        .catch((e: unknown) => setMessage(errorMessage(e)))
     })
-    const lostConnection = () => {
-      if (current.current) reset('Arama bağlantısı kesildi.')
-    }
+    hub.on('groupCallSignal', (id: string, _fromAccount: string, from: string, payload: SignalPayload) => {
+      if (current.current?.id !== id) return
+      if (knownParticipants.current.has(from) && !current.current.participants.some((member) => member.participationId === from)) return
+      if (pendingSignals.current.length >= 128) { setMessage('Arama sinyal kuyruğu doldu.'); return }
+      pendingSignals.current.push({ callId: id, from, payload })
+      flushSignals()
+    })
+    const lostConnection = () => { if (current.current) reset('Arama bağlantısı kesildi.') }
     hub.onreconnecting(lostConnection)
     hub.onclose(() => {
       lostConnection()
@@ -211,9 +271,7 @@ export function PrivateCall() {
     })
     function startConnection() {
       if (disposed || hub.state !== HubConnectionState.Disconnected) return
-      void hub.start().catch(() => {
-        if (!disposed) retry = window.setTimeout(startConnection, 5000)
-      })
+      void hub.start().catch(() => { if (!disposed) retry = window.setTimeout(startConnection, 5000) })
     }
     startConnection()
     return () => {
@@ -223,47 +281,38 @@ export function PrivateCall() {
       connection.current = null
       void hub.stop()
     }
-  }, [hasSession])
+  }, [hasSession, flushSignals, reset, updateCall])
 
   useEffect(() => {
     const start = (event: Event) => {
       const friend = (event as CustomEvent<Friend>).detail
       const hub = connection.current
       if (!friend?.id || !friend.displayName) return
+      if (!accountIdRef.current) { setMessage('Hesap bilgileri henüz hazır değil.'); return }
       if (current.current) { setMessage('Önce mevcut aramayı bitir.'); return }
       if (!hub || hub.state !== HubConnectionState.Connected) { setMessage('Arama bağlantısı hazır değil. Biraz sonra tekrar dene.'); return }
       if (!globalThis.crypto?.randomUUID) { setMessage('Arama için HTTPS üzerinden güvenli bağlantı gerekli.'); return }
       const id = crypto.randomUUID()
       const revision = ++generation.current
       setMessage(null)
-      updateCall({ id, friendId: friend.id, friendName: friend.displayName, avatarId: friend.avatarId, phase: 'preparing' })
+      updateCall({ id, friendId: friend.id, friendName: friend.displayName, avatarId: friend.avatarId, phase: 'preparing', participants: [] })
       void (async () => {
         try {
           const { durationMinutes, price } = (await getSocialTariffs())['private-calls']
           if (generation.current !== revision || current.current?.id !== id) return
           const priceText = price === 0 ? 'Ücretsiz' : `${price} altın; yalnızca yanıtlanırsa alınır`
           const durationText = durationMinutes === null ? 'sınırsız' : `${durationMinutes} dakika`
-          if ((price > 0 || durationMinutes !== null) && !window.confirm(`${priceText}. Süre: ${durationText}. Devam edilsin mi?`)) {
-            reset()
-            return
-          }
+          if ((price > 0 || durationMinutes !== null) && !window.confirm(`${priceText}. Süre: ${durationText}. Devam edilsin mi?`)) { reset(); return }
           updateCall({ ...current.current, durationMinutes, price })
-          if (!await prepare(id, revision)) return
+          if (!await mediaRef.current?.toggleMic()) throw new Error('Mikrofon açılamadı.')
+          if (generation.current !== revision || current.current?.id !== id) return
           starting.current = id
           try {
             const started = await hub.invoke<boolean>('StartWithTariff', id, friend.id, durationMinutes, price)
-            if (!started) {
-              if (generation.current === revision) reset('Arkadaşın çevrimdışı; cevapsız arama bildirimi bırakıldı.')
-              return
-            }
-            if (generation.current !== revision || current.current?.id !== id) {
-              await hub.invoke('End', id)
-              return
-            }
-            if (current.current.phase === 'preparing') setPhase(id, 'ringing')
-          } finally {
-            if (starting.current === id) starting.current = null
-          }
+            if (!started) { if (generation.current === revision) reset('Arkadaşın çevrimdışı; cevapsız arama bildirimi bırakıldı.'); return }
+            if (generation.current !== revision || current.current?.id !== id) { await hub.invoke('End', id); return }
+            if (current.current.phase === 'preparing') updateCall({ ...current.current, phase: 'ringing' })
+          } finally { if (starting.current === id) starting.current = null }
         } catch (e) {
           if (generation.current === revision) reset(errorMessage(e))
           else setMessage(errorMessage(e))
@@ -272,36 +321,89 @@ export function PrivateCall() {
     }
     window.addEventListener('togetherly:start-private-call', start)
     return () => window.removeEventListener('togetherly:start-private-call', start)
-  }, [])
+  }, [reset, updateCall])
+
+  const end = async () => {
+    const active = current.current
+    const hub = connection.current
+    if (!active) return
+    reset()
+    if (active.phase === 'preparing' || starting.current === active.id) return
+    if (!hub || hub.state !== HubConnectionState.Connected) { setMessage('Arama bağlantısı kesildi.'); return }
+    try {
+      if (active.phase === 'incoming' && active.invitationId) await hub.invoke('DeclineInvitation', active.invitationId)
+      else await hub.invoke('End', active.id)
+    } catch (e) { setMessage(errorMessage(e)) }
+  }
 
   const accept = async () => {
     const incoming = current.current
     const hub = connection.current
-    if (!incoming || incoming.phase !== 'incoming' || !hub || hub.state !== HubConnectionState.Connected) return
+    if (!incoming || incoming.phase !== 'incoming' || !hub || hub.state !== HubConnectionState.Connected || !accountId) return
     const revision = ++generation.current
-    setPhase(incoming.id, 'connecting')
+    updateCall({ ...incoming, phase: 'connecting' })
     try {
-      if (!await prepare(incoming.id, revision)) return
-      const expiresAt = await hub.invoke<number | null>('Accept', incoming.id)
-      if (current.current?.id === incoming.id) {
+      if (!await mediaRef.current?.toggleMic()) throw new Error('Mikrofon açılamadı.')
+      if (generation.current !== revision || current.current?.id !== incoming.id) return
+      if (incoming.invitationId) {
+        const state = await hub.invoke<CallState>('AcceptInvitation', incoming.invitationId)
+        if (generation.current !== revision || current.current?.id !== incoming.id) { await hub.invoke('End', incoming.id); return }
+        updateCall({ ...current.current, participants: state.participants, expiresAt: state.expiresAt, phase: 'active' })
+      } else {
+        const expiresAt = await hub.invoke<number | null>('Accept', incoming.id)
+        if (generation.current !== revision || current.current?.id !== incoming.id) { await hub.invoke('End', incoming.id); return }
         setNow(Date.now())
         updateCall({ ...current.current, expiresAt })
       }
     } catch (e) {
-      if (generation.current === revision) {
+      if (generation.current !== revision) return
+      if (incoming.invitationId) {
+        mediaRef.current?.resetCall()
+        updateCall(incoming)
+        setMessage(errorMessage(e))
+      } else {
         try { await hub.invoke('End', incoming.id) } catch (endError) { console.error('Arama kapatılamadı.', endError) }
         reset(errorMessage(e))
       }
     }
   }
 
-  const chooseOutput = async (id: string) => {
-    try {
-      if (!audio.current?.setSinkId) throw new Error('Bu tarayıcı ses çıkışı seçimini desteklemiyor.')
-      await audio.current.setSinkId(id)
-      setOutputId(id)
-    } catch (e) { setMessage(e instanceof Error ? e.message : 'Ses çıkışı değiştirilemedi.') }
+  const openInvites = async () => {
+    setInviteOpen(true)
+    setFriends(null)
+    try { setFriends((await getFriends()).friends) }
+    catch (e) { setMessage(errorMessage(e)) }
   }
+  const invite = async (friend: Friend) => {
+    const active = current.current
+    const hub = connection.current
+    if (!active || !hub || hub.state !== HubConnectionState.Connected || invitingRef.current) return
+    if (!window.confirm(`${friend.displayName} katılırsa senden 2 altın alınacak. Davet edilsin mi?`)) return
+    invitingRef.current = friend.id
+    inviteNames.current.set(friend.id, friend.displayName)
+    setInviting(friend.id)
+    try {
+      const sent = await hub.invoke<string | null>('Invite', active.id, friend.id)
+      setMessage(sent ? 'Davet gönderildi; ücret yalnızca katılırsa alınır.' : 'Arkadaşın çevrimdışı.')
+      if (sent) setInviteOpen(false)
+    } catch (e) { setMessage(errorMessage(e)) }
+    finally { invitingRef.current = null; setInviting(null) }
+  }
+  const cancelInvite = async (invitationId: string) => {
+    const hub = connection.current
+    if (!hub || hub.state !== HubConnectionState.Connected) { setMessage('Arama bağlantısı kesildi.'); return }
+    try { await hub.invoke('CancelInvitation', invitationId) }
+    catch (e) { setMessage(errorMessage(e)) }
+  }
+
+  useEffect(() => {
+    if (!call || call.phase === 'incoming' || !navigator.mediaDevices?.enumerateDevices) return
+    let cancelled = false
+    navigator.mediaDevices.enumerateDevices()
+      .then((devices) => { if (!cancelled) setOutputs(devices.filter((device) => device.kind === 'audiooutput')) })
+      .catch((e: unknown) => { if (!cancelled) setMessage(errorMessage(e)) })
+    return () => { cancelled = true }
+  }, [call?.id, call?.phase])
 
   const requestOutput = async () => {
     try {
@@ -309,50 +411,88 @@ export function PrivateCall() {
       if (!devices.selectAudioOutput) throw new Error('Bu tarayıcı ses çıkışı seçimini desteklemiyor.')
       const device = await devices.selectAudioOutput()
       setOutputs((await devices.enumerateDevices()).filter((item) => item.kind === 'audiooutput'))
-      await chooseOutput(device.deviceId)
+      setOutputId(device.deviceId)
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'NotAllowedError'))
-        setMessage(e instanceof Error ? e.message : 'Ses çıkışı seçilemedi.')
+      if (!(e instanceof DOMException && e.name === 'NotAllowedError')) setMessage(errorMessage(e))
     }
   }
+  const outputSupported = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype
+  const participants = call?.participants ?? []
 
   return (
     <>
-      <audio ref={audio} autoPlay />
+      {Object.entries(media.streams).map(([id, stream]) => <RemoteAudio key={id} stream={stream} outputId={outputId} retry={audioRetry} onError={showError} />)}
       {message && <div className="private-call-message" role="status">{message}<button onClick={() => setMessage(null)} aria-label="Kapat">×</button></div>}
       {call && (
-        <div className="private-call-backdrop">
-          <section className="private-call-dialog" role="dialog" aria-modal="true" aria-label={`${call.friendName} ile arama`}>
-            <Avatar avatarId={call.avatarId} name={call.friendName} />
-            <h2>{call.friendName}</h2>
-            <p>{call.phase === 'incoming' ? 'Gelen arama' : call.phase === 'preparing' ? 'Mikrofon hazırlanıyor…' : call.phase === 'ringing' ? 'Aranıyor…' : call.phase === 'connecting' ? 'Bağlanıyor…' : 'Sesli arama'}</p>
+        <div className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>
+          <section className={`private-call-dialog${participants.length > 0 ? ' group-call-dialog' : ''}`} role="dialog" aria-modal={minimized ? undefined : true} aria-label="Özel arama">
+            <div className="private-call-window-controls">
+              <button type="button" className="ghost-button" onClick={() => setMinimized((value) => !value)}
+                aria-label={minimized ? 'Aramayı büyüt' : 'Aramayı küçült'} title={minimized ? 'Aramayı büyüt' : 'Aramayı küçült'}>
+                {minimized ? '□' : '−'}
+              </button>
+            </div>
+            {participants.length > 0 ? (
+              <div className={`private-call-grid count-${participants.length}`}>
+                {participants.map((participant) => {
+                  const self = participant.id === accountId
+                  const stream = self ? media.localStream : media.streams[participant.participationId]
+                  return <div className="private-call-tile" key={participant.id}>
+                    {participant.cam && stream?.getVideoTracks().length
+                      ? <MediaElement stream={stream} kind="video" muted />
+                      : <Avatar avatarId={participant.avatarId} name={participant.name} />}
+                    <span>{self ? `${participant.name} (sen)` : participant.name}</span>
+                  </div>
+                })}
+              </div>
+            ) : <><Avatar avatarId={call.avatarId} name={call.friendName} /><h2>{call.friendName}</h2></>}
+            <p>{call.phase === 'incoming' ? call.invitationId ? 'Grup araması daveti' : 'Gelen arama' : call.phase === 'preparing' ? 'Mikrofon hazırlanıyor…' : call.phase === 'ringing' ? 'Aranıyor…' : call.phase === 'connecting' ? 'Bağlanıyor…' : 'Sesli / görüntülü arama'}</p>
             {call.expiresAt
               ? <small>Kalan süre: {Math.max(0, Math.ceil((call.expiresAt - now) / 1000))} saniye</small>
               : call.durationMinutes != null && <small>Süre: {call.durationMinutes} dakika</small>}
             {call.phase === 'incoming' ? (
-              <div className="private-call-actions"><button className="primary-button" onClick={() => void accept()}>Yanıtla</button><button className="delete-room-button" onClick={() => void end()}>Reddet</button></div>
+              <div className="private-call-actions"><button className="primary-button" disabled={!accountId} onClick={() => void accept()}>Yanıtla</button><button className="delete-room-button" onClick={() => void end()}>Reddet</button></div>
             ) : (
               <div className="private-call-actions">
-                <button className="secondary-button" disabled={!mediaReady} onClick={() => {
-                  const next = !muted
-                  stream.current?.getAudioTracks().forEach((track) => { track.enabled = !next })
-                  setMuted(next)
-                }}>{muted ? 'Mikrofonu aç' : 'Mikrofonu kapat'}</button>
-                <button className="delete-room-button" onClick={() => void end()}>Kapat</button>
+                <button className="secondary-button" disabled={media.micBusy} onClick={() => void media.toggleMic()}>{media.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}</button>
+                <button className="call-button icon-call-button" disabled={media.camBusy || participants.length < 2}
+                  onClick={media.toggleCam} aria-label={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'} title={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
+                  <span aria-hidden="true">{media.cam ? '📹' : '📷'}</span>
+                </button>
+                {media.cam && <button className="call-button icon-call-button" disabled={media.camBusy} onClick={media.switchCamera} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">⇄</button>}
+                {!minimized && participants.length >= 2 && <button className="secondary-button" disabled={participants.length >= 4} onClick={() => void openInvites()}>Kişi ekle</button>}
+                <button className="delete-room-button" onClick={() => void end()}>Ayrıl</button>
               </div>
             )}
-            {mediaReady && outputSupported ? (
+            {media.error && <p className="form-error" role="alert">{media.error}</p>}
+            {!minimized && pendingInvites.length > 0 && <div className="private-call-invites">
+              {pendingInvites.map((item) => <div key={item.id}>
+                <span>{item.name} · davet bekliyor </span>
+                <button className="ghost-button" onClick={() => void cancelInvite(item.id)}>Daveti iptal et</button>
+              </div>)}
+            </div>}
+            {!minimized && inviteOpen && <div className="private-call-invites">
+              <strong>Arkadaş davet et · katılım başına 2 altın</strong>
+              {friends === null ? <p>Arkadaşlar yükleniyor…</p> : friends.filter((friend) => !participants.some((participant) => participant.id === friend.id) && !pendingInvites.some((item) => item.friendId === friend.id)).map((friend) => (
+                <button className="secondary-button" key={friend.id} disabled={Boolean(inviting) || !friend.isOnline} onClick={() => void invite(friend)}>
+                  {friend.displayName}{friend.isOnline ? '' : ' · çevrimdışı'}
+                </button>
+              ))}
+              <button className="ghost-button" onClick={() => setInviteOpen(false)}>Kapat</button>
+            </div>}
+            {!minimized && (participants.length > 0 && outputSupported ? (
               <div className="private-call-output">
                 <label htmlFor="private-call-output">Ahize / hoparlör</label>
-                <select id="private-call-output" value={outputId} onChange={(event) => void chooseOutput(event.target.value)}>
+                <select id="private-call-output" value={outputId} onChange={(event) => setOutputId(event.target.value)}>
                   <option value="default">Sistem varsayılanı</option>
                   {outputs.filter((device) => device.deviceId !== 'default').map((device, index) => <option value={device.deviceId} key={device.deviceId}>{device.label || `Ses çıkışı ${index + 1}`}</option>)}
                 </select>
-                {'selectAudioOutput' in navigator.mediaDevices && <button className="secondary-button" onClick={() => void requestOutput()}>Ses çıkışı seç</button>}
+                {navigator.mediaDevices && 'selectAudioOutput' in navigator.mediaDevices && <button className="secondary-button" onClick={() => void requestOutput()}>Ses çıkışı seç</button>}
               </div>
-            ) : mediaReady && <small>Ses çıkışı cihazın sistem ayarlarından seçilir.</small>}
-            {mediaReady && <button className="ghost-button" onClick={() => void audio.current?.play().catch(() => setMessage('Ses başlatılamadı.'))}>Ses aç</button>}
+            ) : participants.length > 0 && <small>Ses çıkışı cihazın sistem ayarlarından seçilir.</small>)}
+            {!minimized && participants.length > 0 && <button className="ghost-button" onClick={() => setAudioRetry((retry) => retry + 1)}>Ses aç</button>}
           </section>
+          <CameraPreviewDialog call={media} priceHint="İlk paylaşımın 1 altın; bu katılımda tekrar açmak ücretsizdir." />
         </div>
       )}
     </>

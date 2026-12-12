@@ -8,18 +8,18 @@ type Props = {
   me: string
   onSend: (text: string) => void
   portalContainer: Element
+  unreadCount: number
+  onOpenChange: (open: boolean) => void
   chatRef?: Ref<RoomChatHandle>
 }
 
 export type RoomChatHandle = { closeForMinimize: () => void }
 
-export function RoomChat({ messages, me, onSend, portalContainer, chatRef }: Props) {
+export function RoomChat({ messages, me, onSend, portalContainer, unreadCount, onOpenChange, chatRef }: Props) {
   const [open, setOpen] = useState(false)
-  const [readIds, setReadIds] = useState(() => new Set(messages.map((message) => message.id)))
   const buttonRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const panelId = useId()
-  const unread = !open && messages.some((message) => !message.system && message.connectionId !== me && !readIds.has(message.id))
 
   useLayoutEffect(() => {
     if (open) closeRef.current?.focus()
@@ -28,13 +28,13 @@ export function RoomChat({ messages, me, onSend, portalContainer, chatRef }: Pro
   useImperativeHandle(chatRef, () => ({
     closeForMinimize: () => {
       if (!open) return
-      setReadIds(new Set(messages.map((message) => message.id)))
+      onOpenChange(false)
       setOpen(false)
     },
-  }), [open, messages])
+  }), [open, onOpenChange])
 
   const close = () => {
-    setReadIds(new Set(messages.map((message) => message.id)))
+    onOpenChange(false)
     setOpen(false)
     buttonRef.current?.focus()
   }
@@ -43,15 +43,15 @@ export function RoomChat({ messages, me, onSend, portalContainer, chatRef }: Pro
       close()
       return
     }
-    setReadIds(new Set(messages.map((message) => message.id)))
+    onOpenChange(true)
     setOpen(true)
   }
 
   return (
     <>
-      <button ref={buttonRef} type="button" className={`call-button room-chat-toggle${unread ? ' has-unread' : ''}`}
-        aria-expanded={open} aria-controls={panelId} aria-label={unread ? 'Mesajlar, yeni mesaj var' : 'Mesajlar'} onClick={toggle}>
-        Mesajlar
+      <button ref={buttonRef} type="button" className={`call-button room-chat-toggle${unreadCount ? ' has-unread' : ''}`}
+        aria-expanded={open} aria-controls={panelId} aria-label={unreadCount ? `Mesajlar, ${unreadCount} yeni mesaj` : 'Mesajlar'} onClick={toggle}>
+        Mesajlar{unreadCount > 0 && <span className="room-chat-count">{unreadCount}</span>}
       </button>
       {createPortal(
         <section id={panelId} className="conversation-room-panel room-chat-popup" aria-label="Oda mesajları" hidden={!open}

@@ -12,6 +12,7 @@ type Peer = {
   senders: Map<string, RTCRtpSender>
   stream: MediaStream | null
   queue: Promise<void>
+  pendingCandidates: RTCIceCandidateInit[]
 }
 
 type CallOptions = {
@@ -81,7 +82,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
       const existing = peers.current.get(id)
       if (existing) return existing
       const pc = new RTCPeerConnection({ iceServers: iceServers.current })
-      const peer: Peer = { pc, polite: (me ?? '') < id, makingOffer: false, ignoreOffer: false, senders: new Map(), stream: null, queue: Promise.resolve() }
+      const peer: Peer = { pc, polite: (me ?? '') < id, makingOffer: false, ignoreOffer: false, senders: new Map(), stream: null, queue: Promise.resolve(), pendingCandidates: [] }
       peers.current.set(id, peer)
 
       pc.onnegotiationneeded = async () => {
@@ -91,6 +92,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
           signal(id, { description: pc.localDescription!.toJSON() })
         } catch (e) {
           console.warn('WebRTC offer failed', e)
+          setError(e instanceof Error ? e.message : 'Görüntülü bağlantı kurulamadı.')
         } finally {
           peer.makingOffer = false
         }
@@ -126,19 +128,22 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
             peer.ignoreOffer = !peer.polite && collision
             if (peer.ignoreOffer) return
             await pc.setRemoteDescription(payload.description)
+            for (const candidate of peer.pendingCandidates.splice(0)) await pc.addIceCandidate(candidate)
             if (payload.description.type === 'offer') {
               await pc.setLocalDescription()
               signal(from, { description: pc.localDescription!.toJSON() })
             }
           } else if (payload.candidate) {
             try {
-              await pc.addIceCandidate(payload.candidate)
+              if (!pc.remoteDescription && !peer.ignoreOffer) peer.pendingCandidates.push(payload.candidate)
+              else if (!peer.ignoreOffer) await pc.addIceCandidate(payload.candidate)
             } catch (e) {
               if (!peer.ignoreOffer) throw e
             }
           }
         } catch (e) {
           console.warn('WebRTC signaling error', e)
+          setError(e instanceof Error ? e.message : 'Görüntülü bağlantı kurulamadı.')
         }
       })
     })
@@ -209,6 +214,12 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     setMic(false)
     setCam(false)
   }, [cancelCameraPreview, removeTracks])
+  const resetCall = useCallback(() => {
+    stopAllMedia()
+    peers.current.forEach((peer) => peer.pc.close())
+    peers.current.clear()
+    setStreams({})
+  }, [stopAllMedia])
   const stopMicrophone = useCallback(() => {
     removeTracks('audio')
     media.current = { ...media.current, mic: false }
@@ -386,12 +397,13 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     previewOpen,
     previewStream,
     cameraFacing,
-    toggleMic: () => void toggle('audio'),
+    toggleMic: () => toggle('audio'),
     toggleCam: () => { if (media.current.cam) void toggle('video'); else void openCameraPreview() },
     switchCamera: () => void switchCamera(),
     confirmCamera: () => void confirmCamera(),
     cancelCameraPreview,
     stopAllMedia,
+    resetCall,
     stopMicrophone,
     clearError: () => setError(null),
   }

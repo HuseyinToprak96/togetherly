@@ -21,10 +21,11 @@ type Props = {
   name: string
   onLeave: () => void
   onMinimize: (roomName: string) => void
+  onUnreadChatCountChange: (count: number) => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: Props) {
+export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange, notificationHostRef }: Props) {
   const { features: socialFeatures } = useSocialFeatures()
   const room = useRoom(code, name)
   const { room: state, status } = room
@@ -72,6 +73,12 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useEffect(() => {
+    onUnreadChatCountChange(room.unreadChatCount)
+  }, [room.unreadChatCount, onUnreadChatCountChange])
+
+  useEffect(() => () => onUnreadChatCountChange(0), [onUnreadChatCountChange])
 
   useLayoutEffect(() => {
     if (showRoomSettings) settingsDialogRef.current?.showModal()
@@ -692,7 +699,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
 
       <div className="room-content">
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}

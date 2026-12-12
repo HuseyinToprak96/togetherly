@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility } from './api'
 import type { GameVisibility } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, TabooState } from './types'
+import { roomChatUnreadReducer } from './roomChatUnread'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -24,6 +25,8 @@ export function useRoom(code: string, displayName: string) {
   const [roomClosed, setRoomClosed] = useState(false)
   const [roomExpired, setRoomExpired] = useState(false)
   const [voiceExpiryVersion, setVoiceExpiryVersion] = useState(0)
+  const [unreadChatCount, updateUnreadChatCount] = useReducer(roomChatUnreadReducer, 0)
+  const chatOpen = useRef(false)
   const connectionRef = useRef<HubConnection | null>(null)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const gamePlayerHandlers = useRef(new Set<GamePlayerHandler>())
@@ -64,7 +67,13 @@ export function useRoom(code: string, displayName: string) {
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
     connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
     connection.on('playback', (playback: Playback) => update((r) => ({ ...r, playback })))
-    connection.on('chat', (message: ChatMessage) => update((r) => ({ ...r, chat: [...r.chat.slice(-199), message] })))
+    connection.on('chat', (message: ChatMessage) => {
+      update((r) => ({ ...r, chat: [...r.chat.slice(-199), message] }))
+      updateUnreadChatCount({
+        type: 'message', message, ownConnectionId: connection.connectionId,
+        visible: chatOpen.current && document.visibilityState === 'visible' && document.hasFocus(),
+      })
+    })
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
     connection.on('signal', (from: string, payload: SignalPayload) => signalHandlers.current.forEach((h) => h(from, payload)))
@@ -72,15 +81,18 @@ export function useRoom(code: string, displayName: string) {
     connection.on('roomDeleted', () => setRoomDeleted(true))
     connection.on('roomClosed', () => {
       setRoomClosed(true)
+      updateUnreadChatCount({ type: 'read' })
       void connection.stop()
     })
     connection.on('memberExpired', () => {
       setRoomExpired(true)
+      updateUnreadChatCount({ type: 'read' })
       void connection.stop()
     })
     connection.on('voiceExpired', () => setVoiceExpiryVersion((version) => version + 1))
     connection.on('removedFromRoom', () => {
       setRoomRemoved(true)
+      updateUnreadChatCount({ type: 'read' })
       void connection.stop()
     })
     connection.on('permissionsChanged', (accountId: string, canInvite: boolean, canKick: boolean) => {
@@ -139,6 +151,23 @@ export function useRoom(code: string, displayName: string) {
       void connection.stop()
     }
   }, [code, displayName, refreshGameVisibility])
+
+  useEffect(() => {
+    const markVisibleChatRead = () => {
+      if (chatOpen.current && document.visibilityState === 'visible' && document.hasFocus()) updateUnreadChatCount({ type: 'read' })
+    }
+    document.addEventListener('visibilitychange', markVisibleChatRead)
+    window.addEventListener('focus', markVisibleChatRead)
+    return () => {
+      document.removeEventListener('visibilitychange', markVisibleChatRead)
+      window.removeEventListener('focus', markVisibleChatRead)
+    }
+  }, [])
+
+  const setChatOpen = useCallback((open: boolean) => {
+    chatOpen.current = open
+    if (open && document.visibilityState === 'visible' && document.hasFocus()) updateUnreadChatCount({ type: 'read' })
+  }, [])
 
   const invoke = useCallback(async <T = void,>(method: string, ...args: unknown[]): Promise<T | undefined> => {
     const connection = connectionRef.current
@@ -221,7 +250,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

@@ -93,9 +93,8 @@ public sealed class SocialFeaturesController(
                 : [];
             await Task.WhenAll(
                 roomHub.Clients.All.SendAsync("socialFeaturesChanged"),
-                Task.WhenAll(ended.Select(call => Task.WhenAll(
-                    callHub.Clients.Group(PrivateCallHub.AccountGroup(call.CallerId)).SendAsync("callDisabled", call.Id),
-                    callHub.Clients.Group(PrivateCallHub.AccountGroup(call.RecipientId)).SendAsync("callDisabled", call.Id)))));
+                Task.WhenAll(ended.SelectMany(call => PrivateCallHub.CallRecipients(call).Select(account =>
+                    callHub.Clients.Group(PrivateCallHub.AccountGroup(account)).SendAsync("callDisabled", call.Id)))));
             Response.Headers.CacheControl = "no-store";
             return Ok(await features.GetAsync());
         }

@@ -48,7 +48,9 @@ public sealed class RoomHub(
     ModerationService moderation,
     GameVisibilityService gameVisibility,
     TabooCardService tabooCards,
-    AvatarVisibilityService avatars) : Hub
+    AvatarVisibilityService avatars,
+    PrivateCallRegistry calls,
+    SocialFeatureSettings socialFeatures) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const int MemberTimeExtensionGoldCost = 1;
@@ -64,6 +66,19 @@ public sealed class RoomHub(
     }
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName)
+    {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+                calls.IsInCall(accountId))
+                throw new HubException("Arama devam ederken odalara katılamazsın.");
+            return await JoinRoomCore(code, displayName);
+        }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task<RoomSnapshot> JoinRoomCore(string code, string displayName)
     {
         var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
         if (accountId is not null)
@@ -1383,7 +1398,7 @@ public sealed class RoomHub(
         sdp.ValueKind == JsonValueKind.String &&
         sdp.GetString()!.Split('\n').Any(line => line.TrimEnd('\r').StartsWith("m=video ", StringComparison.Ordinal));
 
-    private static bool ContainsSendingMediaSdp(JsonElement payload, string kind)
+    internal static bool ContainsSendingMediaSdp(JsonElement payload, string kind)
     {
         if (payload.ValueKind != JsonValueKind.Object ||
             !payload.TryGetProperty("description", out var description) || description.ValueKind != JsonValueKind.Object ||

@@ -48,8 +48,9 @@ export type Account = {
 export type AuthResponse = { token: string; account: Account }
 export type GoldPackage = { id: string; gold: number; price: number }
 export type WalletOverview = { balance: number; packages: GoldPackage[] }
+export type WalletTransaction = { type: string; amount: number; description: string; createdAt: number }
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
-export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null }
+export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
 export type SocialFeatures = Record<SocialFeatureId, boolean>
 export type SocialTariff = { price: number; durationMinutes: number | null }
@@ -57,6 +58,7 @@ export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
 export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number | null }
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendMissedCall = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
+export type FriendCallHistory = { id: string; friendId: string; friendName: string; createdAt: number }
 export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
 export type RoomInvite = {
@@ -187,6 +189,7 @@ export const uploadAdminAvatar = (name: string, image: File) => {
 }
 export const getCurrentAccount = () => request<Account>('/api/auth/me')
 export const getWallet = () => request<WalletOverview>('/api/wallet')
+export const getWalletHistory = () => request<WalletTransaction[]>('/api/wallet/history')
 export const startGoldCheckout = (details: {
   packageId: string
   firstName: string
@@ -216,6 +219,7 @@ export const declineRoomInvitation = (roomId: string) =>
 export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
 export const getFriends = () => request<FriendsOverview>('/api/friends')
+export const getCallHistory = () => request<FriendCallHistory[]>('/api/calls/history', { cache: 'no-store' })
 export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })
 export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
 export const setSocialTariff = (feature: SocialFeatureId, tariff: SocialTariff) =>

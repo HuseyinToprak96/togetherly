@@ -19,7 +19,8 @@ public sealed class FriendsController(
     UsernameRegistry usernames,
     IHubContext<RoomHub> hub,
     SocialFeatureSettings features,
-    SocialOperations operations) : ControllerBase
+    SocialOperations operations,
+    PrivateCallRegistry calls) : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<FriendsOverviewDto>> Get()
@@ -37,7 +38,7 @@ public sealed class FriendsController(
             if (!Guid.TryParseExact(friendId, "N", out var id)) continue;
             var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}");
             if (account is not null)
-                friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode, account.AvatarId));
+                friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode, account.AvatarId, calls.IsOnline(account.Id)));
         }
 
         var incoming = (await incomingTask)?.Values
@@ -49,6 +50,15 @@ public sealed class FriendsController(
             .OrderByDescending(request => request.CreatedAt)
             .ToArray() ?? [];
         return Ok(new FriendsOverviewDto(friends, incoming, outgoing));
+    }
+
+    [HttpGet("/api/calls/history")]
+    public async Task<ActionResult<FriendCallHistory[]>> GetCallHistory()
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        Response.Headers.CacheControl = "no-store";
+        var records = await db.GetAsync<Dictionary<string, FriendCallHistory>>($"callHistory/{accountId:N}");
+        return Ok(records?.Values.OrderByDescending(record => record.CreatedAt).ToArray() ?? []);
     }
 
     [HttpPost("requests")]

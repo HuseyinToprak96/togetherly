@@ -13,6 +13,7 @@ import {
   deleteMyRoom,
   declineRoomInvitation,
   getCurrentAccount,
+  getCallHistory,
   getDirectConversationSummaries,
   getFriends,
   getGroupRooms,
@@ -23,6 +24,7 @@ import {
   getRoom,
   getRoomInvitations,
   getWallet,
+  getWalletHistory,
   loginAccount,
   logoutAccount,
   removeFriend,
@@ -34,6 +36,7 @@ import {
   startGoldCheckout,
   type Account,
   type Friend,
+  type FriendCallHistory,
   type FriendRequest,
   type DirectMessage,
   type GoldPackage,
@@ -43,15 +46,19 @@ import {
   type RoomSummary,
   type RoomVoicePreview,
   type WalletOverview,
+  type WalletTransaction,
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type Props = {
   initialCode: string | null
+  roomEntryBlocked: boolean
   onEnter: (code: string, name: string) => void
   unreadMessageSenders: string[]
   unreadMessageError: string | null
+  unreadRoomChatCount: number
+  onRestoreRoom: () => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
@@ -96,11 +103,72 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
   )
 }
 
-export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, notificationHostRef }: Props) {
+function WalletHistory() {
+  const [history, setHistory] = useState<WalletTransaction[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    getWalletHistory()
+      .then((transactions) => { if (!cancelled) setHistory(transactions) })
+      .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Altın geçmişi alınamadı.') })
+    return () => { cancelled = true }
+  }, [])
+  return (
+    <div className="wallet-history">
+      <h3>Altın geçmişi</h3>
+      {error ? <p className="form-error">{error}</p> : history === null ? (
+        <p className="account-empty">Yükleniyor…</p>
+      ) : history.length === 0 ? (
+        <p className="account-empty">Henüz altın hareketi yok.</p>
+      ) : (
+        <ul className="wallet-history-list">
+          {history.map((transaction, index) => (
+            <li key={`${transaction.createdAt}-${index}`}>
+              <span>{transaction.description}<small>{new Date(transaction.createdAt).toLocaleString('tr-TR')}</small></span>
+              <strong>{transaction.amount > 0 ? '+' : ''}{transaction.amount} altın</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function CallHistory() {
+  const [history, setHistory] = useState<FriendCallHistory[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    getCallHistory()
+      .then((records) => { if (!cancelled) setHistory(records) })
+      .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Arama geçmişi alınamadı.') })
+    return () => { cancelled = true }
+  }, [])
+  return (
+    <section id="account-calls-panel" role="tabpanel" aria-labelledby="account-calls-tab">
+      <div className="account-room-heading"><h3>Arama geçmişi</h3></div>
+      {error ? <p className="form-error">{error}</p> : history === null ? (
+        <p className="account-empty">Yükleniyor…</p>
+      ) : history.length === 0 ? (
+        <p className="account-empty">Henüz arama geçmişi yok.</p>
+      ) : (
+        <ul className="wallet-history-list">
+          {history.map((item) => (
+            <li key={item.id}>
+              <span>{item.friendName}<small>{new Date(item.createdAt).toLocaleString('tr-TR')}</small></span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, onRestoreRoom, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
-  const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet'>('profile')
+  const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [code, setCode] = useState(initialCode ?? '')
@@ -424,6 +492,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
 
   const acceptRoomInvite = async (invite: RoomInvite) => {
     if (!account) return
+    if (roomEntryBlocked) { setSocialError('Arama devam ederken odalara katılamazsın.'); return }
     setRoomAction(invite.roomId)
     setSocialError(null)
     try {
@@ -472,6 +541,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
 
   const run = async (action: () => Promise<void>) => {
     setError(null)
+    if (roomEntryBlocked) return setError('Arama devam ederken odalara katılamazsın.')
     if (!name.trim()) return setError('Önce kullanıcı adını yaz.')
     setBusy(true)
     try {
@@ -500,6 +570,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   }
 
   const requestPublicRoomJoin = (room: RoomSummary) => {
+    if (roomEntryBlocked) { setError('Arama devam ederken odalara katılamazsın.'); return }
     if (!account || account.isGuest) {
       pendingPublicRoomRef.current = room
       setPendingPublicRoom(room)
@@ -924,11 +995,15 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
           role="tab"
           aria-selected={activeTab === 'messages'}
           aria-controls="messages-panel"
-          aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}`}
+          aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}${unreadRoomChatCount > 0 ? `, odada ${unreadRoomChatCount} yeni mesaj` : ''}`}
           onClick={() => setActiveTab('messages')}
         >
           Mesajlar
-          {unreadMessageCount > 0 && <span className="lobby-tab-count">{unreadMessageCount}</span>}
+          {(unreadMessageCount > 0 || unreadRoomChatCount > 0) && (
+            <span className="lobby-tab-count">{unreadRoomChatCount > 0
+              ? `${unreadRoomChatCount} oda${unreadMessageCount > 0 ? ` · ${unreadMessageCount} kişi` : ''}`
+              : unreadMessageCount}</span>
+          )}
         </button>
         <button
           id="profile-tab"
@@ -1165,27 +1240,24 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                   {[...groupRooms, ...ownedRooms.filter((room) => !room.isPublic)].map((room) => {
                     const participants = room.participants ?? []
                     const owner = participants.find((member) => member.isOwner)
-                    const ownerName = owner?.displayName ?? room.ownerDisplayName ?? (room.isOwner ? account?.displayName : null) ?? 'Oda kurucusu'
                     const others = participants.filter((member) => !member.isOwner)
-                    const visible = others.slice(0, 4)
                     return <article className="private-room-card" key={room.id}>
                       <div className="private-room-heading">
                         <h3>{room.name}</h3>
                         <div className="private-room-counts">
-                          <span title="Konuşan" aria-label={`${room.voiceCount} konuşan`}><ActionIcon name="mic" />{room.voiceCount}</span>
+                          <span title="Seste" aria-label={`${room.voiceCount} seste`}><ActionIcon name="mic" />{room.voiceCount}</span>
                           <span title="Dinleyici" aria-label={`${room.listenerCount} dinleyici`}><ActionIcon name="headphones" />{room.listenerCount}</span>
                         </div>
                       </div>
-                      <div className="private-room-owner" aria-label={`Oda kurucusu: ${ownerName}`}>
-                        <Avatar avatarId={owner?.avatarId ?? room.ownerAvatarId} name={ownerName} />
-                        <strong>{ownerName}</strong>
-                      </div>
-                      {others.length > 0 && <div className="private-room-members" aria-label="Odadaki diğer kişiler">
-                        {visible.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
+                      {owner && <div className="private-room-owner" aria-label={`Oda kurucusu: ${owner.displayName}`}>
+                        <Avatar avatarId={owner.avatarId} name={owner.displayName} />
+                        <strong>{owner.displayName}</strong>
+                      </div>}
+                      {others.length > 0 && <div className="private-room-members" aria-label="Sesteki diğer kişiler">
+                        {others.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
                           <Avatar avatarId={member.avatarId} name={member.displayName} />
                           <span title={member.displayName}>{member.displayName}</span>
                         </div>)}
-                        {others.length > visible.length && <div className="private-room-more" aria-label={`${others.length - visible.length} kişi daha`}>+{others.length - visible.length}</div>}
                       </div>}
                       <div className="private-room-actions">
                         <button className="secondary-button" disabled={Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => room.isPublic ? requestGroupRoomJoin(room) : account && onEnter(room.joinCode, account.displayName)}>
@@ -1230,6 +1302,12 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
           </p>
           {messageListError && <div><p className="form-error">{messageListError}</p><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
           {unreadMessageError && <p className="form-error">{unreadMessageError}</p>}
+          {unreadRoomChatCount > 0 && (
+            <article className="owned-room message-unread">
+              <div className="owned-room-info"><strong>Oda mesajları</strong><small>{unreadRoomChatCount} yeni mesaj</small></div>
+              <button className="secondary-button" onClick={onRestoreRoom}>Odaya dön</button>
+            </article>
+          )}
           {accountLoading ? (
             <p className="lobby-sub">Hesap kontrol ediliyor…</p>
           ) : !account ? (
@@ -1300,7 +1378,18 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
               >
                 Cüzdan
               </button>
+              <button
+                id="account-calls-tab"
+                role="tab"
+                aria-selected={profileSubtab === 'calls'}
+                aria-controls="account-calls-panel"
+                className={profileSubtab === 'calls' ? 'active' : ''}
+                onClick={() => setProfileSubtab('calls')}
+              >
+                Aramalar
+              </button>
             </nav>
+            {profileSubtab === 'calls' && <CallHistory key={account.id} />}
             {profileSubtab === 'profile' && (
             <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
             <div className={`account-heading${editingUsername ? ' is-editing' : ''}`}>
@@ -1436,6 +1525,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                   )}
                   {paymentNotice && <p className="social-message">{paymentNotice}</p>}
                   {walletError && <p className="form-error">{walletError}</p>}
+                  <WalletHistory key={account.id} />
                 </>
               )}
             </section>
@@ -1485,7 +1575,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                 {friends.map((friend) => (
                   <article className="owned-room friend-row" key={friend.id}>
                     <Avatar avatarId={friend.avatarId} name={friend.displayName} />
-                    <div className="owned-room-info"><strong>{friend.displayName}</strong></div>
+                    <div className="owned-room-info"><strong>{friend.displayName}</strong>{friend.isOnline && <small className="friend-online">● Çevrim içi</small>}</div>
                     <div className="friend-actions">
                     <button
                       className="profile-icon-button"

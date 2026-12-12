@@ -31,6 +31,40 @@ export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kin
   return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
 }
 
+export function CameraPreviewDialog({ call, priceHint }: { call: Call; priceHint?: string }) {
+  const previewDialogRef = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    if (call.previewOpen) previewDialogRef.current?.showModal()
+  }, [call.previewOpen])
+
+  if (!call.previewOpen) return null
+  return (
+    <dialog ref={previewDialogRef} className="camera-preview-dialog" aria-label="Kamera önizlemesi"
+      onCancel={(event) => { event.preventDefault(); call.cancelCameraPreview() }}>
+      <h2>Kamera önizlemesi</h2>
+      <p>Onaylayana kadar görüntüyü yalnızca sen görürsün.{priceHint && ` ${priceHint}`}</p>
+      <div className={`camera-preview-video${call.cameraFacing === 'user' ? ' mirrored' : ''}`}>
+        {call.previewStream ? <MediaElement stream={call.previewStream} kind="video" muted /> : <span>Kamera bekleniyor…</span>}
+      </div>
+      {call.error && <p className="form-error" role="alert">{call.error}</p>}
+      <div className="camera-preview-actions">
+        <button type="button" className="call-button icon-call-button" onClick={call.cancelCameraPreview}
+          aria-label="Kamera önizlemesini iptal et" title="İptal et">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 5l14 14M19 5 5 19" /></svg>
+        </button>
+        <button type="button" className="call-button icon-call-button" onClick={call.switchCamera}
+          disabled={call.camBusy || !call.previewStream} aria-label="Ön ve arka kamerayı değiştir" title="Ön ve arka kamerayı değiştir">
+          <CameraSwitchIcon />
+        </button>
+        <button type="button" className="call-button icon-call-button on" onClick={call.confirmCamera}
+          disabled={call.camBusy || !call.previewStream} aria-label="Kamerayı paylaş" title="Kamerayı paylaş">
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>
+        </button>
+      </div>
+    </dialog>
+  )
+}
+
 export function CallPanel({
   call,
   members,
@@ -54,12 +88,6 @@ export function CallPanel({
 }) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
-  const previewDialogRef = useRef<HTMLDialogElement>(null)
-
-  useLayoutEffect(() => {
-    if (call.previewOpen) previewDialogRef.current?.showModal()
-  }, [call.previewOpen])
-
   return (
     <div className="call-panel">
       <div className="room-call-dock" aria-label="Ses ve görüntü kontrolleri">
@@ -113,31 +141,7 @@ export function CallPanel({
           </p>
         )}
       </div>
-      {call.previewOpen && (
-        <dialog ref={previewDialogRef} className="camera-preview-dialog" aria-labelledby="camera-preview-title"
-          onCancel={(event) => { event.preventDefault(); call.cancelCameraPreview() }}>
-          <h2 id="camera-preview-title">Kamera önizlemesi</h2>
-          <p>Onaylayana kadar görüntüyü yalnızca sen görürsün.</p>
-          <div className={`camera-preview-video${call.cameraFacing === 'user' ? ' mirrored' : ''}`}>
-            {call.previewStream ? <MediaElement stream={call.previewStream} kind="video" muted /> : <span>Kamera bekleniyor…</span>}
-          </div>
-          {call.error && <p className="form-error" role="alert">{call.error}</p>}
-          <div className="camera-preview-actions">
-            <button type="button" className="call-button icon-call-button" onClick={call.cancelCameraPreview}
-              aria-label="Kamera önizlemesini iptal et" title="İptal et">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 5l14 14M19 5 5 19" /></svg>
-            </button>
-            <button type="button" className="call-button icon-call-button" onClick={call.switchCamera}
-              disabled={call.camBusy || !call.previewStream} aria-label="Ön ve arka kamerayı değiştir" title="Ön ve arka kamerayı değiştir">
-              <CameraSwitchIcon />
-            </button>
-            <button type="button" className="call-button icon-call-button on" onClick={call.confirmCamera}
-              disabled={call.camBusy || !call.previewStream} aria-label="Kamerayı paylaş" title="Kamerayı paylaş">
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>
-            </button>
-          </div>
-        </dialog>
-      )}
+      <CameraPreviewDialog call={call} />
       {!embedVideos && tiles.length > 0 && (
         <div className={`video-grid count-${Math.min(tiles.length, 4)}`}>
           {tiles.map((m) => {

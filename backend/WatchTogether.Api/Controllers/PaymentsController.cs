@@ -32,6 +32,17 @@ public sealed class PaymentsController(
     }
 
     [Authorize]
+    [HttpGet("/api/wallet/history")]
+    public async Task<ActionResult<IReadOnlyList<FirebaseWalletTransactionRecord>>> GetWalletHistory()
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        Response.Headers.CacheControl = "no-store";
+        var current = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}");
+        return Ok(current?.Transactions?.Values.OrderByDescending(transaction => transaction.CreatedAt).ToArray() ?? []);
+    }
+
+    [Authorize]
     [HttpPost("checkout")]
     public async Task<ActionResult<CheckoutStartResponse>> StartCheckout(CreateGoldCheckoutRequest request)
     {

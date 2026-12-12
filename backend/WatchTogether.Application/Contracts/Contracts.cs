@@ -69,8 +69,9 @@ public record AccountDto(
     string? AvatarId = null,
     string? About = null);
 public record AuthResponse(string Token, AccountDto Account);
-public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? AvatarId = null);
+public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? AvatarId = null, bool IsOnline = false);
 public record FriendMissedCall(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
+public record FriendCallHistory(Guid Id, Guid FriendId, string FriendName, long CreatedAt);
 public record RoomArrivalNotification(Guid Id, Guid RoomId, string RoomName, string JoinCode, string ParticipantName, long CreatedAt);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
