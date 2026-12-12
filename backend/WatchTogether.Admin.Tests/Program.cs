@@ -65,6 +65,85 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+var botDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()), GoogleCredential.FromAccessToken("test"), config);
+var botRooms = new RoomService(botDatabase, Array.Empty<IMediaProvider>());
+var botPresence = new RoomPresence();
+var botHubContext = new TestHubContext();
+using (var botServices = new ServiceCollection()
+    .AddSingleton<IRoomService>(botRooms)
+    .AddSingleton(new AvatarVisibilityService(botDatabase))
+    .BuildServiceProvider())
+{
+    var botService = new PublicRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
+        botPresence, botHubContext, NullLogger<PublicRoomBots>.Instance);
+    var botController = new PublicRoomBotsController(botService, moderation);
+    As(botController, other);
+    Check(await botController.Get(default) is ForbidResult &&
+          await botController.Set(new(true, 20), default) is ForbidResult,
+        "only admins can inspect or change public room bots");
+    As(botController, admin);
+    Check(await botService.GetSettingsAsync() == new PublicRoomBotSettings(true, 20),
+        "public room bots default to twenty enabled");
+    Check(await botController.Set(new(true, 101), default) is BadRequestObjectResult &&
+          await botController.Set(new(null, 20), default) is BadRequestObjectResult,
+        "public room bot settings validate the count and enabled state");
+    var unrelatedPrivateRoom = await botRooms.CreateAsync(new CreateRoomRequest("Private", "Owner",
+        OwnerAccountId: Guid.NewGuid(), IsPublic: true));
+    var start = LiveRoom.Now();
+    await botService.ReconcileAsync(start);
+    var botOverview = await botService.GetOverviewAsync();
+    var publicBotRooms = botPresence.Rooms.Where(room => room.IsPublic && room.OwnerAccountId is null).ToArray();
+    var firstLocations = publicBotRooms.SelectMany(room => room.Bots.Select(bot => (BotId: bot.Id, RoomId: room.Id)))
+        .ToDictionary(item => item.BotId, item => item.RoomId);
+    Check(botOverview.Bots.Length == 20 && firstLocations.Count == 20 &&
+          botOverview.Bots.Select(bot => bot.DisplayName).Distinct().Count() == 20 &&
+          botOverview.Bots.All(bot => System.Text.RegularExpressions.Regex.IsMatch(bot.DisplayName, @"^[A-Za-z]+\d{1,4}$") &&
+              AvatarCatalog.IsValid(bot.AvatarId)) &&
+          botPresence.ForRoom(unrelatedPrivateRoom.Id) is null &&
+          publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
+        "bots have unique nicknames and avatars and count only as listeners");
+    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments);
+    var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
+    Check(publicPreviews.Sum(room => room.BotListeners?.Count ?? 0) == 20 &&
+          publicPreviews.All(room => room.ListenerCount == (room.BotListeners?.Count ?? 0)) &&
+          publicPreviews.SelectMany(room => room.BotListeners ?? []).All(bot =>
+              botOverview.Bots.Any(active => active.DisplayName == bot.DisplayName && active.AvatarId == bot.AvatarId)),
+        "public room previews include bot nicknames, avatars and listener counts");
+    await botService.ReconcileAsync(start + 59_000);
+    Check(publicBotRooms.SelectMany(room => room.Bots.Select(bot => (bot.Id, RoomId: room.Id)))
+        .All(item => firstLocations[item.Id] == item.RoomId),
+        "bots remain in their rooms for at least one minute");
+    await botService.ReconcileAsync(start + 1_800_000);
+    Check(publicBotRooms.SelectMany(room => room.Bots.Select(bot => (bot.Id, RoomId: room.Id)))
+        .All(item => firstLocations[item.Id] != item.RoomId),
+        "bots move to another public room within their scheduled thirty-minute limit");
+    var firstPublicRoom = (await botRooms.GetPublicRoomsAsync()).First();
+    var realJoin = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    {
+        Context = new TestContext("bot-test-human", new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new Claim("username_unique", "true")
+        ], "test"))),
+        Clients = new TestCallerClients(botHubContext.Proxy),
+        Groups = botHubContext.Groups,
+    };
+    var botSnapshot = await realJoin.JoinRoom(firstPublicRoom.JoinCode, "Human");
+    Check(botSnapshot.Members.Single().IsHost && botSnapshot.Bots!.Count == botPresence.ForRoom(firstPublicRoom.Id)!.Bots.Length,
+        "bots appear separately without taking host or participant positions");
+    await realJoin.LeaveRoom();
+    Check(await botController.Set(new(true, 100), default) is OkObjectResult &&
+          (await botService.GetOverviewAsync()).Bots.Length == 100,
+        "admin can increase the active bot count to one hundred");
+    Check(await botController.Set(new(true, 3), default) is OkObjectResult &&
+          (await botService.GetOverviewAsync()).Bots.Length == 3,
+        "admin can reduce the active bot count");
+    Check(await botController.Set(new(false, 3), default) is OkObjectResult &&
+          (await botService.GetOverviewAsync()).Bots.Length == 0 &&
+          botPresence.Rooms.All(room => room.Bots.Length == 0) &&
+          await botService.GetSettingsAsync() == new PublicRoomBotSettings(false, 3) &&
+          botHubContext.Proxy.Events.Contains("roomBotsChanged"),
+        "disabling bots immediately clears rooms, broadcasts and persists settings");
+}
 var historyAccount = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
 {

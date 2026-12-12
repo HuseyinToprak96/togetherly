@@ -545,6 +545,14 @@ select:focus { outline: 1px solid #6f7450; }
 .room-guests-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .room-guests-dialog h2 { font-size: 18px; }
 .room-guests-dialog h2 span { color: var(--muted); font-size: 13px; }
+.room-guests-dialog .room-people-grid + .room-people-grid { margin-top: 10px; }
+.admin-bot-settings { margin: 20px 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; }
+.admin-bot-settings .account-form { margin-top: 12px; }
+.admin-bot-settings input[type="checkbox"] { width: auto; margin-right: 8px; }
+.admin-bot-preview { margin-top: 18px; }
+.admin-bot-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.admin-bot { display: flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.admin-bot .avatar-art { width: 32px; height: 32px; }
 .room-guests-dialog .room-people-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
 .private-room-people .room-guests-dialog .room-people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .room-person-sheet-backdrop { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; padding: 0 12px; background: rgba(0,0,0,.68); }

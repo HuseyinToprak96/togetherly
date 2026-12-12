@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility, getOperationTariffs } from './api'
 import type { GameVisibility } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, ScreenShare, TabooState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomBot, RoomSnapshot, ScreenShare, TabooState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
@@ -59,6 +59,7 @@ export function useRoom(code: string, displayName: string) {
 
   useEffect(() => {
     let cancelled = false
+    let botsDuringJoin: RoomBot[] | null = null
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
@@ -72,6 +73,10 @@ export function useRoom(code: string, displayName: string) {
     connection.on('roomNameChanged', (name: string) => update((r) => ({ ...r, name })))
     connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
     connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
+    connection.on('roomBotsChanged', (bots: RoomBot[]) => {
+      botsDuringJoin = bots
+      update((r) => ({ ...r, bots }))
+    })
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
     connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
     connection.on('playback', (playback: Playback) => update((r) => ({ ...r, playback })))
@@ -138,11 +143,12 @@ export function useRoom(code: string, displayName: string) {
       update((r) => ({ ...r, seatsRequired, members })))
 
     const join = async () => {
+      botsDuringJoin = null
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (cancelled) return
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
-      setRoom({ ...rest, serverOffset: serverTime - Date.now() })
+      setRoom({ ...rest, bots: botsDuringJoin ?? snapshot.bots, serverOffset: serverTime - Date.now() })
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
     }

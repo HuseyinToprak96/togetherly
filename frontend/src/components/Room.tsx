@@ -259,8 +259,10 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = state?.activeGame === 'taboo'
-  const listenerCount = state?.isPublic && state.seatsRequired
-    ? state.members.filter((member) => member.seatIndex == null && !member.inTabooVoice).length
+  const listenerCount = state?.isPublic && (state.seatsRequired || state.bots.length > 0)
+    ? state.members.filter((member) => state.seatsRequired
+      ? member.seatIndex == null && !member.inTabooVoice
+      : member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset).length + state.bots.length
     : null
   const inviteUrl = `${location.origin}/?oda=${code}`
 
@@ -887,7 +889,9 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         visibleMembers={tabooActive
           ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
-        guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null) : state.members}
+        guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null && !member.inTabooVoice)
+          : state.isPublic && state.bots.length > 0 ? state.members.filter((member) => member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset) : state.members}
+        guestBots={state.bots}
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}

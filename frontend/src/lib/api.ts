@@ -19,6 +19,7 @@ export type RoomVoicePreview = {
   voiceCount: number
   listenerCount: number
   voiceMembers: { displayName: string; avatarId?: string | null }[]
+  botListeners?: { displayName: string; avatarId: string }[] | null
 }
 export type RoomSummary = RoomInfo & RoomVoicePreview & {
   createdAt: string
@@ -128,6 +129,7 @@ export type BanModerator = { accountId: string; displayName: string; email: stri
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
 export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean }
+export type PublicRoomBotOverview = { enabled: boolean; count: number; bots: { id: string; displayName: string; avatarId: string }[] }
 export type AdminTabooCard = { id: string; word: string; forbiddenWords: string[] }
 export type AvatarCatalog = {
   removed: Record<string, boolean>
@@ -417,6 +419,9 @@ export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/seats`, { method: 'PUT', body: JSON.stringify({ seatCount }) })
 export const setAdminPublicRoomClosed = (id: string, closed: boolean) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/closed`, { method: 'PUT', body: JSON.stringify({ closed }) })
+export const getPublicRoomBots = () => request<PublicRoomBotOverview>('/api/admin/public-room-bots', { cache: 'no-store' })
+export const setPublicRoomBots = (enabled: boolean, count: number) =>
+  request<PublicRoomBotOverview>('/api/admin/public-room-bots', { method: 'PUT', body: JSON.stringify({ enabled, count }) })
 export const getGameVisibility = () => request<GameVisibility>('/api/games/visibility', { cache: 'no-store' })
 export const setGameVisibility = (game: GameId, visible: boolean) =>
   request<GameVisibility>(`/api/admin/games/${encodeURIComponent(game)}/visibility`, {

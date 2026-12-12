@@ -50,10 +50,13 @@ public record RoomSummaryDto(
     string? OwnerDisplayName = null,
     string? OwnerAvatarId = null,
     IReadOnlyList<RoomCardMemberDto>? Participants = null,
-    bool IsLocked = false);
+    bool IsLocked = false,
+    IReadOnlyList<RoomBotPreviewDto>? BotListeners = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
-public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers);
+public record RoomBotPreviewDto(string DisplayName, string AvatarId);
+public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
+    IReadOnlyList<RoomBotPreviewDto>? BotListeners = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);

@@ -38,7 +38,8 @@ public sealed record RoomSnapshot(
     TabooPlayer[]? TabooSelections = null,
     Guid[]? TabooBlockedAccounts = null,
     bool IsLocked = false,
-    ScreenShareState? ScreenShare = null);
+    ScreenShareState? ScreenShare = null,
+    IReadOnlyList<RoomBot>? Bots = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -266,7 +267,7 @@ public sealed class RoomHub(
                     room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
                     live.TabooGame?.ViewFor(Context.ConnectionId),
-                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare);
+                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray());
             }
         }
         finally

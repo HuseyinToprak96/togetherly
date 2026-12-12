@@ -106,6 +106,16 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
           ))}
         </div>
       )}
+      {preview.botListeners && preview.botListeners.length > 0 && (
+        <div className="room-voice-members" aria-label="Dinleyici botlar">
+          {preview.botListeners.map((bot, index) => (
+            <span className="room-voice-member" key={`${bot.displayName}-${index}`}>
+              <Avatar avatarId={bot.avatarId} name={bot.displayName} />
+              <span>{bot.displayName} · Bot</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

@@ -46,6 +46,14 @@ test('room participant cards remain visible without the heading and guidance', (
   assert.doesNotMatch(render({ visibleMembers: [other] }), /<h2>Konuşanlar/)
 })
 
+test('listener bots show their avatar and nickname without participant actions', () => {
+  const markup = render({ guestsOpen: true, guests: [], guestBots: [{ id: 'bot-1', displayName: 'Luna123', avatarId: 'cat' }] })
+  assert.match(markup, /Dinleyiciler <span>1<\/span>/)
+  assert.match(markup, /Luna123/)
+  assert.match(markup, /Bot · Dinleyici/)
+  assert.doesNotMatch(markup, /Luna123[^"]*profilini aç/)
+})
+
 test('gift action is hidden for disabled gold, own profile and guest recipients', () => {
   assert.doesNotMatch(render({ canSendGifts: false }), /aria-label="Hediye gönder"/)
   assert.doesNotMatch(render({ selectedMemberId: 'me' }), /aria-label="Hediye gönder"/)

@@ -130,7 +130,8 @@ public sealed class RoomsController(
             MemberCount = preview.VoiceCount + preview.ListenerCount,
             VoiceCount = preview.VoiceCount,
             ListenerCount = preview.ListenerCount,
-            VoiceMembers = preview.VoiceMembers
+            VoiceMembers = preview.VoiceMembers,
+            BotListeners = preview.BotListeners
         };
     }
 

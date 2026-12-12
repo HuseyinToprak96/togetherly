@@ -28,6 +28,7 @@ public sealed record LiveMember(
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
+public sealed record RoomBot(string Id, string DisplayName, string AvatarId);
 
 public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true)
 {
@@ -52,6 +53,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public object Sync { get; } = new();
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
+    public RoomBot[] Bots { get; set; } = [];
     public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
     public Dictionary<Guid, long> SeatCooldowns { get; } = new();
@@ -204,8 +206,9 @@ public sealed class RoomPresence
             if (room.IsClosed) return new(0, 0, []);
             var now = LiveRoom.Now();
             var voice = room.Members.Values.Where(member => room.IsInVoice(member, now)).ToArray();
-            return new(voice.Length, room.Members.Count - voice.Length,
-                voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId)).ToArray());
+            return new(voice.Length, room.Members.Count - voice.Length + room.Bots.Length,
+                voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId)).ToArray(),
+                room.Bots.Select(bot => new RoomBotPreviewDto(bot.DisplayName, bot.AvatarId)).ToArray());
         }
     }
 

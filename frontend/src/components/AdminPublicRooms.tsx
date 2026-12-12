@@ -1,7 +1,79 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, setAdminPublicRoomClosed, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, type AdminPublicRoom } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, setAdminPublicRoomClosed, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
+import { Avatar } from '../lib/avatars'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
+
+function PublicRoomBotSettings() {
+  const [settings, setSettings] = useState<PublicRoomBotOverview | null>(null)
+  const [enabled, setEnabled] = useState(true)
+  const [count, setCount] = useState('20')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const load = async () => {
+    setError(null)
+    try {
+      const result = await getPublicRoomBots()
+      setSettings(result)
+      setEnabled(result.enabled)
+      setCount(String(result.count))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Bot ayarları alınamadı.') }
+  }
+  useEffect(() => {
+    let active = true
+    void getPublicRoomBots().then((result) => {
+      if (!active) return
+      setSettings(result)
+      setEnabled(result.enabled)
+      setCount(String(result.count))
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Bot ayarları alınamadı.') })
+    return () => { active = false }
+  }, [])
+  const refreshPreview = async () => {
+    setError(null)
+    try { setSettings(await getPublicRoomBots()) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Bot önizlemesi alınamadı.') }
+  }
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    const value = count.trim() === '' ? NaN : Number(count)
+    if (!Number.isInteger(value) || value < 0 || value > 100) {
+      setError('Bot sayısı 0 ile 100 arasında bir tam sayı olmalı.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      setSettings(await setPublicRoomBots(enabled, value))
+      setSaved(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Bot ayarları kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-bot-settings" aria-labelledby="public-bot-title">
+    <h3 id="public-bot-title">Public oda botları</h3>
+    <p className="account-empty">Botlar yalnızca dinleyicidir; odalarda 1–30 dakika kalır. Bot oldukları görünür.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!settings ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      <form className="account-form" onSubmit={(event) => void save(event)}>
+        <label><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setSaved(false) }} /> Botlar açık</label>
+        <label>Bot sayısı<input type="number" min="0" max="100" step="1" required value={count} onChange={(event) => { setCount(event.target.value); setSaved(false) }} /></label>
+        <button className="secondary-button" disabled={busy}>{busy ? 'Kaydediliyor…' : 'Bot ayarlarını kaydet'}</button>
+      </form>
+      {saved && <p role="status">Bot ayarları kaydedildi.</p>}
+      <div className="admin-bot-preview">
+        <div className="account-room-heading"><h4>Aktif botlar · {settings.bots.length}</h4>
+          <button type="button" className="ghost-button" disabled={busy} onClick={() => void refreshPreview()}>Önizlemeyi yenile</button></div>
+        {settings.bots.length === 0 ? <p className="account-empty">Aktif bot yok.</p> : <div className="admin-bot-list">
+          {settings.bots.map((bot) => <div className="admin-bot" key={bot.id}>
+            <Avatar avatarId={bot.avatarId} name={bot.displayName} /><span>{bot.displayName}</span>
+          </div>)}
+        </div>}
+      </div>
+    </>}
+  </section>
+}
 
 export function AdminPublicRooms() {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
@@ -117,6 +189,7 @@ export function AdminPublicRooms() {
     <section className="admin-section">
       <h2>Public odalar</h2>
       <p className="account-empty">Eklediğin odalar kapatılana kadar açık kalır. Kapattığın odaları yeniden açabilirsin.</p>
+      <PublicRoomBotSettings />
       {!preview ? (
         <form className="account-form" onSubmit={showPreview}>
           <label>Public oda adı<input maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Yeni oda adı" /></label>
