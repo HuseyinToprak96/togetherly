@@ -1,11 +1,36 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
+import type { GiftTariff } from '../lib/api'
 import type { Member } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 
 type Call = ReturnType<typeof useCall>
-const GIFT_AMOUNTS = [25, 50, 100, 250, 500]
+function GiftArt({ art }: { art: string }) {
+  const illustrations: Record<string, ReactNode> = {
+    crown: <><path d="M8 20 18 29 32 12l14 17 10-9-5 29H13Z" fill="#e9a931" stroke="#ffe59a" strokeWidth="2" strokeLinejoin="round" /><path d="M14 43h36l-1 6H15Z" fill="#c77719" /><path d="m18 29 14 9 14-9-3 12H21Z" fill="#ffd66b" /><circle cx="32" cy="38" r="3" fill="#e35a78" /><circle cx="8" cy="19" r="3" fill="#fff1bc" /><circle cx="32" cy="11" r="3" fill="#fff1bc" /><circle cx="56" cy="19" r="3" fill="#fff1bc" /></>,
+    diamond: <><path d="m8 25 10-13h28l10 13-24 29Z" fill="#78daf4" stroke="#c1f6ff" strokeWidth="2" strokeLinejoin="round" /><path d="m8 25 24 29-10-29Z" fill="#36a9d8" /><path d="m56 25-24 29 10-29Z" fill="#54bce4" /><path d="m18 12 4 13 10-13 10 13 4-13M8 25h48M22 25l10 29 10-29" fill="none" stroke="#dcfbff" strokeWidth="1.5" strokeLinejoin="round" /><path d="M52 6v7M48.5 9.5h7" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></>,
+    star: <><path d="m32 7 7.5 15.5 17 2.5L44 37l3 17-15-8-15 8 3-17L7.5 25l17-2.5Z" fill="#ffd85f" stroke="#fff0a5" strokeWidth="2" strokeLinejoin="round" /><path d="m32 11 1 32-13 7 3-14L12 27l14-2Z" fill="#ffb83d" /><path d="M28 22 32 14l4 8M14 13v6M11 16h6M50 43v6M47 46h6" fill="none" stroke="#fff5c3" strokeWidth="2" strokeLinecap="round" /></>,
+    heart: <><path d="M32 53S8 39 8 24c0-7 5-12 12-12 5 0 9 3 12 7 3-4 7-7 12-7 7 0 12 5 12 12 0 15-24 29-24 29Z" fill="#f06488" stroke="#ffb6c8" strokeWidth="2" strokeLinejoin="round" /><path d="M14 23c0-4 3-6 7-6" fill="none" stroke="#fff0f3" strokeWidth="3" strokeLinecap="round" /><path d="M32 48c8-5 17-13 19-21" fill="none" stroke="#dc456f" strokeWidth="2" strokeLinecap="round" /></>,
+    flower: <><path d="M32 35v21m0-7c-3-7-8-8-11-8 1 6 5 9 11 9Zm0-4c3-7 8-8 11-8-1 6-5 9-11 9Z" fill="#5caf76" stroke="#9de0a5" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /><g fill="#f68ca9" stroke="#ffd0db" strokeWidth="1.5"><ellipse cx="32" cy="15" rx="6" ry="10" /><ellipse cx="32" cy="31" rx="6" ry="10" /><ellipse cx="24" cy="23" rx="10" ry="6" /><ellipse cx="40" cy="23" rx="10" ry="6" /></g><circle cx="32" cy="23" r="6" fill="#ffd769" stroke="#fff1a8" strokeWidth="1.5" /><circle cx="30" cy="21" r="1.5" fill="#fff6ca" /></>,
+    rocket: <><path d="M24 43C21 29 28 15 43 7c5 15 1 30-10 38Z" fill="#dbeaf8" stroke="#a9d8fa" strokeWidth="2" /><path d="m25 33-9 4-2 10 11-5M37 42l-3 10-10 4 3-12" fill="#f27578" /><circle cx="36" cy="23" r="5" fill="#56bfe4" stroke="#fff" strokeWidth="2" /><path d="m23 47-7 11 12-6" fill="#ffb63f" /></>,
+    galaxy: <><ellipse cx="32" cy="32" rx="27" ry="12" transform="rotate(-24 32 32)" fill="#8d76d6" stroke="#c6b8ff" strokeWidth="2" /><ellipse cx="32" cy="32" rx="19" ry="6" transform="rotate(-24 32 32)" fill="none" stroke="#f1bbf0" strokeWidth="3" /><circle cx="32" cy="32" r="4" fill="#fff6c1" /><circle cx="17" cy="34" r="2" fill="#fff" /><circle cx="44" cy="24" r="2" fill="#fff" /><path d="M49 8v7m-3.5-3.5h7" stroke="#fff1b7" strokeWidth="2" /></>,
+    trophy: <><path d="M18 10h28v12c0 12-6 19-14 19S18 34 18 22Z" fill="#f3bd46" stroke="#ffe59a" strokeWidth="2" /><path d="M18 16H9c0 10 4 15 12 15M46 16h9c0 10-4 15-12 15M32 41v9m-10 5h20m-16-5h12" fill="none" stroke="#ffd976" strokeWidth="4" strokeLinecap="round" /><path d="m32 18 2 5 5 .4-4 3 1 5-4-3-4 3 1-5-4-3 5-.4Z" fill="#fff1ac" /></>,
+    castle: <><path d="M11 53V22h8v-6h8v6h10v-6h8v6h8v31Z" fill="#b9a2d9" stroke="#e2d5f3" strokeWidth="2" /><path d="M24 53V40a8 8 0 0 1 16 0v13" fill="#78639c" /><path d="M15 30h5m24 0h5M29 27h6" stroke="#f9de8d" strokeWidth="4" strokeLinecap="round" /><path d="M12 16V8l10 4-10 4" fill="#f38da3" stroke="#ffe1e7" strokeWidth="1.5" /></>,
+    planet: <><circle cx="32" cy="32" r="17" fill="#a88be8" stroke="#d7c6ff" strokeWidth="2" /><path d="M18 24c8 2 19 2 27-1M17 37c9 3 20 3 30-1" fill="none" stroke="#dec4f3" strokeWidth="3" /><ellipse cx="32" cy="32" rx="27" ry="8" transform="rotate(-22 32 32)" fill="none" stroke="#f2bc8e" strokeWidth="4" /></>,
+    butterfly: <><path d="M30 30C19 7 7 12 9 23c1 6 7 9 15 10-10 2-13 9-9 14 5 6 13-1 16-10M34 30C45 7 57 12 55 23c-1 6-7 9-15 10 10 2 13 9 9 14-5 6-13-1-16-10" fill="#ee91bf" stroke="#ffd0e3" strokeWidth="2" /><path d="M32 28v15m0-15-5-7m5 7 5-7" stroke="#a26aa8" strokeWidth="3" strokeLinecap="round" /><circle cx="17" cy="24" r="3" fill="#ffe0a6" /><circle cx="47" cy="24" r="3" fill="#ffe0a6" /></>,
+    rainbow: <><path d="M10 44a22 22 0 0 1 44 0" fill="none" stroke="#f17b84" strokeWidth="7" /><path d="M17 44a15 15 0 0 1 30 0" fill="none" stroke="#ffd16d" strokeWidth="7" /><path d="M24 44a8 8 0 0 1 16 0" fill="none" stroke="#8bdcc8" strokeWidth="7" /><path d="M6 48c0-5 4-8 8-6 2-5 9-3 9 2 5 0 5 7 0 7H11c-3 0-5-1-5-3ZM41 48c0-5 4-8 8-6 2-5 9-3 9 2 5 0 5 7 0 7H46c-3 0-5-1-5-3Z" fill="#edf8ff" /></>,
+    moon: <><path d="M42 8a22 22 0 1 0 14 36C37 48 25 27 42 8Z" fill="#ffda75" stroke="#fff2b6" strokeWidth="2" /><path d="M49 14v8m-4-4h8M52 29v5m-2.5-2.5h5" stroke="#fff2c0" strokeWidth="2" strokeLinecap="round" /></>,
+    clover: <><path d="M32 33C16 39 12 29 18 24c-7-8 3-15 11-8 3-11 14-8 13 2 11-4 15 8 5 12 8 8-1 17-11 9" fill="#67bf7b" stroke="#b1ebac" strokeWidth="2" /><path d="M32 30c2 11-2 18-7 24" fill="none" stroke="#8bd293" strokeWidth="3" strokeLinecap="round" /></>,
+    cupcake: <><path d="M17 34h30l-4 20H21Z" fill="#d992a8" stroke="#ffd1df" strokeWidth="2" /><path d="M22 39l2 11m8-11v11m8-11-2 11" stroke="#f7bdce" strokeWidth="2" /><path d="M16 33c-3-5 0-9 5-9-1-6 5-9 10-6 3-6 11-3 11 3 6-1 9 6 5 12Z" fill="#ffe4d5" stroke="#fff2e9" strokeWidth="2" /><circle cx="32" cy="15" r="5" fill="#e96276" /><path d="M32 10c1-4 4-5 6-5" fill="none" stroke="#88ca8b" strokeWidth="2" /></>,
+    coffee: <><path d="M14 24h34v15a12 12 0 0 1-12 12H26a12 12 0 0 1-12-12Z" fill="#d79770" stroke="#ffdbc2" strokeWidth="2" /><path d="M48 28h4a7 7 0 0 1 0 14h-5M10 55h42M24 17c-4-5 4-6 0-11m12 11c-4-5 4-6 0-11" fill="none" stroke="#ffdbc2" strokeWidth="3" strokeLinecap="round" /><path d="M15 27h32" stroke="#8b553b" strokeWidth="3" /></>,
+    music: <><path d="M28 43V15l21-5v28" fill="none" stroke="#9fb4ff" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" /><ellipse cx="21" cy="44" rx="9" ry="6" transform="rotate(-20 21 44)" fill="#ee9ec9" /><ellipse cx="42" cy="39" rx="9" ry="6" transform="rotate(-20 42 39)" fill="#ee9ec9" /><path d="M28 23l21-5" stroke="#e0e6ff" strokeWidth="3" /></>,
+    cherry: <><path d="M23 33c0-12 5-20 15-25M43 32c2-10 0-18-5-24" fill="none" stroke="#8ec77c" strokeWidth="3" strokeLinecap="round" /><path d="M37 14c3-9 10-9 14-7-1 7-6 10-14 7Z" fill="#80c47e" /><circle cx="21" cy="40" r="12" fill="#e65e74" stroke="#ffb8bf" strokeWidth="2" /><circle cx="43" cy="40" r="12" fill="#d74765" stroke="#ffb8bf" strokeWidth="2" /><path d="M15 37c1-3 3-4 6-4m16 4c1-3 3-4 6-4" fill="none" stroke="#ffe2e2" strokeWidth="2" strokeLinecap="round" /></>,
+    sun: <><g stroke="#ffd977" strokeWidth="3" strokeLinecap="round"><path d="M32 5v7M32 52v7M5 32h7M52 32h7M13 13l5 5M46 46l5 5M51 13l-5 5M18 46l-5 5" /></g><circle cx="32" cy="32" r="17" fill="#ffca55" stroke="#fff0a7" strokeWidth="2" /><circle cx="26" cy="30" r="2" fill="#a56a39" /><circle cx="38" cy="30" r="2" fill="#a56a39" /><path d="M27 37c3 3 7 3 10 0" fill="none" stroke="#a56a39" strokeWidth="2" strokeLinecap="round" /></>,
+    sparkle: <><path d="M30 7c2 14 5 19 19 22-14 3-17 8-19 22-3-14-6-19-20-22C24 26 27 21 30 7Z" fill="#ffd76e" stroke="#fff1b3" strokeWidth="2" /><path d="M50 41c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9ZM12 7c1 5 2 6 7 7-5 1-6 2-7 7-1-5-2-6-7-7 5-1 6-2 7-7Z" fill="#a9dfff" /></>,
+  }
+  return <svg className="room-gift-art" aria-hidden="true" viewBox="0 0 64 64">{illustrations[art] ?? illustrations.star}</svg>
+}
 
 function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
@@ -13,7 +38,7 @@ function CameraSwitchIcon() {
 
 function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'report' | 'remove' }) {
   const paths = {
-    gift: <><path d="M3 10h18v11H3zM2 6h20v4H2zM12 6v15" /><path d="M12 6H8.5a2.5 2.5 0 1 1 2.5-2.5V6Zm0 0h3.5a2.5 2.5 0 1 0-2.5-2.5V6Z" /></>,
+    gift: <><path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18M7 4l2 5 3-5 3 5 2-5M9 9l3 11 3-11" /></>,
     moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
     camera: <><path d="M14 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" /><path d="m16 10 5-3v10l-5-3" /></>,
     'camera-off': <><path d="M10 5h4a2 2 0 0 1 2 2v3l5-3v10l-3-1.8M16 17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7c0-.6.3-1.2.7-1.6M2 2l20 20" /></>,
@@ -198,6 +223,7 @@ export function RoomPeopleGrid({
   onExtendTime,
   extendingMemberId,
   canSendGifts,
+  gifts,
   onSendGift,
   sendingGiftTo,
   visibleMembers,
@@ -230,7 +256,8 @@ export function RoomPeopleGrid({
   onExtendTime: (connectionId: string, displayName: string) => void
   extendingMemberId: string | null
   canSendGifts: boolean
-  onSendGift: (connectionId: string, amount: number, displayName: string) => void
+  gifts: GiftTariff[]
+  onSendGift: (connectionId: string, gift: GiftTariff, displayName: string) => void
   sendingGiftTo: string | null
   visibleMembers?: Member[]
   guests?: Member[]
@@ -402,23 +429,24 @@ export function RoomPeopleGrid({
                       )}
                       {canSendGift && giftMemberId === selectedMember.connectionId && (
                         <div className="room-gift-picker" id="room-gift-picker">
-                          <strong>Hediye miktarı</strong>
+                          <strong>Hediye seç</strong>
                           <div className="room-gift-options">
-                            {GIFT_AMOUNTS.map((amount) => {
-                              const fee = Math.floor(amount / 20)
-                              const recipientAmount = amount - fee
+                            {[...gifts].sort((a, b) => b.amount - a.amount).map((gift) => {
+                              const { id, amount, name } = gift
                               const insufficientGold = (walletBalance ?? 0) < amount
                               return (
                                 <button
                                   type="button"
                                   className="room-gift-option"
-                                  key={amount}
+                                  key={id}
                                   disabled={sendingGiftTo !== null || insufficientGold}
-                                  title={insufficientGold ? 'Yetersiz altın bakiyesi.' : `${recipientAmount} altın ulaşır, ${fee} altın kesilir.`}
-                                  onClick={() => onSendGift(selectedMember.connectionId, amount, selectedMember.displayName)}
+                                  aria-label={`${name} gönder, ${amount} altın`}
+                                  title={insufficientGold ? 'Yetersiz altın bakiyesi.' : `${name} · ${amount} altın`}
+                                  onClick={() => onSendGift(selectedMember.connectionId, gift, selectedMember.displayName)}
                                 >
-                                  <span>🎁 {amount}</span>
-                                  <small>{recipientAmount} ulaşır · {fee} kesinti</small>
+                                  <GiftArt art={id} />
+                                  <span>{name}</span>
+                                  <span className="room-gift-price">{amount} altın</span>
                                 </button>
                               )
                             })}

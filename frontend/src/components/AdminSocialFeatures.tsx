@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getSocialFeatures, setOperationTariffs, setSocialFeature, setSocialTariff, type OperationTariffs, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, type GiftTariff, type OperationTariffs, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -64,6 +64,69 @@ function OperationTariffSettings() {
       </div>)}
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Ücretleri kaydet'}</button>
       {saved && <p role="status">Ücretler kaydedildi.</p>}
+    </>}
+  </section>
+}
+
+function GiftSettings() {
+  const [gifts, setGiftDrafts] = useState<(Omit<GiftTariff, 'amount' | 'fee'> & { amount: string; fee: string })[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const setDrafts = (items: GiftTariff[]) => setGiftDrafts(items.map((gift) => ({ ...gift, amount: String(gift.amount), fee: String(gift.fee) })))
+  const load = async () => {
+    setError(null)
+    try { setDrafts(await getGifts()) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Hediyeler alınamadı.') }
+  }
+  useEffect(() => {
+    let active = true
+    void getGifts().then((items) => { if (active) setDrafts(items) })
+      .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Hediyeler alınamadı.') })
+    return () => { active = false }
+  }, [])
+  const save = async () => {
+    if (!gifts) return
+    const values = gifts.map((gift) => ({
+      ...gift,
+      amount: gift.amount === '' ? NaN : Number(gift.amount),
+      fee: gift.fee === '' ? NaN : Number(gift.fee),
+    }))
+    if (values.some(({ amount, fee }) => !Number.isInteger(amount) || amount < 1 || amount > 1000000 ||
+      !Number.isInteger(fee) || fee < 0 || fee >= amount)) {
+      setError('Hediye tutarı 1–1000000 arası, kesinti ise 0 ile tutardan küçük bir tam sayı olmalı.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      setDrafts(await setGifts(values))
+      setSaved(true)
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Hediyeler kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>Hediye ücretleri</h2>
+    <p className="account-empty">Her hediyenin tutarını ve alıcıya aktarılmadan önce kesilecek altını belirle. Altın kapalıyken de ayarlar saklanır.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!gifts ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      {gifts.map((gift) => <div className="admin-gift-tariff" key={gift.id}>
+        <strong>{gift.name}</strong>
+        {(['amount', 'fee'] as const).map((field) => <label key={field}>
+          {field === 'amount' ? 'Tutar' : 'Kesinti'} (altın)
+          <input type="number" min={field === 'amount' ? '1' : '0'} max="1000000" step="1" value={gift[field]}
+            aria-label={`${gift.name} ${field === 'amount' ? 'tutar' : 'kesinti'} (altın)`}
+            disabled={busy} onChange={(event) => {
+              const value = event.target.value
+              setSaved(false)
+              setGiftDrafts((current) => current?.map((item) => item.id === gift.id ? { ...item, [field]: value } : item) ?? null)
+            }} />
+        </label>)}
+      </div>)}
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Hediyeleri kaydet'}</button>
+      {saved && <p role="status">Hediye ücretleri kaydedildi.</p>}
     </>}
   </section>
 }
@@ -168,6 +231,7 @@ export function AdminSocialFeatures() {
       ))}
     </section>
     <OperationTariffSettings />
+    <GiftSettings />
     </>
   )
 }

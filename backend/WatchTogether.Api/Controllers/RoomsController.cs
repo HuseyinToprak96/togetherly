@@ -158,13 +158,15 @@ public sealed class RoomsController(
         return await rooms.GetByCodeAsync(code, accountId) is { } room ? Ok(room) : NotFound();
     }
 
+    [Authorize]
     [HttpPost("{code}/join")]
     public async Task<ActionResult<RoomDto>> Join(string code, JoinRoomRequest request)
     {
-        if (User.Identity?.IsAuthenticated == true &&
-            (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique))
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            bool.TryParse(User.FindFirstValue("is_guest"), out var isGuest) && isGuest)
+            return Unauthorized(new { detail = "Odaya katılmak için üye ol veya giriş yap." });
+        if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Odaya katılmadan önce benzersiz bir kullanıcı adı seç." });
-        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
         var existing = await rooms.GetByCodeAsync(code, accountId);
         if (existing is null) return NotFound();
         return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();

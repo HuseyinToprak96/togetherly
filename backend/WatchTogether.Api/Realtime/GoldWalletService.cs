@@ -14,8 +14,6 @@ public sealed class GoldGiftTransferException(string message, Exception? innerEx
 
 public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
 {
-    private static readonly HashSet<int> GiftAmounts = [25, 50, 100, 250, 500];
-
     public static IReadOnlyList<GoldPackage> Packages { get; } =
     [
         new("gold-100", 100, 200m),
@@ -179,14 +177,12 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         });
     }
 
-    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount, string recipientName)
+    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount, int fee, string recipientName)
     {
         if (senderId == recipientId)
             throw new InvalidOperationException("Kendine hediye gönderemezsin.");
-        if (!GiftAmounts.Contains(amount))
-            throw new InvalidOperationException("Hediye miktarı geçersiz.");
-
-        var fee = amount / 20;
+        if (amount is < 1 or > 1000000 || fee < 0 || fee >= amount)
+            throw new InvalidOperationException("Hediye tutarı veya kesintisi geçersiz.");
         var recipientAmount = amount - fee;
         var giftId = Guid.NewGuid().ToString("N");
         var senderTransactionId = $"gift-send:{giftId}";

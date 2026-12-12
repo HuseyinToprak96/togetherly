@@ -43,6 +43,8 @@ public sealed class SessionAuthenticationHandler(
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{session.AccountId:N}");
         if (account is null)
             return AuthenticateResult.Fail("Hesap bulunamadı.");
+        if (account.IsGuest)
+            return AuthenticateResult.Fail("Misafir profilleri artık kullanılamıyor. Üye ol veya giriş yap.");
         if (session.SessionVersion != account.SessionVersion)
             return AuthenticateResult.Fail("Oturum sona ermiş. Yeniden giriş yap.");
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);

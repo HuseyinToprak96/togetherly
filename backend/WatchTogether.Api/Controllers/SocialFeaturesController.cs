@@ -65,6 +65,35 @@ public sealed class SocialFeaturesController(
         return Ok(await features.GetEffectiveOperationTariffsAsync(cancellationToken));
     }
 
+    [HttpGet("api/gifts")]
+    public async Task<IActionResult> GetGifts(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetGiftsAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/gifts")]
+    public async Task<IActionResult> SetGifts(GiftTariffRequest?[] gifts, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+            return Forbid();
+        if (gifts is null || gifts.Any(gift => gift is null || gift.Id is null || gift.Name is null ||
+            gift.Amount is null || gift.Fee is null))
+            return BadRequest(new { detail = "Her hediyenin kimliği, adı, tutarı ve kesintisi belirtilmeli." });
+        var tariffs = gifts.Select(gift => new GiftTariff(gift!.Id!, gift.Name!, gift.Amount!.Value, gift.Fee!.Value)).ToArray();
+        if (!SocialFeatureSettings.ValidGifts(tariffs))
+            return BadRequest(new { detail = "Yirmi hediyenin tutarı ve kesintisi geçerli olmalı; kesinti tutardan küçük olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            await features.SetGiftsAsync(tariffs);
+            await roomHub.Clients.All.SendAsync("socialFeaturesChanged");
+            return Ok(await features.GetGiftsAsync(cancellationToken));
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
     [Authorize]
     [HttpGet("api/admin/operation-tariffs")]
     public async Task<IActionResult> GetAdminOperationTariffs(CancellationToken cancellationToken)
@@ -203,5 +232,6 @@ public sealed record SocialFeatureRequest(bool? Enabled);
 public sealed record CallDurationRequest(int? DurationMinutes);
 public sealed record CallDurationResponse(int? DurationMinutes);
 public sealed record SocialTariffRequest(int? Price, int? DurationMinutes);
+public sealed record GiftTariffRequest(string? Id, string? Name, int? Amount, int? Fee);
 public sealed record OperationTariffsRequest(int? Camera, int? CallInvitation, int? VoiceEntry, int? TimeExtension,
     int? MemberTimeExtension, int? RoomCreation);

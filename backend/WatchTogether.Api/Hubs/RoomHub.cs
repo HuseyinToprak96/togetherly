@@ -66,6 +66,9 @@ public sealed class RoomHub(
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName, int? expectedVoicePrice = null)
     {
+        if (!Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out _) ||
+            bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest)
+            throw new HubException("Odaya katılmak için üye ol veya giriş yap.");
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -739,17 +742,21 @@ public sealed class RoomHub(
         return new { targetConnectionId, expiresAt = updated.ExpiresAt!.Value, balance };
     }
 
-    public async Task<object> SendGift(string targetConnectionId, int amount)
+    public async Task<object> SendGift(string targetConnectionId, string giftId, int expectedAmount, int expectedFee)
     {
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
-        try { return await SendGiftCore(targetConnectionId, amount); }
+        try { return await SendGiftCore(targetConnectionId, giftId, expectedAmount, expectedFee); }
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    private async Task<object> SendGiftCore(string targetConnectionId, int amount)
+    private async Task<object> SendGiftCore(string targetConnectionId, string giftId, int expectedAmount, int expectedFee)
     {
         if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
             throw new HubException("Altın özelliği kapalı.");
+        var gift = (await socialFeatures.GetGiftsAsync(Context.ConnectionAborted)).FirstOrDefault(item => item.Id == giftId)
+            ?? throw new HubException("Hediye bulunamadı.");
+        if (gift.Amount != expectedAmount || gift.Fee != expectedFee)
+            throw new HubException("Hediye tarifesi değişti; hediyeyi tekrar seçip onayla.");
         var (live, me) = Current();
         if (me.AccountId is not { } senderId || me.IsGuest)
             throw new HubException("Hediye göndermek için üye hesabı gerekli.");
@@ -769,7 +776,7 @@ public sealed class RoomHub(
         GoldGiftTransferResult transfer;
         try
         {
-            transfer = await wallet.SendGiftAsync(senderId, target.AccountId!.Value, amount, target.DisplayName);
+            transfer = await wallet.SendGiftAsync(senderId, target.AccountId!.Value, gift.Amount, gift.Fee, target.DisplayName);
         }
         catch (GoldWalletInsufficientFundsException exception)
         {
@@ -784,7 +791,7 @@ public sealed class RoomHub(
             throw new HubException(exception.Message);
         }
 
-        var notice = SystemMessage($"{me.DisplayName}, {target.DisplayName} kişisine {transfer.RecipientAmount} altınlık hediye gönderdi.");
+        var notice = SystemMessage($"{me.DisplayName}, {target.DisplayName} kişisine {transfer.Amount} altınlık hediye gönderdi.");
         lock (live.Sync) live.AddChat(notice);
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);

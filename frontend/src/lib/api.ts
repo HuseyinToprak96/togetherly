@@ -49,6 +49,7 @@ export type Account = {
 }
 export type AuthResponse = { token: string; account: Account }
 export type GoldPackage = { id: string; gold: number; price: number }
+export type GiftTariff = { id: string; name: string; amount: number; fee: number }
 export type WalletOverview = { balance: number; packages: GoldPackage[] }
 export type WalletTransaction = { type: string; amount: number; description: string; createdAt: number }
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
@@ -234,6 +235,9 @@ export const getSocialFeatures = () => request<SocialFeatures>('/api/social/feat
 export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
 export const getAdminSocialTariffs = () => request<SocialTariffs>('/api/admin/social/tariffs', { cache: 'no-store' })
 export const getOperationTariffs = () => request<OperationTariffs>('/api/operation-tariffs', { cache: 'no-store' })
+export const getGifts = () => request<GiftTariff[]>('/api/gifts', { cache: 'no-store' })
+export const setGifts = (gifts: GiftTariff[]) =>
+  request<GiftTariff[]>('/api/admin/gifts', { method: 'PUT', body: JSON.stringify(gifts) })
 export const getAdminOperationTariffs = () => request<OperationTariffs>('/api/admin/operation-tariffs', { cache: 'no-store' })
 export const setOperationTariffs = (tariffs: OperationTariffs) =>
   request<OperationTariffs>('/api/admin/operation-tariffs', { method: 'PUT', body: JSON.stringify(tariffs) })
@@ -457,9 +461,6 @@ export const setBanModerator = (email: string, enabled: boolean) =>
 
 export const registerAccount = (email: string, password: string, displayName: string) =>
   request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName }) })
-
-export const createGuestProfile = (displayName: string) =>
-  request<AuthResponse>('/api/auth/guest', { method: 'POST', body: JSON.stringify({ displayName }) })
 
 export const changeUsername = (displayName: string) =>
   request<Account>('/api/auth/username', { method: 'PUT', body: JSON.stringify({ displayName }) })

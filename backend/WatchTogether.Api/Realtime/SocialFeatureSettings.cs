@@ -3,6 +3,8 @@ using WatchTogether.Infrastructure.Persistence;
 namespace WatchTogether.Api.Realtime;
 
 public sealed record SocialTariff(int Price, int? DurationMinutes);
+public sealed record GiftTariff(string Id, string Name, int Amount, int Fee);
+public sealed record GiftPrice(int Amount, int Fee);
 public sealed record OperationTariffs(
     int Camera = 0,
     int CallInvitation = 0,
@@ -21,9 +23,50 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string Gold = "gold";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
     private static readonly string[] Features = [Calls, Pokes, Messages, FriendRequests, Gold];
+    private static readonly GiftTariff[] DefaultGifts =
+    [
+        new("rocket", "Roket", 1500, 75), new("galaxy", "Galaksi", 1000, 50),
+        new("trophy", "Kupa", 750, 37), new("crown", "Taç", 500, 25),
+        new("castle", "Şato", 400, 20), new("planet", "Gezegen", 300, 15),
+        new("diamond", "Elmas", 250, 12), new("butterfly", "Kelebek", 200, 10),
+        new("rainbow", "Gökkuşağı", 150, 7), new("star", "Yıldız", 100, 5),
+        new("moon", "Ay", 75, 3), new("heart", "Kalp", 50, 2),
+        new("clover", "Yonca", 40, 2), new("cupcake", "Pasta", 30, 1),
+        new("flower", "Çiçek", 25, 1), new("coffee", "Kahve", 20, 1),
+        new("music", "Müzik", 15, 0), new("cherry", "Kiraz", 10, 0),
+        new("sun", "Güneş", 5, 0), new("sparkle", "Işıltı", 2, 0)
+    ];
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
     public static bool IsKnown(string feature) => Features.Contains(feature);
+
+    public async Task<GiftTariff[]> GetGiftsAsync(CancellationToken cancellationToken = default)
+    {
+        var saved = await database.GetAsync<Dictionary<string, GiftPrice>>("settings/giftTariffs", cancellationToken);
+        if (saved is null) return DefaultGifts.ToArray();
+        if (saved.Count != DefaultGifts.Length || DefaultGifts.Any(gift => !saved.ContainsKey(gift.Id)))
+            throw new InvalidOperationException("Hediye ücret ayarları geçersiz.");
+        var gifts = DefaultGifts.Select(gift => saved[gift.Id] is { } price
+            ? gift with { Amount = price.Amount, Fee = price.Fee }
+            : throw new InvalidOperationException("Hediye ücret ayarları geçersiz.")).ToArray();
+        if (!ValidGifts(gifts)) throw new InvalidOperationException("Hediye ücret ayarları geçersiz.");
+        return gifts;
+    }
+
+    public static bool ValidGifts(IReadOnlyCollection<GiftTariff>? gifts) =>
+        gifts is not null && gifts.Count == DefaultGifts.Length && gifts.All(gift => gift is not null) &&
+        gifts.Select(gift => gift.Id).Distinct().Count() == DefaultGifts.Length &&
+        gifts.All(gift => gift.Amount is >= 1 and <= 1000000 && gift.Fee >= 0 && gift.Fee < gift.Amount &&
+            DefaultGifts.Any(known => known.Id == gift.Id && known.Name == gift.Name));
+
+    public Task SetGiftsAsync(IReadOnlyCollection<GiftTariff> gifts)
+    {
+        if (!ValidGifts(gifts)) throw new ArgumentException("Hediye ücret ayarları geçersiz.");
+        return database.PatchRootAsync(new Dictionary<string, object?>
+        {
+            ["settings/giftTariffs"] = gifts.ToDictionary(gift => gift.Id, gift => new GiftPrice(gift.Amount, gift.Fee))
+        });
+    }
 
     public async Task<OperationTariffs> GetOperationTariffsAsync(CancellationToken cancellationToken = default)
     {

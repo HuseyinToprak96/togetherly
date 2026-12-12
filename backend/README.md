@@ -28,6 +28,7 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 - `GET /api/friends`, `POST /api/friends/requests`, `POST /api/friends/requests/{accountId}/accept`, `DELETE /api/friends/{accountId}` — arkadaş kodu ve karşılıklı istek/kabul akışı
 - `GET /api/social/features`, `GET /api/social/tariffs` — sosyal özelliklerin durumu, ücretleri ve süreleri
 - `PUT /api/admin/social/features/{feature}`, `PUT /api/admin/social/tariffs/{feature}` — sosyal özellik ve tarife ayarları; yalnızca admin
+- `GET /api/gifts`, `PUT /api/admin/gifts` — 20 hediye tarifesi; değiştirme yalnızca admin. Tutar 1–1000000, kesinti 0 ile tutardan küçük bir tam sayıdır.
 - `GET /api/messages/{friendId}/access` — seçilen arkadaşla geçerli mesajlaşma hakkı ve güncel tarife
 - `GET /api/rooms/invitations` — gelen oda davetleri
 - `POST /api/rooms/{roomId}/invitations` — kurucu veya davet yetkili moderatör tarafından arkadaş daveti
@@ -42,15 +43,17 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `memberExpired`, `roomClosed`, `permissionsChanged`, `removedFromRoom`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
 
-Tek arkadaşla sınırlı özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Yönetimin public odaları anonim dinleyicilere açıktır. Herkese açık kullanıcı odaları özel odalar bölümünde görünür ve giriş için hesap veya misafir profili gerekir. Kurucu koltuğundan kalkarsa veya ses süresi dolarsa oda kapanır; bağlantı kesintisinde koltuğuna dönmesi için 30 saniye tanınır.
+Odalara SignalR oturum belirteciyle yalnızca üyeler katılabilir; eski misafir oturumları reddedilir. Tek arkadaşla sınırlı özel odalara yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Herkese açık kullanıcı odaları özel odalar bölümünde görünür. Kurucu koltuğundan kalkarsa veya ses süresi dolarsa oda kapanır; bağlantı kesintisinde koltuğuna dönmesi için 30 saniye tanınır.
 
-Kurucu ilk koltuğa normal ses kullanım kurallarıyla oturur. Kurucu ve moderatör diğer tüm koltukları silebilir; silinen koltuktaki kişi dinleyiciye iner. Kurucu konuşmacıyı dinleyiciye indirebilir; kurucu ve moderatör konuşmacı veya dinleyiciyi odadan çıkarabilir. Çıkarma hesap kimliğine ve yalnızca ilgili odaya uygulanır; kurucu `GET /api/rooms/{roomId}/blocked` ve `DELETE /api/rooms/{roomId}/blocked/{accountId}` ile listeyi yönetir. Misafir yeni bir profil oluşturarak engeli aşabilir. Her kurucunun aynı anda en fazla bir açık kullanıcı grup odası olabilir. Özel odalarda kamerayı kurucu ve yalnızca onun izin verdiği üyeler açabilir; WebRTC medya akışı doğrudan cihazlar arasında olduğundan değiştirilmiş bir istemcinin mevcut bağlantıda medya göndermeye devam etmesi sunucu tarafından kesin olarak engellenemez.
+Kurucu ilk koltuğa normal ses kullanım kurallarıyla oturur. Kurucu ve moderatör diğer tüm koltukları silebilir; silinen koltuktaki kişi dinleyiciye iner. Kurucu konuşmacıyı dinleyiciye indirebilir; kurucu ve moderatör konuşmacı veya dinleyiciyi odadan çıkarabilir. Çıkarma hesap kimliğine ve yalnızca ilgili odaya uygulanır; kurucu `GET /api/rooms/{roomId}/blocked` ve `DELETE /api/rooms/{roomId}/blocked/{accountId}` ile listeyi yönetir. Her kurucunun aynı anda en fazla bir açık kullanıcı grup odası olabilir. Özel odalarda kamerayı kurucu ve yalnızca onun izin verdiği üyeler açabilir; WebRTC medya akışı doğrudan cihazlar arasında olduğundan değiştirilmiş bir istemcinin mevcut bağlantıda medya göndermeye devam etmesi sunucu tarafından kesin olarak engellenemez.
 
 Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemciler sunucu saat farkını hesaba katarak beklenen konumu hesaplar ve sapmayı düzeltir. Canlı durum (kimler çevrimiçi, oynatma, son 100 mesaj) bellektedir; üyelikler, odalar ve video sırası Firebase Realtime Database'dedir.
 
 Sosyal işlemler varsayılan olarak ücretsizdir; arama ve mesajlaşma süresi varsayılan olarak sınırsızdır. Ücretli işlemlerde onaylanan tarife ve işlem kimliği sunucuya gönderilir. Ödemeler ve bekleyen işlem kayıtları Firebase'de saklanır; kesinti sonrası bekleyen işlemler yeniden işlenir. Canlı aramalar ve eşzamanlama kilitleri sunucu belleğinde olduğundan mevcut yapı tek API örneğiyle çalıştırılmalıdır.
 
 `gold` özelliği varsayılan olarak açıktır ve sosyal özellik yönetiminden değiştirilebilir. Kapalıyken kullanıcıya sunulan ve yeni işlemlerde uygulanan ücretler sıfırdır; yönetici tarifeleri değiştirebilir ve kayıtlı değerler açılınca tekrar geçerli olur. Önceden başlatılmış ödeme kayıtları mutabakat için korunur; ödeme kaydı oluşmamış bekleyen arama ve davetler kapalıyken ücretsiz yanıtlanır. Geçici seçilmiş ücretli avatarlar yeniden açılışta varsayılana döner; satın alınmış avatarlar korunur.
+
+Hediyeler kapalı altın özelliğinde gönderilemez. Oda sunucusundaki `SendGift`, hediye kimliğiyle istemcideki tarifenin tutarını ve kesintisini alır; ayarlar değişmişse tahsilat yapmadan isteği reddeder. Hediye tarifeleri Firebase'de saklanır ve altın kapalıyken de yönetilebilir.
 
 Arama süresi dolduğunda sunucu sinyallemeyi durdurur ve istemcilere aramayı kapatma bildirimi gönderir. Ses doğrudan WebRTC ile aktığı için değiştirilmiş bir istemcinin mevcut medya bağlantısını sürdürmesi sunucu tarafından kesin olarak engellenemez. Arama kabulünün ödeme kaydı Firebase'e yazılamadan kesinti olması durumunda kurtarma işlemi ücreti iade edebilir.
 

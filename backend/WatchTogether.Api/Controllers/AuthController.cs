@@ -70,32 +70,8 @@ public sealed class AuthController(
     }
 
     [HttpPost("guest")]
-    public async Task<ActionResult<AuthResponse>> CreateGuestSession(GuestSessionRequest request)
-    {
-        var displayName = request.DisplayName.Trim();
-        if (!UsernameRegistry.IsValid(displayName))
-            return BadRequest(new { detail = "Kullanıcı adı 2-30 karakter arasında olmalı." });
-
-        var account = new FirebaseAccountRecord(
-            Guid.NewGuid(), "", "", displayName, "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), IsGuest: true);
-        if (!await usernames.TryClaimAsync(displayName, account.Id))
-            return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
-
-        try
-        {
-            await db.PatchRootAsync(new Dictionary<string, object?>
-            {
-                [$"accounts/{account.Id:N}"] = account
-            });
-        }
-        catch
-        {
-            await usernames.ReleaseAsync(displayName, account.Id);
-            throw;
-        }
-
-        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account)));
-    }
+    public IActionResult CreateGuestSession() =>
+        StatusCode(StatusCodes.Status410Gone, new { detail = "Misafir profilleri artık kullanılamıyor. Üye ol veya giriş yap." });
 
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
@@ -106,7 +82,7 @@ public sealed class AuthController(
             ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}")
             : null;
         var model = account is null ? null : ToDomain(account);
-        if (account is null || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+        if (account is null || account.IsGuest || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
 
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);

@@ -54,7 +54,6 @@ public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyLi
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
 public record RegisterRequest(string Email, string Password, string DisplayName);
-public record GuestSessionRequest(string DisplayName);
 public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
 public record ChangeAboutRequest(string? About);

@@ -28,11 +28,13 @@ public sealed class FriendsController(
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
 
         var friendsTask = db.GetAsync<Dictionary<string, bool>>($"friendships/{accountId:N}");
+        var friendDatesTask = db.GetAsync<Dictionary<string, long>>($"friendshipDates/{accountId:N}");
         var incomingTask = db.GetAsync<Dictionary<string, FirebaseFriendRequestRecord>>($"friendRequests/{accountId:N}");
         var outgoingTask = db.GetAsync<Dictionary<string, FirebaseFriendRequestRecord>>($"sentFriendRequests/{accountId:N}");
-        await Task.WhenAll(friendsTask, incomingTask, outgoingTask);
+        await Task.WhenAll(friendsTask, friendDatesTask, incomingTask, outgoingTask);
 
         var friends = new List<FriendDto>();
+        var friendDates = await friendDatesTask;
         foreach (var friendId in (await friendsTask)?.Where(pair => pair.Value).Select(pair => pair.Key) ?? [])
         {
             if (!Guid.TryParseExact(friendId, "N", out var id)) continue;
@@ -49,7 +51,12 @@ public sealed class FriendsController(
             .Select(request => new FriendRequestDto(request.FromAccountId, request.FromDisplayName, DateTimeOffset.FromUnixTimeMilliseconds(request.CreatedAt).UtcDateTime))
             .OrderByDescending(request => request.CreatedAt)
             .ToArray() ?? [];
-        return Ok(new FriendsOverviewDto(friends, incoming, outgoing));
+        return Ok(new FriendsOverviewDto(friends
+            .OrderByDescending(friend => friend.IsOnline)
+            .ThenByDescending(friend => friendDates?.GetValueOrDefault(friend.Id.ToString("N")) ?? 0)
+            .ThenBy(friend => friend.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(friend => friend.Id)
+            .ToArray(), incoming, outgoing));
     }
 
     [HttpGet("/api/calls/history")]
@@ -270,6 +277,8 @@ public sealed class FriendsController(
         {
             [$"friendships/{accountId:N}/{friendId:N}"] = null,
             [$"friendships/{friendId:N}/{accountId:N}"] = null,
+            [$"friendshipDates/{accountId:N}/{friendId:N}"] = null,
+            [$"friendshipDates/{friendId:N}/{accountId:N}"] = null,
             [$"friendRequests/{accountId:N}/{friendId:N}"] = null,
             [$"friendRequests/{friendId:N}/{accountId:N}"] = null,
             [$"sentFriendRequests/{accountId:N}/{friendId:N}"] = null,
@@ -327,10 +336,13 @@ public sealed class FriendsController(
 
     private async Task AcceptRequestAsync(Guid accountId, Guid requesterId)
     {
+        var acceptedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await db.PatchRootAsync(new Dictionary<string, object?>
         {
             [$"friendships/{accountId:N}/{requesterId:N}"] = true,
             [$"friendships/{requesterId:N}/{accountId:N}"] = true,
+            [$"friendshipDates/{accountId:N}/{requesterId:N}"] = acceptedAt,
+            [$"friendshipDates/{requesterId:N}/{accountId:N}"] = acceptedAt,
             [$"friendRequests/{accountId:N}/{requesterId:N}"] = null,
             [$"friendRequests/{requesterId:N}/{accountId:N}"] = null,
             [$"sentFriendRequests/{accountId:N}/{requesterId:N}"] = null,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getOperationTariffs, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getOperationTariffs, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -73,6 +73,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
+  const [gifts, setGifts] = useState<GiftTariff[]>([])
   const [clockNow, setClockNow] = useState(() => Date.now())
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [showGuests, setShowGuests] = useState(false)
@@ -109,6 +110,18 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
     window.addEventListener('togetherly:social-features-changed', refresh)
     return () => { active = false; window.removeEventListener('togetherly:social-features-changed', refresh) }
   }, [])
+
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      if (!socialFeatures?.gold) return
+      void getGifts().then((items) => { if (active) setGifts(items) })
+        .catch((e: unknown) => { if (active) { setGifts([]); setSocialError(e instanceof Error ? e.message : 'Hediyeler alınamadı.') } })
+    }
+    if (socialFeatures?.gold) refresh()
+    window.addEventListener('togetherly:social-features-changed', refresh)
+    return () => { active = false; window.removeEventListener('togetherly:social-features-changed', refresh) }
+  }, [socialFeatures?.gold])
 
   useEffect(() => {
     onUnreadChatCountChange(room.unreadChatCount)
@@ -221,7 +234,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canManageSeats = canManageRoom || me?.canInvite === true
-  const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest && room.walletBalance !== null)
+  const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest && room.walletBalance !== null && gifts.length)
   const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
@@ -285,21 +298,22 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
     }
   }
 
-  const sendGift = async (connectionId: string, amount: number, displayName: string) => {
-    const fee = Math.floor(amount / 20)
-    const recipientAmount = amount - fee
-    if (!window.confirm(`${displayName} kişisine ${amount} altınlık hediye gönderilsin mi? ${recipientAmount} altın ulaşacak, ${fee} altın kesilecek.`)) return
+  const sendGift = async (connectionId: string, gift: GiftTariff, displayName: string) => {
+    const { amount } = gift
+    if (!window.confirm(`${displayName} kişisine ${amount} altınlık hediye gönderilsin mi?`)) return
 
     setSendingGiftTo(connectionId)
     setSocialError(null)
     setSocialMessage(null)
     try {
-      const result = await room.sendGift(connectionId, amount)
+      const result = await room.sendGift(connectionId, gift)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.senderBalance)
-      setSocialMessage({ text: `${displayName} kişisine ${result.recipientAmount} altınlık hediye gönderildi.`, autoDismiss: true })
+      setSocialMessage({ text: `${displayName} kişisine ${result.amount} altınlık hediye gönderildi.`, autoDismiss: true })
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Hediye gönderilemedi.')
+      try { setGifts(await getGifts()) }
+      catch (refreshError) { setGifts([]); setSocialError(refreshError instanceof Error ? refreshError.message : 'Hediyeler yenilenemedi.') }
     } finally {
       setSendingGiftTo(null)
     }
@@ -774,7 +788,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         onExtendTime={(connectionId, displayName) => void extendMemberTime(connectionId, displayName)}
         extendingMemberId={extendingMemberId}
         canSendGifts={canSendGifts}
-        onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
+        gifts={gifts}
+        onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
         visibleMembers={tabooActive ? [] : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null) : state.members}

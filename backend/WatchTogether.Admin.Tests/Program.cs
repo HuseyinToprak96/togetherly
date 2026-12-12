@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using Google.Apis.Auth.OAuth2;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Identity;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using WatchTogether.Api.Controllers;
+using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Payments;
@@ -88,7 +90,7 @@ Check(walletHistory[1].Amount == -500 &&
 var giftSender = Guid.NewGuid();
 var giftRecipient = Guid.NewGuid();
 await wallet.CreditAsync(giftSender, 500, "gift-test-funds", "Test bakiyesi");
-var giftResult = await wallet.SendGiftAsync(giftSender, giftRecipient, 500, "Deniz");
+var giftResult = await wallet.SendGiftAsync(giftSender, giftRecipient, 500, 25, "Deniz");
 As(paymentsController, giftSender);
 walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
 Check(walletHistory.Any(entry => entry.Description == "Deniz kişisine hediye" && entry.Amount == -500) &&
@@ -100,6 +102,70 @@ Check(walletHistory.Length == 0, "wallet history only returns the signed-in acco
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
 var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
+var defaultGifts = await socialFeatures.GetGiftsAsync();
+Check(defaultGifts.Length == 20 && defaultGifts.Select(gift => gift.Id).Distinct().Count() == 20 &&
+      new[] { 2, 5, 10 }.All(amount => defaultGifts.Any(gift => gift.Amount == amount && gift.Fee == 0)),
+    "twenty unique gifts include 2, 5 and 10 gold defaults");
+GiftTariffRequest[] GiftRequests(IEnumerable<GiftTariff> gifts) =>
+    gifts.Select(gift => new GiftTariffRequest(gift.Id, gift.Name, gift.Amount, gift.Fee)).ToArray();
+As(socialController, other);
+Check(await socialController.SetGifts(GiftRequests(defaultGifts), default) is ForbidResult,
+    "non-admin cannot change gift tariffs");
+As(socialController, admin);
+var invalidGiftFee = GiftRequests(defaultGifts);
+invalidGiftFee[0] = invalidGiftFee[0] with { Fee = invalidGiftFee[0].Amount };
+var missingGiftFee = GiftRequests(defaultGifts);
+missingGiftFee[0] = missingGiftFee[0] with { Fee = null };
+var duplicateGift = GiftRequests(defaultGifts);
+duplicateGift[0] = duplicateGift[1];
+Check(await socialController.SetGifts(invalidGiftFee, default) is BadRequestObjectResult &&
+      await socialController.SetGifts(missingGiftFee, default) is BadRequestObjectResult &&
+      await socialController.SetGifts(duplicateGift, default) is BadRequestObjectResult &&
+      await socialController.SetGifts(GiftRequests(defaultGifts.Skip(1)), default) is BadRequestObjectResult,
+    "missing, duplicate and invalid gift tariffs are rejected");
+var configuredGifts = defaultGifts.Select(gift => gift.Id == "flower" ? gift with { Amount = 13, Fee = 3 } : gift).ToArray();
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
+Check(await socialController.SetGifts(GiftRequests(configuredGifts), default) is OkObjectResult &&
+      (await new SocialFeatureSettings(database).GetGiftsAsync()).Single(gift => gift.Id == "flower") is { Amount: 13, Fee: 3 } &&
+      hub.Proxy.Events.Contains("socialFeaturesChanged"),
+    "gift prices and fixed fees persist and notify while gold is disabled");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
+var giftingSender = Guid.NewGuid();
+var giftingRecipient = Guid.NewGuid();
+var giftingRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+giftingRoom.Members["gifting-sender"] = new LiveMember("gifting-sender", "Sender", false, false, false, giftingSender);
+giftingRoom.Members["gifting-recipient"] = new LiveMember("gifting-recipient", "Recipient", false, false, false, giftingRecipient);
+presence.Track("gifting-sender", giftingRoom.Id);
+var giftingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures)
+{
+    Context = new TestContext("gifting-sender"),
+    Clients = new TestCallerClients(hub.Proxy)
+};
+await wallet.CreditAsync(giftingSender, 100, "gift-config-test", "Test");
+foreach (var amount in new[] { 2, 5, 10 })
+{
+    var gift = configuredGifts.Single(item => item.Amount == amount);
+    await giftingHub.SendGift("gifting-recipient", gift.Id, gift.Amount, gift.Fee);
+}
+await giftingHub.SendGift("gifting-recipient", "flower", 13, 3);
+Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalanceAsync(giftingRecipient) == 27,
+    "low-value and configured gifts debit their price and credit the configured remainder");
+Check(giftingRoom.Chat.Last().Text == "Sender, Recipient kişisine 13 altınlık hediye gönderdi.",
+    "gift announcement shows its full value rather than the recipient's net amount");
+foreach (var (id, amount, fee) in new[] { ("flower", 25, 3), ("flower", 13, 1), ("unknown", 13, 3) })
+{
+    try { await giftingHub.SendGift("gifting-recipient", id, amount, fee); throw new Exception("invalid gift confirmation accepted"); }
+    catch (HubException) { }
+}
+await socialFeatures.ChangeGate.WaitAsync();
+var pendingGift = giftingHub.SendGift("gifting-recipient", "flower", 13, 3);
+await socialFeatures.SetGiftsAsync(configuredGifts.Select(gift => gift.Id == "flower" ? gift with { Amount = 14 } : gift).ToArray());
+socialFeatures.ChangeGate.Release();
+try { await pendingGift; throw new Exception("gift accepted after concurrent price change"); }
+catch (HubException) { }
+Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalanceAsync(giftingRecipient) == 27,
+    "stale prices, stale fees, unknown gifts and concurrent changes never transfer gold");
+await socialFeatures.SetGiftsAsync(defaultGifts);
 As(socialController, other);
 Check((await socialFeatures.GetAsync()).Values.All(enabled => enabled),
     "social features default to enabled");
@@ -698,6 +764,42 @@ Check(friendOverview.Friends.Single().IsOnline, "friend remains online while ano
 friendPresence.Disconnect(previewInvitee, "friend-presence-2");
 friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
 Check(!friendOverview.Friends.Single().IsOnline, "friend is offline after their last connection disconnects");
+
+var sortingOwner = Guid.NewGuid();
+var olderOnline = Guid.NewGuid();
+var newerOffline = Guid.NewGuid();
+var legacyFriend = Guid.NewGuid();
+var newlyAccepted = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{olderOnline:N}"] = new FirebaseAccountRecord(olderOnline, "", "", "Online", "", 0),
+    [$"accounts/{newerOffline:N}"] = new FirebaseAccountRecord(newerOffline, "", "", "Offline", "", 0),
+    [$"accounts/{legacyFriend:N}"] = new FirebaseAccountRecord(legacyFriend, "", "", "Legacy", "", 0),
+    [$"accounts/{newlyAccepted:N}"] = new FirebaseAccountRecord(newlyAccepted, "", "", "New", "", 0),
+    [$"friendships/{sortingOwner:N}/{olderOnline:N}"] = true,
+    [$"friendships/{sortingOwner:N}/{newerOffline:N}"] = true,
+    [$"friendships/{sortingOwner:N}/{legacyFriend:N}"] = true,
+    [$"friendshipDates/{sortingOwner:N}/{olderOnline:N}"] = 100L,
+    [$"friendshipDates/{sortingOwner:N}/{newerOffline:N}"] = 200L,
+    [$"friendRequests/{sortingOwner:N}/{newlyAccepted:N}"] = new FirebaseFriendRequestRecord(newlyAccepted, "New", 1)
+});
+friendPresence.Connect(olderOnline, "sort-online");
+friendPresence.Connect(newlyAccepted, "sort-new");
+As(friendsController, sortingOwner);
+Check(await friendsController.Accept(newlyAccepted) is NoContentResult, "friend acceptance succeeds");
+var friendshipAcceptedAt = await database.GetAsync<long>($"friendshipDates/{sortingOwner:N}/{newlyAccepted:N}");
+Check(friendshipAcceptedAt > 0 && friendshipAcceptedAt == await database.GetAsync<long>($"friendshipDates/{newlyAccepted:N}/{sortingOwner:N}"),
+    "friend acceptance records the same timestamp for both accounts");
+var orderedFriends = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
+Check(orderedFriends.Friends.Select(friend => friend.Id).SequenceEqual([newlyAccepted, olderOnline, newerOffline, legacyFriend]),
+    "friends are ordered online first, then newest first, with legacy friendships last");
+Check(await friendsController.Remove(newlyAccepted) is NoContentResult &&
+      await database.GetAsync<long>($"friendshipDates/{sortingOwner:N}/{newlyAccepted:N}") == 0 &&
+      await database.GetAsync<long>($"friendshipDates/{newlyAccepted:N}/{sortingOwner:N}") == 0,
+    "removing a friendship removes both timestamps");
+friendPresence.Disconnect(olderOnline, "sort-online");
+friendPresence.Disconnect(newlyAccepted, "sort-new");
+As(friendsController, previewOwner);
 Check(await friendsController.Poke(previewOutsider) is ForbidResult &&
       await friendsController.Poke(previewOwner) is ForbidResult,
     "pokes cannot be sent to non-friends or oneself");
@@ -1294,7 +1396,7 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
     Groups = hub.Groups,
 };
 try { await ManagedHub("managed-anonymous", null).JoinRoom(managedRoom.JoinCode, "Anonymous"); throw new Exception("anonymous joined owned room"); }
-catch (HubException) { Console.WriteLine("PASS owned public rooms require an account or guest profile"); }
+catch (HubException) { Console.WriteLine("PASS owned public rooms require membership"); }
 Check(await rooms.JoinAsync(managedRoom.JoinCode, new JoinRoomRequest("Anonymous")) is null,
     "REST join also requires a profile for owned public rooms");
 var managedGuestHub = ManagedHub("managed-guest", managedGuest);
@@ -1529,11 +1631,25 @@ var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups,
 };
-var anonymousSnapshot = await anonymousHub.JoinRoom(openMicRoom.JoinCode, "Anonymous");
-Check(anonymousSnapshot.Members.Single(member => member.ConnectionId == "anonymous").ExpiresAt is null,
-    "anonymous listeners can join without starting voice time");
-try { await anonymousHub.SetMedia(true, false); throw new Exception("anonymous listener opened a microphone"); }
-catch (HubException) { Console.WriteLine("PASS voice requires a profile or account"); }
+try { await anonymousHub.JoinRoom(openMicRoom.JoinCode, "Anonymous"); throw new Exception("anonymous joined an admin room"); }
+catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS admin rooms also require membership"); }
+var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures)
+{
+    Context = new TestContext("legacy-guest", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+        new Claim("username_unique", "true"), new Claim("is_guest", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+try { await guestIdentityHub.JoinRoom(openMicRoom.JoinCode, "Guest"); throw new Exception("guest joined an admin room"); }
+catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS legacy guest identity cannot join"); }
+var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments)
+{
+    ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+};
+Check((await guestJoinController.Join(openMicRoom.JoinCode, new JoinRoomRequest("Anonymous"))).Result is UnauthorizedObjectResult,
+    "REST room entry also requires membership");
 var listenerAccount = Guid.NewGuid();
 var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures)
 {
@@ -1863,6 +1979,43 @@ Check(await avatarController.Remove("mushroom", default) is OkObjectResult &&
 try { await publicPlayerHub.SetAvatar("mushroom"); throw new Exception("removed avatar was selectable in room"); }
 catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selected in a room"); }
 var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars, socialFeatures);
+Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
+    "guest profile creation is disabled");
+var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
+    new RegisterRequest("registration-test@example.invalid", "long-test-password", "RegisteredTestUser"))).Result!).Value!;
+Check(!registeredResponse.Account.IsGuest &&
+      (await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is OkObjectResult,
+    "username, email and password registration and login remain available");
+var legacyGuestId = Guid.NewGuid();
+var legacyGuestToken = new string('g', 64);
+var legacyGuestPassword = new PasswordHasher<Account>().HashPassword(new Account(), "long-test-password");
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{legacyGuestId:N}"] = new FirebaseAccountRecord(legacyGuestId, "legacy@example.invalid", "LEGACY@EXAMPLE.INVALID", "LegacyTestGuest", legacyGuestPassword, 0, IsGuest: true),
+    [$"sessions/{SessionTokens.Hash(legacyGuestToken)}"] = new FirebaseSessionRecord(legacyGuestId, DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds()),
+    [$"emailLookup/{SessionTokens.Hash("LEGACY@EXAMPLE.INVALID")}"] = legacyGuestId.ToString("N")
+});
+var authenticationServices = new ServiceCollection();
+authenticationServices.AddLogging();
+authenticationServices.AddSingleton(database);
+authenticationServices.AddSingleton(new UsernameRegistry(database));
+authenticationServices.AddAuthentication("Session").AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>("Session", _ => { });
+using (var authenticationProvider = authenticationServices.BuildServiceProvider())
+{
+    async Task<AuthenticateResult> AuthenticateToken(string token)
+    {
+        using var scope = authenticationProvider.CreateScope();
+        var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        context.Request.Headers.Authorization = $"Bearer {token}";
+        return await context.AuthenticateAsync("Session");
+    }
+    Check(!(await AuthenticateToken(legacyGuestToken)).Succeeded, "legacy guest session is rejected");
+    Check((await AuthenticateToken(registeredResponse.Token)).Succeeded, "member session remains valid");
+    Check((await database.GetAsync<FirebaseAccountRecord>($"accounts/{legacyGuestId:N}"))?.IsGuest == true,
+        "legacy guest data remains stored");
+    Check((await authController.Login(new LoginRequest("legacy@example.invalid", "long-test-password"))).Result is UnauthorizedObjectResult,
+        "legacy guest login is rejected");
+}
 As(authController, affectedAvatarAccount);
 Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&
       (await authController.ChangeAvatar(new("default-profile"), default)).Result is BadRequestObjectResult,
@@ -1897,7 +2050,7 @@ Check((await authController.ChangeAvatar(new("panda-star"), default)).Result is 
 var temporaryAvatarHub = ManagedHub("temporary-avatar-buyer", avatarBuyer);
 await temporaryAvatarHub.JoinRoom(created.JoinCode, "Buyer");
 await temporaryAvatarHub.SetAvatar("panda-star");
-try { await temporaryAvatarHub.SendGift("missing", 25); throw new Exception("gift allowed while gold is disabled"); }
+try { await temporaryAvatarHub.SendGift("missing", "flower", 25, 1); throw new Exception("gift allowed while gold is disabled"); }
 catch (HubException exception) when (exception.Message.Contains("Altın özelliği kapalı")) { }
 var temporaryGuest = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{temporaryGuest:N}",

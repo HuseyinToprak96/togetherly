@@ -8,7 +8,6 @@ import {
   changeUsername,
   changeAbout,
   changeAvatar,
-  createGuestProfile,
   createRoom,
   deleteMyRoom,
   declineRoomInvitation,
@@ -178,7 +177,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls' | 'gold-history'>('profile')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'profile' : profileSubtab
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
-  const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [invited, setInvited] = useState<RoomInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -187,8 +185,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
   const [authDialogOpen, setAuthDialogOpen] = useState(false)
-  const [pendingPublicRoom, setPendingPublicRoom] = useState<RoomSummary | null>(null)
-  const pendingPublicRoomRef = useRef<RoomSummary | null>(null)
+  const [pendingRoom, setPendingRoom] = useState<RoomInfo | null>(null)
+  const pendingRoomRef = useRef<RoomInfo | null>(null)
   const [focusGoldWallet, setFocusGoldWallet] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -252,7 +250,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           setAccount(currentAccount)
           setAboutDraft(currentAccount.about ?? '')
           if (!currentAccount.usernameUnique) setNewUsername(currentAccount.displayName)
-          setName((currentName) => currentName || currentAccount.displayName)
+          localStorage.setItem(NAME_KEY, currentAccount.displayName)
           try {
             const [rooms, friendOverview, invites] = await Promise.all([getMyRooms(), getFriends(), getRoomInvitations()])
             if (cancelled) return
@@ -305,6 +303,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
+  const privateRooms = [...groupRooms, ...ownedRooms.filter((room) => !room.isPublic)]
   const unreadMessageCount = unreadMessageSenders.length
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
   useEffect(() => {
@@ -491,12 +490,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     return () => window.removeEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
   }, [])
 
-  const remember = () => {
-    const clean = name.trim()
-    localStorage.setItem(NAME_KEY, clean)
-    return clean
-  }
-
   const refreshSocial = async () => {
     const [friendOverview, invites] = await Promise.all([getFriends(), getRoomInvitations()])
     setFriends(friendOverview.friends)
@@ -533,31 +526,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
-  const ensureGuestProfile = async (displayName: string): Promise<Account> => {
-    if (account) {
-      if (!account.usernameUnique) throw new Error('Kullanıcı adını değiştirip tekrar dene.')
-      return account
-    }
-    const result = await createGuestProfile(displayName)
-    localStorage.setItem(AUTH_TOKEN_KEY, result.token)
-    window.dispatchEvent(new Event('togetherly:session-changed'))
-    localStorage.setItem(NAME_KEY, result.account.displayName)
-    setAccount(result.account)
-    setAboutDraft(result.account.about ?? '')
-    setName(result.account.displayName)
-    setOwnedRooms([])
-    try {
-      await refreshSocial()
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : 'Arkadaş bilgileri alınamadı.')
-    }
-    return result.account
-  }
-
   const run = async (action: () => Promise<void>) => {
     setError(null)
     if (roomEntryBlocked) return setError('Arama devam ederken odalara katılamazsın.')
-    if (!name.trim()) return setError('Önce kullanıcı adını yaz.')
+    if (!account || account.isGuest) return setError('Bu işlem için üye ol veya giriş yap.')
     setBusy(true)
     try {
       await action()
@@ -569,8 +541,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   }
 
   const openAuthDialog = (mode: 'login' | 'register' = 'login') => {
-    pendingPublicRoomRef.current = null
-    setPendingPublicRoom(null)
+    pendingRoomRef.current = null
+    setPendingRoom(null)
     setAccountMode(mode)
     setPassword('')
     setRecoveryCode('')
@@ -584,11 +556,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     setFocusGoldWallet(true)
   }
 
-  const requestPublicRoomJoin = (room: RoomSummary) => {
+  const requestRoomJoin = (room: RoomInfo) => {
     if (roomEntryBlocked) { setError('Arama devam ederken odalara katılamazsın.'); return }
     if (!account || account.isGuest) {
-      pendingPublicRoomRef.current = room
-      setPendingPublicRoom(room)
+      pendingRoomRef.current = room
+      setPendingRoom(room)
       setAccountMode('login')
       setPassword('')
       setRecoveryCode('')
@@ -602,16 +574,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     setError(null)
     void getRoom(room.joinCode)
       .then((publicRoom) => onEnter(publicRoom.joinCode, account.displayName))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Public odaya katılınamadı.'))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Odaya katılınamadı.'))
       .finally(() => setBusy(false))
-  }
-
-  const requestGroupRoomJoin = (room: RoomSummary) => {
-    void run(async () => {
-      const profile = await ensureGuestProfile(account?.displayName ?? remember())
-      const target = await getRoom(room.joinCode)
-      onEnter(target.joinCode, profile.displayName)
-    })
   }
 
   const create = (e?: FormEvent) => {
@@ -625,7 +589,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       const options = createType === 'open'
         ? { isPublic: true, publicSeatCount, publicSeatsRequired: true }
         : { isOneToOne: true, invitedFriendAccountId: selectedFriendId }
-      const hostName = remember()
+      if (!account) throw new Error('Oda oluşturmak için giriş yap.')
+      const hostName = account.displayName
       const cleanName = roomName.trim() || undefined
       const key = JSON.stringify({ hostName, cleanName, options })
       const storageKey = `togetherly:room-creation:${account?.id ?? 'anonymous'}`
@@ -652,25 +617,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       localStorage.removeItem(storageKey)
       void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
         .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Bakiye güncellenemedi.'))
-      await onEnter(room.joinCode, name.trim(), undefined, confirmedFrom)
+      await onEnter(room.joinCode, hostName, undefined, confirmedFrom)
     })
   }
 
   const joinInvitedRoom = () => {
     if (!invited) return
-    void run(async () => {
-      const room = await getRoom(invited.joinCode)
-      const profile = await ensureGuestProfile(remember())
-      onEnter(room.joinCode, profile.displayName)
-    })
-  }
-
-  const startGuestProfile = () => {
-    setAuthError(null)
-    setAuthBusy(true)
-    void ensureGuestProfile(remember())
-      .catch((e: unknown) => setAuthError(e instanceof Error ? e.message : 'Misafir profili oluşturulamadı.'))
-      .finally(() => setAuthBusy(false))
+    requestRoomJoin(invited)
   }
 
   const updateUsername = (e: FormEvent) => {
@@ -681,7 +634,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     void changeUsername(newUsername)
       .then((updated) => {
         setAccount(updated)
-        setName(updated.displayName)
         localStorage.setItem(NAME_KEY, updated.displayName)
         setNewUsername(updated.displayName)
         setEditingUsername(false)
@@ -795,21 +747,20 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         setAccount(result.account)
         setAboutDraft(result.account.about ?? '')
         setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
-        setName(result.account.displayName)
         setPassword('')
-        const targetRoom = pendingPublicRoomRef.current
+        const targetRoom = pendingRoomRef.current
         if (targetRoom) {
           try {
-            const publicRoom = await getRoom(targetRoom.joinCode)
-            pendingPublicRoomRef.current = null
-            setPendingPublicRoom(null)
+            const room = await getRoom(targetRoom.joinCode)
+            pendingRoomRef.current = null
+            setPendingRoom(null)
             setAuthDialogOpen(false)
-            onEnter(publicRoom.joinCode, result.account.displayName)
+            await onEnter(room.joinCode, result.account.displayName)
             return
           } catch (e) {
-            pendingPublicRoomRef.current = null
-            setError(e instanceof Error ? e.message : 'Public odaya katılınamadı.')
-            setPendingPublicRoom(null)
+            pendingRoomRef.current = null
+            setError(e instanceof Error ? e.message : 'Odaya katılınamadı.')
+            setPendingRoom(null)
             setAuthDialogOpen(false)
           }
         }
@@ -826,9 +777,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   }
 
   const closeAuthDialog = () => {
-    pendingPublicRoomRef.current = null
+    pendingRoomRef.current = null
     setAuthDialogOpen(false)
-    setPendingPublicRoom(null)
+    setPendingRoom(null)
     setAuthError(null)
     setAuthMessage(null)
   }
@@ -837,9 +788,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     if (!authDialogOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        pendingPublicRoomRef.current = null
+        pendingRoomRef.current = null
         setAuthDialogOpen(false)
-        setPendingPublicRoom(null)
+        setPendingRoom(null)
         setAuthError(null)
         setAuthMessage(null)
       }
@@ -1044,17 +995,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           className={roomSection === 'public' ? 'active' : ''}
           role="tab"
           aria-selected={roomSection === 'public'}
+          aria-label={`Public Odalar, ${publicRooms.length} oda`}
           onClick={() => setRoomSection('public')}
         >
-          Public Odalar
+          Public Odalar <span className="room-section-count" aria-hidden="true">{publicRooms.length}</span>
         </button>
         <button
           className={roomSection === 'private' ? 'active' : ''}
           role="tab"
           aria-selected={roomSection === 'private'}
+          aria-label={`Özel Odalar, ${privateRooms.length} oda`}
           onClick={() => setRoomSection('private')}
         >
-          Özel Odalar
+          Özel Odalar <span className="room-section-count" aria-hidden="true">{privateRooms.length}</span>
         </button>
       </nav>
 
@@ -1063,12 +1016,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <p className="eyebrow">DAVET EDİLDİN</p>
           <h1>{invited.name}</h1>
           <p className="lobby-sub">Odaya katılmak için davet bağlantısını kullan.</p>
-          {!account && (
-            <label className="room-guest-name">
-              Kullanıcı adın
-              <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
-            </label>
-          )}
           <button className="primary-button big" disabled={busy || accountLoading || Boolean(account && !account.usernameUnique)} onClick={joinInvitedRoom}>
             {busy ? 'Bekle…' : 'Odaya katıl →'}
           </button>
@@ -1081,13 +1028,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {roomSection === 'public' ? (
         <>
           <section className="public-rooms-card">
-            <div className="public-rooms-heading">
-              <div>
-                <p className="eyebrow">HERKESE AÇIK</p>
-                <h2>Public odalar</h2>
-              </div>
-              <span>{publicRooms.length}</span>
-            </div>
             {publicRooms.length === 0 ? (
               <p className="account-empty">Public odalar yükleniyor…</p>
             ) : (
@@ -1109,7 +1049,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <button
                       className="secondary-button public-room-join"
                       disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
-                      onClick={() => requestPublicRoomJoin(room)}
+                      onClick={() => requestRoomJoin(room)}
                     >
                       Katıl
                     </button>
@@ -1118,12 +1058,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </div>
             )}
           </section>
-          {!account && !accountLoading && (
-            <label className="room-guest-name">
-              Kullanıcı adın
-              <input value={name} maxLength={30} onChange={(e) => setName(e.target.value)} placeholder="ör. Ayşe" />
-            </label>
-          )}
           {error && <p className="form-error">{error}</p>}
         </>
       ) : (
@@ -1231,24 +1165,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </div>
             </section>
           )}
-          {!account && !accountLoading && (
-            <label className="room-guest-name">Kullanıcı adın
-              <input value={name} maxLength={30} onChange={(event) => setName(event.target.value)} placeholder="ör. Ayşe" />
-            </label>
-          )}
           {(
             <section className="private-rooms-section">
-              <div className="account-room-heading">
-                <h3>Özel odalar</h3>
-                <span>{ownedRooms.filter((room) => !room.isPublic).length + groupRooms.length}</span>
-              </div>
-              {ownedRooms.filter((room) => !room.isPublic).length === 0 && groupRooms.length === 0 ? (
+              {privateRooms.length === 0 ? (
                 <p className="account-empty">
-                  {account?.isGuest ? 'Davet edildiğin özel odalar burada görünür.' : 'Henüz açık oda yok.'}
+                  Henüz açık oda yok.
                 </p>
               ) : (
                 <div className="private-room-list">
-                  {[...groupRooms, ...ownedRooms.filter((room) => !room.isPublic)].map((room) => {
+                  {privateRooms.map((room) => {
                     const participants = room.participants ?? []
                     const owner = participants.find((member) => member.isOwner)
                     const others = participants.filter((member) => !member.isOwner)
@@ -1271,7 +1196,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         </div>)}
                       </div>}
                       <div className="private-room-actions">
-                        <button className="secondary-button" disabled={Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => room.isPublic ? requestGroupRoomJoin(room) : account && onEnter(room.joinCode, account.displayName)}>
+                        <button className="secondary-button" disabled={Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => requestRoomJoin(room)}>
                           Odaya gir
                         </button>
                         {room.isOwner && (
@@ -1586,8 +1511,14 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               <div className="friend-list">
                 {friends.map((friend) => (
                   <article className="owned-room friend-row" key={friend.id}>
-                    <Avatar avatarId={friend.avatarId} name={friend.displayName} />
-                    <div className="owned-room-info"><strong>{friend.displayName}</strong>{friend.isOnline && <small className="friend-online">● Çevrim içi</small>}</div>
+                    <div className="friend-avatar">
+                      <Avatar avatarId={friend.avatarId} name={friend.displayName} />
+                      <span className={`friend-presence-dot${friend.isOnline ? ' is-online' : ''}`} aria-hidden="true" />
+                    </div>
+                    <div className="owned-room-info">
+                      <strong>{friend.displayName}</strong>
+                      <small className={friend.isOnline ? 'friend-online' : 'friend-offline'}>{friend.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}</small>
+                    </div>
                     <div className="friend-actions">
                     <button
                       className="profile-icon-button"
@@ -1629,11 +1560,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               <div>
                 <p className="eyebrow">ODALARINI KAYDET</p>
                 <h2>{accountMode === 'register' ? 'Üye ol' : accountMode === 'recover' ? 'Hesap kurtarma' : 'Üye girişi'}</h2>
-                <p className="account-email">Özel oda oluştur ve odalarını kaydet. Arkadaş eklemek için misafir profili de kullanabilirsin.</p>
+                <p className="account-email">Odalara katılmak ve arkadaş eklemek için üye ol veya giriş yap.</p>
               </div>
-              <button className="secondary-button" disabled={authBusy || name.trim().length < 2} onClick={startGuestProfile}>
-                {authBusy ? 'Bekle…' : 'Misafir profili oluştur ve arkadaş ekle'}
-              </button>
             </div>
             {authForm}
           </>
@@ -1657,7 +1585,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <span>Videoları sıraya ekleyin; sıradaki otomatik başlar.</span>
         </div>
       </section>}
-      {authDialogOpen && (pendingPublicRoom || goldEnabled) && (
+      {authDialogOpen && (pendingRoom || goldEnabled) && (
         <div
           className="public-room-auth-backdrop"
           onMouseDown={(event) => {
@@ -1667,15 +1595,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <section className="public-room-auth-dialog" role="dialog" aria-modal="true" aria-labelledby="public-room-auth-title" aria-describedby="public-room-auth-description">
             <header className="direct-message-heading">
               <div>
-                <p className="eyebrow">{pendingPublicRoom ? 'PUBLIC ODAYA KATIL' : 'ALTIN CÜZDANI'}</p>
-                <h2 id="public-room-auth-title">{pendingPublicRoom ? 'Üyelik gerekli' : 'Üye hesabına giriş yap'}</h2>
+                <p className="eyebrow">{pendingRoom ? 'ODAYA KATIL' : 'ALTIN CÜZDANI'}</p>
+                <h2 id="public-room-auth-title">{pendingRoom ? 'Üyelik gerekli' : 'Üye hesabına giriş yap'}</h2>
               </div>
               <button type="button" className="ghost-button" onClick={closeAuthDialog}>Kapat</button>
             </header>
             <p className="public-room-auth-description" id="public-room-auth-description">
-              {pendingPublicRoom ? (
+              {pendingRoom ? (
                 <>
-                  <strong>{pendingPublicRoom.name}</strong> odasına katılmak için üye hesabınla giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.
+                  <strong>{pendingRoom.name}</strong> odasına katılmak için üye hesabınla giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.
                 </>
               ) : (
                 <>Altın bakiyeni görmek ve altın almak için giriş yap. Hesabın yoksa ücretsiz üye olabilir veya kurtarma kodunla şifreni yenileyebilirsin.</>

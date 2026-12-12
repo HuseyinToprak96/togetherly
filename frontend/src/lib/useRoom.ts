@@ -249,11 +249,13 @@ export function useRoom(code: string, displayName: string) {
       extendTime: (price: number) => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime', price),
       extendMemberTime: (targetConnectionId: string, expectedPrice: number) =>
         invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId, expectedPrice),
-      sendGift: (targetConnectionId: string, amount: number) =>
+      sendGift: (targetConnectionId: string, gift: { id: string; amount: number; fee: number }) =>
         invoke<{ senderBalance: number; recipientBalance: number; amount: number; fee: number; recipientAmount: number }>(
           'SendGift',
           targetConnectionId,
-          amount,
+          gift.id,
+          gift.amount,
+          gift.fee,
         ),
       updateWalletBalance: (balance: number) => setWalletBalance(balance),
       signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
