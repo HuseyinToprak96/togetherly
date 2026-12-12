@@ -11,6 +11,16 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
+function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'report' }) {
+  const paths = {
+    gift: <><path d="M3 10h18v11H3zM2 6h20v4H2zM12 6v15" /><path d="M12 6H8.5a2.5 2.5 0 1 1 2.5-2.5V6Zm0 0h3.5a2.5 2.5 0 1 0-2.5-2.5V6Z" /></>,
+    moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
+    camera: <><path d="M14 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" /><path d="m16 10 5-3v10l-5-3" /></>,
+    report: <><path d="M5 21V4" /><path d="M5 5c5-4 9 4 14 0v11c-5 4-9-4-14 0" /></>,
+  }
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
+}
+
 export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   useEffect(() => {
@@ -205,7 +215,7 @@ export function RoomPeopleGrid({
   onMoveToListener?: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onToggleCameraPermission?: (accountId: string, enabled: boolean) => void
-  onAddFriend: (username: string, friendCode?: string) => void
+  onAddFriend: (username: string) => void
   friendRequestsEnabled: boolean
   friendIds: string[]
   friendsLoaded: boolean
@@ -342,7 +352,7 @@ export function RoomPeopleGrid({
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
                 )}
               </div>
-              <button type="button" className="ghost-button" onClick={() => onSelectMember(null)} aria-label="Profili kapat">Kapat</button>
+              <button type="button" className="ghost-button room-person-sheet-close" onClick={() => onSelectMember(null)} aria-label="Profili kapat" title="Profili kapat">×</button>
             </header>
             <div className="room-person-sheet-content">
               <section className="room-person-about">
@@ -370,17 +380,25 @@ export function RoomPeopleGrid({
                   return (
                     <>
                       {canAddFriend && (
-                        <button className="member-action" disabled={!friendRequestsEnabled} title={!friendRequestsEnabled ? 'Arkadaşlık istekleri şu anda kapalı.' : undefined} onClick={() => onAddFriend(selectedMember.displayName, selectedMember.friendCode ?? undefined)}>
+                        <button className="member-action" disabled={!friendRequestsEnabled} title={!friendRequestsEnabled ? 'Arkadaşlık istekleri şu anda kapalı.' : undefined} onClick={() => onAddFriend(selectedMember.displayName)}>
                           Arkadaş ekle
                         </button>
                       )}
                       {canSendGift && (
-                        <button className="member-action" onClick={() => setGiftMemberId(giftMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)}>
-                          {giftMemberId === selectedMember.connectionId ? 'Hediye seçeneklerini kapat' : '🎁 Hediye gönder'}
+                        <button
+                          type="button"
+                          className="member-action icon-only"
+                          aria-label={giftMemberId === selectedMember.connectionId ? 'Hediye seçeneklerini kapat' : 'Hediye gönder'}
+                          aria-expanded={giftMemberId === selectedMember.connectionId}
+                          aria-controls="room-gift-picker"
+                          title={giftMemberId === selectedMember.connectionId ? 'Hediye seçeneklerini kapat' : 'Hediye gönder'}
+                          onClick={() => setGiftMemberId(giftMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)}
+                        >
+                          <MemberActionIcon name="gift" />
                         </button>
                       )}
                       {canSendGift && giftMemberId === selectedMember.connectionId && (
-                        <div className="room-gift-picker">
+                        <div className="room-gift-picker" id="room-gift-picker">
                           <strong>Hediye miktarı</strong>
                           <div className="room-gift-options">
                             {GIFT_AMOUNTS.map((amount) => {
@@ -406,7 +424,7 @@ export function RoomPeopleGrid({
                       )}
                       {canExtendTime && (
                         <button
-                          className="member-action"
+                          className="member-action icon-only"
                           disabled={extendingMemberId !== null || memberTimeExtensionPrice === null || (walletBalance ?? 0) < memberTimeExtensionPrice}
                           title={memberTimeExtensionPrice === null ? 'Ücret yükleniyor.' : (walletBalance ?? 0) < memberTimeExtensionPrice ? `Bu işlem için ${memberTimeExtensionPrice} altın gerekli.` : `500 saniye için ${memberTimeExtensionPrice} altın kullanılır.`}
                           onClick={() => onExtendTime(selectedMember.connectionId, selectedMember.displayName)}
@@ -416,26 +434,38 @@ export function RoomPeopleGrid({
                       )}
                       {canChangeModerator && selectedMember.accountId && (
                         <button
-                          className="member-action"
+                          type="button"
+                          className="member-action icon-only"
+                          aria-label={selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini kaldır' : 'Moderatör yetkisi ver'}
+                          title={selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini kaldır' : 'Moderatör yetkisi ver'}
                           onClick={() => { if (selectedMember.accountId) onToggleModerator(selectedMember.accountId, !(selectedMember.canInvite || selectedMember.canKick)) }}
                         >
-                          {selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini al' : 'Moderatör yap'}
+                          <MemberActionIcon name="moderator" />
                         </button>
                       )}
                       {canChangeCamera && selectedMember.accountId && (
-                        <button className="member-action" onClick={() => { if (selectedMember.accountId) onToggleCameraPermission(selectedMember.accountId, !selectedMember.canUseCamera) }}>
-                          {selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
+                        <button
+                          type="button"
+                          className="member-action icon-only"
+                          aria-label={selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
+                          title={selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
+                          onClick={() => { if (selectedMember.accountId) onToggleCameraPermission(selectedMember.accountId, !selectedMember.canUseCamera) }}
+                        >
+                          <MemberActionIcon name="camera" />
                         </button>
                       )}
                       {canReportMember && selectedMember.accountId && (
                         <button
+                          type="button"
                           className="member-action"
+                          aria-label={`${selectedMember.displayName} kişisini raporla`}
+                          title="Raporla"
                           onClick={() => {
                             if (selectedMember.accountId) onReport(selectedMember.accountId, selectedMember.displayName)
                             onSelectMember(null)
                           }}
                         >
-                          Raporla
+                          <MemberActionIcon name="report" />
                         </button>
                       )}
                       {canRemoveMember && (

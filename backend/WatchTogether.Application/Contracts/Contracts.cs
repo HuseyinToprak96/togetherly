@@ -77,7 +77,7 @@ public record FriendCallHistory(Guid Id, Guid FriendId, string FriendName, long 
 public record RoomArrivalNotification(Guid Id, Guid RoomId, string RoomName, string JoinCode, string ParticipantName, long CreatedAt);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
-public record AddFriendRequest(string? Username = null, string? FriendCode = null, Guid? OperationId = null, int? ExpectedPrice = null);
+public record AddFriendRequest(string? Username = null, Guid? OperationId = null, int? ExpectedPrice = null);
 public record RoomInviteDto(
     Guid RoomId,
     string RoomName,
@@ -93,6 +93,7 @@ public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
 public record RoomBlockedAccountDto(Guid AccountId, string DisplayName, string? AvatarId);
 public record SetRoomCameraPermissionRequest(Guid AccountId, bool Allowed);
+public record RenameRoomRequest(string? Name);
 public sealed class PublicRoomLimitException() : Exception("Aynı anda yalnızca bir herkese açık oda oluşturabilirsin.") { }
 
 public interface IRoomService
@@ -102,6 +103,7 @@ public interface IRoomService
     Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null);
     Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId);
     Task<RoomDto> CreateAsync(CreateRoomRequest request);
+    Task<bool> RenameAsync(Guid roomId, Guid accountId, string name);
     Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();
     Task<IReadOnlyList<RoomSummaryDto>> GetGroupRoomsAsync(Guid? accountId = null);

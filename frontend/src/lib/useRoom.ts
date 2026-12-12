@@ -62,6 +62,7 @@ export function useRoom(code: string, displayName: string) {
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
     connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
+    connection.on('roomNameChanged', (name: string) => update((r) => ({ ...r, name })))
     connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
     connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))

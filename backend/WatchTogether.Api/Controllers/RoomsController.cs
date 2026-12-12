@@ -68,6 +68,27 @@ public sealed class RoomsController(
         finally { features.ChangeGate.Release(); }
     }
 
+    [Authorize]
+    [HttpPut("{id:guid}/name")]
+    public async Task<IActionResult> Rename(Guid id, RenameRoomRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return BadRequest(new { detail = "Oda adı boş olamaz." });
+        try
+        {
+            if (!await rooms.RenameAsync(id, accountId, request.Name)) return Forbid();
+            var name = request.Name.Trim();
+            await hub.Clients.Group($"room:{id}").SendAsync("roomNameChanged", name);
+            return Ok(new { name });
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { detail = exception.Message });
+        }
+    }
+
     [HttpGet("public")]
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public()
     {

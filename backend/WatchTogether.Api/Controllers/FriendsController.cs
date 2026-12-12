@@ -74,36 +74,18 @@ public sealed class FriendsController(
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Arkadaş eklemeden önce benzersiz bir kullanıcı adı seç." });
-        FirebaseAccountRecord? target = null;
         var username = request.Username?.Trim() ?? "";
-        if (username.Length > 0)
-        {
-            var lookup = await usernames.FindByDisplayNameAsync(username);
-            if (lookup.IsAmbiguous && string.IsNullOrWhiteSpace(request.FriendCode))
-                return Conflict(new { detail = "Bu kullanıcı adı birden fazla eski hesapta kayıtlı. Arkadaş kodunu kullan." });
-            target = lookup.Account;
-        }
-
+        if (username.Length == 0) return BadRequest(new { detail = "Kullanıcı adı gir." });
+        var lookup = await usernames.FindByDisplayNameAsync(username);
+        if (lookup.IsAmbiguous)
+            return Conflict(new { detail = "Bu kullanıcı adı birden fazla hesapta kayıtlı." });
+        var target = lookup.Account;
         if (target is null)
-        {
-            var code = new string((request.FriendCode ?? request.Username ?? "")
-                .Where(char.IsAsciiLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
-            if (code.Length != 8)
-                return target is null && username.Length > 0
-                    ? NotFound(new { detail = "Bu kullanıcı adı bulunamadı." })
-                    : BadRequest(new { detail = "Kullanıcı adı veya 8 karakterlik arkadaş kodu gir." });
-
-            var targetValue = await db.GetAsync<string>($"friendCodes/{code}");
-            if (!Guid.TryParseExact(targetValue, "N", out var targetId))
-                return NotFound(new { detail = "Bu kullanıcı adı veya arkadaş kodu bulunamadı." });
-            target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetId:N}");
-        }
-        if (target is null)
-            return NotFound(new { detail = "Hesap bulunamadı." });
+            return NotFound(new { detail = "Bu kullanıcı adı bulunamadı." });
 
         var targetIdResolved = target.Id;
         if (targetIdResolved == accountId)
-            return BadRequest(new { detail = "Kendi arkadaş kodunu ekleyemezsin." });
+            return BadRequest(new { detail = "Kendini arkadaş olarak ekleyemezsin." });
 
         try
         {

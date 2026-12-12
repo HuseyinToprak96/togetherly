@@ -70,7 +70,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'mic' | 'headphones' }) {
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'mic' | 'headphones' | 'profile' | 'friends' | 'wallet' | 'gold' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
@@ -82,6 +82,10 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     delete: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
     mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
     headphones: <><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="13" width="4" height="7" rx="2" /><rect x="17" y="13" width="4" height="7" rx="2" /></>,
+    profile: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
+    friends: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
+    wallet: <><rect x="3" y="6" width="18" height="15" rx="2" /><path d="M3 9h18M16 15h.01" /><path d="M6 6V4a1 1 0 0 1 1-1h12" /></>,
+    gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -104,7 +108,7 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
   )
 }
 
-function WalletHistory() {
+function WalletHistory({ id, labelledBy }: { id: string; labelledBy: string }) {
   const [history, setHistory] = useState<WalletTransaction[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
@@ -115,7 +119,7 @@ function WalletHistory() {
     return () => { cancelled = true }
   }, [])
   return (
-    <div className="wallet-history">
+    <section id={id} role="tabpanel" aria-labelledby={labelledBy} className="wallet-history">
       <h3>Altın geçmişi</h3>
       {error ? <p className="form-error">{error}</p> : history === null ? (
         <p className="account-empty">Yükleniyor…</p>
@@ -131,7 +135,7 @@ function WalletHistory() {
           ))}
         </ul>
       )}
-    </div>
+    </section>
   )
 }
 
@@ -169,7 +173,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
-  const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls'>('profile')
+  const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls' | 'gold-history'>('profile')
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY) ?? '')
   const [code, setCode] = useState(initialCode ?? '')
@@ -221,7 +225,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
   const [editingAbout, setEditingAbout] = useState(false)
   const [aboutBusy, setAboutBusy] = useState(false)
   const [aboutError, setAboutError] = useState<string | null>(null)
-  const [friendCodeCopied, setFriendCodeCopied] = useState(false)
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
   const [walletAccountId, setWalletAccountId] = useState<string | null>(null)
   const [walletError, setWalletError] = useState<string | null>(null)
@@ -910,17 +913,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
     }
   }
 
-  const copyFriendCode = async () => {
-    if (!account) return
-    try {
-      await navigator.clipboard.writeText(account.friendCode)
-      setFriendCodeCopied(true)
-      window.setTimeout(() => setFriendCodeCopied(false), 2000)
-    } catch {
-      setSocialError('Arkadaş kodu kopyalanamadı. Kodu seçip elle kopyala.')
-    }
-  }
-
   const removeRoom = async (room: RoomSummary) => {
     if (!window.confirm(`“${room.name}” odası ve oda sırası silinsin mi?`)) return
     setRoomAction(room.id)
@@ -1023,9 +1015,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
           aria-selected={activeTab === 'messages'}
           aria-controls="messages-panel"
           aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}${unreadRoomChatCount > 0 ? `, odada ${unreadRoomChatCount} yeni mesaj` : ''}`}
+          title="Mesajlar"
           onClick={() => setActiveTab('messages')}
         >
-          Mesajlar
+          <ActionIcon name="message" />
           {(unreadMessageCount > 0 || unreadRoomChatCount > 0) && (
             <span className="lobby-tab-count">{unreadRoomChatCount > 0
               ? `${unreadRoomChatCount} oda${unreadMessageCount > 0 ? ` · ${unreadMessageCount} kişi` : ''}`
@@ -1380,43 +1373,64 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
                 role="tab"
                 aria-selected={profileSubtab === 'profile'}
                 aria-controls="account-profile-panel"
+                aria-label="Profil"
+                title="Profil"
                 className={profileSubtab === 'profile' ? 'active' : ''}
                 onClick={() => setProfileSubtab('profile')}
               >
-                Profil
+                <ActionIcon name="profile" />
               </button>
               <button
                 id="account-friends-tab"
                 role="tab"
                 aria-selected={profileSubtab === 'friends'}
                 aria-controls="account-friends-panel"
+                aria-label={`Arkadaşlar (${friends.length})`}
+                title="Arkadaşlar"
                 className={profileSubtab === 'friends' ? 'active' : ''}
                 onClick={() => setProfileSubtab('friends')}
               >
-                Arkadaşlar <span>{friends.length}</span>
+                <ActionIcon name="friends" /> <span>{friends.length}</span>
               </button>
               <button
                 id="account-wallet-tab"
                 role="tab"
                 aria-selected={profileSubtab === 'wallet'}
                 aria-controls="account-wallet-panel"
+                aria-label="Cüzdan"
+                title="Cüzdan"
                 className={profileSubtab === 'wallet' ? 'active' : ''}
                 onClick={() => setProfileSubtab('wallet')}
               >
-                Cüzdan
+                <ActionIcon name="wallet" />
               </button>
               <button
                 id="account-calls-tab"
                 role="tab"
                 aria-selected={profileSubtab === 'calls'}
                 aria-controls="account-calls-panel"
+                aria-label="Aramalar"
+                title="Aramalar"
                 className={profileSubtab === 'calls' ? 'active' : ''}
                 onClick={() => setProfileSubtab('calls')}
               >
-                Aramalar
+                <ActionIcon name="call" />
               </button>
+              {!account.isGuest && <button
+                id="account-gold-history-tab"
+                role="tab"
+                aria-selected={profileSubtab === 'gold-history'}
+                aria-controls="account-gold-history-panel"
+                aria-label="Altın geçmişi"
+                title="Altın geçmişi"
+                className={profileSubtab === 'gold-history' ? 'active' : ''}
+                onClick={() => setProfileSubtab('gold-history')}
+              >
+                <ActionIcon name="gold" />
+              </button>}
             </nav>
             {profileSubtab === 'calls' && <CallHistory key={account.id} />}
+            {profileSubtab === 'gold-history' && <WalletHistory key={account.id} id="account-gold-history-panel" labelledBy="account-gold-history-tab" />}
             {profileSubtab === 'profile' && (
             <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
             <div className={`account-heading${editingUsername ? ' is-editing' : ''}`}>
@@ -1552,19 +1566,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
                   )}
                   {paymentNotice && <p className="social-message">{paymentNotice}</p>}
                   {walletError && <p className="form-error">{walletError}</p>}
-                  <WalletHistory key={account.id} />
                 </>
               )}
             </section>
             )}
             {profileSubtab === 'friends' && (
             <div id="account-friends-panel" role="tabpanel" aria-labelledby="account-friends-tab">
-            <div className="friend-code-row">
-              <div><small>Arkadaş kodun</small><strong>{account.friendCode}</strong></div>
-              <button className="secondary-button" onClick={() => void copyFriendCode()}>
-                {friendCodeCopied ? 'Kopyalandı' : 'Kodu kopyala'}
-              </button>
-            </div>
             <div className="account-room-heading">
               <h3>Arkadaşların</h3>
               <span>{friends.length}</span>
@@ -1576,8 +1583,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
                 value={friendUsername}
                 maxLength={30}
                 onChange={(e) => setFriendUsername(e.target.value)}
-                placeholder="Kullanıcı adı veya arkadaş kodu"
-                aria-label="Kullanıcı adı veya arkadaş kodu"
+                placeholder="Kullanıcı adı"
+                aria-label="Kullanıcı adı"
               />
               <button className="secondary-button" disabled={!socialFeatures?.['friend-requests'] || !account.usernameUnique || socialBusy !== null || friendUsername.trim().length < 2}>
                 {socialBusy === 'friend' ? 'Gönderiliyor…' : 'Arkadaş ekle'}

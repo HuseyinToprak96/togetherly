@@ -1243,6 +1243,15 @@ var managedModeratorHub = ManagedHub("managed-moderator", managedModerator);
 await managedModeratorHub.JoinRoom(managedRoom.JoinCode, "Moderator");
 Check(await rooms.SetPermissionsAsync(managedRoom.Id, managedOwner, managedModerator, false, true),
     "founder can assign a public room moderator after joining");
+Check(await rooms.RenameAsync(managedRoom.Id, managedOwner, "Renamed room") &&
+      (await rooms.GetAsync(managedRoom.Id, managedOwner))?.Name == "Renamed room",
+    "founder can rename a room");
+Check(await rooms.RenameAsync(managedRoom.Id, managedModerator, "Moderator room") &&
+      (await rooms.GetAsync(managedRoom.Id, managedOwner))?.Name == "Moderator room" &&
+      !await rooms.RenameAsync(managedRoom.Id, managedGuest, "Guest room"),
+    "moderator can rename a room but an ordinary member cannot");
+try { await rooms.RenameAsync(managedRoom.Id, managedOwner, " "); throw new Exception("empty room name accepted"); }
+catch (ArgumentException) { Console.WriteLine("PASS empty room names are rejected"); }
 await managedGuestHub.TakeSeat(2);
 await managedGuestHub.SetMedia(true, false);
 await managedModeratorHub.TakeSeat(4);
@@ -1259,6 +1268,10 @@ await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
 var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
+As(managedController, managedModerator);
+Check(await managedController.Rename(managedRoom.Id, new("Live room")) is OkObjectResult &&
+      hub.Proxy.Events.Contains("roomNameChanged"),
+    "room rename notifies connected participants");
 As(managedController, managedOwner);
 try { await managedGuestHub.SetMedia(false, true); throw new Exception("camera opened without permission"); }
 catch (HubException) { Console.WriteLine("PASS camera requires founder permission"); }
@@ -1929,8 +1942,10 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 await socialFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(1, null));
 As(friendsController, requestSender);
 ((ClaimsIdentity)friendsController.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+Check(await friendsController.Add(new AddFriendRequest(Username: "ABCD1234")) is NotFoundObjectResult,
+    "friend-code-only entries no longer resolve as friend requests");
 var requestOperation = Guid.NewGuid();
-var paidRequest = new AddFriendRequest(FriendCode: "ABCD1234", OperationId: requestOperation, ExpectedPrice: 1);
+var paidRequest = new AddFriendRequest(Username: "Target", OperationId: requestOperation, ExpectedPrice: 1);
 Check(await friendsController.Add(paidRequest) is AcceptedResult &&
       await friendsController.Add(paidRequest) is AcceptedResult &&
       await wallet.GetBalanceAsync(requestSender) == 1 &&

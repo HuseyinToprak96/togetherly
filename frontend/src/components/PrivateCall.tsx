@@ -43,7 +43,10 @@ function RemoteAudio({ stream, outputId, retry, onError }: { stream: MediaStream
   return <audio ref={ref} autoPlay />
 }
 
-export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (active: boolean) => void }) {
+export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
+  onCallStatusChange: (active: boolean) => void
+  onBeforeAccept: () => Promise<void>
+}) {
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountId, setAccountId] = useState<string | null>(null)
   const [call, setCall] = useState<Call | null>(null)
@@ -57,6 +60,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
   const [audioRetry, setAudioRetry] = useState(0)
   const [now, setNow] = useState(0)
   const [minimized, setMinimized] = useState(false)
+  const [speakerEnabled, setSpeakerEnabled] = useState(false)
   const [cameraPrice, setCameraPrice] = useState(0)
   const [cameraPaid, setCameraPaid] = useState(false)
   const current = useRef<Call | null>(null)
@@ -66,6 +70,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
   const invitingRef = useRef<string | null>(null)
   const inviteNames = useRef(new Map<string, string>())
   const serverCamera = useRef(false)
+  const previousOutputId = useRef('default')
   const cameraPriceRef = useRef(0)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const pendingSignals = useRef<{ callId: string; from: string; payload: SignalPayload }[]>([])
@@ -161,6 +166,8 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
     inviteNames.current.clear()
     setOutputs([])
     setOutputId('default')
+    setSpeakerEnabled(false)
+    previousOutputId.current = 'default'
     setMinimized(false)
     updateCall(null)
     if (notice) setMessage(notice)
@@ -350,6 +357,8 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
     const revision = ++generation.current
     updateCall({ ...incoming, phase: 'connecting' })
     try {
+      await onBeforeAccept()
+      if (generation.current !== revision || current.current?.id !== incoming.id) return
       if (!await mediaRef.current?.toggleMic()) throw new Error('Mikrofon açılamadı.')
       if (generation.current !== revision || current.current?.id !== incoming.id) return
       if (incoming.invitationId) {
@@ -362,6 +371,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
         setNow(Date.now())
         updateCall({ ...current.current, expiresAt })
       }
+
     } catch (e) {
       if (generation.current !== revision) return
       if (incoming.invitationId) {
@@ -436,8 +446,22 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
       if (!(e instanceof DOMException && e.name === 'NotAllowedError')) setMessage(errorMessage(e))
     }
   }
+  const toggleSpeaker = () => {
+    if (speakerEnabled) {
+      setOutputId(previousOutputId.current)
+      setSpeakerEnabled(false)
+      return
+    }
+    previousOutputId.current = outputId
+    const speaker = outputs.find((device) => /speaker|hoparlör/i.test(device.label))
+    setOutputId(speaker?.deviceId ?? 'default')
+    setSpeakerEnabled(true)
+  }
   const outputSupported = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype
   const participants = call?.participants ?? []
+  const remainingCallSeconds = call?.expiresAt != null
+    ? Math.max(0, Math.ceil((call.expiresAt - now) / 1000))
+    : null
 
   return (
     <>
@@ -446,10 +470,37 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
       {call && (
         <div className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>
           <section className={`private-call-dialog${participants.length > 0 ? ' group-call-dialog' : ''}`} role="dialog" aria-modal={minimized ? undefined : true} aria-label="Özel arama">
+            {minimized ? (
+              <div className="minimized-call-bar">
+                <span className="live-dot" aria-hidden="true" />
+                <div className="minimized-call-info">
+                  <strong>{participants.length > 0 ? `${participants.length} kişiyle arama` : call.friendName}</strong>
+                  <small>{remainingCallSeconds !== null ? `Kalan süre: ${remainingCallSeconds} saniye` :
+                    call.phase === 'incoming' ? 'Gelen arama' : call.phase === 'ringing' ? 'Aranıyor…' : 'Arama devam ediyor'}</small>
+                </div>
+                <button type="button" className={`call-button icon-call-button${speakerEnabled ? ' on' : ''}`}
+                  disabled={!outputSupported || participants.length === 0} onClick={toggleSpeaker}
+                  aria-label={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'} title={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}>
+                  <span aria-hidden="true">{speakerEnabled ? '🔊' : '🔈'}</span>
+                </button>
+                <button type="button" className="call-button icon-call-button" onClick={() => setMinimized(false)}
+                  aria-label="Aramayı büyüt" title="Aramayı büyüt"><span aria-hidden="true">□</span></button>
+                <button type="button" className="call-button icon-call-button danger" onClick={() => void end()}
+                  aria-label="Aramayı kapat" title="Aramayı kapat"><span aria-hidden="true">×</span></button>
+              </div>
+            ) : <>
             <div className="private-call-window-controls">
               <button type="button" className="ghost-button" onClick={() => setMinimized((value) => !value)}
-                aria-label={minimized ? 'Aramayı büyüt' : 'Aramayı küçült'} title={minimized ? 'Aramayı büyüt' : 'Aramayı küçült'}>
-                {minimized ? '□' : '−'}
+                aria-label="Aramayı küçült" title="Aramayı küçült">−
+              </button>
+              <button type="button" className={`call-button icon-call-button${speakerEnabled ? ' on' : ''}`}
+                disabled={!outputSupported || participants.length === 0} onClick={toggleSpeaker}
+                aria-label={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'} title={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}>
+                <span aria-hidden="true">{speakerEnabled ? '🔊' : '🔈'}</span>
+              </button>
+              <button type="button" className="call-button icon-call-button danger" onClick={() => void end()}
+                aria-label="Aramayı kapat" title="Aramayı kapat">
+                <span aria-hidden="true">×</span>
               </button>
             </div>
             {participants.length > 0 ? (
@@ -468,7 +519,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
             ) : <><Avatar avatarId={call.avatarId} name={call.friendName} /><h2>{call.friendName}</h2></>}
             <p>{call.phase === 'incoming' ? call.invitationId ? 'Grup araması daveti' : 'Gelen arama' : call.phase === 'preparing' ? 'Mikrofon hazırlanıyor…' : call.phase === 'ringing' ? 'Aranıyor…' : call.phase === 'connecting' ? 'Bağlanıyor…' : 'Sesli / görüntülü arama'}</p>
             {call.expiresAt
-              ? <small>Kalan süre: {Math.max(0, Math.ceil((call.expiresAt - now) / 1000))} saniye</small>
+              ? <small role="timer" aria-label={`Kalan süre ${remainingCallSeconds} saniye`}>Kalan süre: {remainingCallSeconds} saniye</small>
               : call.durationMinutes != null && <small>Süre: {call.durationMinutes} dakika</small>}
             {call.phase === 'incoming' ? (
               <div className="private-call-actions"><button className="primary-button" disabled={!accountId} onClick={() => void accept()}>Yanıtla</button><button className="delete-room-button" onClick={() => void end()}>Reddet</button></div>
@@ -481,7 +532,6 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
                 </button>
                 {media.cam && <button className="call-button icon-call-button" disabled={media.camBusy} onClick={media.switchCamera} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">⇄</button>}
                 {!minimized && participants.length >= 2 && <button className="secondary-button" disabled={participants.length >= 4} onClick={() => void openInvites()}>Kişi ekle</button>}
-                <button className="delete-room-button" onClick={() => void end()}>Ayrıl</button>
               </div>
             )}
             {media.error && <p className="form-error" role="alert">{media.error}</p>}
@@ -503,7 +553,11 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
             {!minimized && (participants.length > 0 && outputSupported ? (
               <div className="private-call-output">
                 <label htmlFor="private-call-output">Ahize / hoparlör</label>
-                <select id="private-call-output" value={outputId} onChange={(event) => setOutputId(event.target.value)}>
+                <select id="private-call-output" value={outputId} onChange={(event) => {
+                  previousOutputId.current = event.target.value
+                  setSpeakerEnabled(false)
+                  setOutputId(event.target.value)
+                }}>
                   <option value="default">Sistem varsayılanı</option>
                   {outputs.filter((device) => device.deviceId !== 'default').map((device, index) => <option value={device.deviceId} key={device.deviceId}>{device.label || `Ses çıkışı ${index + 1}`}</option>)}
                 </select>
@@ -511,6 +565,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
               </div>
             ) : participants.length > 0 && <small>Ses çıkışı cihazın sistem ayarlarından seçilir.</small>)}
             {!minimized && participants.length > 0 && <button className="ghost-button" onClick={() => setAudioRetry((retry) => retry + 1)}>Ses aç</button>}
+            </>}
           </section>
           <CameraPreviewDialog call={media} priceHint={cameraPaid || cameraPrice === 0 ? 'Bu paylaşım ücretsizdir.' : `İlk paylaşım ${cameraPrice} altın; bu katılımda tekrar açmak ücretsizdir.`} />
         </div>

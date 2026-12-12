@@ -326,12 +326,12 @@ async function socialAction<T>(
   }
 }
 
-export async function sendFriendRequest(username: string, friendCode?: string) {
+export async function sendFriendRequest(username: string) {
   const tariff = (await getSocialTariffs())['friend-requests']
-  return socialAction('friend-requests', `${username}|${friendCode ?? ''}`, JSON.stringify([username, friendCode]), tariff, tariff.price > 0,
+  return socialAction('friend-requests', username, username, tariff, tariff.price > 0,
     (terms) => request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
       method: 'POST',
-      body: JSON.stringify({ username, friendCode, ...terms }),
+      body: JSON.stringify({ username, ...terms }),
     }))
 }
 export const acceptFriendRequest = (accountId: string) =>
@@ -370,6 +370,11 @@ export async function sendDirectMessage(friendId: string, text: string) {
 }
 export const inviteFriendToRoom = (roomId: string, accountId: string) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/invitations`, { method: 'POST', body: JSON.stringify({ accountId }) })
+export const renameRoom = (roomId: string, name: string) =>
+  request<{ name: string }>(`/api/rooms/${encodeURIComponent(roomId)}/name`, {
+    method: 'PUT',
+    body: JSON.stringify({ name }),
+  })
 export const setRoomPermissions = (roomId: string, accountId: string, canInvite: boolean, canKick: boolean) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/permissions`, {
     method: 'PUT',

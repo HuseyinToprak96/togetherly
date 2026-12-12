@@ -29,6 +29,7 @@ function App() {
   const [callActive, setCallActive] = useState(false)
   const [roomEntryError, setRoomEntryError] = useState<string | null>(null)
   const callActiveRef = useRef(false)
+  const leaveRoomForCallRef = useRef<(() => Promise<void>) | null>(null)
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const [season, setSeason] = useState(() => getSeason(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
@@ -38,6 +39,19 @@ function App() {
   const handleCallStatusChange = useCallback((active: boolean) => {
     callActiveRef.current = active
     setCallActive(active)
+  }, [])
+  const leaveRoomBeforeCall = useCallback(async () => {
+    await leaveRoomForCallRef.current?.()
+  }, [])
+  const registerRoomCallLeave = useCallback((handler: (() => Promise<void>) | null) => {
+    leaveRoomForCallRef.current = handler
+  }, [])
+  const leaveRoom = useCallback(() => {
+    history.pushState(null, '', '/')
+    setInviteCode(null)
+    setRoomMinimized(false)
+    setMinimizedRoomName('')
+    setSession(null)
   }, [])
   const notificationHosts = useRef<{ lobby: HTMLDivElement | null; room: HTMLDivElement | null; admin: HTMLDivElement | null }>({
     lobby: null,
@@ -147,7 +161,7 @@ function App() {
         onUnreadSendersChanged={setUnreadMessageSenders}
         onUnreadErrorChanged={setUnreadMessageError}
       />
-      <PrivateCall onCallStatusChange={handleCallStatusChange} />
+      <PrivateCall onCallStatusChange={handleCallStatusChange} onBeforeAccept={leaveRoomBeforeCall} />
       {roomEntryError && <div className="private-call-message" role="alert">{roomEntryError}<button onClick={() => setRoomEntryError(null)} aria-label="Kapat">×</button></div>}
       {adminPage ? (
         <AdminPanel
@@ -170,17 +184,12 @@ function App() {
                 name={session.name}
                 notificationHostRef={registerRoomNotificationHost}
                 onUnreadChatCountChange={setUnreadRoomChatCount}
+                onRegisterCallLeave={registerRoomCallLeave}
                 onMinimize={(roomName) => {
                   setMinimizedRoomName(roomName)
                   setRoomMinimized(true)
                 }}
-                onLeave={() => {
-                  history.pushState(null, '', '/')
-                  setInviteCode(null)
-                  setRoomMinimized(false)
-                  setMinimizedRoomName('')
-                  setSession(null)
-                }}
+                onLeave={leaveRoom}
               />
             </div>
           )}

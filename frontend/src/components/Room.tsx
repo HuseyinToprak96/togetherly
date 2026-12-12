@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getOperationTariffs, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getOperationTariffs, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -22,12 +22,14 @@ type Props = {
   onLeave: () => void
   onMinimize: (roomName: string) => void
   onUnreadChatCountChange: (count: number) => void
+  onRegisterCallLeave: (handler: (() => Promise<void>) | null) => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange, notificationHostRef }: Props) {
+export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures } = useSocialFeatures()
   const room = useRoom(code, name)
+  const { leave: leaveFromRoom } = room
   const { room: state, status } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
   const isGroupRoom = Boolean(state?.isPublic && state.ownerAccountId)
@@ -49,6 +51,8 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [roomNameDraft, setRoomNameDraft] = useState(name)
+  const [roomNameBusy, setRoomNameBusy] = useState(false)
   const [blockedAccounts, setBlockedAccounts] = useState<RoomBlockedAccount[] | null>(null)
   const [blockedError, setBlockedError] = useState<string | null>(null)
   const [blockedBusy, setBlockedBusy] = useState(false)
@@ -74,6 +78,23 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useEffect(() => {
+    const leaveForCall = async () => {
+      try {
+        await leaveFromRoom()
+      } finally {
+        stopAllMedia()
+        onLeave()
+      }
+    }
+    onRegisterCallLeave(leaveForCall)
+    return () => onRegisterCallLeave(null)
+  }, [leaveFromRoom, onLeave, onRegisterCallLeave, stopAllMedia])
+
+  useEffect(() => {
+    if (showRoomSettings) setRoomNameDraft(state?.name ?? name)
+  }, [showRoomSettings, state?.name, name])
 
   useEffect(() => {
     let active = true
@@ -344,6 +365,28 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     }
   }
 
+  const renameRoom = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!state || !canManageRoom || roomNameBusy) return
+    const newName = roomNameDraft.trim()
+    if (newName.length < 1 || newName.length > 60) {
+      setSocialError('Oda adı 1 ile 60 karakter arasında olmalı.')
+      return
+    }
+    setRoomNameBusy(true)
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      const result = await renameRoomRequest(state.roomId, newName)
+      setRoomNameDraft(result.name)
+      setSocialMessage('Oda adı güncellendi.')
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Oda adı değiştirilemedi.')
+    } finally {
+      setRoomNameBusy(false)
+    }
+  }
+
   const selectGame = async (game: GameId | null) => {
     if (!state || activityBusy) return
     setShowRoomSettings(false)
@@ -359,7 +402,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     }
   }
 
-  const addFriend = async (username: string, friendCode?: string) => {
+  const addFriend = async (username: string) => {
     setSocialError(null)
     setSocialMessage(null)
     if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
@@ -367,7 +410,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
       return
     }
     try {
-      const result = await sendFriendRequest(username, friendCode)
+      const result = await sendFriendRequest(username)
       setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
       if (result.accepted) {
         try {
@@ -505,16 +548,24 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
             </button>
           ) : null}
           <button
-            className="ghost-button"
+            type="button"
+            className="ghost-button room-toolbar-icon"
+            aria-label="Oda ayarları"
+            title="Oda ayarları"
             aria-expanded={showRoomSettings}
             aria-haspopup="dialog"
             aria-controls="room-settings-panel"
             onClick={() => setShowRoomSettings((open) => !open)}
           >
-            ⚙ Oda ayarları
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" />
+            </svg>
           </button>
-          <button className="ghost-button" onClick={leaveRoom}>
-            Ayrıl
+          <button type="button" className="ghost-button room-toolbar-icon" onClick={leaveRoom} aria-label="Odadan ayrıl" title="Odadan ayrıl">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" />
+            </svg>
           </button>
         </div>
       </header>
@@ -543,6 +594,18 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
             </div>
             <button type="button" className="ghost-button" onClick={() => setShowRoomSettings(false)} autoFocus>Kapat</button>
           </header>
+          {canManageRoom && (
+            <form className="room-settings-name-form" onSubmit={(event) => void renameRoom(event)}>
+              <label htmlFor="room-name-setting">Oda adı</label>
+              <div>
+                <input id="room-name-setting" value={roomNameDraft} maxLength={60} required
+                  onChange={(event) => setRoomNameDraft(event.target.value)} />
+                <button className="secondary-button" disabled={roomNameBusy || status !== 'online' || roomNameDraft.trim() === state.name}>
+                  {roomNameBusy ? 'Kaydediliyor…' : 'Kaydet'}
+                </button>
+              </div>
+            </form>
+          )}
           {privateRoom && canManageRoom && (
             <button className="room-settings-choice" disabled={activityBusy || status !== 'online'} onClick={() => void toggleYouTube()}>
               <span className="room-choice-icon youtube-choice-icon" aria-hidden="true">▶</span>
@@ -674,7 +737,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
         } : undefined}
         videoStreams={privateRoom ? call.streams : undefined}
         localStream={privateRoom && call.cam ? call.localStream : null}
-        onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
+        onAddFriend={(username) => void addFriend(username)}
         friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
         friendIds={friends.map((friend) => friend.id)}
         friendsLoaded={friendsLoaded}

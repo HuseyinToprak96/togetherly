@@ -127,6 +127,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
   const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
+  const [messageClock, setMessageClock] = useState(() => Date.now())
   const [messagesLoading, setMessagesLoading] = useState(false)
   const [readError, setReadError] = useState<string | null>(null)
   const [readRetry, setReadRetry] = useState(0)
@@ -208,6 +209,15 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     const timer = window.setInterval(refresh, 30000)
     return () => { active = false; window.clearInterval(timer) }
   }, [conversation])
+
+  useEffect(() => {
+    const friendId = conversation?.friendId
+    if (!friendId || !messageAccess?.active || messageAccess.expiresAt === null) return
+    const updateClock = () => setMessageClock(Date.now())
+    updateClock()
+    const timer = window.setInterval(updateClock, 1000)
+    return () => window.clearInterval(timer)
+  }, [conversation?.friendId, messageAccess?.active, messageAccess?.expiresAt])
 
   useEffect(() => {
     onUnreadSendersChanged([...unreadSenders])
@@ -755,7 +765,15 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {messageError && <p className="form-error small">{messageError}</p>}
             {readError && <div><p className="form-error small">{readError}</p><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
             {messageAccess && <small className="account-empty">{messageAccess.active
-              ? messageAccess.expiresAt === null ? 'Mesajlaşma hakkı: sınırsız' : `Mesajlaşma hakkı: ${new Date(messageAccess.expiresAt).toLocaleString()} tarihine kadar`
+              ? messageAccess.expiresAt === null ? 'Mesajlaşma hakkı: sınırsız' : (() => {
+                const remaining = Math.max(0, Math.ceil((messageAccess.expiresAt - messageClock) / 1000))
+                const hours = Math.floor(remaining / 3600)
+                const minutes = Math.floor((remaining % 3600) / 60)
+                const seconds = remaining % 60
+                return remaining === 0
+                  ? 'Sohbet süresi doldu.'
+                  : `Kalan sohbet süresi: ${hours} saat ${minutes} dk ${seconds} sn`
+              })()
               : `Mesajlaşma: ${messageAccess.price === 0 ? 'ücretsiz' : `${messageAccess.price} altın`} · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>}
             {!features?.['direct-messages'] && <p className="account-empty">{features ? 'Mesaj gönderme yönetici tarafından kapatıldı.' : 'Mesaj ayarları yüklenemedi.'}</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>

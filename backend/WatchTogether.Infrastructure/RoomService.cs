@@ -91,6 +91,26 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         finally { PublicRoomCreation.Release(); }
     }
 
+    public async Task<bool> RenameAsync(Guid roomId, Guid accountId, string name)
+    {
+        var normalizedName = name.Trim();
+        if (normalizedName.Length is < 1 or > 60)
+            throw new ArgumentException("Oda adı 1 ile 60 karakter arasında olmalı.", nameof(name));
+        var renamed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                renamed = !room.IsClosed && (room.OwnerAccountId == accountId ||
+                    room.Permissions.Any(permission => permission.AccountId == accountId && permission.CanKick));
+                if (renamed) room.Name = normalizedName;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return renamed;
+    }
+
     private async Task<RoomDto> CreateCoreAsync(CreateRoomRequest request)
     {
         if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))
