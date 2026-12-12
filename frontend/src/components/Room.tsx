@@ -63,7 +63,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
   const [invitedFriendIds, setInvitedFriendIds] = useState<string[]>([])
   const [socialError, setSocialError] = useState<string | null>(null)
-  const [socialMessage, setSocialMessage] = useState<string | null>(null)
+  const [socialMessage, setSocialMessage] = useState<{ text: string; autoDismiss?: boolean } | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [extendingMemberId, setExtendingMemberId] = useState<string | null>(null)
   const [sendingGiftTo, setSendingGiftTo] = useState<string | null>(null)
@@ -78,6 +78,12 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useEffect(() => {
+    if (!socialMessage?.autoDismiss) return
+    const timer = window.setTimeout(() => setSocialMessage(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [socialMessage])
 
   useEffect(() => {
     const leaveForCall = async () => {
@@ -268,7 +274,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
       const result = await room.extendMemberTime(connectionId, price)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.balance)
-      setSocialMessage(`${displayName} için ses süresi 500 saniye uzatıldı.`)
+      setSocialMessage({ text: `${displayName} için ses süresi 500 saniye uzatıldı.` })
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Oda süresi uzatılamadı.')
     } finally {
@@ -288,7 +294,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
       const result = await room.sendGift(connectionId, amount)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.senderBalance)
-      setSocialMessage(`${displayName} kişisine ${result.recipientAmount} altınlık hediye gönderildi.`)
+      setSocialMessage({ text: `${displayName} kişisine ${result.recipientAmount} altınlık hediye gönderildi.`, autoDismiss: true })
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Hediye gönderilemedi.')
     } finally {
@@ -379,7 +385,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     try {
       const result = await renameRoomRequest(state.roomId, newName)
       setRoomNameDraft(result.name)
-      setSocialMessage('Oda adı güncellendi.')
+      setSocialMessage({ text: 'Oda adı güncellendi.' })
     } catch (error) {
       setSocialError(error instanceof Error ? error.message : 'Oda adı değiştirilemedi.')
     } finally {
@@ -411,7 +417,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     }
     try {
       const result = await sendFriendRequest(username)
-      setSocialMessage(result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.')
+      setSocialMessage({ text: result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.' })
       if (result.accepted) {
         try {
           const overview = await getFriends()
@@ -427,7 +433,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   }
 
   const kickMember = async (connectionId: string) => {
-    if (!window.confirm('Bu kişiyi odadan çıkarmak istiyor musun?')) return
+    if (!window.confirm('Bu kişiyi odadan çıkarmak istediğine emin misin?')) return
     setSocialError(null)
     try {
       await room.kickMember(connectionId)
@@ -464,7 +470,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     setSocialMessage(null)
     try {
       const result = await reportMember(reportTarget.accountId, state.roomId, reportReason)
-      setSocialMessage(result.detail)
+      setSocialMessage({ text: result.detail })
       setReportTarget(null)
       setReportReason('')
     } catch (e) {
@@ -592,7 +598,18 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
               <h2 id="room-settings-title">Oda ayarları</h2>
               <p className="room-settings-description">Odada ne yapmak istediğini seç.</p>
             </div>
-            <button type="button" className="ghost-button" onClick={() => setShowRoomSettings(false)} autoFocus>Kapat</button>
+            <div className="room-settings-actions">
+              <button type="button" className="ghost-button room-toolbar-icon" onClick={minimizeRoom} aria-label="Odayı küçült" title="Odayı küçült">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 12h14" />
+                </svg>
+              </button>
+              <button type="button" className="ghost-button room-toolbar-icon" onClick={() => setShowRoomSettings(false)} aria-label="Oda ayarlarını kapat" title="Kapat" autoFocus>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 5l14 14M19 5 5 19" />
+                </svg>
+              </button>
+            </div>
           </header>
           {canManageRoom && (
             <form className="room-settings-name-form" onSubmit={(event) => void renameRoom(event)}>
@@ -653,9 +670,6 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
               )}
             </section>
           )}
-          <button className="room-settings-minimize secondary-button" onClick={minimizeRoom}>
-            Odayı küçült
-          </button>
         </dialog>
       )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
@@ -669,7 +683,12 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
           {socialError} <span>✕</span>
         </div>
       )}
-      {socialMessage && <div className="banner">{socialMessage}</div>}
+      {socialMessage && (
+        <div className="banner" role="status">
+          {socialMessage.text}
+          {socialMessage.autoDismiss && <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={() => setSocialMessage(null)}>×</button>}
+        </div>
+      )}
       {reportTarget && (
         <section className="room-report-panel">
           <div>

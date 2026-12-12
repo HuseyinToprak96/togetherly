@@ -738,7 +738,7 @@ public sealed class RoomHub(
         GoldGiftTransferResult transfer;
         try
         {
-            transfer = await wallet.SendGiftAsync(senderId, target.AccountId!.Value, amount);
+            transfer = await wallet.SendGiftAsync(senderId, target.AccountId!.Value, amount, target.DisplayName);
         }
         catch (GoldWalletInsufficientFundsException exception)
         {

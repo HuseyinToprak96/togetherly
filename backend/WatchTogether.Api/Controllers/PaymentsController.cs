@@ -39,7 +39,13 @@ public sealed class PaymentsController(
             return Unauthorized();
         Response.Headers.CacheControl = "no-store";
         var current = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}");
-        return Ok(current?.Transactions?.Values.OrderByDescending(transaction => transaction.CreatedAt).ToArray() ?? []);
+        return Ok(current?.Transactions?
+            .Select(entry => entry.Key.StartsWith("gift-send:", StringComparison.Ordinal)
+                ? entry.Value with { Description = string.IsNullOrWhiteSpace(entry.Value.GiftRecipientName)
+                    ? "Hediye gönderimi"
+                    : $"{entry.Value.GiftRecipientName} kişisine hediye" }
+                : entry.Value)
+            .OrderByDescending(transaction => transaction.CreatedAt).ToArray() ?? []);
     }
 
     [Authorize]

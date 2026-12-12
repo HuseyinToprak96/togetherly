@@ -70,7 +70,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'mic' | 'headphones' | 'profile' | 'friends' | 'wallet' | 'gold' }) {
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'mic' | 'headphones' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
@@ -86,6 +86,7 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     friends: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
     wallet: <><rect x="3" y="6" width="18" height="15" rx="2" /><path d="M3 9h18M16 15h.01" /><path d="M6 6V4a1 1 0 0 1 1-1h12" /></>,
     gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
+    rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -1004,9 +1005,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
           role="tab"
           aria-selected={activeTab === 'rooms'}
           aria-controls="rooms-panel"
+          aria-label="Odalar"
+          title="Odalar"
           onClick={() => setActiveTab('rooms')}
         >
-          Odalar
+          <ActionIcon name="rooms" />
         </button>
         <button
           id="messages-tab"
@@ -1031,9 +1034,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
           role="tab"
           aria-selected={activeTab === 'profile'}
           aria-controls="profile-panel"
+          aria-label="Profilim"
+          title="Profilim"
           onClick={() => setActiveTab('profile')}
         >
-          Profilim
+          <ActionIcon name="profile" />
         </button>
       </nav>
       <div className={`lobby-content${activeTab === 'rooms' && roomSection === 'private' ? ' private-rooms-content' : ''}`}>

@@ -60,7 +60,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         return wallet.Balance;
     }
 
-    public async Task<int> DebitAsync(Guid accountId, int amount, string transactionId, string description)
+    public async Task<int> DebitAsync(Guid accountId, int amount, string transactionId, string description, string? giftRecipientName = null)
     {
         if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
         await EnsureWalletAsync(accountId);
@@ -76,7 +76,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
                 throw new GoldWalletInsufficientFundsException($"Bu işlem için {amount} altın gerekli; bakiyen yetersiz.");
 
             current.Balance = checked(current.Balance - amount);
-            current.Transactions[transactionId] = NewTransaction("debit", -amount, description);
+            current.Transactions[transactionId] = NewTransaction("debit", -amount, description) with { GiftRecipientName = giftRecipientName };
             return current;
         });
         return wallet.Balance;
@@ -178,7 +178,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         });
     }
 
-    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount)
+    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount, string recipientName)
     {
         if (senderId == recipientId)
             throw new InvalidOperationException("Kendine hediye gönderemezsin.");
@@ -197,7 +197,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
                 senderId,
                 amount,
                 senderTransactionId,
-                $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)");
+                $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)",
+                recipientName);
         }
         catch (Exception exception) when (IsWalletPersistenceFailure(exception))
         {
@@ -207,7 +208,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
                     senderId,
                     amount,
                     senderTransactionId,
-                    $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)");
+                    $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)",
+                    recipientName);
             }
             catch (Exception retryException) when (IsWalletPersistenceFailure(retryException))
             {

@@ -11,12 +11,14 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'report' }) {
+function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'report' | 'remove' }) {
   const paths = {
     gift: <><path d="M3 10h18v11H3zM2 6h20v4H2zM12 6v15" /><path d="M12 6H8.5a2.5 2.5 0 1 1 2.5-2.5V6Zm0 0h3.5a2.5 2.5 0 1 0-2.5-2.5V6Z" /></>,
     moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
     camera: <><path d="M14 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" /><path d="m16 10 5-3v10l-5-3" /></>,
+    'camera-off': <><path d="M10 5h4a2 2 0 0 1 2 2v3l5-3v10l-3-1.8M16 17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7c0-.6.3-1.2.7-1.6M2 2l20 20" /></>,
     report: <><path d="M5 21V4" /><path d="M5 5c5-4 9 4 14 0v11c-5 4-9-4-14 0" /></>,
+    remove: <><path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -424,7 +426,7 @@ export function RoomPeopleGrid({
                       )}
                       {canExtendTime && (
                         <button
-                          className="member-action icon-only"
+                          className="member-action"
                           disabled={extendingMemberId !== null || memberTimeExtensionPrice === null || (walletBalance ?? 0) < memberTimeExtensionPrice}
                           title={memberTimeExtensionPrice === null ? 'Ücret yükleniyor.' : (walletBalance ?? 0) < memberTimeExtensionPrice ? `Bu işlem için ${memberTimeExtensionPrice} altın gerekli.` : `500 saniye için ${memberTimeExtensionPrice} altın kullanılır.`}
                           onClick={() => onExtendTime(selectedMember.connectionId, selectedMember.displayName)}
@@ -448,16 +450,17 @@ export function RoomPeopleGrid({
                           type="button"
                           className="member-action icon-only"
                           aria-label={selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
+                          aria-pressed={selectedMember.canUseCamera}
                           title={selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
                           onClick={() => { if (selectedMember.accountId) onToggleCameraPermission(selectedMember.accountId, !selectedMember.canUseCamera) }}
                         >
-                          <MemberActionIcon name="camera" />
+                          <MemberActionIcon name={selectedMember.canUseCamera ? 'camera' : 'camera-off'} />
                         </button>
                       )}
                       {canReportMember && selectedMember.accountId && (
                         <button
                           type="button"
-                          className="member-action"
+                          className="member-action icon-only"
                           aria-label={`${selectedMember.displayName} kişisini raporla`}
                           title="Raporla"
                           onClick={() => {
@@ -469,8 +472,8 @@ export function RoomPeopleGrid({
                         </button>
                       )}
                       {canRemoveMember && (
-                        <button className="member-action danger" onClick={() => onKick(selectedMember.connectionId)}>
-                          Odadan çıkar
+                        <button type="button" className="member-action icon-only danger" aria-label="Odadan çıkar" title="Odadan çıkar" onClick={() => onKick(selectedMember.connectionId)}>
+                          <MemberActionIcon name="remove" />
                         </button>
                       )}
                       {canMoveToListener && (

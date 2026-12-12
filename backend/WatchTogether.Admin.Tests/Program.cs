@@ -70,7 +70,9 @@ await database.PatchRootAsync(new Dictionary<string, object?>
         Transactions = new()
         {
             ["old"] = new("credit", 10, "older", 100),
-            ["new"] = new("debit", -1, "newer", 200)
+            ["new"] = new("debit", -1, "newer", 200),
+            ["gift-send:example"] = new("debit", -500, "Hediye gönderimi (475 altın alıcıya, 25 altın kesinti)", 300),
+            ["gift-refund:example"] = new("credit", 500, "Hediye gönderimi başarısız olduğu için altın iadesi", 400)
         }
     }
 });
@@ -78,7 +80,20 @@ var paymentsController = new PaymentsController(database, wallet, new IyzicoChec
     config, NullLogger<PaymentsController>.Instance);
 As(paymentsController, historyAccount);
 var walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
-Check(walletHistory.Select(entry => entry.Description).SequenceEqual(["newer", "older"]), "wallet history is newest first");
+Check(walletHistory.Select(entry => entry.Description).SequenceEqual(["Hediye gönderimi başarısız olduğu için altın iadesi", "Hediye gönderimi", "newer", "older"]),
+    "wallet history is newest first and hides gift fees without changing refunds");
+Check(walletHistory[1].Amount == -500 &&
+      (await database.GetAsync<FirebaseWalletRecord>($"wallets/{historyAccount:N}"))!.Transactions["gift-send:example"].Description.Contains("25 altın kesinti"),
+    "gift history shows the full debit while retaining the stored transaction details");
+var giftSender = Guid.NewGuid();
+var giftRecipient = Guid.NewGuid();
+await wallet.CreditAsync(giftSender, 500, "gift-test-funds", "Test bakiyesi");
+var giftResult = await wallet.SendGiftAsync(giftSender, giftRecipient, 500, "Deniz");
+As(paymentsController, giftSender);
+walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
+Check(walletHistory.Any(entry => entry.Description == "Deniz kişisine hediye" && entry.Amount == -500) &&
+      giftResult.RecipientAmount == 475 && await wallet.GetBalanceAsync(giftRecipient) == 475,
+    "gift history names the recipient and shows the full amount without changing the transfer");
 As(paymentsController, Guid.NewGuid());
 walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
 Check(walletHistory.Length == 0, "wallet history only returns the signed-in account's transactions");

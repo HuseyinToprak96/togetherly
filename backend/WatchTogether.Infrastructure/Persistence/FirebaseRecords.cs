@@ -102,5 +102,8 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseSocialPaymentRecord> SocialPayments { get; set; } = new();
 }
 
-public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt);
+public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt)
+{
+    public string? GiftRecipientName { get; init; }
+}
 public sealed record FirebaseSocialPaymentRecord(string Feature, Guid TargetId, int Amount, string State, long CreatedAt);
