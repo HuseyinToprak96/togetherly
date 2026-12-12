@@ -781,6 +781,97 @@ Check(activeTaboo.ViewFor("private-two").Result == "One kazandı!",
     "two-player results name the player whose clues earned more points");
 await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/tabooCards"] = savedCards });
 
+var managedOwner = Guid.NewGuid();
+var managedModerator = Guid.NewGuid();
+var managedGuest = Guid.NewGuid();
+var managedRoom = await rooms.CreateAsync(new CreateRoomRequest("Managed", "Owner", IsPublic: true, OwnerAccountId: managedOwner));
+RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+{
+    Context = new TestContext(connectionId, accountId is { } id
+        ? new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim("username_unique", "true")], "test"))
+        : new ClaimsPrincipal()),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+try { await ManagedHub("managed-anonymous", null).JoinRoom(managedRoom.JoinCode, "Anonymous"); throw new Exception("anonymous joined owned room"); }
+catch (HubException) { Console.WriteLine("PASS owned public rooms require an account or guest profile"); }
+Check(await rooms.JoinAsync(managedRoom.JoinCode, new JoinRoomRequest("Anonymous")) is null,
+    "REST join also requires a profile for owned public rooms");
+var managedGuestHub = ManagedHub("managed-guest", managedGuest);
+await managedGuestHub.JoinRoom(managedRoom.JoinCode, "Guest");
+try { await managedGuestHub.TakeSeat(0); throw new Exception("founder's seat was taken"); }
+catch (HubException) { Console.WriteLine("PASS first seat is reserved for the founder"); }
+var managedOwnerHub = ManagedHub("managed-owner", managedOwner);
+var managedSnapshot = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
+Check(managedSnapshot.Members.Single(member => member.ConnectionId == "managed-owner").SeatIndex == 0 &&
+      (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1,
+    "founder automatically takes the first seat using a voice allowance");
+await managedOwnerHub.OnDisconnectedAsync(null);
+managedOwnerHub = ManagedHub("managed-owner-rejoined", managedOwner);
+var managedRejoin = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
+Check(managedRejoin.Members.Single(member => member.ConnectionId == "managed-owner-rejoined").SeatIndex == 0 &&
+      (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1,
+    "founder reconnects to the same seat without another voice charge");
+var managedModeratorHub = ManagedHub("managed-moderator", managedModerator);
+await managedModeratorHub.JoinRoom(managedRoom.JoinCode, "Moderator");
+Check(await rooms.SetPermissionsAsync(managedRoom.Id, managedOwner, managedModerator, false, true),
+    "founder can assign a public room moderator after joining");
+await managedGuestHub.TakeSeat(2);
+await managedGuestHub.SetMedia(true, false);
+await managedModeratorHub.TakeSeat(4);
+try { await managedGuestHub.AddSeat(); throw new Exception("guest changed seat count"); }
+catch (HubException) { Console.WriteLine("PASS ordinary participants cannot change the seat count"); }
+await managedModeratorHub.AddSeat();
+await managedModeratorHub.RemoveSeat(2);
+var managedLive = presence.ForConnection("managed-owner-rejoined")!;
+Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] is { SeatIndex: null, Mic: false, ExpiresAt: null } &&
+      managedLive.Members["managed-moderator"].SeatIndex == 3 &&
+      (await rooms.GetAsync(managedRoom.Id, managedOwner))!.MicrophoneSeats == 10,
+    "moderator can add seats and deleting an occupied seat moves its occupant to the audience");
+await managedGuestHub.TakeSeat(1);
+await managedOwnerHub.MoveToListener("managed-guest");
+Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
+await managedModeratorHub.KickMember("managed-guest");
+Check(await rooms.GetAsync(managedRoom.Id, managedGuest) is null &&
+      await rooms.GetByCodeAsync(managedRoom.JoinCode, managedGuest) is null &&
+      (await rooms.GetBlockedAccountsAsync(managedRoom.Id, managedOwner)).Any(account => account.AccountId == managedGuest),
+    "moderator can block a listener from that room and the founder can list the block");
+Check(await rooms.GetByCodeAsync(created.JoinCode, managedGuest) is not null,
+    "a room block does not prevent joining another public room");
+Check(!await rooms.UnblockAccountAsync(managedRoom.Id, managedModerator, managedGuest) &&
+      await rooms.UnblockAccountAsync(managedRoom.Id, managedOwner, managedGuest) &&
+      await rooms.GetByCodeAsync(managedRoom.JoinCode, managedGuest) is not null,
+    "only the founder can remove a room block");
+await managedGuestHub.JoinRoom(managedRoom.JoinCode, "Guest");
+await managedGuestHub.TakeSeat(1);
+await managedModeratorHub.KickMember("managed-guest");
+Check(await rooms.GetByCodeAsync(managedRoom.JoinCode, managedGuest) is null && !managedLive.Members.ContainsKey("managed-guest"),
+    "moderator can also block an active speaker");
+var limitOwner = Guid.NewGuid();
+async Task<RoomDto?> CreateLimitedRoom()
+{
+    try { return await rooms.CreateAsync(new CreateRoomRequest("Limited", "Owner", IsPublic: true, OwnerAccountId: limitOwner)); }
+    catch (PublicRoomLimitException) { return null; }
+}
+var simultaneousRooms = await Task.WhenAll(CreateLimitedRoom(), CreateLimitedRoom());
+Check(simultaneousRooms.Count(room => room is not null) == 1, "simultaneous creation allows only one public room per founder");
+var firstLimitedRoom = simultaneousRooms.Single(room => room is not null)!;
+Check(await rooms.CloseOwnedPublicRoomAsync(limitOwner, firstLimitedRoom.Id) && await CreateLimitedRoom() is not null,
+    "closing a public room allows its founder to create another");
+var reopenedOwner = Guid.NewGuid();
+var adminClosedRoom = await rooms.CreateAsync(new CreateRoomRequest("Admin closed", "Owner", IsPublic: true, OwnerAccountId: reopenedOwner));
+await rooms.SetAdminPublicRoomClosedAsync(adminClosedRoom.Id, false, true);
+await rooms.CreateAsync(new CreateRoomRequest("Replacement", "Owner", IsPublic: true, OwnerAccountId: reopenedOwner));
+try { await rooms.SetAdminPublicRoomClosedAsync(adminClosedRoom.Id, true, false); throw new Exception("admin reopened a second public room"); }
+catch (PublicRoomLimitException) { Console.WriteLine("PASS admin cannot reopen a second public room for the same founder"); }
+var limitedFounder = Guid.NewGuid();
+for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedFounder);
+var limitedFounderRoom = await rooms.CreateAsync(new CreateRoomRequest("No gold", "Owner", IsPublic: true, OwnerAccountId: limitedFounder));
+var limitedFounderSnapshot = await ManagedHub("limited-founder", limitedFounder).JoinRoom(limitedFounderRoom.JoinCode, "Owner");
+Check(limitedFounderSnapshot.VoiceEntryError is not null &&
+      limitedFounderSnapshot.Members.Single().SeatIndex is null,
+    "founder remains a listener and sees an error when automatic seating cannot be paid");
+
 var joiningAccount = Guid.NewGuid();
 var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.NameIdentifier, joiningAccount.ToString()),

@@ -9,6 +9,7 @@ namespace WatchTogether.Infrastructure;
 public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers) : IRoomService
 {
     private const string YouTubePublicRoomCode = "PUB003";
+    private static readonly SemaphoreSlim PublicRoomCreation = new(1, 1);
 
     private static readonly (Guid Id, string Code, string Name, string Category)[] PublicRoomDefinitions =
     [
@@ -56,6 +57,22 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     }
 
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
+    {
+        if (!request.IsPublic || request.OwnerAccountId is not { } ownerId)
+            return await CreateCoreAsync(request);
+
+        await PublicRoomCreation.WaitAsync();
+        try
+        {
+            var existing = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
+            if (existing?.Values.Any(room => room.IsPublic && !room.IsClosed && room.OwnerAccountId == ownerId) == true)
+                throw new PublicRoomLimitException();
+            return await CreateCoreAsync(request);
+        }
+        finally { PublicRoomCreation.Release(); }
+    }
+
+    private async Task<RoomDto> CreateCoreAsync(CreateRoomRequest request)
     {
         if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))
             throw new ArgumentException("Ses koltuğu sayısı 2 ile 20 arasında olmalı.");
@@ -152,6 +169,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(room.Id), current =>
             {
                 joined = !current.IsClosed &&
+                    (!current.IsPublic || current.OwnerAccountId is null || accountId is not null) &&
+                    (accountId is not { } blockedId || !current.KickedAccountIds.Contains(blockedId)) &&
                     (!current.IsOneToOne ||
                     accountId is { } joiningAccount &&
                     (joiningAccount == current.OwnerAccountId || current.InvitedAccountIds.Contains(joiningAccount)) &&
@@ -434,7 +453,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
             {
                 updated = false;
-                if (room.OwnerAccountId != ownerAccountId || !room.MemberAccountIds.Contains(memberAccountId))
+                if (room.IsClosed || room.OwnerAccountId != ownerAccountId || !room.MemberAccountIds.Contains(memberAccountId))
                     return room;
 
                 room.Permissions.RemoveAll(permission => permission.AccountId == memberAccountId);
@@ -519,6 +538,82 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             await db.PatchRootAsync(updates);
         }
         return changed;
+    }
+
+    public async Task<IReadOnlyList<RoomBlockedAccountDto>> GetBlockedAccountsAsync(Guid roomId, Guid ownerAccountId)
+    {
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
+        if (room is null || room.IsClosed || room.OwnerAccountId != ownerAccountId)
+            throw new UnauthorizedAccessException("Engellenen kişileri yalnızca oda kurucusu görebilir.");
+        var accounts = await Task.WhenAll(room.KickedAccountIds.Select(async id =>
+        {
+            var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}");
+            return new RoomBlockedAccountDto(id, account?.DisplayName ?? "Silinmiş hesap", account?.AvatarId);
+        }));
+        return accounts;
+    }
+
+    public async Task<bool> UnblockAccountAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId)
+    {
+        var changed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                changed = !room.IsClosed && room.OwnerAccountId == ownerAccountId &&
+                    room.KickedAccountIds.Remove(targetAccountId);
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return changed;
+    }
+
+    public async Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count)
+    {
+        if (count is < 2 or > 20) return false;
+        var changed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                changed = !room.IsClosed && room.IsPublic && room.SeatsRequired &&
+                    (room.OwnerAccountId == actorAccountId ||
+                     room.Permissions.Any(permission => permission.AccountId == actorAccountId && (permission.CanKick || permission.CanInvite)));
+                if (changed) room.MicrophoneSeats = count;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return changed;
+    }
+
+    public async Task SetAdminPublicRoomClosedAsync(Guid roomId, bool expectedClosed, bool closed)
+    {
+        await PublicRoomCreation.WaitAsync();
+        try
+        {
+            if (!closed)
+            {
+                var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId))
+                    ?? throw new InvalidOperationException("Oda durumu değişti; listeyi yenileyip tekrar dene.");
+                if (room.OwnerAccountId is { } ownerId)
+                {
+                    var allRooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
+                    if (allRooms?.Values.Any(other => other.Id != roomId && other.IsPublic && !other.IsClosed && other.OwnerAccountId == ownerId) == true)
+                        throw new PublicRoomLimitException();
+                }
+            }
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), current =>
+            {
+                if (!current.IsPublic || current.IsClosed != expectedClosed || (current.IsClosed && !current.ClosedByAdmin))
+                    throw new InvalidOperationException("Oda durumu değişti; listeyi yenileyip tekrar dene.");
+                current.IsClosed = closed;
+                current.ClosedByAdmin = closed;
+                return current;
+            });
+        }
+        finally { PublicRoomCreation.Release(); }
     }
 
     public async Task RegisterMemberAsync(Guid roomId, Guid accountId)
@@ -692,8 +787,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
 
     private static bool CanAccess(FirebaseRoomRecord room, Guid? accountId)
     {
-        if (room.IsClosed) return false;
-        if (room.IsPublic || (!room.PrivateAccessOnly && room.OwnerAccountId is null)) return true;
+        if (room.IsClosed || accountId is { } blockedId && room.KickedAccountIds.Contains(blockedId)) return false;
+        if (room.IsPublic) return true;
+        if (!room.PrivateAccessOnly && room.OwnerAccountId is null) return true;
         return accountId is { } id &&
             !room.KickedAccountIds.Contains(id) &&
             (room.OwnerAccountId == id ||

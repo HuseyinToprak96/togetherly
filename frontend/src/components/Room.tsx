@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, type Friend } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, unblockRoomAccount, type Friend, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
-import { Chat } from './Chat'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
 import { CountdownOverlay } from './CountdownOverlay'
@@ -46,6 +45,9 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [blockedAccounts, setBlockedAccounts] = useState<RoomBlockedAccount[] | null>(null)
+  const [blockedError, setBlockedError] = useState<string | null>(null)
+  const [blockedBusy, setBlockedBusy] = useState(false)
   const [activityBusy, setActivityBusy] = useState(false)
   const settingsDialogRef = useRef<HTMLDialogElement>(null)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
@@ -166,6 +168,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
+  const canManageSeats = canManageRoom || me?.canInvite === true
   const canSendGifts = Boolean(me?.accountId && !me.isGuest && room.walletBalance !== null)
   const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
@@ -360,6 +363,27 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
     }
   }
 
+  const loadBlockedAccounts = async () => {
+    if (!state || blockedBusy) return
+    setBlockedBusy(true)
+    setBlockedError(null)
+    try { setBlockedAccounts(await getRoomBlockedAccounts(state.roomId)) }
+    catch (error) { setBlockedError(error instanceof Error ? error.message : 'Engellenen kişiler alınamadı.') }
+    finally { setBlockedBusy(false) }
+  }
+
+  const unblockAccount = async (accountId: string) => {
+    if (!state || blockedBusy) return
+    setBlockedBusy(true)
+    setBlockedError(null)
+    try {
+      await unblockRoomAccount(state.roomId, accountId)
+      setBlockedAccounts((current) => current?.filter((account) => account.accountId !== accountId) ?? null)
+    } catch (error) {
+      setBlockedError(error instanceof Error ? error.message : 'Engel kaldırılamadı.')
+    } finally { setBlockedBusy(false) }
+  }
+
   const submitReport = async () => {
     if (!reportTarget || !state) return
     setReportBusy(true)
@@ -521,6 +545,19 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
               {state.canUseYouTube && !canManageRoom && (
                 <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
               )}
+              {isOwner && state.isPublic && (
+                <section className="room-settings-games" aria-label="Odadan çıkarılan kişiler">
+                  <button className="secondary-button" disabled={blockedBusy} onClick={() => blockedAccounts ? setBlockedAccounts(null) : void loadBlockedAccounts()}>
+                    {blockedAccounts ? 'Çıkarılanları gizle' : 'Çıkarılan kişileri göster'}
+                  </button>
+                  {blockedError && <p className="form-error">{blockedError}</p>}
+                  {blockedAccounts && (blockedAccounts.length === 0
+                    ? <p>Odadan çıkarılan kimse yok.</p>
+                    : blockedAccounts.map((account) => (
+                      <p key={account.accountId}>{account.displayName} <button className="secondary-button" disabled={blockedBusy} onClick={() => void unblockAccount(account.accountId)}>Engeli kaldır</button></p>
+                    )))}
+                </section>
+              )}
             </section>
           )}
           <button className="room-settings-minimize secondary-button" onClick={minimizeRoom}>
@@ -598,6 +635,9 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
         canKick={state.canKick}
         isOwner={isOwner}
         onKick={(connectionId) => void kickMember(connectionId)}
+        onMoveToListener={state.isPublic && state.seatsRequired ? (connectionId) => {
+          void room.moveToListener(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kişi dinleyiciye indirilemedi.'))
+        } : undefined}
         onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
         onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
         friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
@@ -629,14 +669,16 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
           disabled={status !== 'online' || call.micBusy}
           onTakeSeat={room.takeSeat}
           onLeaveSeat={room.leaveSeat}
+          onAddSeat={canManageSeats && state.ownerAccountId ? room.addSeat : undefined}
+          onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
-          controlsOnly={tabooActive}
+          controlsOnly={tabooActive && !canManageSeats}
         />
       )}
 
       <div className="room-content">
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} allowMicrophone={allowMicrophone} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
-          chatControl={!state.isOneToOne && roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} /> : undefined} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}
@@ -739,10 +781,6 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
             <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
           </section>
         )}
-        {state.isOneToOne && <section className="conversation-room-panel" aria-label="Sohbet odası">
-          <div className="side-panel-heading"><h2>Sohbet</h2></div>
-          <Chat messages={state.chat} me={state.you} onSend={room.sendChat} />
-        </section>}
       </div>
     </main>
   )

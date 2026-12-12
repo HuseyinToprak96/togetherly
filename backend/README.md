@@ -36,11 +36,13 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 ## SignalR hub: `/hubs/room`
 
-İstemci → sunucu: `JoinRoom(code, displayName)` (oda anlık görüntüsü döner), `LeaveRoom`, `ExtendMyTime` (+500 saniye), `SendChat`, `AddToQueue(url)`, `PlayYouTubeNow(videoId, title, author)` (sıraya eklemeden oynat), `RemoveFromQueue`, `PlayItem`, `UpdatePlayback({itemId, playing, position})`, `Next(currentItemId)`, `StartCountdown`, `SetMedia(mic, cam)`, `KickMember(targetConnectionId)`, `Signal(targetConnectionId, payload)`.
+İstemci → sunucu: `JoinRoom(code, displayName)` (oda anlık görüntüsü döner), `LeaveRoom`, `TakeSeat`, `LeaveSeat`, `AddSeat`, `RemoveSeat(index)`, `MoveToListener(connectionId)`, `ExtendMyTime` (+500 saniye), `SendChat`, `AddToQueue(url)`, `PlayYouTubeNow(videoId, title, author)` (sıraya eklemeden oynat), `RemoveFromQueue`, `PlayItem`, `UpdatePlayback({itemId, playing, position})`, `Next(currentItemId)`, `StartCountdown`, `SetMedia(mic, cam)`, `KickMember(targetConnectionId)`, `Signal(targetConnectionId, payload)`.
 
 Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `memberExpired`, `roomClosed`, `permissionsChanged`, `removedFromRoom`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
 
 Tek arkadaşla sınırlı özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Açık public odalar misafirlere açıktır. Public oda katılımı hesap başına Türkiye günüyle 20, süre uzatma 10 defadır. Katılımcılar 500 saniye, kurucu 4000 saniye alır; uzatmalar 500 saniyedir. Kurucu süresi dolarsa veya kurucu bilerek ayrılırsa oda kapanır; kurucu bağlantısı beklenmedik biçimde kesilirse 2 dakikalık yeniden bağlanma süresi tanınır.
+
+Kullanıcıların oluşturduğu public odalara giriş için hesap veya misafir profili gerekir; yönetimin kurucu hesabı olmayan odaları anonim dinleyicilere açık kalır. Kurucu ilk koltuğa normal ses kullanım kurallarıyla oturur. Kurucu ve moderatör koltuk ekleyip silebilir; silinen koltuktaki kişi dinleyiciye iner. Kurucu konuşmacıyı dinleyiciye indirebilir; kurucu ve moderatör konuşmacı veya dinleyiciyi odadan çıkarabilir. Çıkarma hesap kimliğine ve yalnızca ilgili odaya uygulanır; kurucu `GET /api/rooms/{roomId}/blocked` ve `DELETE /api/rooms/{roomId}/blocked/{accountId}` ile listeyi yönetir. Misafir yeni bir profil oluşturarak engeli aşabilir. Her kurucunun aynı anda en fazla bir açık public odası olabilir.
 
 Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemciler sunucu saat farkını hesaba katarak beklenen konumu hesaplar ve sapmayı düzeltir. Canlı durum (kimler çevrimiçi, oynatma, son 100 mesaj) bellektedir; üyelikler, odalar ve video sırası Firebase Realtime Database'dedir.
 

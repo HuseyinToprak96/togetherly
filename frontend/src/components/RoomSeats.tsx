@@ -10,11 +10,13 @@ type Props = {
   currentTime?: number
   onTakeSeat?: (index: number) => Promise<void | undefined>
   onLeaveSeat?: () => Promise<void | undefined>
+  onAddSeat?: () => Promise<void | undefined>
+  onRemoveSeat?: (index: number) => Promise<void | undefined>
   onSelectMember?: (connectionId: string) => void
   controlsOnly?: boolean
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onLeaveSeat, onSelectMember, controlsOnly }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onLeaveSeat, onAddSeat, onRemoveSeat, onSelectMember, controlsOnly }: Props) {
   const [busy, setBusy] = useState(false)
   const myMember = members.find((member) => member.connectionId === me)
   const mySeat = myMember?.seatIndex
@@ -43,13 +45,16 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
   }
   return (
     <section className="room-seats" aria-label="Ses koltukları">
-      <h2>Ses koltukları <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span></h2>
+      <h2>Ses koltukları <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span>
+        {onAddSeat && <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>}
+      </h2>
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
           const remainingSeconds = occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
           return occupant ? (
             <div className={`room-seat occupied${occupant.mic ? ' mic-enabled' : ''}`} key={index}>
+              {onRemoveSeat && <button type="button" className="seat-manage-remove" aria-label={`${index + 1}. koltuğu sil`} title="Koltuk sil" disabled={disabled || busy || seatCount <= 2} onClick={() => { if (window.confirm('Koltuk silinince kişi dinleyiciye iner. Devam edilsin mi?')) void run(() => onRemoveSeat(index)) }}>×</button>}
               <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${occupant.displayName} profilini aç`}>
                 <span className="room-seat-avatar-wrap">
                   <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />
@@ -63,6 +68,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
             </div>
           ) : (
             <div className="room-seat" key={index}>
+              {onRemoveSeat && <button type="button" className="seat-manage-remove" aria-label={`${index + 1}. koltuğu sil`} title="Koltuk sil" disabled={disabled || busy || seatCount <= 2} onClick={() => void run(() => onRemoveSeat(index))}>×</button>}
               <span className="room-seat-empty" aria-hidden="true">＋</span>
               <small>{index + 1}. koltuk · Boş</small>
               {cooldownSeconds > 0 && <small className="room-person-expiry">{cooldownSeconds} saniye bekle</small>}

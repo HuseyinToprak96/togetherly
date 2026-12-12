@@ -123,6 +123,7 @@ export function RoomPeopleGrid({
   canKick,
   isOwner,
   onKick,
+  onMoveToListener,
   onToggleModerator,
   onAddFriend,
   friendRequestsEnabled,
@@ -150,6 +151,7 @@ export function RoomPeopleGrid({
   canKick: boolean
   isOwner: boolean
   onKick: (connectionId: string) => void
+  onMoveToListener?: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onAddFriend: (username: string, friendCode?: string) => void
   friendRequestsEnabled: boolean
@@ -288,11 +290,12 @@ export function RoomPeopleGrid({
                   const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
+                  const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
                   const remainingSeconds = selectedMember.expiresAt != null
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
-                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canReportMember || canRemoveMember || canExtendTime
+                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canReportMember || canRemoveMember || canExtendTime || canMoveToListener
 
                   return (
                     <>
@@ -363,6 +366,11 @@ export function RoomPeopleGrid({
                       {canRemoveMember && (
                         <button className="member-action danger" onClick={() => onKick(selectedMember.connectionId)}>
                           Odadan çıkar
+                        </button>
+                      )}
+                      {canMoveToListener && (
+                        <button className="member-action" onClick={() => onMoveToListener(selectedMember.connectionId)}>
+                          Dinleyiciye indir
                         </button>
                       )}
                       {!hasActions && <p className="room-person-no-actions">{isMe ? 'Bu senin profilin.' : 'Bu kişi için ek işlem yok.'}</p>}

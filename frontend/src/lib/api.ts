@@ -339,6 +339,11 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
     method: 'PUT',
     body: JSON.stringify({ accountId, canInvite, canKick }),
   })
+export type RoomBlockedAccount = { accountId: string; displayName: string; avatarId: string | null }
+export const getRoomBlockedAccounts = (roomId: string) =>
+  request<RoomBlockedAccount[]>(`/api/rooms/${encodeURIComponent(roomId)}/blocked`, { cache: 'no-store' })
+export const unblockRoomAccount = (roomId: string, accountId: string) =>
+  request<void>(`/api/rooms/${encodeURIComponent(roomId)}/blocked/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
 export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)

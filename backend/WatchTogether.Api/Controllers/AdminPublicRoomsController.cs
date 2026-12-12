@@ -232,15 +232,11 @@ public sealed class AdminPublicRoomsController(
 
             try
             {
-                await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
-                {
-                    if (!current.IsPublic || current.IsClosed != record.IsClosed ||
-                        (current.IsClosed && !current.ClosedByAdmin))
-                        throw new InvalidOperationException("Oda durumu değişti; listeyi yenileyip tekrar dene.");
-                    current.IsClosed = request.Closed.Value;
-                    current.ClosedByAdmin = request.Closed.Value;
-                    return current;
-                });
+                await rooms.SetAdminPublicRoomClosedAsync(roomId, record.IsClosed, request.Closed.Value);
+            }
+            catch (PublicRoomLimitException exception)
+            {
+                return Conflict(new { detail = exception.Message });
             }
             catch
             {

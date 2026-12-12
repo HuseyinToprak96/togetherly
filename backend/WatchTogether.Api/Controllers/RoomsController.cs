@@ -36,6 +36,10 @@ public sealed class RoomsController(
         {
             return BadRequest(new { detail = exception.Message });
         }
+        catch (PublicRoomLimitException exception)
+        {
+            return Conflict(new { detail = exception.Message });
+        }
         catch (UnauthorizedAccessException exception)
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = exception.Message });
@@ -167,16 +171,44 @@ public sealed class RoomsController(
     }
 
     [Authorize]
+    [HttpGet("{roomId:guid}/blocked")]
+    public async Task<ActionResult<IReadOnlyList<RoomBlockedAccountDto>>> Blocked(Guid roomId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        try { return Ok(await rooms.GetBlockedAccountsAsync(roomId, accountId)); }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
+    [Authorize]
+    [HttpDelete("{roomId:guid}/blocked/{targetId:guid}")]
+    public async Task<IActionResult> Unblock(Guid roomId, Guid targetId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        return await rooms.UnblockAccountAsync(roomId, accountId, targetId) ? NoContent() : NotFound();
+    }
+
+    [Authorize]
     [HttpPut("{roomId:guid}/permissions")]
     public async Task<IActionResult> SetPermissions(Guid roomId, SetRoomPermissionsRequest request)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        if (!await rooms.SetPermissionsAsync(roomId, accountId, request.AccountId, request.CanInvite, request.CanKick))
-            return Forbid();
-        await hub.Clients.Group($"room:{roomId}").SendAsync(
-            "permissionsChanged", request.AccountId, request.CanInvite, request.CanKick);
-        return NoContent();
+        var room = await rooms.GetAsync(roomId, accountId);
+        if (room is null || room.OwnerAccountId != accountId) return Forbid();
+        var live = presence.GetOrCreate(roomId, room.IsPublic, room.CanUseYouTube, room.OwnerAccountId,
+            room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+        await live.ActivityChange.WaitAsync();
+        try
+        {
+            if (!await rooms.SetPermissionsAsync(roomId, accountId, request.AccountId, request.CanInvite, request.CanKick))
+                return Forbid();
+            await hub.Clients.Group($"room:{roomId}").SendAsync(
+                "permissionsChanged", request.AccountId, request.CanInvite, request.CanKick);
+            return NoContent();
+        }
+        finally { live.ActivityChange.Release(); }
     }
 
     [HttpGet("{roomId:guid}/queue")]

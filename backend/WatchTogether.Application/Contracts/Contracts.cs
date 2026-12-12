@@ -86,6 +86,8 @@ public record SendDirectMessageRequest(string Text, Guid? OperationId = null, in
     int? ExpectedDurationMinutes = null, bool ConfirmStart = false);
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
+public record RoomBlockedAccountDto(Guid AccountId, string DisplayName, string? AvatarId);
+public sealed class PublicRoomLimitException() : Exception("Aynı anda yalnızca bir herkese açık oda oluşturabilirsin.") { }
 
 public interface IRoomService
 {
@@ -106,6 +108,10 @@ public interface IRoomService
     Task<bool> SetYouTubeEnabledAsync(Guid roomId, Guid accountId, bool enabled);
     Task<bool> CanKickAsync(Guid roomId, Guid accountId);
     Task<bool> KickAccountAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId);
+    Task<IReadOnlyList<RoomBlockedAccountDto>> GetBlockedAccountsAsync(Guid roomId, Guid ownerAccountId);
+    Task<bool> UnblockAccountAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId);
+    Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count);
+    Task SetAdminPublicRoomClosedAsync(Guid roomId, bool expectedClosed, bool closed);
     Task RegisterMemberAsync(Guid roomId, Guid accountId);
     Task<IReadOnlyList<QueueItemDto>> GetQueueAsync(Guid roomId);
     Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request);

@@ -51,9 +51,9 @@ Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temay
 
 ## Altın cüzdanı ve ödemeler
 
-Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Oda oluşturmak ücretsizdir ve üyelik gerektirir. Public ve çoklu özel odalarda Türkiye saatiyle günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Koltuklu odalarda süre ve hak kullanımı koltuğa oturunca başlar; koltuksuz odalarda hesapla odaya girince başlar. Süre dolunca kişi odada kalır, mikrofonu kapanır ve varsa koltuğundan kalkar; yeniden sese çıkmak yeni hak kullanır. Hesapsız kişiler dinleyebilir, sese çıkmak için hesap veya misafir profili gerekir. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
+Üyelik açıldığında hesaba bir defaya mahsus 100 altın tanımlanır. Oda oluşturmak ücretsizdir ve üyelik gerektirir. Public ve çoklu özel odalarda Türkiye saatiyle günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkı bittikten sonraki her kullanım 1 altındır. Koltuklu odalarda süre ve hak kullanımı koltuğa oturunca başlar; koltuksuz odalarda hesapla odaya girince başlar. Süre dolunca kişi odada kalır, mikrofonu kapanır ve varsa koltuğundan kalkar; yeniden sese çıkmak yeni hak kullanır. Yönetimin kurucu hesabı olmayan public odalarını hesapsız kişiler dinleyebilir; kullanıcıların public odalarına giriş ve sese çıkmak için hesap veya misafir profili gerekir. Misafir hesaplar altın satın alamaz. Cüzdan bakiyesi, işlem kayıtları ve günlük kullanım Firebase'de atomik güncellenir.
 
-Public ve çoklu özel odalarda sohbet varsayılan olarak kapalıdır; yeni oda mesajları “Mesajlar” düğmesini vurgular. Düğme yarı saydam sohbet penceresini açar; misafir listesine pencerenin içinden ulaşılır.
+Odalarda sohbet varsayılan olarak kapalıdır; yeni oda mesajları “Mesajlar” düğmesini vurgular. Düğme yarı saydam sohbet penceresini açar; misafir listesine pencerenin içinden ulaşılır.
 
 Satın alma paketleri:
 

@@ -41,6 +41,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool UsesVoiceSeats => IsPublic && SeatsRequired;
     public int MicrophoneSeats { get; set; } = microphoneSeats;
     public bool SeatsRequired { get; set; } = seatsRequired;
+    public bool OwnerInitialSeatPending { get; set; } = isPublic && ownerAccountId is not null;
     public object Sync { get; } = new();
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
