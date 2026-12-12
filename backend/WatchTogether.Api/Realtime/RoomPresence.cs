@@ -126,6 +126,18 @@ public sealed class RoomPresence
         }
     }
 
+    public IReadOnlyList<RoomCardMemberDto> GetPrivateRoomParticipants(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return [];
+        lock (room.Sync)
+        {
+            if (room.IsClosed || room.IsPublic) return [];
+            return room.Members.Values.Select(member => new RoomCardMemberDto(
+                member.DisplayName, member.AvatarId,
+                room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId)).ToArray();
+        }
+    }
+
     public int GetOccupiedSeatCount(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return 0;

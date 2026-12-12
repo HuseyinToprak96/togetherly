@@ -41,8 +41,12 @@ public record RoomSummaryDto(
     bool IsOwner = false,
     int VoiceCount = 0,
     int ListenerCount = 0,
-    IReadOnlyList<RoomVoiceMemberDto>? VoiceMembers = null);
+    IReadOnlyList<RoomVoiceMemberDto>? VoiceMembers = null,
+    string? OwnerDisplayName = null,
+    string? OwnerAvatarId = null,
+    IReadOnlyList<RoomCardMemberDto>? Participants = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
+public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);

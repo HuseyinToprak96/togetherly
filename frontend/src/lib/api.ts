@@ -23,6 +23,9 @@ export type RoomSummary = RoomInfo & RoomVoicePreview & {
   createdAt: string
   memberCount?: number
   isOwner?: boolean
+  ownerDisplayName?: string | null
+  ownerAvatarId?: string | null
+  participants?: { displayName: string; avatarId?: string | null; isOwner: boolean }[] | null
 }
 export type RoomCreateOptions = {
   isPublic?: boolean

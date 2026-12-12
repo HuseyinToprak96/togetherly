@@ -88,11 +88,14 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             if (inviter is null) throw new UnauthorizedAccessException("Oda kurucusu bulunamadı.");
         }
 
-        var host = Clean(request.HostName, 30, "Misafir");
+        if (!request.IsPublic && request.OwnerAccountId is { } ownerAccountId && inviter is null)
+            inviter = await db.GetAsync<FirebaseAccountRecord>($"accounts/{ownerAccountId:N}")
+                ?? throw new UnauthorizedAccessException("Oda kurucusu bulunamadı.");
+        var host = Clean(!request.IsPublic ? inviter?.DisplayName ?? request.HostName : request.HostName, 30, "Misafir");
         var room = new FirebaseRoomRecord
         {
             Id = Guid.NewGuid(),
-            Name = Clean(request.Name, 60, $"{host} odası"),
+            Name = Clean(request.Name, 60, request.IsPublic ? $"{host} odası" : $"{host} Odası"),
             OwnerAccountId = request.OwnerAccountId,
             IsPublic = request.IsPublic,
             IsOneToOne = request.IsOneToOne,
@@ -265,8 +268,21 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 return current;
             });
         }
+        var owners = await Task.WhenAll(accessibleRooms.Where(room => !room.IsPublic && room.OwnerAccountId is not null)
+            .Select(room => room.OwnerAccountId!.Value).Distinct().Select(async ownerId =>
+                (Id: ownerId, Account: await db.GetAsync<FirebaseAccountRecord>($"accounts/{ownerId:N}"))));
+        var ownerAccounts = owners.ToDictionary(owner => owner.Id, owner => owner.Account);
         return accessibleRooms
-            .Select(room => ToSummary(room) with { IsOwner = room.OwnerAccountId == accountId })
+            .Select(room =>
+            {
+                var owner = room.OwnerAccountId is Guid id ? ownerAccounts.GetValueOrDefault(id) : null;
+                return ToSummary(room) with
+                {
+                    IsOwner = room.OwnerAccountId == accountId,
+                    OwnerDisplayName = owner?.DisplayName ?? room.Members.FirstOrDefault()?.DisplayName,
+                    OwnerAvatarId = owner?.AvatarId
+                };
+            })
             .OrderByDescending(room => room.CreatedAt)
             .ToArray();
     }

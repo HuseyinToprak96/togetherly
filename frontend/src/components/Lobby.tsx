@@ -63,6 +63,22 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'mic' | 'headphones' }) {
+  const paths = {
+    edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
+    save: <path d="m5 12 4 4L19 6" />,
+    cancel: <path d="M18 6 6 18M6 6l12 12" />,
+    logout: <><path d="M10 17v2H5V5h5v2" /><path d="M14 8l4 4-4 4M8 12h10" /></>,
+    message: <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3a8.5 8.5 0 0 1 8.5 8.5Z" />,
+    poke: <><path d="M8 12V5a2 2 0 0 1 4 0v5h3a4 4 0 0 1 4 4v2a5 5 0 0 1-5 5h-2a5 5 0 0 1-4-2l-3-4a2 2 0 0 1 3-3Z" /><path d="M16 3v3M20 6l-2 2" /></>,
+    call: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 2.7a2 2 0 0 1-.6 1.8L7.7 9.5a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 1.8-.6l2.7.5a2 2 0 0 1 1.5 2.8Z" />,
+    delete: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
+    mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
+    headphones: <><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="13" width="4" height="7" rx="2" /><rect x="17" y="13" width="4" height="7" rx="2" /></>,
+  }
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
+}
+
 function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
   return (
     <div className="room-voice-preview">
@@ -106,6 +122,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [accountName, setAccountName] = useState('')
   const [newUsername, setNewUsername] = useState('')
+  const [editingUsername, setEditingUsername] = useState(false)
   const [roomName, setRoomName] = useState('')
   const [createType, setCreateType] = useState<'open' | 'oneToOne'>('open')
   const [selectedFriendId, setSelectedFriendId] = useState('')
@@ -131,6 +148,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   const [ownedAvatars, setOwnedAvatars] = useState<Record<string, number> | null>(null)
   const avatarDialogRef = useRef<HTMLDialogElement>(null)
   const [aboutDraft, setAboutDraft] = useState('')
+  const [editingAbout, setEditingAbout] = useState(false)
   const [aboutBusy, setAboutBusy] = useState(false)
   const [aboutError, setAboutError] = useState<string | null>(null)
   const [friendCodeCopied, setFriendCodeCopied] = useState(false)
@@ -529,7 +547,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
         setAccount(updated)
         setName(updated.displayName)
         localStorage.setItem(NAME_KEY, updated.displayName)
-        setNewUsername('')
+        setNewUsername(updated.displayName)
+        setEditingUsername(false)
         setSocialMessage('Kullanıcı adın güncellendi.')
       })
       .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Kullanıcı adı değiştirilemedi.'))
@@ -594,6 +613,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       .then((updated) => {
         setAccount(updated)
         setAboutDraft(updated.about ?? '')
+        setEditingAbout(false)
       })
       .catch((e: unknown) => setAboutError(e instanceof Error ? e.message : 'Hakkında bilgisi kaydedilemedi.'))
       .finally(() => setAboutBusy(false))
@@ -701,6 +721,8 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
         window.dispatchEvent(new Event('togetherly:session-changed'))
         setAccount(null)
         setAboutDraft('')
+        setEditingUsername(false)
+        setEditingAbout(false)
         setModerationAccess(null)
         setOwnedRooms([])
         setFriends([])
@@ -902,7 +924,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
           Profilim
         </button>
       </nav>
-      <div className="lobby-content">
+      <div className={`lobby-content${activeTab === 'rooms' && roomSection === 'private' ? ' private-rooms-content' : ''}`}>
       {activeTab === 'rooms' ? (
       <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
       <nav className="room-section-tabs" role="tablist" aria-label="Oda türü">
@@ -1094,7 +1116,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             </section>
           )}
           {account && (
-            <section className="account-card">
+            <section className="private-rooms-section">
               <div className="account-room-heading">
                 <h3>Özel odalar</h3>
                 <span>{ownedRooms.filter((room) => !room.isPublic).length}</span>
@@ -1104,36 +1126,50 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                   {account.isGuest ? 'Davet edildiğin özel odalar burada görünür.' : 'Henüz özel odan yok. Oda oluştururken türünü seçebilirsin.'}
                 </p>
               ) : (
-                <div className="owned-room-list">
-                  {ownedRooms.filter((room) => !room.isPublic).map((room) => (
-                    <article className="owned-room" key={room.id}>
-                      <div className="owned-room-info">
-                        <strong>{room.name}</strong>
-                        <small>
-                          {room.isOneToOne && !room.isOwner
-                            ? 'Sana davet edildi'
-                            : room.isOneToOne
-                              ? 'Tek arkadaşla özel oda'
-                              : `Davet kodu · ${room.joinCode}`}
-                        </small>
-                        <VoicePreview preview={room} />
+                <div className="private-room-list">
+                  {ownedRooms.filter((room) => !room.isPublic).map((room) => {
+                    const participants = room.participants ?? []
+                    const owner = participants.find((member) => member.isOwner)
+                    const ownerName = owner?.displayName ?? room.ownerDisplayName ?? (room.isOwner ? account.displayName : 'Oda kurucusu')
+                    const others = participants.filter((member) => !member.isOwner)
+                    const visible = others.slice(0, 4)
+                    return <article className="private-room-card" key={room.id}>
+                      <div className="private-room-heading">
+                        <h3>{room.name}</h3>
+                        <div className="private-room-counts">
+                          <span title="Konuşan" aria-label={`${room.voiceCount} konuşan`}><ActionIcon name="mic" />{room.voiceCount}</span>
+                          <span title="Dinleyici" aria-label={`${room.listenerCount} dinleyici`}><ActionIcon name="headphones" />{room.listenerCount}</span>
+                        </div>
                       </div>
-                      <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
-                        Gir
-                      </button>
-                      {room.isOwner && (
-                        <button
-                          className="delete-room-button"
-                          disabled={roomAction !== null}
-                          aria-label={`${room.name} odasını sil`}
-                          title="Odayı sil"
-                          onClick={() => void removeRoom(room)}
-                        >
-                          {roomAction === room.id ? '…' : 'Sil'}
+                      <div className="private-room-owner" aria-label={`Oda kurucusu: ${ownerName}`}>
+                        <Avatar avatarId={owner?.avatarId ?? room.ownerAvatarId} name={ownerName} />
+                        <strong>{ownerName}</strong>
+                      </div>
+                      {others.length > 0 && <div className="private-room-members" aria-label="Odadaki diğer kişiler">
+                        {visible.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
+                          <Avatar avatarId={member.avatarId} name={member.displayName} />
+                          <span title={member.displayName}>{member.displayName}</span>
+                        </div>)}
+                        {others.length > visible.length && <div className="private-room-more" aria-label={`${others.length - visible.length} kişi daha`}>+{others.length - visible.length}</div>}
+                      </div>}
+                      <div className="private-room-actions">
+                        <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
+                          Odaya gir
                         </button>
-                      )}
+                        {room.isOwner && (
+                          <button
+                            className="delete-room-button"
+                            disabled={roomAction !== null}
+                            aria-label={`${room.name} odasını sil`}
+                            title="Odayı sil"
+                            onClick={() => void removeRoom(room)}
+                          >
+                            {roomAction === room.id ? '…' : 'Sil'}
+                          </button>
+                        )}
+                      </div>
                     </article>
-                  ))}
+                  })}
                 </div>
               )}
               {authError && <p className="form-error">{authError}</p>}
@@ -1232,25 +1268,37 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             </nav>
             {profileSubtab === 'profile' && (
             <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
-            <div className="account-heading">
+            <div className={`account-heading${editingUsername ? ' is-editing' : ''}`}>
               <button type="button" className="profile-avatar-button" aria-label="Avatar seç"
                 onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarDialogOpen(true) }}>
                 <Avatar avatarId={account.avatarId} name={account.displayName} />
               </button>
-              <h2>{account.displayName}</h2>
+              <div className="profile-username">
+                {editingUsername ? (
+                  <form className="profile-username-form" onSubmit={updateUsername}>
+                    <input value={newUsername} maxLength={30} minLength={2} required autoFocus
+                      onChange={(e) => setNewUsername(e.target.value)} aria-label="Kullanıcı adı" />
+                    <button className="profile-icon-button" type="submit" aria-label="Kullanıcı adını kaydet" title="Kaydet"
+                      disabled={socialBusy !== null || newUsername.trim().length < 2}><ActionIcon name="save" /></button>
+                    <button className="profile-icon-button" type="button" aria-label="Kullanıcı adı düzenlemesini iptal et" title="İptal"
+                      disabled={socialBusy === 'username'} onClick={() => { setEditingUsername(false); setSocialError(null) }}><ActionIcon name="cancel" /></button>
+                  </form>
+                ) : (
+                  <>
+                    <h2>{account.displayName}</h2>
+                    <button type="button" className="profile-icon-button" aria-label="Kullanıcı adını düzenle" title="Kullanıcı adını düzenle"
+                      onClick={() => { setNewUsername(account.displayName); setSocialError(null); setSocialMessage(null); setEditingUsername(true) }}>
+                      <ActionIcon name="edit" />
+                    </button>
+                  </>
+                )}
+              </div>
               <div className="account-header-actions">
                 {moderationAccess?.canBan && <a className="secondary-button" href="/admin">Yönetim paneli</a>}
-                <button className="ghost-button" onClick={signOut}>Çıkış yap</button>
+                <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={signOut}><ActionIcon name="logout" /></button>
               </div>
             </div>
             {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
-            <form className="friend-add-form username-form" onSubmit={updateUsername}>
-              <input value={newUsername} maxLength={30} minLength={2} required
-                onChange={(e) => setNewUsername(e.target.value)} placeholder="Kullanıcı adı" aria-label="Kullanıcı adı" />
-              <button className="secondary-button" disabled={socialBusy !== null || newUsername.trim().length < 2}>
-                {socialBusy === 'username' ? 'Kaydediliyor…' : 'Güncelle'}
-              </button>
-            </form>
             {socialMessage && <p className="social-message">{socialMessage}</p>}
             {socialError && <p className="form-error">{socialError}</p>}
             <dialog ref={avatarDialogRef} className="avatar-dialog" aria-labelledby="avatar-dialog-title"
@@ -1274,23 +1322,32 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
             </dialog>
             <form className="account-about-form" onSubmit={saveAbout}>
               <div className="account-about-heading">
-                <label htmlFor="account-about">Hakkında</label>
-                <small>{aboutDraft.length}/100</small>
+                <strong>Hakkında</strong>
+                {!editingAbout && <button type="button" className="profile-icon-button" aria-label="Hakkında bilgisini düzenle" title="Hakkında bilgisini düzenle"
+                  onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}><ActionIcon name="edit" /></button>}
               </div>
-              <textarea
-                id="account-about"
-                value={aboutDraft}
-                maxLength={100}
-                rows={3}
-                placeholder="Kendinden kısaca bahset"
-                onChange={(event) => setAboutDraft(event.target.value)}
-              />
-              <div className="account-about-footer">
+              {editingAbout ? <>
+                <textarea
+                  id="account-about"
+                  aria-label="Hakkında"
+                  value={aboutDraft}
+                  maxLength={100}
+                  rows={3}
+                  autoFocus
+                  placeholder="Kendinden kısaca bahset"
+                  onChange={(event) => setAboutDraft(event.target.value)}
+                />
+                <div className="account-about-footer">
+                  <small>{aboutDraft.length}/100</small>
+                  <div className="profile-edit-actions">
+                    <button className="profile-icon-button" type="submit" aria-label="Hakkında bilgisini kaydet" title="Kaydet"
+                      disabled={aboutBusy || aboutDraft === (account.about ?? '')}><ActionIcon name="save" /></button>
+                    <button className="profile-icon-button" type="button" aria-label="Hakkında düzenlemesini iptal et" title="İptal"
+                      disabled={aboutBusy} onClick={() => { setEditingAbout(false); setAboutDraft(account.about ?? ''); setAboutError(null) }}><ActionIcon name="cancel" /></button>
+                  </div>
+                </div>
                 {aboutError && <p className="form-error">{aboutError}</p>}
-                <button className="secondary-button" disabled={aboutBusy || aboutDraft === (account.about ?? '')}>
-                  {aboutBusy ? 'Kaydediliyor…' : 'Hakkında bilgisini kaydet'}
-                </button>
-              </div>
+              </> : <p className="account-about-text">{account.about?.trim() || 'Henüz eklenmedi.'}</p>}
             </form>
             </div>
             )}
@@ -1396,21 +1453,23 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                     <div className="owned-room-info"><strong>{friend.displayName}</strong></div>
                     <div className="friend-actions">
                     <button
-                      className="secondary-button friend-message-button"
+                      className="profile-icon-button"
+                      aria-label={`${friend.displayName} kişisine mesaj yaz`}
+                      title="Mesaj yaz"
                       onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
                         detail: { friendId: friend.id, friendName: friend.displayName },
                       }))}
                     >
-                      Mesaj yaz
+                      <ActionIcon name="message" />
                     </button>
-                    <button className="secondary-button" disabled={!socialFeatures?.pokes || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : undefined} onClick={() => void poke(friend)}>
-                      Dürt
+                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini dürt`} disabled={!socialFeatures?.pokes || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : 'Dürt'} onClick={() => void poke(friend)}>
+                      <ActionIcon name="poke" />
                     </button>
-                    <button className="secondary-button" disabled={!socialFeatures?.['private-calls']} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : undefined} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
-                      Ara
+                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini ara`} disabled={!socialFeatures?.['private-calls']} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : 'Ara'} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
+                      <ActionIcon name="call" />
                     </button>
-                    <button className="delete-room-button" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
-                      Sil
+                    <button className="profile-icon-button danger" aria-label={`${friend.displayName} kişisini arkadaşlardan sil`} title="Arkadaşı sil" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
+                      <ActionIcon name="delete" />
                     </button>
                     </div>
                   </article>

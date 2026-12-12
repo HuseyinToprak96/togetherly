@@ -58,7 +58,11 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return Ok((await rooms.GetOwnedRoomsAsync(accountId)).Select(WithVoicePreview).ToArray());
+        return Ok((await rooms.GetOwnedRoomsAsync(accountId)).Select(room =>
+        {
+            var summary = WithVoicePreview(room);
+            return room.IsPublic ? summary : summary with { Participants = presence.GetPrivateRoomParticipants(room.Id) };
+        }).ToArray());
     }
 
     private RoomSummaryDto WithVoicePreview(RoomSummaryDto room)

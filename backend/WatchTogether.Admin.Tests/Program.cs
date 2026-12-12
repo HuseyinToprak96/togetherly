@@ -378,19 +378,39 @@ var previewInvitee = Guid.NewGuid();
 var previewOutsider = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
-    [$"accounts/{previewOwner:N}"] = new FirebaseAccountRecord(previewOwner, "", "", "Owner", "", 0),
+    [$"accounts/{previewOwner:N}"] = new FirebaseAccountRecord(previewOwner, "", "", "Owner", "", 0, AvatarId: "wizard"),
     [$"accounts/{previewInvitee:N}"] = new FirebaseAccountRecord(previewInvitee, "", "", "Friend", "", 0, AvatarId: "hero-star"),
     [$"friendships/{previewOwner:N}/{previewInvitee:N}"] = true,
     [$"friendships/{previewInvitee:N}/{previewOwner:N}"] = true
 });
 var privatePreviewRoom = await rooms.CreateAsync(new CreateRoomRequest("Private", "Owner", previewOwner, IsOneToOne: true, InvitedFriendAccountId: previewInvitee));
+var defaultPrivateRoom = await rooms.CreateAsync(new CreateRoomRequest(null, "Ignored name", previewOwner, IsOneToOne: true, InvitedFriendAccountId: previewInvitee));
+Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the authenticated creator's name");
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
+privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
 var publicRoomsController = new RoomsController(rooms, presence, hub);
 As(publicRoomsController, previewOwner);
 var ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
-Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).VoiceMembers!.Single().AvatarId == "bee",
-    "private room owner receives the voice preview");
+var privateCard = ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id);
+Check(privateCard.OwnerDisplayName == "Owner" && privateCard.OwnerAvatarId == "wizard" &&
+      privateCard.Participants is { } previewParticipants &&
+      previewParticipants.Any(member => member.IsOwner && member.AvatarId == "bee") &&
+      previewParticipants.Any(member => !member.IsOwner && member.AvatarId == "hero-star"),
+    "private room preview includes the creator and live participants with their avatars");
+privatePreviewLive.Members.Remove("friend");
+privatePreviewLive.Members.Remove("owner");
+ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
+Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id) is
+      { OwnerDisplayName: "Owner", OwnerAvatarId: "wizard", Participants.Count: 0 },
+    "private room creator remains visible when absent without appearing among live participants");
+privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
+var groupPreview = presence.GetOrCreate(Guid.NewGuid(), false, false, previewOwner, false);
+groupPreview.Members["listener"] = new LiveMember("listener", "Listener", false, false, false, previewInvitee, AvatarId: "panda-star");
+Check(presence.GetVoicePreview(groupPreview.Id).ListenerCount == 1 &&
+      presence.GetPrivateRoomParticipants(groupPreview.Id).Single() is { DisplayName: "Listener", AvatarId: "panda-star", IsOwner: false } &&
+      presence.GetPrivateRoomParticipants(previewRoom.Id).Count == 0,
+    "private previews include listeners and do not expose public room participant lists");
 As(publicRoomsController, previewOutsider);
 var outsiderPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(outsiderPreviews.All(room => room.Id != privatePreviewRoom.Id), "unauthorized account cannot see private room preview");
