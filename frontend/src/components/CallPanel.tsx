@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../lib/avatars'
-import { privateMemberName } from '../lib/roomMembers'
+import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
 import type { GiftTariff } from '../lib/api'
 import type { Member, RoomListener } from '../lib/types'
 import type { useCall } from '../lib/useCall'
@@ -223,6 +223,8 @@ export function RoomPeopleGrid({
   onAddFriend,
   friendRequestsEnabled,
   friendIds,
+  outgoingFriendIds,
+  friendRequestBusy,
   friendsLoaded,
   canReport,
   onReport,
@@ -269,6 +271,8 @@ export function RoomPeopleGrid({
   onAddFriend: (accountId: string) => void
   friendRequestsEnabled: boolean
   friendIds: string[]
+  outgoingFriendIds: string[]
+  friendRequestBusy: string | null
   friendsLoaded: boolean
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
@@ -299,7 +303,7 @@ export function RoomPeopleGrid({
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
   const additionalMembers: Member[] = (additionalGuests ?? []).map((guest) => ({
-    connectionId: guest.id, accountId: guest.id, displayName: guest.displayName, avatarId: guest.avatarId,
+    connectionId: guest.id, accountId: listenerAccountId(guest.id), displayName: guest.displayName, avatarId: guest.avatarId,
     mic: false, cam: false, isHost: false,
   }))
   const selectedMember = [...members, ...additionalMembers].find((member) => member.connectionId === selectedMemberId)
@@ -420,7 +424,9 @@ export function RoomPeopleGrid({
                   const isMe = selectedMember.connectionId === me
                   const sameAccount = Boolean(selectedMember.accountId && myAccountId && selectedMember.accountId === myAccountId)
                   const alreadyFriend = Boolean(selectedMember.accountId && friendIds.includes(selectedMember.accountId))
-                  const canAddFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && !alreadyFriend && friendsLoaded
+                  const requestSent = Boolean(selectedMember.accountId && outgoingFriendIds.includes(selectedMember.accountId))
+                  const canShowFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && friendsLoaded
+                  const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
                   const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canChangeCamera = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
@@ -437,13 +443,21 @@ export function RoomPeopleGrid({
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
-                      {canAddFriend && selectedMember.accountId && (
-                        <button className="member-action" disabled={!friendRequestsEnabled} title={!friendRequestsEnabled ? 'Arkadaşlık istekleri şu anda kapalı.' : undefined} onClick={() => { if (selectedMember.accountId) onAddFriend(selectedMember.accountId) }}>
-                          Arkadaş ekle
+                      {canShowFriend && selectedMember.accountId && (
+                        <button type="button" className={`member-action icon-only action-friend${alreadyFriend ? ' is-friend' : requestSent ? ' is-pending' : ''}`}
+                          aria-label={friendLabel} title={!friendRequestsEnabled && !alreadyFriend && !requestSent ? 'Arkadaşlık istekleri şu anda kapalı.' : friendLabel}
+                          disabled={alreadyFriend || requestSent || !friendRequestsEnabled || friendRequestBusy !== null}
+                          onClick={() => { if (selectedMember.accountId) onAddFriend(selectedMember.accountId) }}>
+                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                            <circle cx="9" cy="8" r="3" /><path d="M3 19v-1a6 6 0 0 1 11-3.3" />
+                            {alreadyFriend ? <path d="m16 18 2 2 4-5" /> : requestSent
+                              ? <><circle cx="18" cy="18" r="3.5" /><path d="M18 16v2l1.2.8" /></>
+                              : <path d="M18 14v7M14.5 17.5h7" />}
+                          </svg>
                         </button>
                       )}
                       {canSendGift && (

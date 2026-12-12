@@ -574,6 +574,9 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-actions .member-action { flex: 1 1 auto; min-height: 32px; }
 .room-person-actions .member-action.icon-only { display: grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; min-height: 38px; padding: 8px; }
 .room-person-actions .member-action.icon-only svg { width: 18px; height: 18px; }
+.room-person-actions .action-friend { color: #80d5f1; border-color: rgba(128,213,241,.35); background: rgba(128,213,241,.1); }
+.room-person-actions .action-friend.is-friend { color: var(--lime); border-color: rgba(var(--accent-rgb),.35); background: var(--season-surface); opacity: 1; }
+.room-person-actions .action-friend.is-pending { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); opacity: 1; }
 .room-person-actions .action-gift { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
 .room-person-actions .action-gift svg { width: 18px; height: 18px; flex: none; }
 .room-person-actions .action-moderator { color: #b7a5ff; border-color: rgba(183,165,255,.35); background: rgba(183,165,255,.1); }

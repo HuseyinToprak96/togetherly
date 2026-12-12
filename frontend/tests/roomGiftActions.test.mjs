@@ -7,14 +7,19 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const avatarStub = 'data:text/javascript,export function Avatar(){return null}'
-const nameStub = 'data:text/javascript,export function privateMemberName(member){return member.displayName}'
+const memberSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
+const memberCompiled = ts.transpileModule(memberSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const memberModule = `data:text/javascript;base64,${Buffer.from(memberCompiled).toString('base64')}`
+const { listenerAccountId } = await import(memberModule)
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
-  .replace("from '../lib/roomMembers'", `from '${nameStub}'`)
+  .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
 const { RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
@@ -24,7 +29,7 @@ function render(overrides = {}) {
   return renderToStaticMarkup(createElement(RoomPeopleGrid, {
     members: [me, other], me: 'me', selectedMemberId: 'other', onSelectMember: noop,
     canKick: false, isOwner: false, onKick: noop, onToggleModerator: noop, onAddFriend: noop,
-    friendRequestsEnabled: true, friendIds: [], friendsLoaded: true, canReport: false, onReport: noop,
+    friendRequestsEnabled: true, friendIds: [], outgoingFriendIds: [], friendRequestBusy: null, friendsLoaded: true, canReport: false, onReport: noop,
     currentTime: 0, walletBalance: null, memberTimeExtensionPrice: null, myAccountId: 'one',
     onExtendTime: noop, extendingMemberId: null, canSendGifts: true, gifts: null, giftError: null,
     walletError: null, onRetryGifts: noop, onRetryWallet: noop, onSendGift: noop, sendingGiftTo: null,
@@ -53,6 +58,17 @@ test('listener bots use ordinary participant cards and profile actions', () => {
   assert.doesNotMatch(markup, /\bbot\b/i)
   assert.match(markup, /Luna123[^"]*profilini aç/)
   assert.match(render({ selectedMemberId: 'listener-1', additionalGuests: [{ id: 'listener-1', displayName: 'Luna123', avatarId: 'cat' }] }), /Arkadaş ekle/)
+})
+
+test('listener account IDs are formatted for friend requests and match the friends list', () => {
+  const compact = 'aabbccdd11223344556677889900aabb'
+  const canonical = 'aabbccdd-1122-3344-5566-77889900aabb'
+  assert.equal(listenerAccountId(compact), canonical)
+  assert.equal(listenerAccountId(canonical), canonical)
+  const listener = { selectedMemberId: compact, additionalGuests: [{ id: compact, displayName: 'Ayşe', avatarId: 'cat' }] }
+  assert.match(render(listener), /aria-label="Arkadaş ekle"/)
+  assert.match(render({ ...listener, outgoingFriendIds: [canonical] }), /aria-label="Arkadaşlık isteği gönderildi"[^>]*disabled/)
+  assert.match(render({ ...listener, friendIds: [canonical] }), /aria-label="Arkadaşsınız"[^>]*disabled/)
 })
 
 test('gift action is hidden for disabled gold, own profile and guest recipients', () => {

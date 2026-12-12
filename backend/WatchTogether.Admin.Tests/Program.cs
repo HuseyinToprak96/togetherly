@@ -148,11 +148,14 @@ using (var botServices = new ServiceCollection()
         botOperations, privateCalls, moderation);
     As(botFriends, humanAccount);
     ((ClaimsIdentity)botFriends.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+    var friendRequestFromListener = JsonSerializer.Deserialize<AddFriendRequest>(
+        $$"""{"roomId":"{{firstPublicRoom.Id}}","targetAccountId":"{{targetId:D}}"}""",
+        new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     Check(botAccount is { IsBot: true } && botAccount.DisplayName == targetBot.DisplayName &&
           botPresence.AreAccountsInRoom(firstPublicRoom.Id, humanAccount, targetId) &&
-          await botFriends.Add(new(firstPublicRoom.Id, targetId)) is OkObjectResult &&
+          await botFriends.Add(friendRequestFromListener) is OkObjectResult &&
           await botDatabase.GetAsync<bool>($"friendships/{targetBot.Id}/{humanAccount:N}"),
-        "bot profiles automatically accept friend requests");
+        "listener profile friend requests deserialize and are automatically accepted");
     await botFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(1, null));
     await botFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(2, null));
     await botFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(3, 10));

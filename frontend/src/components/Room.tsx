@@ -82,6 +82,9 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const settingsDialogRef = useRef<HTMLDialogElement>(null)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
+  const [friendIds, setFriendIds] = useState<string[]>([])
+  const [outgoingFriendIds, setOutgoingFriendIds] = useState<string[]>([])
+  const [friendRequestBusy, setFriendRequestBusy] = useState<string | null>(null)
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
   const [invitedFriendIds, setInvitedFriendIds] = useState<string[]>([])
   const [socialError, setSocialError] = useState<string | null>(null)
@@ -220,6 +223,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       .then((overview) => {
         if (cancelled) return
         setFriends(overview.friends)
+        setFriendIds(overview.friends.map((friend) => friend.id))
+        setOutgoingFriendIds(overview.outgoingRequests.map((request) => request.accountId))
         setFriendsLoaded(true)
       })
       .catch((e: unknown) => {
@@ -230,9 +235,11 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
 
   useEffect(() => {
     const handleNotificationsUpdated = (event: Event) => {
-      const update = (event as CustomEvent<{ friends: Friend[] }>).detail
+      const update = (event as CustomEvent<{ friends: Friend[]; outgoingRequests: { accountId: string }[] }>).detail
       if (!update) return
       setFriends(update.friends)
+      setFriendIds(update.friends.map((friend) => friend.id))
+      setOutgoingFriendIds(update.outgoingRequests.map((request) => request.accountId))
       setFriendsLoaded(true)
     }
     window.addEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
@@ -391,6 +398,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
     try {
       const overview = await getFriends()
       setFriends(overview.friends)
+      setFriendIds(overview.friends.map((friend) => friend.id))
+      setOutgoingFriendIds(overview.outgoingRequests.map((request) => request.accountId))
       setFriendsLoaded(true)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Arkadaş listesi alınamadı.')
@@ -478,27 +487,35 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   }
 
   const addFriend = async (accountId: string) => {
+    if (friendRequestBusy) return
     setSocialError(null)
     setSocialMessage(null)
     if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
       setSocialError('Arkadaş eklemek için misafir profilini oluştur.')
       return
     }
+    setFriendRequestBusy(accountId)
     try {
       if (!state) throw new Error('Oda bilgisi bulunamadı.')
       const result = await sendFriendRequest(state.roomId, accountId)
       setSocialMessage({ text: result.accepted ? 'Artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.' })
       if (result.accepted) {
+        setFriendIds((ids) => ids.includes(accountId) ? ids : [...ids, accountId])
+        setOutgoingFriendIds((ids) => ids.filter((id) => id !== accountId))
         try {
           const overview = await getFriends()
           setFriends(overview.friends)
+          setFriendIds(overview.friends.map((friend) => friend.id))
+          setOutgoingFriendIds(overview.outgoingRequests.map((request) => request.accountId))
           setFriendsLoaded(true)
         } catch (e) {
           setSocialError(e instanceof Error ? `Arkadaş oldunuz ancak liste yenilenemedi: ${e.message}` : 'Arkadaş oldunuz ancak liste yenilenemedi.')
         }
-      }
+      } else setOutgoingFriendIds((ids) => ids.includes(accountId) ? ids : [...ids, accountId])
     } catch (e) {
       if (!(e instanceof SocialActionCancelled)) setSocialError(e instanceof Error ? e.message : 'Arkadaşlık isteği gönderilemedi.')
+    } finally {
+      setFriendRequestBusy(null)
     }
   }
 
@@ -868,7 +885,9 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         localStream={privateRoom && call.cam ? call.localStream : null}
         onAddFriend={(accountId) => void addFriend(accountId)}
         friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
-        friendIds={friends.map((friend) => friend.id)}
+        friendIds={friendIds}
+        outgoingFriendIds={outgoingFriendIds}
+        friendRequestBusy={friendRequestBusy}
         friendsLoaded={friendsLoaded}
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
