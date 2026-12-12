@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Domain.Entities;
 
 namespace WatchTogether.Api.Controllers;
 
@@ -14,7 +15,9 @@ public sealed class SocialFeaturesController(
     PrivateCallRegistry calls,
     ModerationService moderation,
     IHubContext<RoomHub> roomHub,
-    IHubContext<PrivateCallHub> callHub) : ControllerBase
+    IHubContext<PrivateCallHub> callHub,
+    AvatarVisibilityService avatars,
+    RoomPresence presence) : ControllerBase
 {
     [HttpGet("api/social/features")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -35,6 +38,9 @@ public sealed class SocialFeaturesController(
     {
         Response.Headers.CacheControl = "no-store";
         var tariffs = await features.GetTariffsAsync(cancellationToken);
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
+            foreach (var feature in tariffs.Keys.ToArray())
+                tariffs[feature] = tariffs[feature] with { Price = 0 };
         if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) && moderation.IsAdmin(accountId))
             tariffs[SocialFeatureSettings.Calls] = tariffs[SocialFeatureSettings.Calls] with { Price = 0 };
         return Ok(tariffs);
@@ -56,7 +62,7 @@ public sealed class SocialFeaturesController(
         Response.Headers.CacheControl = "no-store";
         if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) && moderation.IsAdmin(accountId))
             return Ok(new OperationTariffs());
-        return Ok(await features.GetOperationTariffsAsync(cancellationToken));
+        return Ok(await features.GetEffectiveOperationTariffsAsync(cancellationToken));
     }
 
     [Authorize]
@@ -98,7 +104,7 @@ public sealed class SocialFeaturesController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
             !moderation.IsAdmin(accountId)) return Forbid();
-        if (!SocialFeatureSettings.IsKnown(feature) || request.Price is null or < 0 or > 1000000 ||
+        if (!SocialFeatureSettings.IsKnown(feature) || feature == SocialFeatureSettings.Gold || request.Price is null or < 0 or > 1000000 ||
             request.DurationMinutes is <= 0 or > 43200 ||
             (feature is SocialFeatureSettings.Pokes or SocialFeatureSettings.FriendRequests && request.DurationMinutes is not null))
             return BadRequest(new { detail = "Ücret veya süre geçersiz." });
@@ -142,6 +148,42 @@ public sealed class SocialFeaturesController(
         await features.ChangeGate.WaitAsync(cancellationToken);
         try
         {
+            if (feature == SocialFeatureSettings.Gold && request.Enabled.Value &&
+                !await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
+            {
+                var resetAccounts = await avatars.ResetTemporaryAvatarsAsync(cancellationToken);
+                var changedCalls = calls.ResetAvatars(resetAccounts);
+                foreach (var live in presence.Rooms)
+                {
+                    await live.ActivityChange.WaitAsync(cancellationToken);
+                    try
+                    {
+                        LiveMember[] updated;
+                        lock (live.Sync)
+                        {
+                            updated = live.Members.Values.Where(member => member.AccountId is { } id && resetAccounts.Contains(id))
+                                .Select(member => member with { AvatarId = AvatarCatalog.DefaultId }).ToArray();
+                            foreach (var member in updated)
+                            {
+                                live.Members[member.ConnectionId] = member;
+                                live.TabooGame?.UpdateAvatar(member.ConnectionId, AvatarCatalog.DefaultId);
+                            }
+                        }
+                        foreach (var member in updated)
+                            await roomHub.Clients.Group($"room:{live.Id}").SendAsync("memberUpdated", member, cancellationToken);
+                        if (updated.Length > 0) await RoomHub.BroadcastTabooAsync(live, roomHub.Clients, cancellationToken);
+                    }
+                    finally { live.ActivityChange.Release(); }
+                }
+                foreach (var call in changedCalls)
+                {
+                    var changedAccounts = (call.Participants ?? []).Select(member => member.AccountId)
+                        .Where(resetAccounts.Contains).ToArray();
+                    foreach (var recipient in PrivateCallHub.CallRecipients(call))
+                        await callHub.Clients.Group(PrivateCallHub.AccountGroup(recipient))
+                            .SendAsync("avatarsReset", changedAccounts, cancellationToken);
+                }
+            }
             await features.SetAsync(feature, request.Enabled.Value);
             var ended = feature == SocialFeatureSettings.Calls
                 ? calls.SetCallingEnabled(request.Enabled.Value)

@@ -217,7 +217,7 @@ export function RoomPeopleGrid({
   onMoveToListener?: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onToggleCameraPermission?: (accountId: string, enabled: boolean) => void
-  onAddFriend: (username: string) => void
+  onAddFriend: (accountId: string) => void
   friendRequestsEnabled: boolean
   friendIds: string[]
   friendsLoaded: boolean
@@ -366,7 +366,7 @@ export function RoomPeopleGrid({
                   const isMe = selectedMember.connectionId === me
                   const sameAccount = Boolean(selectedMember.accountId && myAccountId && selectedMember.accountId === myAccountId)
                   const alreadyFriend = Boolean(selectedMember.accountId && friendIds.includes(selectedMember.accountId))
-                  const canAddFriend = !isMe && !alreadyFriend && (!selectedMember.accountId || friendsLoaded)
+                  const canAddFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && !alreadyFriend && friendsLoaded
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
                   const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canChangeCamera = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
@@ -376,13 +376,14 @@ export function RoomPeopleGrid({
                   const remainingSeconds = selectedMember.expiresAt != null
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
                     : null
-                  const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
+                  const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
+                    (memberTimeExtensionPrice === 0 || walletBalance !== null)
                   const hasActions = canAddFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener
 
                   return (
                     <>
-                      {canAddFriend && (
-                        <button className="member-action" disabled={!friendRequestsEnabled} title={!friendRequestsEnabled ? 'Arkadaşlık istekleri şu anda kapalı.' : undefined} onClick={() => onAddFriend(selectedMember.displayName)}>
+                      {canAddFriend && selectedMember.accountId && (
+                        <button className="member-action" disabled={!friendRequestsEnabled} title={!friendRequestsEnabled ? 'Arkadaşlık istekleri şu anda kapalı.' : undefined} onClick={() => { if (selectedMember.accountId) onAddFriend(selectedMember.accountId) }}>
                           Arkadaş ekle
                         </button>
                       )}

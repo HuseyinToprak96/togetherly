@@ -76,7 +76,7 @@ await database.PatchRootAsync(new Dictionary<string, object?>
         }
     }
 });
-var paymentsController = new PaymentsController(database, wallet, new IyzicoCheckoutClient(new HttpClient(), config),
+var paymentsController = new PaymentsController(database, wallet, socialFeatures, new IyzicoCheckoutClient(new HttpClient(), config),
     config, NullLogger<PaymentsController>.Instance);
 As(paymentsController, historyAccount);
 var walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
@@ -99,7 +99,7 @@ walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await payme
 Check(walletHistory.Length == 0, "wallet history only returns the signed-in account's transactions");
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
-var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub);
+var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
 As(socialController, other);
 Check((await socialFeatures.GetAsync()).Values.All(enabled => enabled),
     "social features default to enabled");
@@ -550,6 +550,8 @@ seatedGroupPreview.Members["voice"] = new LiveMember("voice", "Seated", false, f
 Check(presence.GetVoicePreview(seatedGroupPreview.Id) is { VoiceCount: 1, ListenerCount: 1 } &&
       presence.GetPrivateRoomParticipants(seatedGroupPreview.Id).Single().DisplayName == "Seated",
     "group previews list only occupied voice seats and count a listening founder");
+groupPreview.Members.Clear();
+seatedGroupPreview.Members.Clear();
 As(publicRoomsController, previewOutsider);
 var outsiderPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(outsiderPreviews.All(room => room.Id != privatePreviewRoom.Id), "unauthorized account cannot see private room preview");
@@ -687,7 +689,7 @@ var friendPresence = new PrivateCallRegistry();
 friendPresence.Connect(previewInvitee, "friend-presence-1");
 friendPresence.Connect(previewInvitee, "friend-presence-2");
 friendPresence.Disconnect(previewInvitee, "friend-presence-1");
-var friendsController = new FriendsController(database, new UsernameRegistry(database), hub, socialFeatures,
+var friendsController = new FriendsController(database, presence, hub, socialFeatures,
     new SocialOperations(database, wallet, hub), friendPresence);
 As(friendsController, previewOwner);
 var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
@@ -713,7 +715,7 @@ Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Resul
     "existing pokes remain readable when disabled");
 await socialFeatures.SetAsync(SocialFeatureSettings.Pokes, true);
 await socialFeatures.SetAsync(SocialFeatureSettings.FriendRequests, false);
-Check(await friendsController.Add(new("anyone")) is ConflictObjectResult &&
+Check(await friendsController.Add(new(Guid.NewGuid(), previewOwner)) is ConflictObjectResult &&
       await friendsController.Accept(previewOwner) is ConflictObjectResult &&
       (await friendsController.Get()).Result is OkObjectResult,
     "disabled friend requests cannot be sent or accepted but remain readable");
@@ -727,8 +729,46 @@ await friendsController.DismissPoke(receivedPokes[0].Id);
 Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!).Length == 0,
     "recipient can dismiss the persisted poke");
 await database.TryCreateAsync($"wallets/{previewOwner:N}", new FirebaseWalletRecord { Balance = 4 });
-await socialFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(1, null));
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(7, null));
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 8));
+As(socialController, admin);
+Check(await socialController.Set(SocialFeatureSettings.Gold, new(false), default) is OkObjectResult,
+    "administrators can disable gold");
+Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is OkObjectResult &&
+      await socialController.SetOperationTariffs(new(0, 0, 3, 0, 0, 4), default) is OkObjectResult,
+    "administrators can change tariffs while gold is disabled");
+As(socialController, previewOwner);
+Check(((OperationTariffs)((OkObjectResult)await socialController.GetOperationTariffs(default)).Value!).VoiceEntry == 0 &&
+      ((Dictionary<string, SocialTariff>)((OkObjectResult)await socialController.GetTariffs(default)).Value!)[SocialFeatureSettings.Pokes].Price == 0 &&
+      (await socialFeatures.GetOperationTariffsAsync()).VoiceEntry == 3 &&
+      (await socialFeatures.GetTariffAsync(SocialFeatureSettings.Pokes)).Price == 1,
+    "disabled gold exposes free prices without changing configured tariffs");
 As(friendsController, previewOwner);
+Check(await friendsController.Poke(previewInvitee) is NoContentResult &&
+      await wallet.GetBalanceAsync(previewOwner) == 4,
+    "disabled gold makes a configured paid social action free");
+var freeRoomOwner = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{freeRoomOwner:N}"] = new FirebaseAccountRecord(freeRoomOwner, "", "", "Free creator", "", 0),
+    [$"wallets/{freeRoomOwner:N}"] = new FirebaseWalletRecord { Balance = 5 }
+});
+CreationAs(freeRoomOwner);
+Check((await creationController.Create(new CreateRoomRequest("Free while disabled", "Creator", IsPublic: true, ExpectedPrice: 0))).Result is CreatedAtActionResult &&
+      await wallet.GetBalanceAsync(freeRoomOwner) == 5,
+    "disabled gold makes configured paid room creation free");
+var freeVoiceAccount = Guid.NewGuid();
+await database.TryCreateAsync($"wallets/{freeVoiceAccount:N}", new FirebaseWalletRecord { Balance = 5 });
+for (var index = 0; index < 11; index++) await usage.RecordVoiceJoinAsync(freeVoiceAccount, 0);
+Check((await usage.GetTodayUsageAsync(freeVoiceAccount)).PublicRoomJoins == 11 &&
+      await wallet.GetBalanceAsync(freeVoiceAccount) == 5,
+    "disabled gold makes voice entries beyond the free allowance free");
+As(socialController, admin);
+await socialController.Set(SocialFeatureSettings.Gold, new(true), default);
+Check((await socialFeatures.GetEffectiveOperationTariffsAsync()).VoiceEntry == 3 &&
+      (await socialFeatures.GetEffectiveTariffAsync(SocialFeatureSettings.Pokes)).Price == 1,
+    "reenabling gold restores configured tariffs");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 var paidPokeId = Guid.NewGuid();
 Check(await friendsController.Poke(previewInvitee) is ConflictObjectResult,
     "paid pokes require confirmed price");
@@ -843,6 +883,15 @@ catch (HubException)
         "insufficient funds prevent acceptance and notify the caller");
 }
 await recipientCallHub.End(noFundsCallId);
+var waivedCallId = Guid.NewGuid();
+await callerCallHub.StartWithTariff(waivedCallId, previewInvitee, 5, 2);
+As(socialController, admin);
+await socialController.Set(SocialFeatureSettings.Gold, new(false), default);
+await recipientCallHub.Accept(waivedCallId);
+Check(await wallet.GetBalanceAsync(previewOwner) == 0,
+    "a call answered after gold is disabled does not charge the caller");
+await callerCallHub.End(waivedCallId);
+await socialController.Set(SocialFeatureSettings.Gold, new(true), default);
 await socialFeatures.SetTariffAsync(SocialFeatureSettings.Calls, new SocialTariff(0, null));
 var unansweredId = Guid.NewGuid();
 Check(await callerCallHub.Start(unansweredId, previewInvitee), "online private call rings");
@@ -957,6 +1006,9 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"friendships/{groupSecond:N}/{groupPayer:N}"] = true,
     [$"friendships/{groupPayer:N}/{groupThird:N}"] = true,
     [$"friendships/{groupThird:N}/{groupPayer:N}"] = true,
+    [$"accounts/{groupPayer:N}"] = new FirebaseAccountRecord(groupPayer, "", "", "Payer", "", 0),
+    [$"accounts/{groupSecond:N}"] = new FirebaseAccountRecord(groupSecond, "", "", "Second", "", 0),
+    [$"accounts/{groupThird:N}"] = new FirebaseAccountRecord(groupThird, "", "", "Third", "", 0),
     [$"wallets/{groupPayer:N}"] = new FirebaseWalletRecord { Balance = 10 },
     [$"wallets/{groupThird:N}"] = new FirebaseWalletRecord { Balance = 2 }
 });
@@ -1013,6 +1065,14 @@ await payerHub.CancelInvitation(cancelledInvitation);
 try { await thirdHub.AcceptInvitation(cancelledInvitation); throw new Exception("cancelled invitation accepted"); }
 catch (HubException) { }
 Check(await wallet.GetBalanceAsync(groupPayer) == 10, "a cancelled invitation is not charged and cannot be accepted");
+var waivedInvitation = (await payerHub.Invite(paidGroupId, groupThird, 2))!.Value;
+As(socialController, admin);
+await socialController.Set(SocialFeatureSettings.Gold, new(false), default);
+await thirdHub.AcceptInvitation(waivedInvitation);
+Check(await wallet.GetBalanceAsync(groupPayer) == 10,
+    "a group invitation accepted after gold is disabled does not charge the inviter");
+await thirdHub.End(paidGroupId);
+await socialController.Set(SocialFeatureSettings.Gold, new(true), default);
 await payerHub.Invite(paidGroupId, groupThird, 2);
 var paidInvitation = LatestInvitation();
 Check(await wallet.GetBalanceAsync(groupPayer) == 10, "group invitation does not charge before acceptance");
@@ -1246,6 +1306,18 @@ var managedSnapshot = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owne
 Check(managedSnapshot.Members.Single(member => member.ConnectionId == "managed-owner").SeatIndex == 0 &&
       (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1,
     "founder automatically takes the first seat using a voice allowance");
+var oldManagedOwnerHub = managedOwnerHub;
+managedOwnerHub = ManagedHub("managed-owner-replacement", managedOwner);
+var replacementSnapshot = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
+Check(replacementSnapshot.Members.Count(member => member.AccountId == managedOwner) == 1 &&
+      replacementSnapshot.Members.Single(member => member.AccountId == managedOwner).SeatIndex == 0 &&
+      presence.ForConnection("managed-owner") is null &&
+      (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1 &&
+      hub.Proxy.Events.Contains("roomSessionReplaced"),
+    "a replacement connection keeps the founder seat without duplicating or charging again");
+await oldManagedOwnerHub.OnDisconnectedAsync(null);
+Check(presence.ForConnection("managed-owner-replacement") is not null,
+    "disconnecting the replaced connection does not remove its replacement");
 await managedOwnerHub.OnDisconnectedAsync(null);
 var reconnectDeadline = presence.ForRoom(managedRoom.Id)!.OwnerReconnectUntil!.Value - LiveRoom.Now();
 Check(reconnectDeadline is > 28_000 and <= 30_000, "founder disconnect starts a 30-second reconnect deadline");
@@ -1254,6 +1326,44 @@ var managedRejoin = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner"
 Check(managedRejoin.Members.Single(member => member.ConnectionId == "managed-owner-rejoined").SeatIndex == 0 &&
       (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1,
     "founder reconnects to the same seat without another voice charge");
+var switchingAccount = Guid.NewGuid();
+var switchingFirst = ManagedHub("switch-first", switchingAccount);
+var switchingSecond = ManagedHub("switch-second", switchingAccount);
+await switchingFirst.JoinRoom(created.JoinCode, "Switch");
+try { await switchingSecond.JoinRoom("invalid-room-code", "Switch"); throw new Exception("invalid room joined"); }
+catch (HubException) { }
+Check(presence.ForConnection("switch-first")?.Id == created.Id,
+    "an invalid destination does not remove the existing session");
+await switchingSecond.JoinRoom(openMicRoom.JoinCode, "Switch");
+Check(presence.ForConnection("switch-first") is null &&
+      presence.ForConnection("switch-second")?.Id == openMicRoom.Id &&
+      !presence.ForRoom(created.Id)!.Members.Values.Any(member => member.AccountId == switchingAccount),
+    "joining another room removes the account from its previous room");
+await switchingFirst.OnDisconnectedAsync(null);
+await switchingSecond.LeaveRoom();
+var simultaneousAccount = Guid.NewGuid();
+var simultaneousFirst = ManagedHub("simultaneous-first", simultaneousAccount);
+var simultaneousSecond = ManagedHub("simultaneous-second", simultaneousAccount);
+await Task.WhenAll(simultaneousFirst.JoinRoom(created.JoinCode, "Concurrent"), simultaneousSecond.JoinRoom(openMicRoom.JoinCode, "Concurrent"));
+Check(presence.Rooms.Sum(room => room.Members.Values.Count(member => member.AccountId == simultaneousAccount)) == 1,
+    "simultaneous joins leave only one room session per account");
+if (presence.ForConnection("simultaneous-first") is not null) await simultaneousFirst.LeaveRoom();
+if (presence.ForConnection("simultaneous-second") is not null) await simultaneousSecond.LeaveRoom();
+var movingOwner = Guid.NewGuid();
+var movingOwnedRoom = await rooms.CreateAsync(new CreateRoomRequest("Moving owner", "Owner", IsPublic: true, OwnerAccountId: movingOwner));
+var movingOwnerOld = ManagedHub("moving-owner-old", movingOwner);
+var movingOwnerNew = ManagedHub("moving-owner-new", movingOwner);
+var movingGuest = ManagedHub("moving-owner-guest", Guid.NewGuid());
+await movingOwnerOld.JoinRoom(movingOwnedRoom.JoinCode, "Owner");
+await movingGuest.JoinRoom(movingOwnedRoom.JoinCode, "Guest");
+await movingOwnerNew.JoinRoom(created.JoinCode, "Owner");
+Check(presence.ForConnection("moving-owner-old") is null &&
+      presence.ForConnection("moving-owner-guest") is null &&
+      presence.ForConnection("moving-owner-new")?.Id == created.Id &&
+      await rooms.GetByCodeAsync(movingOwnedRoom.JoinCode, movingOwner) is null &&
+      ((TestCallerClients)movingOwnerNew.Clients).GroupEvents.Contains(($"room:{movingOwnedRoom.Id}", "roomClosed")),
+    "joining another room closes the founder's previous group room");
+await movingOwnerNew.LeaveRoom();
 var managedModeratorHub = ManagedHub("managed-moderator", managedModerator);
 await managedModeratorHub.JoinRoom(managedRoom.JoinCode, "Moderator");
 Check(await rooms.SetPermissionsAsync(managedRoom.Id, managedOwner, managedModerator, false, true),
@@ -1752,7 +1862,7 @@ Check(await avatarController.Remove("mushroom", default) is OkObjectResult &&
     "retry resets affected accounts while preserving other selections");
 try { await publicPlayerHub.SetAvatar("mushroom"); throw new Exception("removed avatar was selectable in room"); }
 catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selected in a room"); }
-var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars);
+var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars, socialFeatures);
 As(authController, affectedAvatarAccount);
 Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&
       (await authController.ChangeAvatar(new("default-profile"), default)).Result is BadRequestObjectResult,
@@ -1777,6 +1887,52 @@ Check(await authController.PurchaseAvatar("moon-cat", default) is OkObjectResult
       await authController.PurchaseAvatar("panda-star", default) is BadRequestObjectResult &&
       await wallet.GetBalanceAsync(avatarBuyer) == 0,
     "insufficient funds cannot purchase an avatar");
+As(socialController, admin);
+await socialController.Set(SocialFeatureSettings.Gold, new(false), default);
+Check((await authController.ChangeAvatar(new("panda-star"), default)).Result is OkObjectResult &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{avatarBuyer:N}")) is { AvatarId: "panda-star", TemporaryAvatar: true } &&
+      !(await wallet.GetAvatarWalletAsync(avatarBuyer)).OwnedAvatars.ContainsKey("panda-star") &&
+      await wallet.GetBalanceAsync(avatarBuyer) == 0,
+    "an unowned paid avatar can be selected temporarily without charging or granting ownership");
+var temporaryAvatarHub = ManagedHub("temporary-avatar-buyer", avatarBuyer);
+await temporaryAvatarHub.JoinRoom(created.JoinCode, "Buyer");
+await temporaryAvatarHub.SetAvatar("panda-star");
+try { await temporaryAvatarHub.SendGift("missing", 25); throw new Exception("gift allowed while gold is disabled"); }
+catch (HubException exception) when (exception.Message.Contains("Altın özelliği kapalı")) { }
+var temporaryGuest = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{temporaryGuest:N}",
+    new FirebaseAccountRecord(temporaryGuest, "", "", "Temporary guest", "", 0, IsGuest: true));
+As(authController, temporaryGuest);
+Check((await authController.ChangeAvatar(new("panda-star"), default)).Result is OkObjectResult &&
+      !(await wallet.GetAvatarWalletAsync(temporaryGuest)).OwnedAvatars.ContainsKey("panda-star"),
+    "guests can use unowned paid avatars temporarily while gold is disabled");
+settingsCalls.Connect(avatarBuyer, "temporary-call-buyer");
+settingsCalls.Connect(temporaryGuest, "temporary-call-guest");
+var temporaryCallId = Guid.NewGuid();
+settingsCalls.Start(temporaryCallId, avatarBuyer, temporaryGuest, "temporary-call-buyer", avatarId: "panda-star");
+settingsCalls.Accept(temporaryCallId, temporaryGuest, "temporary-call-guest", avatarId: "panda-star");
+await socialController.Set(SocialFeatureSettings.Gold, new(true), default);
+As(authController, avatarBuyer);
+Check((await database.GetAsync<FirebaseAccountRecord>($"accounts/{avatarBuyer:N}")) is { AvatarId: "default-profile", TemporaryAvatar: false } &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{temporaryGuest:N}")) is { AvatarId: "default-profile", TemporaryAvatar: false } &&
+      presence.ForConnection("temporary-avatar-buyer")!.Members["temporary-avatar-buyer"].AvatarId == "default-profile" &&
+      settingsCalls.Active(temporaryCallId, avatarBuyer, "temporary-call-buyer").Participants!.All(member => member.AvatarId == "default-profile") &&
+      !(await wallet.GetAvatarWalletAsync(avatarBuyer)).OwnedAvatars.ContainsKey("panda-star") &&
+      (await authController.ChangeAvatar(new("panda-star"), default)).Result is BadRequestObjectResult,
+    "reenabling gold resets temporary avatars in accounts and rooms and requires purchase");
+await temporaryAvatarHub.LeaveRoom();
+var staleAvatarHub = ManagedHub("stale-avatar", avatarBuyer);
+staleAvatarHub.Context = new TestContext("stale-avatar", new ClaimsPrincipal(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, avatarBuyer.ToString()), new Claim("username_unique", "true"),
+    new Claim("avatar_id", "panda-star")
+], "test")));
+var staleAvatarSnapshot = await staleAvatarHub.JoinRoom(created.JoinCode, "Buyer");
+Check(staleAvatarSnapshot.Members.Single(member => member.ConnectionId == "stale-avatar").AvatarId == "default-profile",
+    "a stale connection claim cannot restore a temporary avatar after gold is enabled");
+await staleAvatarHub.LeaveRoom();
+Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is OkObjectResult,
+    "previously purchased avatars remain available after gold is reenabled");
+await authController.ChangeAvatar(new("bee"), default);
 var buyerWallet = await wallet.GetAvatarWalletAsync(avatarBuyer);
 Check(buyerWallet.OwnedAvatars.ContainsKey("bee") &&
       buyerWallet.OwnedAvatars["moon-cat"] > buyerWallet.OwnedAvatars["aurora-fox"],
@@ -1957,10 +2113,17 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 await socialFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(1, null));
 As(friendsController, requestSender);
 ((ClaimsIdentity)friendsController.User.Identity!).AddClaim(new Claim("username_unique", "true"));
-Check(await friendsController.Add(new AddFriendRequest(Username: "ABCD1234")) is NotFoundObjectResult,
-    "friend-code-only entries no longer resolve as friend requests");
+var usernameRequest = JsonSerializer.Deserialize<AddFriendRequest>("""{"username":"Target"}""", new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+Check(await friendsController.Add(usernameRequest) is BadRequestObjectResult,
+    "friend requests cannot target a username");
+var requestRoom = Guid.NewGuid();
+var requestLive = presence.GetOrCreate(requestRoom, true, false, null, false);
+requestLive.Members["request-sender"] = new LiveMember("request-sender", "Sender", false, false, false, requestSender);
+Check(await friendsController.Add(new AddFriendRequest(requestRoom, requestTarget)) is ForbidResult,
+    "friend requests require both users to be in the same room");
+requestLive.Members["request-target"] = new LiveMember("request-target", "Target", false, false, false, requestTarget);
 var requestOperation = Guid.NewGuid();
-var paidRequest = new AddFriendRequest(Username: "Target", OperationId: requestOperation, ExpectedPrice: 1);
+var paidRequest = new AddFriendRequest(requestRoom, requestTarget, requestOperation, 1);
 Check(await friendsController.Add(paidRequest) is AcceptedResult &&
       await friendsController.Add(paidRequest) is AcceptedResult &&
       await wallet.GetBalanceAsync(requestSender) == 1 &&

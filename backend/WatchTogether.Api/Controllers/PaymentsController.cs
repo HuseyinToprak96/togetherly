@@ -15,6 +15,7 @@ namespace WatchTogether.Api.Controllers;
 public sealed class PaymentsController(
     FirebaseRealtimeDatabase database,
     GoldWalletService wallet,
+    SocialFeatureSettings features,
     IyzicoCheckoutClient iyzico,
     IConfiguration configuration,
     ILogger<PaymentsController> logger) : ControllerBase
@@ -54,6 +55,8 @@ public sealed class PaymentsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.Gold))
+            return Conflict(new { detail = "Altın özelliği kapalı." });
         var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (account is null) return Unauthorized();
         if (account.IsGuest)

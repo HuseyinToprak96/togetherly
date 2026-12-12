@@ -57,7 +57,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
     {
         if (!await features.IsEnabledAsync(SocialFeatureSettings.Calls))
             throw new HubException("Bire bir aramalar yönetici tarafından kapatıldı.");
-        var tariff = await features.GetTariffAsync(SocialFeatureSettings.Calls);
+        var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Calls);
         if (moderation.IsAdmin(AccountId)) tariff = tariff with { Price = 0 };
         if (tariff.DurationMinutes != expectedDurationMinutes || tariff.Price != expectedPrice)
             throw new HubException("Arama koşulları değişti. Güncel ücret ve süreyi kontrol edip tekrar dene.");
@@ -68,8 +68,9 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             throw new HubException("Bu arama kimliği daha önce kullanıldı.");
         if (!await AreFriends(accountId, friendId)) throw new HubException("Yalnızca arkadaşlarını arayabilirsin.");
         var callerName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın";
+        var callerAvatar = await CurrentAvatarAsync(accountId);
         PrivateCall? call;
-        try { call = calls.Start(callId, accountId, friendId, Context.ConnectionId, callerName, tariff.DurationMinutes, tariff.Price, Context.User?.FindFirstValue("avatar_id")); }
+        try { call = calls.Start(callId, accountId, friendId, Context.ConnectionId, callerName, tariff.DurationMinutes, tariff.Price, callerAvatar); }
         catch (InvalidOperationException e) { throw new HubException(e.Message); }
         if (call is null)
         {
@@ -83,7 +84,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
                 callId = call.Id,
                 friendId = accountId,
                 friendName = callerName,
-                avatarId = Context.User?.FindFirstValue("avatar_id"),
+                avatarId = callerAvatar,
                 durationMinutes = call.DurationMinutes
             });
             return true;
@@ -112,8 +113,11 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         try { pending = calls.Pending(callId, accountId, Context.ConnectionId); }
         catch (InvalidOperationException e) { throw new HubException(e.Message); }
         if (!await AreFriends(accountId, pending.CallerId)) throw new HubException("Bu kişi artık arkadaşın değil.");
+        var avatarId = await CurrentAvatarAsync(accountId);
         var paymentPath = $"socialCallPayments/{pending.CallerId:N}/{pending.Id:N}";
-        if (pending.Price > 0)
+        var waivePrice = pending.Price > 0 && !await features.IsEnabledAsync(SocialFeatureSettings.Gold) &&
+            await db.GetAsync<SocialCallPayment>(paymentPath) is null;
+        if (pending.Price > 0 && !waivePrice)
         {
             var payment = new SocialCallPayment(pending.Id, pending.CallerId, pending.RecipientId, pending.Price,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, "initial", pending.Id);
@@ -137,7 +141,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         }
         PrivateCall call;
         try { call = calls.Accept(callId, accountId, Context.ConnectionId,
-            Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın", Context.User?.FindFirstValue("avatar_id")); }
+            Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın", avatarId, waivePrice); }
         catch (InvalidOperationException e) { throw new HubException(e.Message); }
         if (call.Price > 0)
         {
@@ -172,7 +176,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         try
         {
             if (!await AreFriends(AccountId, friendId)) throw new HubException("Yalnızca arkadaşlarını davet edebilirsin.");
-            var price = moderation.IsAdmin(AccountId) ? 0 : (await features.GetOperationTariffsAsync()).CallInvitation;
+            var price = moderation.IsAdmin(AccountId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).CallInvitation;
             if (price > 0 && expectedPrice != price || expectedPrice is not null && expectedPrice != price)
                 throw new HubException("Davet ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
             CallInvitation? invitation;
@@ -227,7 +231,10 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             try { invitation = calls.PendingInvitation(invitationId, AccountId, Context.ConnectionId); }
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
             if (!await AreFriends(invitation.InviterId, AccountId)) throw new HubException("Seni davet eden kişi artık arkadaşın değil.");
-            var payment = new SocialCallPayment(invitation.Id, invitation.InviterId, invitation.RecipientId, invitation.Price,
+            var avatarId = await CurrentAvatarAsync(AccountId);
+            var waivePrice = invitation.Price > 0 && !await features.IsEnabledAsync(SocialFeatureSettings.Gold) &&
+                await db.GetAsync<SocialCallPayment>($"socialCallPayments/{invitation.InviterId:N}/{invitation.Id:N}") is null;
+            var payment = new SocialCallPayment(invitation.Id, invitation.InviterId, invitation.RecipientId, waivePrice ? 0 : invitation.Price,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, "invite", invitation.CallId);
             try { if (payment.Price > 0) await ReservePayment(payment); }
             catch (GoldWalletInsufficientFundsException e)
@@ -247,7 +254,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             try
             {
                 call = calls.AcceptInvitation(invitationId, AccountId, Context.ConnectionId,
-                    Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın", Context.User?.FindFirstValue("avatar_id"));
+                    Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın", avatarId, waivePrice);
             }
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
             if (payment.Price > 0) await FinishPayment(payment);
@@ -287,7 +294,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
             if (enabled && !participant.CameraPaid)
             {
-                var price = moderation.IsAdmin(AccountId) ? 0 : (await features.GetOperationTariffsAsync()).Camera;
+                var price = moderation.IsAdmin(AccountId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).Camera;
                 if (price > 0 && expectedPrice != price || expectedPrice is not null && expectedPrice != price)
                     throw new HubException("Kamera ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
                 var existing = await db.GetAsync<FirebaseWalletRecord>($"wallets/{AccountId:N}");
@@ -389,6 +396,10 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         await Task.WhenAll(first, second);
         return await first && await second;
     }
+
+    private async Task<string?> CurrentAvatarAsync(Guid accountId) =>
+        (await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", Context.ConnectionAborted)
+            ?? throw new HubException("Hesap bulunamadı.")).AvatarId;
 
     public static IEnumerable<Guid> CallRecipients(PrivateCall call) =>
         (call.Participants?.Select(member => member.AccountId) ?? [call.CallerId, call.RecipientId])

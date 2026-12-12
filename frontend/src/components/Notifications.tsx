@@ -38,7 +38,7 @@ import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type Props = {
   host: HTMLElement | null
-  onEnterRoom: (code: string, name: string) => void
+  onEnterRoom: (code: string, name: string, beforeEnter?: () => Promise<void>) => Promise<boolean>
   onUnreadSendersChanged: (senders: string[]) => void
   onUnreadErrorChanged: (error: string | null) => void
 }
@@ -207,7 +207,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
     refresh()
     const timer = window.setInterval(refresh, 30000)
-    return () => { active = false; window.clearInterval(timer) }
+    window.addEventListener('togetherly:social-features-changed', refresh)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:social-features-changed', refresh) }
   }, [conversation])
 
   useEffect(() => {
@@ -571,10 +572,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       setActionId(item.id)
       setError(null)
       try {
+        if (!await onEnterRoom(item.arrival.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')) return
         await deleteRoomArrivalNotification(item.arrival.id)
         setRoomArrivals((current) => current.filter((arrival) => arrival.id !== item.id))
         setOpen(false)
-        onEnterRoom(item.arrival.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Bildirim güncellenemedi.')
       } finally {
@@ -584,21 +585,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
 
     if (item.kind === 'room') {
-      if (item.invite.requiresAcceptance) {
-        setActionId(item.id)
-        setError(null)
-        try {
+      setActionId(item.id)
+      setError(null)
+      try {
+        const beforeEnter = item.invite.requiresAcceptance ? async () => {
           await acceptRoomInvitation(item.invite.roomId)
           await refreshRef.current?.()
-        } catch (e) {
-          setError(e instanceof Error ? e.message : 'Oda daveti kabul edilemedi.')
-          setActionId(null)
-          return
-        }
+        } : undefined
+        if (await onEnterRoom(item.invite.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir', beforeEnter))
+          setOpen(false)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Oda daveti kabul edilemedi.')
+      } finally {
         setActionId(null)
       }
-      setOpen(false)
-      onEnterRoom(item.invite.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')
       return
     }
 
@@ -774,7 +774,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                   ? 'Sohbet süresi doldu.'
                   : `Kalan sohbet süresi: ${hours} saat ${minutes} dk ${seconds} sn`
               })()
-              : `Mesajlaşma: ${messageAccess.price === 0 ? 'ücretsiz' : `${messageAccess.price} altın`} · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>}
+              : `Mesajlaşma: ${!features?.gold || messageAccess.price === 0 ? 'ücretsiz' : `${messageAccess.price} altın`} · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>}
             {!features?.['direct-messages'] && <p className="account-empty">{features ? 'Mesaj gönderme yönetici tarafından kapatıldı.' : 'Mesaj ayarları yüklenemedi.'}</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
               <input

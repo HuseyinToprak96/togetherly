@@ -16,7 +16,7 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/friends")]
 public sealed class FriendsController(
     FirebaseRealtimeDatabase db,
-    UsernameRegistry usernames,
+    RoomPresence presence,
     IHubContext<RoomHub> hub,
     SocialFeatureSettings features,
     SocialOperations operations,
@@ -74,16 +74,9 @@ public sealed class FriendsController(
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Arkadaş eklemeden önce benzersiz bir kullanıcı adı seç." });
-        var username = request.Username?.Trim() ?? "";
-        if (username.Length == 0) return BadRequest(new { detail = "Kullanıcı adı gir." });
-        var lookup = await usernames.FindByDisplayNameAsync(username);
-        if (lookup.IsAmbiguous)
-            return Conflict(new { detail = "Bu kullanıcı adı birden fazla hesapta kayıtlı." });
-        var target = lookup.Account;
-        if (target is null)
-            return NotFound(new { detail = "Bu kullanıcı adı bulunamadı." });
-
-        var targetIdResolved = target.Id;
+        if (request.RoomId is not Guid roomId || roomId == Guid.Empty ||
+            request.TargetAccountId is not Guid targetIdResolved || targetIdResolved == Guid.Empty)
+            return BadRequest(new { detail = "Arkadaşlık isteği için odadaki bir kişiyi seç." });
         if (targetIdResolved == accountId)
             return BadRequest(new { detail = "Kendini arkadaş olarak ekleyemezsin." });
 
@@ -97,6 +90,16 @@ public sealed class FriendsController(
         catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
         if (!await features.IsEnabledAsync(SocialFeatureSettings.FriendRequests))
             return Conflict(new { detail = "Arkadaşlık istekleri yönetici tarafından kapatıldı." });
+        var live = presence.ForRoom(roomId);
+        if (live is null) return Forbid();
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.Values.Any(member => member.AccountId == accountId) ||
+                !live.Members.Values.Any(member => member.AccountId == targetIdResolved))
+                return Forbid();
+        }
+        var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetIdResolved:N}");
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
 
         if (await db.GetAsync<bool>($"friendships/{accountId:N}/{targetIdResolved:N}") == true)
             return Conflict(new { detail = "Bu kişi zaten arkadaş listende." });
@@ -115,7 +118,7 @@ public sealed class FriendsController(
         if (sender is null)
             return NotFound(new { detail = "Hesap bulunamadı." });
 
-        var tariff = await features.GetTariffAsync(SocialFeatureSettings.FriendRequests);
+        var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests);
         if ((request.ExpectedPrice ?? 0) != tariff.Price)
             return Conflict(new { detail = "Arkadaşlık isteği ücreti değişti; güncel ücreti kontrol et." });
         var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -218,7 +221,7 @@ public sealed class FriendsController(
             return Forbid();
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (sender is null) return Unauthorized();
-        var tariff = await features.GetTariffAsync(SocialFeatureSettings.Pokes);
+        var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Pokes);
         if ((request?.ExpectedPrice ?? 0) != tariff.Price)
             return Conflict(new { detail = "Dürtme ücreti değişti; güncel ücreti kontrol et." });
         if (tariff.Price > 0)

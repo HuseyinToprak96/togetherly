@@ -97,9 +97,17 @@ public sealed class RoomHub(
         var authenticatedName = Context.User?.FindFirstValue(ClaimTypes.Name);
         var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
         var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
+        var savedAvatar = Context.User?.FindFirstValue("avatar_id");
+        if (accountId is { } avatarAccount && AvatarCatalog.IsPaid(savedAvatar))
+            savedAvatar = await avatars.GetAccountAvatarAsync(avatarAccount, Context.ConnectionAborted);
 
-        var previous = presence.Untrack(Context.ConnectionId);
-        if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
+        if (accountId is { } joiningAccount)
+            await ReplaceAccountSessionsAsync(joiningAccount, room.Id);
+        else
+        {
+            var previous = presence.Untrack(Context.ConnectionId);
+            if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
+        }
 
         var live = presence.GetOrCreate(room.Id, room.IsPublic, room.CanUseYouTube, room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -188,7 +196,7 @@ public sealed class RoomHub(
                     Context.User?.FindFirstValue("friend_code"),
                     null,
                     reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0,
-                    Context.User?.FindFirstValue("avatar_id") is { } savedAvatar && AvatarCatalog.IsValid(savedAvatar)
+                    savedAvatar is not null && AvatarCatalog.IsValid(savedAvatar)
                         ? savedAvatar
                         : null,
                     IsGuest: bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest,
@@ -618,6 +626,13 @@ public sealed class RoomHub(
 
     public async Task<object> ExtendMyTime(int? expectedPrice = null)
     {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { return await ExtendMyTimeCore(expectedPrice); }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task<object> ExtendMyTimeCore(int? expectedPrice)
+    {
         var (live, me) = Current();
         if (!live.HasVoiceLimit || me.AccountId is not { } accountId)
             throw new HubException("Bu oda için süre uzatılamaz.");
@@ -654,10 +669,17 @@ public sealed class RoomHub(
 
     public async Task<object> ExtendMemberTime(string targetConnectionId, int? expectedPrice = null)
     {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { return await ExtendMemberTimeCore(targetConnectionId, expectedPrice); }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task<object> ExtendMemberTimeCore(string targetConnectionId, int? expectedPrice)
+    {
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
             throw new HubException("Süre uzatmak için bir hesaba giriş yapmalısın.");
-        var price = moderation.IsAdmin(accountId) ? 0 : (await socialFeatures.GetOperationTariffsAsync()).MemberTimeExtension;
+        var price = moderation.IsAdmin(accountId) ? 0 : (await socialFeatures.GetEffectiveOperationTariffsAsync()).MemberTimeExtension;
         if (price > 0 && expectedPrice != price || expectedPrice is not null && expectedPrice != price)
             throw new HubException("Süre uzatma ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
         if (price > 0 && bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest)
@@ -719,6 +741,15 @@ public sealed class RoomHub(
 
     public async Task<object> SendGift(string targetConnectionId, int amount)
     {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { return await SendGiftCore(targetConnectionId, amount); }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task<object> SendGiftCore(string targetConnectionId, int amount)
+    {
+        if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
+            throw new HubException("Altın özelliği kapalı.");
         var (live, me) = Current();
         if (me.AccountId is not { } senderId || me.IsGuest)
             throw new HubException("Hediye göndermek için üye hesabı gerekli.");
@@ -768,6 +799,73 @@ public sealed class RoomHub(
         };
     }
 
+    private async Task ReplaceAccountSessionsAsync(Guid accountId, Guid destinationRoomId)
+    {
+        foreach (var previous in presence.Rooms)
+        {
+            await previous.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                LiveMember[] matches;
+                lock (previous.Sync)
+                    matches = previous.Members.Values.Where(member => member.AccountId == accountId).ToArray();
+                if (matches.Length == 0) continue;
+
+                if (previous.Id != destinationRoomId && previous.IsGroupRoom &&
+                    previous.OwnerAccountId == accountId)
+                {
+                    await CloseOwnedRoomLockedAsync(previous, accountId,
+                        matches.Where(member => member.ConnectionId != Context.ConnectionId)
+                            .Select(member => member.ConnectionId).ToArray());
+                    continue;
+                }
+
+                if (previous.Id == destinationRoomId)
+                {
+                    lock (previous.Sync)
+                    {
+                        var now = LiveRoom.Now();
+                        var voice = matches.FirstOrDefault(member => member.ExpiresAt > now &&
+                            (!previous.UsesVoiceSeats || member.SeatIndex is not null));
+                        if (previous.HasVoiceLimit && voice?.ExpiresAt is { } expiry)
+                            previous.DisconnectedVoice[accountId] = (expiry, now + 30_000, voice.SeatIndex);
+                        var owner = matches.FirstOrDefault(member => member.IsRoomOwner);
+                        if (previous.IsGroupRoom && owner is not null)
+                        {
+                            previous.DisconnectedOwner = owner;
+                            previous.OwnerReconnectUntil = now + 30_000;
+                        }
+                    }
+                }
+
+                foreach (var member in matches)
+                {
+                    if (presence.ForConnection(member.ConnectionId) == previous)
+                        presence.Untrack(member.ConnectionId);
+                    await LeaveLockedAsync(previous, member.ConnectionId);
+                    if (member.ConnectionId != Context.ConnectionId)
+                        await Clients.Client(member.ConnectionId).SendAsync("roomSessionReplaced");
+                }
+            }
+            finally { previous.ActivityChange.Release(); }
+        }
+    }
+
+    private async Task CloseOwnedRoomLockedAsync(LiveRoom live, Guid ownerAccountId, string[]? replacedConnections = null)
+    {
+        var closure = presence.RequestClose(live, ownerAccountId);
+        if (closure is null) return;
+        if (!await rooms.CloseOwnedPublicRoomAsync(ownerAccountId, live.Id))
+            throw new HubException("Herkese açık oda kapatılamadı.");
+        if (replacedConnections is not null)
+            foreach (var connectionId in replacedConnections)
+                await Clients.Client(connectionId).SendAsync("roomSessionReplaced");
+        await Clients.Group(Group(live.Id)).SendAsync("roomClosed");
+        foreach (var connectionId in closure.ConnectionIds)
+            await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
+        presence.CompleteClose(live.Id);
+    }
+
     public async Task LeaveRoom()
     {
         var (live, me) = Current();
@@ -776,16 +874,7 @@ public sealed class RoomHub(
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
             try
             {
-                var closure = presence.RequestClose(live, ownerAccountId);
-                if (closure is not null)
-                {
-                    if (!await rooms.CloseOwnedPublicRoomAsync(ownerAccountId, live.Id))
-                        throw new HubException("Herkese açık oda kapatılamadı.");
-                    await Clients.Group(Group(live.Id)).SendAsync("roomClosed");
-                    foreach (var connectionId in closure.ConnectionIds)
-                        await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
-                    presence.CompleteClose(live.Id);
-                }
+                await CloseOwnedRoomLockedAsync(live, ownerAccountId);
             }
             finally { live.ActivityChange.Release(); }
             return;
@@ -960,6 +1049,13 @@ public sealed class RoomHub(
 
     public async Task SetMedia(bool mic, bool cam, int? expectedVoicePrice = null)
     {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { await SetMediaCore(mic, cam, expectedVoicePrice); }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task SetMediaCore(bool mic, bool cam, int? expectedVoicePrice)
+    {
         var (live, me) = Current();
         if (live.IsPublic && !live.IsGroupRoom && cam)
             throw new HubException("Kamera public odalarda kapalı.");
@@ -1004,6 +1100,13 @@ public sealed class RoomHub(
     }
 
     public async Task TakeSeat(int seatIndex, int? expectedVoicePrice = null)
+    {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { await TakeSeatCore(seatIndex, expectedVoicePrice); }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task TakeSeatCore(int seatIndex, int? expectedVoicePrice)
     {
         var (live, me) = Current();
         if (!live.IsPublic) throw new HubException("Ses koltukları yalnızca public odalarda kullanılabilir.");
@@ -1178,6 +1281,13 @@ public sealed class RoomHub(
 
     public async Task SetAvatar(string avatarId)
     {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { await SetAvatarCore(avatarId); }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task SetAvatarCore(string avatarId)
+    {
         if (!await avatars.IsSelectableAsync(avatarId, Context.ConnectionAborted))
             throw new HubException("Seçilen avatar geçersiz.");
         var (live, me) = Current();
@@ -1185,7 +1295,12 @@ public sealed class RoomHub(
             throw new HubException("Avatar seçmek için profil oluşturmalısın.");
         if (AvatarCatalog.IsPaid(avatarId) &&
             !(await wallet.GetAvatarWalletAsync(me.AccountId.Value)).OwnedAvatars.ContainsKey(avatarId))
-            throw new HubException("Bu avatarı önce satın almalısın.");
+        {
+            if (await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
+                throw new HubException("Bu avatarı önce satın almalısın.");
+            if (await avatars.GetAccountAvatarAsync(me.AccountId.Value, Context.ConnectionAborted) != avatarId)
+                throw new HubException("Önce profilinden bu avatarı seçmelisin.");
+        }
 
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try

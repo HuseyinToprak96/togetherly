@@ -20,6 +20,10 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
     public async Task<Dictionary<string, bool>> GetRemovedAsync(CancellationToken cancellationToken = default) =>
         await database.GetAsync<Dictionary<string, bool>>(RemovedPath, cancellationToken) ?? new();
 
+    public async Task<string?> GetAccountAvatarAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        (await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken)
+            ?? throw new InvalidOperationException("Hesap bulunamadı.")).AvatarId;
+
     public async Task<Dictionary<string, CustomAvatarMetadata>> GetCustomAvatarsAsync(CancellationToken cancellationToken = default) =>
         await database.GetAsync<Dictionary<string, CustomAvatarMetadata>>(CustomAvatarMetadataPath, cancellationToken) ?? new();
 
@@ -93,5 +97,21 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
                 current.AvatarId == avatarId ? current with { AvatarId = AvatarCatalog.DefaultId } : current,
                 cancellationToken);
         }
+    }
+
+    public async Task<HashSet<Guid>> ResetTemporaryAvatarsAsync(CancellationToken cancellationToken = default)
+    {
+        var accounts = await database.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
+        var reset = new HashSet<Guid>();
+        if (accounts is null) return reset;
+        foreach (var (key, account) in accounts)
+        {
+            if (!account.TemporaryAvatar) continue;
+            var updated = await database.UpdateAsync<FirebaseAccountRecord>($"accounts/{key}", current =>
+                current.TemporaryAvatar ? current with { AvatarId = AvatarCatalog.DefaultId, TemporaryAvatar = false } : current,
+                cancellationToken);
+            if (!updated.TemporaryAvatar && updated.AvatarId == AvatarCatalog.DefaultId) reset.Add(updated.Id);
+        }
+        return reset;
     }
 }

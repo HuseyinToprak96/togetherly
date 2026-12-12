@@ -5,6 +5,7 @@ import { AdminGames } from './AdminGames'
 import { AdminSocialFeatures } from './AdminSocialFeatures'
 import { AdminAvatars } from './AdminAvatars'
 import { AdminPublicRooms } from './AdminPublicRooms'
+import { useSocialFeatures } from './SocialFeaturesProvider'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
 import {
   banAccount,
@@ -46,6 +47,8 @@ const getSection = (): Section => {
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
 export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, notificationHostRef }: Props) {
+  const { features } = useSocialFeatures()
+  const goldEnabled = features?.gold === true
   const [access, setAccess] = useState<ModerationAccess | null>(null)
   const [currentAccount, setCurrentAccount] = useState<Account | null>(null)
   const [reports, setReports] = useState<ModerationReport[]>([])
@@ -314,11 +317,11 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
         {access?.canBan && (
           <>
             <nav className="admin-navigation" aria-label="Yönetim bölümleri">
-              {sections.filter(([key]) => access.isAdmin || key === 'ban').map(([key, label]) => (
+              {sections.filter(([key]) => (access.isAdmin || key === 'ban') && (key !== 'gold' || goldEnabled)).map(([key, label]) => (
                 <button key={key} className={section === key || (!access.isAdmin && key === 'ban') ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
               ))}
             </nav>
-            {access.isAdmin && section === 'overview' && <AdminAnalytics />}
+            {access.isAdmin && (section === 'overview' || (section === 'gold' && !goldEnabled)) && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
@@ -384,7 +387,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
                     </div>
                   )}
                 </section>}
-                {section === 'gold' && <section className="admin-section">
+                {section === 'gold' && goldEnabled && <section className="admin-section">
                   <h2>Altın tanımla</h2>
                   <p className="account-empty">Kullanıcı adı, kayıtlı e-posta veya hesap ID’si ile altın ekle.</p>
                   <form className="account-form" onSubmit={(event) => void submitGold(event)}>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
+import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility, getOperationTariffs } from './api'
 import type { GameVisibility } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, TabooState } from './types'
@@ -22,12 +22,14 @@ export function useRoom(code: string, displayName: string) {
   const [countdown, setCountdown] = useState<Countdown | null>(null)
   const [roomDeleted, setRoomDeleted] = useState(false)
   const [roomRemoved, setRoomRemoved] = useState(false)
+  const [roomSessionReplaced, setRoomSessionReplaced] = useState(false)
   const [roomClosed, setRoomClosed] = useState(false)
   const [roomExpired, setRoomExpired] = useState(false)
   const [voiceExpiryVersion, setVoiceExpiryVersion] = useState(0)
   const [unreadChatCount, updateUnreadChatCount] = useReducer(roomChatUnreadReducer, 0)
   const chatOpen = useRef(false)
   const connectionRef = useRef<HubConnection | null>(null)
+  const leavingRef = useRef(false)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const gamePlayerHandlers = useRef(new Set<GamePlayerHandler>())
   const roomRef = useRef<RoomState | null>(null)
@@ -83,7 +85,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('roomClosed', () => {
       setRoomClosed(true)
       updateUnreadChatCount({ type: 'read' })
-      void connection.stop()
+      if (!leavingRef.current) void connection.stop()
     })
     connection.on('memberExpired', () => {
       setRoomExpired(true)
@@ -93,6 +95,11 @@ export function useRoom(code: string, displayName: string) {
     connection.on('voiceExpired', () => setVoiceExpiryVersion((version) => version + 1))
     connection.on('removedFromRoom', () => {
       setRoomRemoved(true)
+      updateUnreadChatCount({ type: 'read' })
+      void connection.stop()
+    })
+    connection.on('roomSessionReplaced', () => {
+      setRoomSessionReplaced(true)
       updateUnreadChatCount({ type: 'read' })
       void connection.stop()
     })
@@ -228,7 +235,17 @@ export function useRoom(code: string, displayName: string) {
       setTabooPaused: (paused: boolean) => invoke('SetTabooPaused', paused),
       endTaboo: () => invoke('EndTaboo'),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
-      leave: () => invoke('LeaveRoom'),
+      leave: async () => {
+        const connection = connectionRef.current
+        if (!connection || connection.state !== HubConnectionState.Connected)
+          throw new Error('Odadan ayrılmak için bağlantının yeniden kurulmasını bekle.')
+        leavingRef.current = true
+        try {
+          await connection.invoke('LeaveRoom')
+        } finally {
+          leavingRef.current = false
+        }
+      },
       extendTime: (price: number) => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime', price),
       extendMemberTime: (targetConnectionId: string, expectedPrice: number) =>
         invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId, expectedPrice),
@@ -262,7 +279,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke, confirmVoicePrice],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

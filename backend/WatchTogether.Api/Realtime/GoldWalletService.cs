@@ -142,7 +142,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         await database.TryCreateAsync(path, new FirebaseWalletRecord());
         var existing = await database.GetAsync<FirebaseWalletRecord>(path)
             ?? throw new KeyNotFoundException("Cüzdan bulunamadı.");
-        if ((!AvatarCatalog.IsSelectable(account.AvatarId) && !AvatarVisibilityService.IsUploadedAvatarId(account.AvatarId)) ||
+        if (account.TemporaryAvatar ||
+            (!AvatarCatalog.IsSelectable(account.AvatarId) && !AvatarVisibilityService.IsUploadedAvatarId(account.AvatarId)) ||
             existing.OwnedAvatars.ContainsKey(account.AvatarId!))
             return existing;
 

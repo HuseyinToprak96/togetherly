@@ -18,7 +18,9 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string Pokes = "pokes";
     public const string Messages = "direct-messages";
     public const string FriendRequests = "friend-requests";
-    private static readonly string[] Features = [Calls, Pokes, Messages, FriendRequests];
+    public const string Gold = "gold";
+    private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
+    private static readonly string[] Features = [Calls, Pokes, Messages, FriendRequests, Gold];
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
     public static bool IsKnown(string feature) => Features.Contains(feature);
@@ -29,6 +31,9 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
         if (!ValidOperationTariffs(result)) throw new InvalidOperationException("İşlem ücret ayarları geçersiz.");
         return result;
     }
+
+    public async Task<OperationTariffs> GetEffectiveOperationTariffsAsync(CancellationToken cancellationToken = default) =>
+        await IsEnabledAsync(Gold, cancellationToken) ? await GetOperationTariffsAsync(cancellationToken) : new();
 
     public static bool ValidOperationTariffs(OperationTariffs tariff) =>
         new[] { tariff.Camera, tariff.CallInvitation, tariff.VoiceEntry, tariff.TimeExtension, tariff.MemberTimeExtension, tariff.RoomCreation }
@@ -70,7 +75,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 
     public async Task<SocialTariff> GetTariffAsync(string feature, CancellationToken cancellationToken = default)
     {
-        if (!IsKnown(feature)) throw new ArgumentException("Bilinmeyen özellik.", nameof(feature));
+        if (!TariffFeatures.Contains(feature)) throw new ArgumentException("Bilinmeyen özellik.", nameof(feature));
         var tariff = await database.GetAsync<SocialTariff>($"settings/socialTariffs/{feature}", cancellationToken);
         var duration = feature == Calls
             ? await GetCallDurationAsync(cancellationToken)
@@ -82,16 +87,22 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
         return result;
     }
 
+    public async Task<SocialTariff> GetEffectiveTariffAsync(string feature, CancellationToken cancellationToken = default)
+    {
+        var tariff = await GetTariffAsync(feature, cancellationToken);
+        return await IsEnabledAsync(Gold, cancellationToken) ? tariff : tariff with { Price = 0 };
+    }
+
     public async Task<Dictionary<string, SocialTariff>> GetTariffsAsync(CancellationToken cancellationToken = default)
     {
-        var tariffs = await Task.WhenAll(Features.Select(feature => GetTariffAsync(feature, cancellationToken)));
-        return Features.Select((feature, index) => (feature, tariff: tariffs[index]))
+        var tariffs = await Task.WhenAll(TariffFeatures.Select(feature => GetTariffAsync(feature, cancellationToken)));
+        return TariffFeatures.Select((feature, index) => (feature, tariff: tariffs[index]))
             .ToDictionary(item => item.feature, item => item.tariff);
     }
 
     public Task SetTariffAsync(string feature, SocialTariff tariff)
     {
-        if (!IsKnown(feature) || tariff.Price is < 0 or > 1000000 ||
+        if (!TariffFeatures.Contains(feature) || tariff.Price is < 0 or > 1000000 ||
             tariff.DurationMinutes is <= 0 or > 43200 ||
             (feature is Pokes or FriendRequests && tariff.DurationMinutes is not null))
             throw new ArgumentException("Sosyal ücret ayarları geçersiz.");

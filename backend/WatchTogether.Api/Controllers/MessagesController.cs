@@ -74,7 +74,7 @@ public sealed class MessagesController(
         try
         {
             await operations.RecoverMessageAsync(accountId, friendId);
-            var tariff = await features.GetTariffAsync(SocialFeatureSettings.Messages);
+            var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Messages);
             var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
             Response.Headers.CacheControl = "no-store";
             return Ok(new MessageAccess(
@@ -110,7 +110,7 @@ public sealed class MessagesController(
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (sender is null) return Unauthorized();
         await operations.RecoverMessageAsync(accountId, friendId);
-        var tariff = await features.GetTariffAsync(SocialFeatureSettings.Messages);
+        var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Messages);
         var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
         var alreadySent = request.OperationId is Guid existingId &&
             conversation?.SocialMessageOperations.ContainsKey(existingId.ToString("N")) == true;

@@ -73,7 +73,7 @@ export function AdminSocialFeatures() {
   const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [durations, setDurations] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<SocialFeatureId | null>(null)
+  const [busy, setBusy] = useState<SocialFeatureId | 'gold' | null>(null)
   const setDrafts = (tariffs: SocialTariffs) => {
     setPrices(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, String(tariffs[id].price)])))
     setDurations(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, tariffs[id].durationMinutes?.toString() ?? ''])))
@@ -98,7 +98,7 @@ export function AdminSocialFeatures() {
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') })
     return () => { active = false }
   }, [])
-  const toggle = async (id: SocialFeatureId, enabled: boolean) => {
+  const toggle = async (id: SocialFeatureId | 'gold', enabled: boolean) => {
     setBusy(id)
     setError(null)
     try {
@@ -129,6 +129,14 @@ export function AdminSocialFeatures() {
   }
   return (
     <>
+    <section className="admin-section">
+      <h2>Altın özelliği</h2>
+      <p className="account-empty">Kapalıyken işlemler ücretsizdir; aşağıdaki tarifeler saklanır ve açılınca uygulanır. Geçici özel avatarlar varsayılana döner.</p>
+      {features && <button type="button" className="secondary-button" disabled={busy !== null}
+        onClick={() => void toggle('gold', !features.gold)}>
+        {busy === 'gold' ? 'Kaydediliyor…' : features.gold ? 'Altını kapat' : 'Altını aç'}
+      </button>}
+    </section>
     <section className="admin-section">
       <h2>Sosyal özellikler</h2>
       <p className="account-empty">Aramayı kapatmak devam eden aramaları da sonlandırır. Mesajlar ve istekler görüntülenmeye devam eder.</p>

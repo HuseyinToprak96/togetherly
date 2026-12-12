@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getAdminAnalytics, type AdminAnalytics as Analytics } from '../lib/api'
+import { useSocialFeatures } from './SocialFeaturesProvider'
 
 const number = (value: number) => value.toLocaleString('tr-TR')
 
@@ -39,6 +40,8 @@ function DailyChart({ title, data, first, second, firstLabel, secondLabel }: {
 }
 
 export function AdminAnalytics() {
+  const { features } = useSocialFeatures()
+  const goldEnabled = features?.gold === true
   const [data, setData] = useState<Analytics | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -64,12 +67,12 @@ export function AdminAnalytics() {
             {[
               ['Kayıtlı üye', data.registeredMembers], ['Misafir profili', data.guestProfiles],
               ['Açık public oda', data.publicRooms], ['Açık özel oda', data.privateRooms],
-              ['Odalardaki bağlantılar', data.roomOccupants], ['Cüzdan bakiyeleri toplamı', data.goldBalance],
+              ['Odalardaki bağlantılar', data.roomOccupants], ...(goldEnabled ? [['Cüzdan bakiyeleri toplamı', data.goldBalance]] : []),
             ].map(([label, value]) => <div className="admin-metric" key={label}><span>{label}</span><strong>{number(Number(value))}</strong></div>)}
           </div>
           <div className="admin-chart-grid">
             <DailyChart title="Yeni hesaplar" data={data.daily} first="members" second="guests" firstLabel="Üye" secondLabel="Misafir" />
-            <DailyChart title="Altın hareketleri" data={data.daily} first="goldAdded" second="goldSpent" firstLabel="Eklenen" secondLabel="Harcanan" />
+            {goldEnabled && <DailyChart title="Altın hareketleri" data={data.daily} first="goldAdded" second="goldSpent" firstLabel="Eklenen" secondLabel="Harcanan" />}
             <section className="admin-chart">
               <h3>Oda türleri ve doluluk</h3>
               <p className="account-empty">Şu anda açık odalar ve bu odalardaki bağlantılar.</p>
@@ -90,7 +93,7 @@ export function AdminAnalytics() {
                 </div>
               ))}
             </section>
-            <section className="admin-chart">
+            {goldEnabled && <section className="admin-chart">
               <h3>Altın kaynakları ve harcama</h3>
               <p className="account-empty">{number(data.walletCount)} mevcut cüzdandaki işlem kayıtları; TL geliri değildir.</p>
               {([['Satın alınan', data.purchased], ['Yönetici tanımlaması', data.granted], ['Üyelik hediyesi', data.welcome], ['Harcanan', data.spent]] as const).map(([label, value]) => (
@@ -99,9 +102,9 @@ export function AdminAnalytics() {
                   <div className="admin-topic-track"><span style={{ width: `${value / Math.max(1, data.purchased, data.granted, data.welcome, data.spent) * 100}%` }} /></div>
                 </div>
               ))}
-            </section>
+            </section>}
           </div>
-          <p className="account-empty admin-analytics-note">Hesap, oda ve cüzdan rakamları mevcut kayıtlardır; silinen kayıtları içermez. Oda bağlantıları benzersiz kişi sayısı değildir. Giriş ve geçmiş aktif kullanıcı takibi yapılmadığı için bu veriler gösterilmez.</p>
+          <p className="account-empty admin-analytics-note">Hesap ve oda{goldEnabled ? ' ve cüzdan' : ''} rakamları mevcut kayıtlardır; silinen kayıtları içermez. Oda bağlantıları benzersiz kişi sayısı değildir. Giriş ve geçmiş aktif kullanıcı takibi yapılmadığı için bu veriler gösterilmez.</p>
         </>
       )}
     </section>

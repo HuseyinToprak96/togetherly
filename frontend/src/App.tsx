@@ -30,6 +30,8 @@ function App() {
   const [roomEntryError, setRoomEntryError] = useState<string | null>(null)
   const callActiveRef = useRef(false)
   const leaveRoomForCallRef = useRef<(() => Promise<void>) | null>(null)
+  const leavingClosesRoomRef = useRef(false)
+  const roomTransitionRef = useRef(false)
   const [minimizedRoomName, setMinimizedRoomName] = useState('')
   const [season, setSeason] = useState(() => getSeason(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
@@ -40,11 +42,9 @@ function App() {
     callActiveRef.current = active
     setCallActive(active)
   }, [])
-  const leaveRoomBeforeCall = useCallback(async () => {
-    await leaveRoomForCallRef.current?.()
-  }, [])
-  const registerRoomCallLeave = useCallback((handler: (() => Promise<void>) | null) => {
+  const registerRoomCallLeave = useCallback((handler: (() => Promise<void>) | null, closesRoom = false) => {
     leaveRoomForCallRef.current = handler
+    leavingClosesRoomRef.current = closesRoom
   }, [])
   const leaveRoom = useCallback(() => {
     history.pushState(null, '', '/')
@@ -53,6 +53,15 @@ function App() {
     setMinimizedRoomName('')
     setSession(null)
   }, [])
+  const leaveRoomBeforeCall = useCallback(async () => {
+    if (!leaveRoomForCallRef.current) return
+    await leaveRoomForCallRef.current()
+    leaveRoom()
+  }, [leaveRoom])
+  const handleRoomSessionReplaced = useCallback(() => {
+    leaveRoom()
+    setRoomEntryError('Hesabınla başka bir oda oturumu açıldığı için bu odadan ayrıldın.')
+  }, [leaveRoom])
   const notificationHosts = useRef<{ lobby: HTMLDivElement | null; room: HTMLDivElement | null; admin: HTMLDivElement | null }>({
     lobby: null,
     room: null,
@@ -125,17 +134,48 @@ function App() {
     if (roomMinimized) restoreRoomButtonRef.current?.focus()
   }, [roomMinimized])
 
-  const enterRoom = (code: string, name: string) => {
+  const confirmRoomTransition = (): string | false => {
+    if (!session) return ''
+    const warning = leavingClosesRoomRef.current
+      ? 'Farklı bir odaya girmek için ayrılırsan kurucusu olduğun oda kapanacak. Emin misin?'
+      : 'Farklı bir odaya girmek için mevcut odadan ayrılacaksın. Emin misin?'
+    return window.confirm(warning) ? session.code : false
+  }
+
+  const enterRoom = async (code: string, name: string, beforeEnter?: () => Promise<void>, confirmedFrom?: string): Promise<boolean> => {
     if (callActiveRef.current) {
       setRoomEntryError('Arama devam ederken odalara katılamazsın.')
-      return
+      return false
     }
-    if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
-    setAdminPage(false)
-    setRoomMinimized(false)
-    setMinimizedRoomName('')
-    setInviteCode(code)
-    setSession({ code, name })
+    if (roomTransitionRef.current) return false
+    const sameRoom = session?.code === code
+    if (session && !sameRoom && confirmedFrom !== session.code && confirmRoomTransition() === false) return false
+    roomTransitionRef.current = true
+    try {
+      await beforeEnter?.()
+      if (sameRoom) {
+        setRoomMinimized(false)
+        return true
+      }
+      if (session) {
+        try {
+          if (!leaveRoomForCallRef.current) throw new Error('Mevcut odadan ayrılamadın. Tekrar dene.')
+          await leaveRoomForCallRef.current()
+        } catch (error) {
+          setRoomEntryError(error instanceof Error ? error.message : 'Mevcut odadan ayrılamadın.')
+          return false
+        }
+      }
+      if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
+      setAdminPage(false)
+      setRoomMinimized(false)
+      setMinimizedRoomName('')
+      setInviteCode(code)
+      setSession({ code, name })
+      return true
+    } finally {
+      roomTransitionRef.current = false
+    }
   }
 
   return (
@@ -190,6 +230,7 @@ function App() {
                   setRoomMinimized(true)
                 }}
                 onLeave={leaveRoom}
+                onSessionReplaced={handleRoomSessionReplaced}
               />
             </div>
           )}
@@ -199,6 +240,7 @@ function App() {
               initialCode={roomMinimized ? null : inviteCode}
               roomEntryBlocked={callActive}
               onEnter={enterRoom}
+              onConfirmRoomCreation={confirmRoomTransition}
               unreadMessageSenders={unreadMessageSenders}
               unreadMessageError={unreadMessageError}
               unreadRoomChatCount={roomMinimized ? unreadRoomChatCount : 0}

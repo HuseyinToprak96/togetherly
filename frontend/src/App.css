@@ -122,7 +122,6 @@ input::placeholder { color: #5f5e66; }
 .room-create-fields .primary-button { min-height: 42px; }
 .room-create-guidance { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .room-create-guidance p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
-.lobby-join-row { margin: 0; padding: 0; border: 0; }
 .account-heading { display: flex; align-items: center; gap: 12px; }
 .account-heading h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .profile-username, .profile-username-form { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; }
@@ -264,8 +263,6 @@ input::placeholder { color: #5f5e66; }
 .voice-avatar-preview-mic { position: absolute; right: -3px; bottom: -1px; display: grid; place-items: center; width: 27px; height: 27px; border: 2px solid #1b1c22; border-radius: 50%; color: #20241a; background: var(--lime); font-size: 13px; }
 .voice-avatar-preview-card strong { max-width: 100%; overflow: hidden; color: var(--ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .voice-avatar-preview-card small { color: var(--muted); font-size: 10px; }
-.friend-add-form { display: flex; gap: 8px; margin-top: 10px; }
-.friend-add-form input { flex: 1; min-width: 0; text-transform: uppercase; }
 .username-form input { text-transform: none; }
 .friend-request-list, .friend-list { margin-top: 14px; }
 .account-list-label { margin: 0; }
@@ -328,10 +325,6 @@ input::placeholder { color: #5f5e66; }
 .lobby-form { display: flex; flex-direction: column; gap: 14px; }
 .lobby-form label { display: flex; flex-direction: column; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .lobby-form input { font-size: 16px; padding: 15px; }
-.join-row { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-.join-row > span { display: block; margin-bottom: 9px; color: var(--muted); font-size: 12px; }
-.join-row div { display: flex; gap: 8px; }
-.join-row input { flex: 1; letter-spacing: .3em; font-family: 'DM Mono', monospace; }
 .lobby-features { display: grid; grid-template-columns: repeat(3, minmax(0, 220px)); gap: 18px; width: min(720px, 100%); margin: 44px auto 0; }
 .lobby-features div { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .lobby-features span { color: var(--muted); line-height: 1.45; }
@@ -773,7 +766,6 @@ select:focus { outline: 1px solid #6f7450; }
   .room-person-actions .member-action { padding: 6px; font-size: 9px; }
   .room-person-actions .member-action.icon-only { width: 36px; height: 36px; flex-basis: 36px; min-height: 36px; }
   .avatar-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .friend-add-form { flex-direction: column; }
   .room-report-panel { align-items: stretch; flex-direction: column; margin: 12px; }
   .admin-panel { margin-top: 20px; padding: 20px; }
   .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

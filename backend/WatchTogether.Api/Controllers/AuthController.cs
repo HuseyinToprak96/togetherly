@@ -22,7 +22,8 @@ public sealed class AuthController(
     IPasswordHasher<Account> passwordHasher,
     UsernameRegistry usernames,
     GoldWalletService wallet,
-    AvatarVisibilityService avatars) : ControllerBase
+    AvatarVisibilityService avatars,
+    SocialFeatureSettings features) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -216,6 +217,13 @@ public sealed class AuthController(
     [HttpPost("avatars/{avatarId}/purchase")]
     public async Task<IActionResult> PurchaseAvatar(string avatarId, CancellationToken cancellationToken)
     {
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try { return await PurchaseAvatarCore(avatarId, cancellationToken); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<IActionResult> PurchaseAvatarCore(string avatarId, CancellationToken cancellationToken)
+    {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
@@ -225,6 +233,8 @@ public sealed class AuthController(
         var existing = await wallet.GetAvatarWalletAsync(accountId);
         if (existing.OwnedAvatars.ContainsKey(avatarId))
             return Ok(new { owned = existing.OwnedAvatars, balance = existing.Balance });
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
+            return Conflict(new { detail = "Altın özelliği kapalı; avatarı ücretsiz seçebilirsin." });
         if (account.IsGuest)
             return BadRequest(new { detail = "Avatar satın almak için üye olmalısın." });
         try
@@ -242,6 +252,13 @@ public sealed class AuthController(
     [HttpPut("avatar")]
     public async Task<ActionResult<AccountDto>> ChangeAvatar(ChangeAvatarRequest request, CancellationToken cancellationToken)
     {
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try { return await ChangeAvatarCore(request, cancellationToken); }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task<ActionResult<AccountDto>> ChangeAvatarCore(ChangeAvatarRequest request, CancellationToken cancellationToken)
+    {
         if (!await avatars.IsSelectableAsync(request.AvatarId, cancellationToken))
             return BadRequest(new { detail = "Seçilen avatar geçersiz." });
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
@@ -252,19 +269,20 @@ public sealed class AuthController(
         if (account is null) return Unauthorized();
 
         var avatarWallet = await wallet.GetAvatarWalletAsync(accountId);
-        if (AvatarCatalog.IsPaid(request.AvatarId) && !avatarWallet.OwnedAvatars.ContainsKey(request.AvatarId!))
+        var temporary = AvatarCatalog.IsPaid(request.AvatarId) && !avatarWallet.OwnedAvatars.ContainsKey(request.AvatarId!);
+        if (temporary && await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
             return BadRequest(new { detail = "Bu avatarı önce satın almalısın." });
         if (!AvatarCatalog.IsPaid(request.AvatarId))
             await wallet.AddAvatarAsync(accountId, request.AvatarId!, purchase: false);
 
         var updated = await db.UpdateAsync<FirebaseAccountRecord>(
             path,
-            current => current with { AvatarId = request.AvatarId },
+            current => current with { AvatarId = request.AvatarId, TemporaryAvatar = temporary },
             cancellationToken);
         if (!await avatars.IsSelectableAsync(request.AvatarId, cancellationToken))
         {
             await db.UpdateAsync<FirebaseAccountRecord>(path,
-                current => current.AvatarId == request.AvatarId ? current with { AvatarId = AvatarCatalog.DefaultId } : current,
+                current => current.AvatarId == request.AvatarId ? current with { AvatarId = AvatarCatalog.DefaultId, TemporaryAvatar = false } : current,
                 cancellationToken);
             return BadRequest(new { detail = "Bu avatar artık kullanılamıyor." });
         }

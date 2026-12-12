@@ -14,14 +14,14 @@ public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWall
 
     public async Task<FirebaseDailyRoomUsageRecord> RecordVoiceJoinAsync(Guid accountId, int? expectedPrice = null)
     {
-        var price = moderation.IsAdmin(accountId) ? 0 : (await features.GetOperationTariffsAsync()).VoiceEntry;
+        var price = moderation.IsAdmin(accountId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).VoiceEntry;
         return await wallet.RecordDailyUsageAsync(accountId, DailyVoiceJoinLimit, extendTime: false, price, expectedPrice)
             ?? await IncrementAsync(accountId, DailyVoiceJoinLimit, extendTime: false, price);
     }
 
     public async Task<FirebaseDailyRoomUsageRecord> RecordTimeExtensionAsync(Guid accountId, int? expectedPrice = null)
     {
-        var price = moderation.IsAdmin(accountId) ? 0 : (await features.GetOperationTariffsAsync()).TimeExtension;
+        var price = moderation.IsAdmin(accountId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).TimeExtension;
         return await wallet.RecordDailyUsageAsync(accountId, DailyTimeExtensionLimit, extendTime: true, price, expectedPrice)
             ?? await IncrementAsync(accountId, DailyTimeExtensionLimit, extendTime: true, price);
     }

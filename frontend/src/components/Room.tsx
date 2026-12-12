@@ -20,13 +20,14 @@ type Props = {
   code: string
   name: string
   onLeave: () => void
+  onSessionReplaced: () => void
   onMinimize: (roomName: string) => void
   onUnreadChatCountChange: (count: number) => void
-  onRegisterCallLeave: (handler: (() => Promise<void>) | null) => void
+  onRegisterCallLeave: (handler: (() => Promise<void>) | null, closesRoom?: boolean) => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
+export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures } = useSocialFeatures()
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
@@ -87,16 +88,12 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
 
   useEffect(() => {
     const leaveForCall = async () => {
-      try {
-        await leaveFromRoom()
-      } finally {
-        stopAllMedia()
-        onLeave()
-      }
+      await leaveFromRoom()
+      stopAllMedia()
     }
-    onRegisterCallLeave(leaveForCall)
+    onRegisterCallLeave(leaveForCall, Boolean(me?.isRoomOwner && isGroupRoom))
     return () => onRegisterCallLeave(null)
-  }, [leaveFromRoom, onLeave, onRegisterCallLeave, stopAllMedia])
+  }, [leaveFromRoom, onRegisterCallLeave, stopAllMedia, me?.isRoomOwner, isGroupRoom])
 
   useEffect(() => {
     if (showRoomSettings) setRoomNameDraft(state?.name ?? name)
@@ -132,6 +129,12 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   }, [room.roomDeleted, onLeave])
 
   useEffect(() => {
+    if (!room.roomSessionReplaced) return
+    stopAllMedia()
+    onSessionReplaced()
+  }, [room.roomSessionReplaced, onSessionReplaced, stopAllMedia])
+
+  useEffect(() => {
     if (room.roomRemoved || room.roomClosed || room.roomExpired) stopAllMedia()
   }, [room.roomRemoved, room.roomClosed, room.roomExpired, stopAllMedia])
 
@@ -151,7 +154,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   }, [hasTimedMembers])
 
   useEffect(() => {
-    if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
+    if (!socialFeatures?.gold || !state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
     let cancelled = false
     getWallet()
       .then(({ balance }) => {
@@ -161,7 +164,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
         if (!cancelled) setSocialError(e instanceof Error ? e.message : 'Altın bakiyesi alınamadı.')
       })
     return () => { cancelled = true }
-  }, [state?.roomId, updateWalletBalance])
+  }, [state?.roomId, updateWalletBalance, socialFeatures?.gold])
 
   useEffect(() => {
     if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
@@ -218,7 +221,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canManageSeats = canManageRoom || me?.canInvite === true
-  const canSendGifts = Boolean(me?.accountId && !me.isGuest && room.walletBalance !== null)
+  const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest && room.walletBalance !== null)
   const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
@@ -229,10 +232,10 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     if (isOwner && isGroupRoom) {
       if (!window.confirm('Kurucu ayrılırsa oda kapanacak. Devam edilsin mi?')) return
     }
-    void room.leave().catch(() => undefined).finally(() => {
+    void room.leave().then(() => {
       stopAllMedia()
       onLeave()
-    })
+    }).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Odadan ayrılamadın.'))
   }
   const minimizeRoom = () => {
     if (!state) return
@@ -408,7 +411,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     }
   }
 
-  const addFriend = async (username: string) => {
+  const addFriend = async (accountId: string) => {
     setSocialError(null)
     setSocialMessage(null)
     if (!localStorage.getItem(AUTH_TOKEN_KEY)) {
@@ -416,7 +419,8 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
       return
     }
     try {
-      const result = await sendFriendRequest(username)
+      if (!state) throw new Error('Oda bilgisi bulunamadı.')
+      const result = await sendFriendRequest(state.roomId, accountId)
       setSocialMessage({ text: result.accepted ? 'Arkadaşlık isteği karşılıklıydı; artık arkadaşsınız.' : 'Arkadaşlık isteği gönderildi.' })
       if (result.accepted) {
         try {
@@ -536,7 +540,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
           )}
         </div>
         <div className="top-actions">
-          {room.walletBalance !== null && (
+          {socialFeatures?.gold && room.walletBalance !== null && (
             <div className="room-wallet-balance" role="status" aria-label={`${room.walletBalance} altın bakiyesi`}>
               <span aria-hidden="true">🪙</span>
               <strong>{room.walletBalance}</strong>
@@ -601,7 +605,8 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
             <div className="room-settings-actions">
               <button type="button" className="ghost-button room-toolbar-icon" onClick={minimizeRoom} aria-label="Odayı küçült" title="Odayı küçült">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M5 12h14" />
+                  <rect x="3" y="4" width="18" height="16" rx="2" />
+                  <path d="m8 10 4 4 4-4M12 14V7M8 17h8" />
                 </svg>
               </button>
               <button type="button" className="ghost-button room-toolbar-icon" onClick={() => setShowRoomSettings(false)} aria-label="Oda ayarlarını kapat" title="Kapat" autoFocus>
@@ -756,14 +761,14 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
         } : undefined}
         videoStreams={privateRoom ? call.streams : undefined}
         localStream={privateRoom && call.cam ? call.localStream : null}
-        onAddFriend={(username) => void addFriend(username)}
+        onAddFriend={(accountId) => void addFriend(accountId)}
         friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
         friendIds={friends.map((friend) => friend.id)}
         friendsLoaded={friendsLoaded}
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         currentTime={clockNow + state.serverOffset}
-        walletBalance={room.walletBalance}
+        walletBalance={socialFeatures?.gold ? room.walletBalance : null}
         memberTimeExtensionPrice={operationTariffs?.memberTimeExtension ?? null}
         myAccountId={me?.accountId}
         onExtendTime={(connectionId, displayName) => void extendMemberTime(connectionId, displayName)}

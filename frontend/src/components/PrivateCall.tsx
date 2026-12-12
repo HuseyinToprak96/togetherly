@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getSocialTariffs, getWallet, type Friend } from '../lib/api'
-import { Avatar } from '../lib/avatars'
+import { Avatar, DEFAULT_AVATAR_ID } from '../lib/avatars'
 import { useCall } from '../lib/useCall'
 import type { SignalHandler, SignalPayload } from '../lib/useRoom'
 import type { Member } from '../lib/types'
 import { CameraPreviewDialog, MediaElement } from './CallPanel'
+import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type CallMember = { id: string; name: string; avatarId?: string | null; cam: boolean; participationId: string }
 type CallState = { callId: string; expiresAt: number | null; participants: CallMember[] }
@@ -47,6 +48,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   onCallStatusChange: (active: boolean) => void
   onBeforeAccept: () => Promise<void>
 }) {
+  const { features } = useSocialFeatures()
   const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountId, setAccountId] = useState<string | null>(null)
   const [call, setCall] = useState<Call | null>(null)
@@ -251,6 +253,16 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       setMessage('Arama daveti kabul edilmedi veya iptal edildi.')
     })
     hub.on('missedCallReceived', () => window.dispatchEvent(new Event('togetherly:missed-call')))
+    hub.on('avatarsReset', (accountIds: string[]) => {
+      const active = current.current
+      if (!active) return
+      const ids = new Set(accountIds)
+      updateCall({
+        ...active,
+        avatarId: ids.has(active.friendId) ? DEFAULT_AVATAR_ID : active.avatarId,
+        participants: active.participants.map((member) => ids.has(member.id) ? { ...member, avatarId: DEFAULT_AVATAR_ID } : member),
+      })
+    })
     hub.on('callAccepted', (id: string, expiresAt: number | null) => {
       if (current.current?.id !== id) return
       if ((current.current.price ?? 0) > 0) {
@@ -403,7 +415,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       if (current.current?.id !== active.id) return
       if (price > 0 && !window.confirm(`${friend.displayName} katılırsa senden ${price} altın alınacak. Davet edilsin mi?`)) return
       const sent = await hub.invoke<string | null>('Invite', active.id, friend.id, price)
-      setMessage(sent ? 'Davet gönderildi; ücret yalnızca katılırsa alınır.' : 'Arkadaşın çevrimdışı.')
+      setMessage(sent ? (price > 0 ? 'Davet gönderildi; ücret yalnızca katılırsa alınır.' : 'Davet gönderildi.') : 'Arkadaşın çevrimdışı.')
       if (sent) setInviteOpen(false)
     } catch (e) { setMessage(errorMessage(e)) }
     finally { invitingRef.current = null; setInviting(null) }
@@ -567,7 +579,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
             {!minimized && participants.length > 0 && <button className="ghost-button" onClick={() => setAudioRetry((retry) => retry + 1)}>Ses aç</button>}
             </>}
           </section>
-          <CameraPreviewDialog call={media} priceHint={cameraPaid || cameraPrice === 0 ? 'Bu paylaşım ücretsizdir.' : `İlk paylaşım ${cameraPrice} altın; bu katılımda tekrar açmak ücretsizdir.`} />
+          <CameraPreviewDialog call={media} priceHint={!features?.gold || cameraPaid || cameraPrice === 0 ? 'Bu paylaşım ücretsizdir.' : `İlk paylaşım ${cameraPrice} altın; bu katılımda tekrar açmak ücretsizdir.`} />
         </div>
       )}
     </>

@@ -1,4 +1,5 @@
 using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
 
 namespace WatchTogether.Api.Realtime;
 
@@ -60,6 +61,28 @@ public sealed class PrivateCallRegistry
         lock (_sync) return _calls.TryGetValue(accountId, out var state) && state.Participants.ContainsKey(accountId);
     }
 
+    public PrivateCall[] ResetAvatars(IReadOnlySet<Guid> accountIds)
+    {
+        lock (_sync)
+        {
+            var changed = new List<PrivateCall>();
+            foreach (var state in _live.Values)
+            {
+                if (!state.Participants.Values.Any(member => accountIds.Contains(member.AccountId))) continue;
+                foreach (var member in state.Participants.Values.Where(member => accountIds.Contains(member.AccountId)).ToArray())
+                    state.Participants[member.AccountId] = member with { AvatarId = AvatarCatalog.DefaultId };
+                foreach (var invitation in state.Invitations.Values.Where(invitation => accountIds.Contains(invitation.InviterId)).ToArray())
+                {
+                    var updated = invitation with { AvatarId = AvatarCatalog.DefaultId };
+                    state.Invitations[invitation.Id] = updated;
+                    _invitations[invitation.RecipientId] = updated;
+                }
+                changed.Add(Snapshot(state));
+            }
+            return changed.ToArray();
+        }
+    }
+
     public void QueueHistory(PendingCallHistory history) { lock (_sync) _pendingHistory[history.CallId] = history; }
     public PendingCallHistory[] PendingHistory() { lock (_sync) return _pendingHistory.Values.ToArray(); }
     public void AcknowledgeHistory(Guid callId) { lock (_sync) _pendingHistory.Remove(callId); }
@@ -99,7 +122,7 @@ public sealed class PrivateCallRegistry
 
     public Guid PendingCaller(Guid id, Guid recipient, string connectionId) => Pending(id, recipient, connectionId).CallerId;
 
-    public PrivateCall Accept(Guid id, Guid recipient, string connectionId, string recipientName = "Arkadaşın", string? avatarId = null)
+    public PrivateCall Accept(Guid id, Guid recipient, string connectionId, string recipientName = "Arkadaşın", string? avatarId = null, bool waivePrice = false)
     {
         lock (_sync)
         {
@@ -109,6 +132,7 @@ public sealed class PrivateCallRegistry
             state.Call = state.Call with
             {
                 RecipientConnection = connectionId,
+                Price = waivePrice ? 0 : state.Call.Price,
                 ExpiresAt = state.Call.DurationMinutes is int minutes
                     ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)minutes * 60_000
                     : null
@@ -154,7 +178,7 @@ public sealed class PrivateCallRegistry
         }
     }
 
-    public PrivateCall AcceptInvitation(Guid id, Guid recipient, string connectionId, string name, string? avatarId)
+    public PrivateCall AcceptInvitation(Guid id, Guid recipient, string connectionId, string name, string? avatarId, bool waivePrice = false)
     {
         lock (_sync)
         {
@@ -164,7 +188,7 @@ public sealed class PrivateCallRegistry
             _invitations.Remove(recipient);
             state.Participants.Add(recipient, new(recipient, connectionId, name, avatarId, invitation.Id, Guid.NewGuid()));
             _calls.Add(recipient, state);
-            if (invitation.Price > 0) _completedPayments.Add((invitation.CallId, recipient, invitation.Id, "invite"));
+            if (invitation.Price > 0 && !waivePrice) _completedPayments.Add((invitation.CallId, recipient, invitation.Id, "invite"));
             return Snapshot(state);
         }
     }

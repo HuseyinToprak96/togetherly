@@ -54,7 +54,7 @@ export type WalletTransaction = { type: string; amount: number; description: str
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
-export type SocialFeatures = Record<SocialFeatureId, boolean>
+export type SocialFeatures = Record<SocialFeatureId | 'gold', boolean>
 export type SocialTariff = { price: number; durationMinutes: number | null }
 export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
 export type OperationTariffs = {
@@ -249,7 +249,7 @@ export const setCallDuration = (durationMinutes: number | null) =>
     method: 'PUT',
     body: JSON.stringify({ durationMinutes }),
   })
-export const setSocialFeature = (feature: SocialFeatureId, enabled: boolean) =>
+export const setSocialFeature = (feature: SocialFeatureId | 'gold', enabled: boolean) =>
   request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
     method: 'PUT',
     body: JSON.stringify({ enabled }),
@@ -326,12 +326,12 @@ async function socialAction<T>(
   }
 }
 
-export async function sendFriendRequest(username: string) {
+export async function sendFriendRequest(roomId: string, targetAccountId: string) {
   const tariff = (await getSocialTariffs())['friend-requests']
-  return socialAction('friend-requests', username, username, tariff, tariff.price > 0,
+  return socialAction('friend-requests', targetAccountId, targetAccountId, tariff, tariff.price > 0,
     (terms) => request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
       method: 'POST',
-      body: JSON.stringify({ username, ...terms }),
+      body: JSON.stringify({ roomId, targetAccountId, ...terms }),
     }))
 }
 export const acceptFriendRequest = (accountId: string) =>
