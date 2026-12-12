@@ -13,6 +13,7 @@ export type RoomInfo = {
   canInvite?: boolean
   canKick?: boolean
   isOneToOne?: boolean
+  isLocked?: boolean
 }
 export type RoomVoicePreview = {
   voiceCount: number
@@ -390,6 +391,8 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
     method: 'PUT',
     body: JSON.stringify({ accountId, canInvite, canKick }),
   })
+export const unlockMyRoom = (roomId: string) =>
+  request<void>(`/api/rooms/${encodeURIComponent(roomId)}/unlock`, { method: 'POST' })
 export const setRoomCameraPermission = (roomId: string, accountId: string, allowed: boolean) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/camera-permissions`, {
     method: 'PUT',

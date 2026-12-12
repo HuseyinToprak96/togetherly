@@ -11,7 +11,7 @@ export function VoiceRoomPreview({ avatarId, name }: { avatarId?: string | null;
       <header>
         <div>
           <h4>Ses odasında böyle görünür</h4>
-          <p>Ses koltuğuna katıldığında avatarın öne çıkar.</p>
+          <p>Bir koltuğa oturduğunda avatarın öne çıkar.</p>
         </div>
         <span className="voice-avatar-preview-count">3 kişi · ses açık</span>
       </header>

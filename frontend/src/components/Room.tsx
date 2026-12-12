@@ -11,6 +11,7 @@ import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
 import { RoomSeats } from './RoomSeats'
+import { RoomLockIcon } from './RoomLockIcon'
 import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
@@ -36,8 +37,11 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const isGroupRoom = Boolean(state?.isPublic && state.ownerAccountId)
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const allowCamera = Boolean(privateRoom && me?.canUseCamera)
-  const allowMicrophone = Boolean(state && (state.isOneToOne || me?.accountId) &&
-    (!state.isPublic || !state.seatsRequired || me?.seatIndex != null))
+  const allowMicrophone = Boolean(state && !me?.isMuted && (state.isOneToOne || me?.accountId) &&
+    (!state.isPublic || !state.seatsRequired || me?.seatIndex != null || (state.activeGame === 'taboo' && me?.inTabooVoice)))
+  const voicePosition = state?.isPublic && state.seatsRequired
+    ? Boolean(me?.seatIndex != null || (state.activeGame === 'taboo' && me?.inTabooVoice))
+    : undefined
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
@@ -46,6 +50,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
     setMedia: room.setMedia,
     allowCamera,
     allowMicrophone,
+    voicePosition,
+    microphoneMuted: me?.isMuted === true,
   })
   const { stopAllMedia, stopMicrophone } = call
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
@@ -58,6 +64,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const [blockedError, setBlockedError] = useState<string | null>(null)
   const [blockedBusy, setBlockedBusy] = useState(false)
   const [activityBusy, setActivityBusy] = useState(false)
+  const [roomLockBusy, setRoomLockBusy] = useState(false)
+  const [mutingMemberId, setMutingMemberId] = useState<string | null>(null)
   const settingsDialogRef = useRef<HTMLDialogElement>(null)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
@@ -239,13 +247,14 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = state?.activeGame === 'taboo'
   const listenerCount = state?.isPublic && state.seatsRequired
-    ? state.members.filter((member) => member.seatIndex == null).length
+    ? state.members.filter((member) => member.seatIndex == null && !member.inTabooVoice).length
     : null
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
+  const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const canManageSeats = canManageRoom || me?.canInvite === true
   const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest)
   const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
@@ -291,6 +300,22 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       : extensionPrice === undefined ? 'Ücret yükleniyor' : `Süreyi 500 saniye uzat · ${extensionPrice === 0 ? 'ücretsiz' : `${extensionPrice} altın`}`,
     onClick: () => void extendTime(),
   } : undefined
+
+  const setRoomLock = async (locked: boolean) => {
+    setRoomLockBusy(true)
+    setSocialError(null)
+    try { await room.setRoomLocked(locked) }
+    catch (error) { setSocialError(error instanceof Error ? error.message : 'Oda kilidi değiştirilemedi.') }
+    finally { setRoomLockBusy(false) }
+  }
+
+  const setMemberMuted = async (connectionId: string, muted: boolean) => {
+    setMutingMemberId(connectionId)
+    setSocialError(null)
+    try { await room.setMemberMuted(connectionId, muted) }
+    catch (error) { setSocialError(error instanceof Error ? error.message : 'Mikrofon yetkisi değiştirilemedi.') }
+    finally { setMutingMemberId(null) }
+  }
 
   const extendMemberTime = async (connectionId: string, displayName: string) => {
     const price = operationTariffs?.memberTimeExtension
@@ -583,6 +608,15 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
               {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
             </button>
           ) : null}
+          {privateRoom && canModerate && (
+            <button type="button" className="ghost-button room-toolbar-icon"
+              disabled={roomLockBusy || status !== 'online'} aria-pressed={state.isLocked}
+              aria-label={state.isLocked ? 'Odanın kilidini aç' : 'Odayı kilitle'}
+              title={state.isLocked ? 'Odanın kilidini aç' : 'Odayı kilitle'}
+              onClick={() => void setRoomLock(!state.isLocked)}>
+              <RoomLockIcon locked={state.isLocked} />
+            </button>
+          )}
           <button
             type="button"
             className="ghost-button room-toolbar-icon"
@@ -726,6 +760,12 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
           {socialMessage.autoDismiss && <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={() => setSocialMessage(null)}>×</button>}
         </div>
       )}
+      {room.timeExtensionNotice && (
+        <div className="banner" role="status">
+          {room.timeExtensionNotice.by} süreni 500 saniye uzattı.
+          <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={room.dismissTimeExtensionNotice}>×</button>
+        </div>
+      )}
       {reportTarget && (
         <section className="room-report-panel">
           <div>
@@ -787,6 +827,21 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         onMoveToListener={state.isPublic && state.seatsRequired ? (connectionId) => {
           void room.moveToListener(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kişi dinleyiciye indirilemedi.'))
         } : undefined}
+        tabooPlayerIds={tabooActive ? state.tabooSelections.map((player) => player.connectionId) : undefined}
+        tabooBlockedAccounts={tabooActive ? state.tabooBlockedAccounts : undefined}
+        onRemoveTabooPlayer={tabooActive ? (connectionId, displayName) => {
+          const message = isOwner
+            ? `${displayName} oyundan çıkarılsın mı? Sen izin verene kadar yeniden katılamaz.`
+            : `${displayName} oyundan çıkarılsın mı? Daha sonra tekrar katılabilir.`
+          if (window.confirm(message)) void room.removeTabooPlayer(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Oyuncu çıkarılamadı.'))
+        } : undefined}
+        onAllowTabooPlayer={tabooActive ? (connectionId) => {
+          void room.allowTabooPlayer(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Katılım izni verilemedi.'))
+        } : undefined}
+        showMicrophoneStatus={state.isOneToOne}
+        canModerate={privateRoom && canModerate}
+        onSetMuted={privateRoom ? (connectionId, muted) => void setMemberMuted(connectionId, muted) : undefined}
+        mutingMemberId={mutingMemberId}
         onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
         onToggleCameraPermission={privateRoom ? (accountId, enabled) => {
           void setRoomCameraPermission(state.roomId, accountId, enabled).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kamera izni değiştirilemedi.'))
@@ -813,14 +868,16 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         onRetryWallet={() => setWalletRetry((retry) => retry + 1)}
         onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
-        visibleMembers={tabooActive ? [] : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
+        visibleMembers={tabooActive
+          ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
+          : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null) : state.members}
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
       />
-      {state.isPublic && state.seatsRequired && (
+      {state.isPublic && state.seatsRequired && (!tabooActive || (me?.seatIndex != null && !isOwner)) && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={state.members}
@@ -832,7 +889,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
           onAddSeat={canManageSeats && state.ownerAccountId ? room.addSeat : undefined}
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
-          controlsOnly={tabooActive && !canManageSeats}
+          controlsOnly={tabooActive}
           privateRoom={isGroupRoom}
           videoStreams={isGroupRoom ? call.streams : undefined}
           localStream={isGroupRoom && call.cam ? call.localStream : null}
@@ -840,7 +897,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       )}
 
       <div className="room-content">
-        <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
+        <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
@@ -883,12 +940,13 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
             selections={state.tabooSelections}
             me={state.you}
             serverOffset={state.serverOffset}
-            isPublic={state.isPublic}
             isOneToOne={state.isOneToOne}
+            blocked={Boolean(me?.accountId && state.tabooBlockedAccounts.includes(me.accountId))}
             connected={status === 'online'}
             canManage={canManageRoom}
             onStart={room.startTaboo}
             onSelectTeam={room.selectTabooTeam}
+            onLeaveTaboo={room.leaveTaboo}
             onSelectMember={setSelectedMemberId}
             onCorrect={room.tabooCorrect}
             onSkip={room.tabooSkip}

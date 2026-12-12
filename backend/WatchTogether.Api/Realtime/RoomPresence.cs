@@ -22,7 +22,9 @@ public sealed record LiveMember(
     int? SeatIndex = null,
     long? SeatCooldownUntil = null,
     bool CanUseCamera = false,
-    bool SeatBlocked = false);
+    bool SeatBlocked = false,
+    bool InTabooVoice = false,
+    bool IsMuted = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 
@@ -38,6 +40,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public MemoryMatch? MemoryMatch { get; set; }
     public TabooGame? TabooGame { get; set; }
     public Dictionary<string, int> TabooSelections { get; } = new();
+    public HashSet<Guid> TabooBlockedAccounts { get; } = new();
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public bool HasVoiceLimit => !IsOneToOne;
@@ -54,18 +57,81 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());
     public QueueItemDto? CurrentItem { get; set; }
     public bool IsClosed { get; set; }
+    public bool IsLocked { get; set; }
     public LiveMember? DisconnectedOwner { get; set; }
     public long? OwnerReconnectUntil { get; set; }
     public bool OwnerTimeExpired { get; set; }
-    public Dictionary<Guid, (long ExpiresAt, long ReconnectUntil, int? SeatIndex)> DisconnectedVoice { get; } = new();
+    public Dictionary<Guid, (long ExpiresAt, long ReconnectUntil, int? SeatIndex, bool InTabooVoice)> DisconnectedVoice { get; } = new();
 
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public bool IsInVoice(LiveMember member, long now) =>
         IsOneToOne ||
         (UsesVoiceSeats
-            ? member.SeatIndex is not null && (member.ExpiresAt is null || member.ExpiresAt > now)
+            ? (member.SeatIndex is not null || member.InTabooVoice && ActiveGame == "taboo") &&
+              (member.ExpiresAt is null || member.ExpiresAt > now)
             : member.ExpiresAt is { } expiry && expiry > now);
+
+    public LiveMember[] RestoreTabooVoiceSeats()
+    {
+        var changed = new List<LiveMember>();
+        var reserved = new HashSet<int>();
+        if (DisconnectedOwner is { SeatIndex: { } ownerSeat } && OwnerReconnectUntil > Now())
+            reserved.Add(ownerSeat);
+
+        int? FreeSeat() => Enumerable.Range(0, MicrophoneSeats)
+            .Cast<int?>().FirstOrDefault(index => !reserved.Contains(index!.Value) && Members.Values.All(other => other.SeatIndex != index));
+
+        void MakeOwnerSeatAvailable()
+        {
+            if (FreeSeat() is not null) return;
+            var displaced = Members.Values.Where(member => member.SeatIndex is not null && !member.IsRoomOwner)
+                .OrderByDescending(member => member.SeatIndex).FirstOrDefault();
+            if (displaced is null) return;
+            var updated = displaced with { SeatIndex = null, Mic = false, ExpiresAt = null };
+            Members[updated.ConnectionId] = updated;
+            changed.Add(updated);
+        }
+
+        var owner = Members.Values.FirstOrDefault(member => member.InTabooVoice && member.IsRoomOwner);
+        if (owner is not null)
+        {
+            MakeOwnerSeatAvailable();
+            var seat = FreeSeat() ?? throw new InvalidOperationException("Kurucu için koltuk ayrılamadı.");
+            var updated = owner with { InTabooVoice = false, SeatIndex = seat };
+            Members[owner.ConnectionId] = updated;
+            changed.Add(updated);
+        }
+        if (OwnerAccountId is { } ownerId && DisconnectedVoice.TryGetValue(ownerId, out var savedOwner) && savedOwner.InTabooVoice)
+        {
+            MakeOwnerSeatAvailable();
+            var seat = FreeSeat() ?? throw new InvalidOperationException("Kurucu için koltuk ayrılamadı.");
+            reserved.Add(seat);
+            DisconnectedVoice[ownerId] = (savedOwner.ExpiresAt, savedOwner.ReconnectUntil, seat, false);
+            if (DisconnectedOwner is { } disconnectedOwner)
+                DisconnectedOwner = disconnectedOwner with { SeatIndex = seat, InTabooVoice = false };
+        }
+        foreach (var member in Members.Values.Where(member => member.InTabooVoice).ToArray())
+        {
+            var seat = FreeSeat();
+            var updated = seat is not null
+                ? member with { InTabooVoice = false, SeatIndex = seat }
+                : member with { InTabooVoice = false, Mic = false, ExpiresAt = null };
+            Members[member.ConnectionId] = updated;
+            changed.Add(updated);
+        }
+        foreach (var (accountId, saved) in DisconnectedVoice.Where(pair => pair.Value.InTabooVoice).ToArray())
+        {
+            var seat = FreeSeat();
+            if (seat is null) DisconnectedVoice.Remove(accountId);
+            else
+            {
+                reserved.Add(seat.Value);
+                DisconnectedVoice[accountId] = (saved.ExpiresAt, saved.ReconnectUntil, seat, false);
+            }
+        }
+        return changed.ToArray();
+    }
 
     public bool RemoveTabooPlayer(string connectionId, long now)
     {
@@ -273,17 +339,19 @@ public sealed class RoomPresence
 
     public IReadOnlyCollection<LiveRoom> Rooms => _rooms.Values.ToArray();
 
-    public (long ExpiresAt, int? SeatIndex)? TakeReconnectVoice(LiveRoom room, Guid accountId, long now)
+    public (long ExpiresAt, int? SeatIndex, bool InTabooVoice)? TakeReconnectVoice(LiveRoom room, Guid accountId, long now)
     {
         lock (room.Sync)
         {
             if (!room.DisconnectedVoice.Remove(accountId, out var saved)) return null;
             if (saved.ReconnectUntil <= now || saved.ExpiresAt <= now) return null;
             if (room.UsesVoiceSeats &&
-                (saved.SeatIndex is null || saved.SeatIndex >= room.MicrophoneSeats ||
-                 room.Members.Values.Any(member => member.SeatIndex == saved.SeatIndex)))
+                (saved.InTabooVoice
+                    ? room.ActiveGame != "taboo"
+                    : saved.SeatIndex is null || saved.SeatIndex >= room.MicrophoneSeats ||
+                      room.Members.Values.Any(member => member.SeatIndex == saved.SeatIndex)))
                 return null;
-            return (saved.ExpiresAt, room.UsesVoiceSeats ? saved.SeatIndex : null);
+            return (saved.ExpiresAt, room.UsesVoiceSeats ? saved.SeatIndex : null, saved.InTabooVoice);
         }
     }
 
@@ -310,6 +378,7 @@ public sealed class RoomPresence
                         Mic = false,
                         SeatIndex = null,
                         ExpiresAt = null,
+                        InTabooVoice = false,
                         SeatBlocked = true
                     };
                     room.Members[member.ConnectionId] = expiredOwnerMember;
@@ -320,7 +389,7 @@ public sealed class RoomPresence
                     expiredMembers.Add(expiredOwnerMember);
                     continue;
                 }
-                var updated = member with { Mic = false, SeatIndex = null, ExpiresAt = null };
+                var updated = member with { Mic = false, SeatIndex = null, ExpiresAt = null, InTabooVoice = false };
                 room.Members[member.ConnectionId] = updated;
                 room.RemoveTabooPlayer(member.ConnectionId, now);
                 expiredMembers.Add(updated);

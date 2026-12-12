@@ -185,7 +185,7 @@ public sealed class TabooGame
 
     private static string Identity(LiveMember member) => member.AccountId?.ToString("N") ?? $"connection:{member.ConnectionId}";
 
-    public void AddPlayer(LiveMember member, int team, long now)
+    public void ValidatePlayer(LiveMember member, int team)
     {
         if (Finished) throw new InvalidOperationException("Oyun sona erdi.");
         var identity = Identity(member);
@@ -195,6 +195,12 @@ public sealed class TabooGame
         var before = Math.Abs(_teams[0].Count - _teams[1].Count);
         var after = Math.Abs(_teams[0].Count + (team == 0 ? 1 : 0) - _teams[1].Count - (team == 1 ? 1 : 0));
         if (after > 1 && after >= before) throw new InvalidOperationException("Takımlar dengeli olmalı; daha az oyunculu takımı seç.");
+    }
+
+    public void AddPlayer(LiveMember member, int team, long now)
+    {
+        ValidatePlayer(member, team);
+        var identity = Identity(member);
         AdvanceIfExpired(now);
         _assignedTeams[identity] = team;
         _playerIdentities[member.ConnectionId] = identity;

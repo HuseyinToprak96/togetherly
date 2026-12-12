@@ -114,7 +114,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     private async Task<RoomDto> CreateCoreAsync(CreateRoomRequest request)
     {
         if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))
-            throw new ArgumentException("Ses koltuğu sayısı 2 ile 20 arasında olmalı.");
+            throw new ArgumentException("Koltuk sayısı 2 ile 20 arasında olmalı.");
         if (request.IsPublic && request.IsOneToOne)
             throw new ArgumentException("Herkese açık oda tek kişilik özel oda olarak oluşturulamaz.");
         if ((request.ActiveGame is not null || request.PublicYouTubeEnabled) && !request.IsPublic)
@@ -126,7 +126,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             throw new ArgumentException("Public oyun odaları koltuk modu gerektirir.");
         if (request.ActiveGame == "taboo" &&
             (request.PublicSeatCount is null || request.PublicSeatCount.Value < 4))
-            throw new ArgumentException("Tabu odası en az dört ses koltuğu gerektirir.");
+            throw new ArgumentException("Tabu odası en az dört koltuk gerektirir.");
         if (request.IsOneToOne &&
             (request.OwnerAccountId is null ||
              request.InvitedFriendAccountId is null ||
@@ -210,7 +210,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         {
             var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(room.Id), current =>
             {
-                joined = !current.IsClosed &&
+                joined = !current.IsClosed && !current.IsLocked &&
                     (!current.IsPublic || current.OwnerAccountId is null || accountId is not null) &&
                     (accountId is not { } blockedId || !current.KickedAccountIds.Contains(blockedId)) &&
                     (!current.IsOneToOne ||
@@ -633,6 +633,97 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return changed;
     }
 
+    public async Task<IReadOnlyList<Guid>> GetTabooBlockedAccountsAsync(Guid roomId)
+    {
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId))
+            ?? throw new KeyNotFoundException("Oda bulunamadı.");
+        if (room.IsClosed) throw new InvalidOperationException("Oda kapatıldı.");
+        return room.TabooBlockedAccountIds;
+    }
+
+    public async Task<bool> SetTabooBlockedAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId, bool blocked)
+    {
+        var changed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                changed = false;
+                if (room.IsClosed || room.OwnerAccountId != ownerAccountId || targetAccountId == ownerAccountId)
+                    return room;
+                if (blocked && !room.TabooBlockedAccountIds.Contains(targetAccountId))
+                    room.TabooBlockedAccountIds.Add(targetAccountId);
+                else if (!blocked)
+                    room.TabooBlockedAccountIds.Remove(targetAccountId);
+                changed = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return changed;
+    }
+
+    public async Task<bool> SetPrivateRoomLockAsync(Guid roomId, Guid actorAccountId, bool locked)
+    {
+        var changed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                changed = false;
+                var moderator = room.Permissions.Any(permission => permission.AccountId == actorAccountId &&
+                    (permission.CanInvite || permission.CanKick));
+                if (room.IsClosed || room.OwnerAccountId is null ||
+                    room.OwnerAccountId != actorAccountId && !moderator) return room;
+                room.IsLocked = locked;
+                changed = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return changed;
+    }
+
+    public async Task<bool> SetPrivateRoomMuteAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId, bool muted)
+    {
+        var changed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                changed = false;
+                var actorIsOwner = room.OwnerAccountId == actorAccountId;
+                var actorIsModerator = room.Permissions.Any(permission => permission.AccountId == actorAccountId &&
+                    (permission.CanInvite || permission.CanKick));
+                var targetIsModerator = room.Permissions.Any(permission => permission.AccountId == targetAccountId &&
+                    (permission.CanInvite || permission.CanKick));
+                if (room.IsClosed || room.OwnerAccountId is null || actorAccountId == targetAccountId ||
+                    room.OwnerAccountId == targetAccountId || !room.MemberAccountIds.Contains(targetAccountId) ||
+                    !actorIsOwner && (!actorIsModerator || targetIsModerator)) return room;
+                if (muted && !room.MutedAccountIds.Contains(targetAccountId)) room.MutedAccountIds.Add(targetAccountId);
+                else if (!muted) room.MutedAccountIds.Remove(targetAccountId);
+                changed = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return changed;
+    }
+
+    public async Task RevokeModeratorAsync(Guid roomId, Guid accountId)
+    {
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                if (room.OwnerAccountId != accountId)
+                    room.Permissions.RemoveAll(permission => permission.AccountId == accountId);
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { }
+    }
+
     public async Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count)
     {
         if (count is < 1 or > 20) return false;
@@ -704,7 +795,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         var roomRecord = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
         {
-            if (room.IsClosed ||
+            if (room.IsClosed || room.IsLocked ||
                 room.KickedAccountIds.Contains(accountId) ||
                 room.IsOneToOne &&
                 accountId != room.OwnerAccountId &&
@@ -886,7 +977,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         room.YouTubeEnabled || room.IsPublic && room.JoinCode == YouTubePublicRoomCode;
 
     private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
-        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category, IsOneToOne: room.IsOneToOne);
+        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category, IsOneToOne: room.IsOneToOne, IsLocked: room.IsLocked);
 
     private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
     {
@@ -901,6 +992,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             isOwner || permissions?.CanKick == true,
             CanUseYouTube(room),
             room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.ActiveGame,
-            isOwner || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId));
+            isOwner || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
+            room.IsLocked, accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId));
     }
 }

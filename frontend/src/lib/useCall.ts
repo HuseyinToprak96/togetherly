@@ -23,13 +23,15 @@ type CallOptions = {
   setMedia: (mic: boolean, cam: boolean) => Promise<void>
   allowCamera: boolean
   allowMicrophone: boolean
+  voicePosition?: boolean
+  microphoneMuted?: boolean
 }
 
 /**
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, allowMicrophone }: CallOptions) {
+export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -52,6 +54,10 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   const mediaGeneration = useRef({ audio: 0, video: 0 })
   const microphoneAllowed = useRef(allowMicrophone)
   const cameraAllowed = useRef(allowCamera)
+  const previousVoicePosition = useRef(voicePosition)
+  const restoreMicrophone = useRef(false)
+  const microphoneStop = useRef<Promise<boolean>>(Promise.resolve(true))
+  const resumeMicrophone = useRef<() => Promise<boolean>>(async () => false)
 
   useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
   useEffect(() => { cameraAllowed.current = allowCamera }, [allowCamera])
@@ -99,6 +105,8 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
       }
       pc.onicecandidate = ({ candidate }) => candidate && signal(id, { candidate: candidate.toJSON() })
       pc.ontrack = ({ track, streams: [stream] }) => {
+        if (track.kind === 'audio')
+          track.enabled = !membersRef.current.find((member) => member.connectionId === id)?.isMuted
         peer.stream = stream ?? peer.stream ?? new MediaStream()
         if (!peer.stream.getTracks().includes(track)) peer.stream.addTrack(track)
         peer.stream.onremovetrack = refreshStreams
@@ -152,6 +160,10 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   // Keep peer connections in step with room membership.
   useEffect(() => {
     membersRef.current = members
+    for (const [id, peer] of peers.current) {
+      const muted = members.find((member) => member.connectionId === id)?.isMuted === true
+      peer.stream?.getAudioTracks().forEach((track) => { track.enabled = !muted })
+    }
     const ids = new Set(members.map((m) => m.connectionId))
     for (const id of [...peers.current.keys()]) if (!ids.has(id)) closePeer(id)
     if (local.current.getTracks().length > 0) for (const m of members) if (m.connectionId !== me) getPeer(m.connectionId)
@@ -207,6 +219,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   }, [preview])
 
   const stopAllMedia = useCallback(() => {
+    restoreMicrophone.current = false
     cancelCameraPreview()
     removeTracks('audio')
     removeTracks('video')
@@ -221,11 +234,29 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     setStreams({})
   }, [stopAllMedia])
   const stopMicrophone = useCallback(() => {
+    if (previousVoicePosition.current && microphoneAllowed.current && media.current.mic)
+      restoreMicrophone.current = true
     removeTracks('audio')
     media.current = { ...media.current, mic: false }
     setMic(false)
     setError('Ses süren doldu. Tekrar sese çıkabilirsin.')
   }, [removeTracks])
+
+  useEffect(() => {
+    if (microphoneMuted || voicePosition === undefined) {
+      restoreMicrophone.current = false
+    } else if (previousVoicePosition.current !== false && !voicePosition && media.current.mic) {
+      restoreMicrophone.current = true
+    } else if (!previousVoicePosition.current && voicePosition && restoreMicrophone.current && allowMicrophone) {
+      const generation = mediaGeneration.current.audio
+      void microphoneStop.current.then((stopped) => {
+        if (!restoreMicrophone.current || generation !== mediaGeneration.current.audio || !microphoneAllowed.current) return
+        restoreMicrophone.current = false
+        if (stopped && !media.current.mic) return resumeMicrophone.current()
+      })
+    }
+    previousVoicePosition.current = voicePosition
+  }, [voicePosition, microphoneMuted, allowMicrophone])
 
   useEffect(() => {
     if (allowCamera) return
@@ -238,11 +269,21 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   }, [allowCamera, cancelCameraPreview, removeTracks, setMedia])
 
   useEffect(() => {
-    if (allowMicrophone || !media.current.mic) return
+    if (allowMicrophone) return
+    if (!media.current.mic) {
+      if (toggling.current.audio) mediaGeneration.current.audio++
+      return
+    }
     removeTracks('audio')
     media.current = { ...media.current, mic: false }
     setMic(false)
-    void setMedia(false, media.current.cam).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Mikrofon durumu güncellenemedi.'))
+    microphoneStop.current = setMedia(false, media.current.cam).then(
+      () => true,
+      (e: unknown) => {
+        setError(e instanceof Error ? e.message : 'Mikrofon durumu güncellenemedi.')
+        return false
+      },
+    )
   }, [allowMicrophone, removeTracks, setMedia])
 
   const toggle = async (kind: 'audio' | 'video') => {
@@ -275,7 +316,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
         pendingStream = stream
         if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
-          setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : isMic ? 'Mikrofon açmak için bir ses koltuğuna oturmalısın.' : 'Kamera izni kaldırıldı.')
+          setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : isMic ? 'Mikrofon açmak için bir koltuğa oturmalısın.' : 'Kamera izni kaldırıldı.')
           return false
         }
         await setMedia(isMic ? true : media.current.mic, isMic ? media.current.cam : true)
@@ -288,6 +329,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
         pendingStream = null
       }
       media.current = isMic ? { ...media.current, mic: true } : { ...media.current, cam: true }
+      if (isMic) microphoneStop.current = Promise.resolve(true)
       setMic(media.current.mic)
       setCam(media.current.cam)
       return true
@@ -302,6 +344,8 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
       setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: false }))
     }
   }
+
+  useEffect(() => { resumeMicrophone.current = () => toggle('audio') })
 
   const openCameraPreview = async (facing: CameraFacing = 'user', exact = false) => {
     if (!cameraAllowed.current || toggling.current.video) return
@@ -397,7 +441,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     previewOpen,
     previewStream,
     cameraFacing,
-    toggleMic: () => toggle('audio'),
+    toggleMic: () => { restoreMicrophone.current = false; return toggle('audio') },
     toggleCam: () => { if (media.current.cam) void toggle('video'); else void openCameraPreview() },
     switchCamera: () => void switchCamera(),
     confirmCamera: () => void confirmCamera(),

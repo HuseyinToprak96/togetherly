@@ -39,7 +39,7 @@ export function AdminPublicRooms() {
     }
     const minimumSeats = activity === 'game' && game === 'taboo' ? 4 : 2
     if (!Number.isInteger(seatCount) || seatCount < minimumSeats || seatCount > 20) {
-      setError(`Ses koltuğu sayısı ${minimumSeats} ile 20 arasında olmalı.`)
+      setError(`Koltuk sayısı ${minimumSeats} ile 20 arasında olmalı.`)
       return
     }
     if (activity === 'game' && !gameVisibility?.[game]) {
@@ -84,7 +84,7 @@ export function AdminPublicRooms() {
   const saveSeats = async (room: AdminPublicRoom) => {
     const count = seatDrafts[room.id] ?? room.seatCount
     if (!Number.isInteger(count) || count < 2 || count > 20) {
-      setError('Ses koltuğu sayısı 2 ile 20 arasında olmalı.')
+      setError('Koltuk sayısı 2 ile 20 arasında olmalı.')
       return
     }
     setBusy(room.id)
@@ -93,9 +93,9 @@ export function AdminPublicRooms() {
     try {
       await setAdminPublicRoomSeats(room.id, count)
       setRooms((current) => current?.map((item) => item.id === room.id ? { ...item, seatCount: count } : item) ?? null)
-      setMessage('Ses koltuğu sayısı güncellendi.')
+      setMessage('Koltuk sayısı güncellendi.')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ses koltuğu sayısı değiştirilemedi.')
+      setError(e instanceof Error ? e.message : 'Koltuk sayısı değiştirilemedi.')
     } finally { setBusy(null) }
   }
 
@@ -136,7 +136,7 @@ export function AdminPublicRooms() {
             ? 'En az 4 koltuk gerekir. Oyuna yalnızca dolu koltuklardaki çift sayıda oyuncu katılır.'
             : 'Yalnızca koltukta oturan iki oyuncu oyuna katılabilir; diğerleri dinleyici olur.'}</p>}
           <label>Ses modu<select value={seatsRequired ? 'seats' : 'everyone'} disabled={activity === 'game'} onChange={(event) => setSeatsRequired(event.target.value === 'seats')}><option value="seats">Yalnızca koltuktakiler konuşabilir</option><option value="everyone">Herkes konuşabilir</option></select></label>
-          {seatsRequired && <label>Ses koltuğu sayısı<input type="number" min={activity === 'game' && game === 'taboo' ? 4 : 2} max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
+          {seatsRequired && <label>Koltuk sayısı<input type="number" min={activity === 'game' && game === 'taboo' ? 4 : 2} max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
           <button className="secondary-button" disabled={busy !== null || !rooms}>Odayı önizle</button>
         </form>
       ) : (

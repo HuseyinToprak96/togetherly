@@ -53,8 +53,8 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
     )
   }
   return (
-    <section className={`room-seats${privateRoom ? ' private-room-seats' : ''}`} aria-label="Ses koltukları">
-      <h2>Ses koltukları <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span>
+    <section className={`room-seats${privateRoom ? ' private-room-seats' : ''}`} aria-label="Koltuklar">
+      <h2>Koltuklar <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span>
         {onAddSeat && <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>}
       </h2>
       <div className="room-seat-grid">

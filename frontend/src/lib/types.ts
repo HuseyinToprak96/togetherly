@@ -20,6 +20,8 @@ export type Member = {
   extensionsUsedToday?: number
   seatIndex?: number | null
   seatBlocked?: boolean
+  inTabooVoice?: boolean
+  isMuted?: boolean
 }
 
 export type QueueItem = {
@@ -110,6 +112,8 @@ export type RoomSnapshot = {
   memoryMatch: MemoryMatchState | null
   taboo: TabooState | null
   tabooSelections: TabooPlayer[]
+  tabooBlockedAccounts: string[]
+  isLocked: boolean
   voiceEntryError?: string | null
 }
 

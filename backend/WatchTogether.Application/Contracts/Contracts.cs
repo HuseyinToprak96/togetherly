@@ -31,7 +31,9 @@ public record RoomDto(
     int MicrophoneSeats = 10,
     bool SeatsRequired = true,
     string? ActiveGame = null,
-    bool CanUseCamera = false);
+    bool CanUseCamera = false,
+    bool IsLocked = false,
+    bool IsMuted = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -47,7 +49,8 @@ public record RoomSummaryDto(
     IReadOnlyList<RoomVoiceMemberDto>? VoiceMembers = null,
     string? OwnerDisplayName = null,
     string? OwnerAvatarId = null,
-    IReadOnlyList<RoomCardMemberDto>? Participants = null);
+    IReadOnlyList<RoomCardMemberDto>? Participants = null,
+    bool IsLocked = false);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers);
@@ -119,6 +122,11 @@ public interface IRoomService
     Task<bool> KickAccountAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId);
     Task<IReadOnlyList<RoomBlockedAccountDto>> GetBlockedAccountsAsync(Guid roomId, Guid ownerAccountId);
     Task<bool> UnblockAccountAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId);
+    Task<IReadOnlyList<Guid>> GetTabooBlockedAccountsAsync(Guid roomId);
+    Task<bool> SetTabooBlockedAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId, bool blocked);
+    Task<bool> SetPrivateRoomLockAsync(Guid roomId, Guid actorAccountId, bool locked);
+    Task<bool> SetPrivateRoomMuteAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId, bool muted);
+    Task RevokeModeratorAsync(Guid roomId, Guid accountId);
     Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count);
     Task<bool> SetCameraPermissionAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId, bool allowed);
     Task SetAdminPublicRoomClosedAsync(Guid roomId, bool expectedClosed, bool closed);

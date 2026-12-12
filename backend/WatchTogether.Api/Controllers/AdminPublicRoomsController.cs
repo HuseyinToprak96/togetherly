@@ -44,14 +44,14 @@ public sealed class AdminPublicRoomsController(
         if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
         if (request.SeatCount is null or < 2 or > 20)
-            return BadRequest(new { detail = "Ses koltuğu sayısı 2 ile 20 arasında olmalı." });
+            return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
         if (request.Activity is not ("chat" or "game" or "youtube"))
             return BadRequest(new { detail = "Oda etkinliği sohbet, oyun veya YouTube olmalı." });
         if (request.Activity == "game" &&
             (request.Game is not ("backgammon" or "memory-match" or "taboo") || request.SeatsRequired != true))
             return BadRequest(new { detail = "Oyun odası için görünür bir oyun ve koltuk modu seçilmeli." });
         if (request.Activity == "game" && request.Game == "taboo" && request.SeatCount.Value < TabooGame.MinimumPlayers)
-            return BadRequest(new { detail = "Tabu odası en az dört ses koltuğu gerektirir." });
+            return BadRequest(new { detail = "Tabu odası en az dört koltuk gerektirir." });
         if (request.Activity != "game" && request.Game is not null)
             return BadRequest(new { detail = "Oyun yalnızca oyun odalarında seçilebilir." });
         if (request.Activity == "game" && !(await games.GetAsync(cancellationToken)).GetValueOrDefault(request.Game!))
@@ -133,7 +133,7 @@ public sealed class AdminPublicRoomsController(
     {
         if (!IsAdmin()) return Forbid();
         if (request.SeatCount is null or < 2 or > 20)
-            return BadRequest(new { detail = "Ses koltuğu sayısı 2 ile 20 arasında olmalı." });
+            return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
         LiveRoom? lockedRoom = null;
         try

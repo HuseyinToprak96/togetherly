@@ -26,6 +26,7 @@ export function useRoom(code: string, displayName: string) {
   const [roomClosed, setRoomClosed] = useState(false)
   const [roomExpired, setRoomExpired] = useState(false)
   const [voiceExpiryVersion, setVoiceExpiryVersion] = useState(0)
+  const [timeExtensionNotice, setTimeExtensionNotice] = useState<{ by: string } | null>(null)
   const [unreadChatCount, updateUnreadChatCount] = useReducer(roomChatUnreadReducer, 0)
   const chatOpen = useRef(false)
   const connectionRef = useRef<HubConnection | null>(null)
@@ -93,6 +94,7 @@ export function useRoom(code: string, displayName: string) {
       void connection.stop()
     })
     connection.on('voiceExpired', () => setVoiceExpiryVersion((version) => version + 1))
+    connection.on('memberTimeExtended', (by: string) => setTimeExtensionNotice({ by }))
     connection.on('removedFromRoom', () => {
       setRoomRemoved(true)
       updateUnreadChatCount({ type: 'read' })
@@ -112,10 +114,12 @@ export function useRoom(code: string, displayName: string) {
     })
     connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch'>) =>
       update((r) => ({ ...r, ...activity })))
+    connection.on('roomLockChanged', (isLocked: boolean) => update((r) => ({ ...r, isLocked })))
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
     connection.on('tabooSelectionsChanged', (tabooSelections: RoomSnapshot['tabooSelections']) => update((r) => ({ ...r, tabooSelections })))
+    connection.on('tabooBlockedAccountsChanged', (tabooBlockedAccounts: string[]) => update((r) => ({ ...r, tabooBlockedAccounts })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
@@ -135,7 +139,12 @@ export function useRoom(code: string, displayName: string) {
     connection.onreconnecting(() => setStatus('reconnecting'))
     connection.onreconnected(() => {
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
-      void join().catch((e) => setError(errorMessage(e)))
+      void join().catch((e) => {
+        if (cancelled) return
+        setRoom(null)
+        setStatus('offline')
+        setError(errorMessage(e))
+      })
     })
     connection.onclose(() => !cancelled && setStatus('offline'))
 
@@ -171,6 +180,12 @@ export function useRoom(code: string, displayName: string) {
       window.removeEventListener('focus', markVisibleChatRead)
     }
   }, [])
+
+  useEffect(() => {
+    if (!timeExtensionNotice) return
+    const timer = window.setTimeout(() => setTimeExtensionNotice(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [timeExtensionNotice])
 
   const setChatOpen = useCallback((open: boolean) => {
     chatOpen.current = open
@@ -225,6 +240,8 @@ export function useRoom(code: string, displayName: string) {
       addSeat: () => invoke('AddSeat'),
       removeSeat: (index: number) => invoke('RemoveSeat', index),
       moveToListener: (connectionId: string) => invoke('MoveToListener', connectionId),
+      setRoomLocked: (locked: boolean) => invoke('SetRoomLocked', locked),
+      setMemberMuted: (connectionId: string, muted: boolean) => invoke('SetMemberMuted', connectionId, muted),
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
       setYouTubeEnabled: async (enabled: boolean) => {
         const price = enabled && roomRef.current?.isOneToOne ? await confirmActivityPrice('youtube') : 0
@@ -240,7 +257,23 @@ export function useRoom(code: string, displayName: string) {
       startMemoryMatch: () => invoke('StartMemoryMatch'),
       flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
       startTaboo: () => invoke('StartTaboo'),
-      selectTabooTeam: (team: number) => invoke('SelectTabooTeam', team),
+      selectTabooTeam: async (team: number) => {
+        try {
+          const current = roomRef.current
+          if (!current) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+          const me = current.members.find((member) => member.connectionId === current.you)
+          const needsVoice = !current.isOneToOne && (me?.expiresAt == null ||
+            (current.isPublic && current.seatsRequired && me.seatIndex == null && !me.inTabooVoice))
+          const price = needsVoice ? await confirmVoicePrice() : null
+          return await invoke('SelectTabooTeam', team, price)
+        } catch (error) {
+          setError(errorMessage(error))
+          throw error
+        }
+      },
+      removeTabooPlayer: (connectionId: string) => invoke('RemoveTabooPlayer', connectionId),
+      allowTabooPlayer: (connectionId: string) => invoke('AllowTabooPlayer', connectionId),
+      leaveTaboo: () => invoke('LeaveTaboo'),
       tabooCorrect: () => invoke('TabooCorrect'),
       tabooSkip: () => invoke('TabooSkip'),
       tabooBuzz: () => invoke('TabooBuzz'),
@@ -289,12 +322,13 @@ export function useRoom(code: string, displayName: string) {
         return () => void signalHandlers.current.delete(handler)
       },
       clearError: () => setError(null),
+      dismissTimeExtensionNotice: () => setTimeExtensionNotice(null),
       clearCountdown: () => setCountdown(null),
     }),
     [invoke, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

@@ -59,6 +59,7 @@ public sealed class FirebaseRoomRecord
     public string? Category { get; set; }
     public bool IsOneToOne { get; set; }
     public bool IsClosed { get; set; }
+    public bool IsLocked { get; set; }
     public bool ClosedByAdmin { get; set; }
     public int MicrophoneSeats { get; set; } = 10;
     public bool SeatsRequired { get; set; } = true;
@@ -71,6 +72,8 @@ public sealed class FirebaseRoomRecord
     public List<Guid> AcceptedAccountIds { get; set; } = [];
     public List<Guid> MemberAccountIds { get; set; } = [];
     public List<Guid> KickedAccountIds { get; set; } = [];
+    public List<Guid> TabooBlockedAccountIds { get; set; } = [];
+    public List<Guid> MutedAccountIds { get; set; } = [];
     public List<Guid> CameraAllowedAccountIds { get; set; } = [];
     public List<FirebaseRoomPermission> Permissions { get; set; } = [];
     public List<RoomMemberDto> Members { get; set; } = [];

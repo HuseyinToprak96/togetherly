@@ -32,7 +32,7 @@ import {
   type RoomArrivalNotification,
 } from '../lib/api'
 import { notifyMessageIfBackground } from '../lib/deviceNotifications'
-import { unreadNotificationIds } from '../lib/notificationStatus'
+import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
 import { Avatar } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
@@ -43,12 +43,13 @@ type Props = {
   onUnreadErrorChanged: (error: string | null) => void
 }
 
-type NotificationItem =
+type NotificationItem = { createdAt: number } & (
   | { id: string; kind: 'friend'; title: string; detail: string; request: FriendRequest }
   | { id: string; kind: 'room'; title: string; detail: string; invite: RoomInvite }
   | { id: string; kind: 'room-arrival'; title: string; detail: string; arrival: RoomArrivalNotification }
   | { id: string; kind: 'poke'; title: string; detail: string; poke: FriendPoke }
   | { id: string; kind: 'missed-call'; title: string; detail: string; missedCall: FriendMissedCall }
+)
 
 type SocialUpdate = {
   friends: Awaited<ReturnType<typeof getFriends>>['friends']
@@ -75,13 +76,16 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
   return [
     ...missedCalls.map((missedCall): NotificationItem => ({
       id: `missed-call:${missedCall.id}`, kind: 'missed-call', title: 'Cevapsız arama',
+      createdAt: notificationTime(missedCall.createdAt),
       detail: `${missedCall.fromDisplayName} seni aradı.`, missedCall,
     })),
     ...pokes.map((poke): NotificationItem => ({
       id: `poke:${poke.id}`, kind: 'poke', title: 'Dürtme', detail: `${poke.fromDisplayName} seni dürttü.`, poke,
+      createdAt: notificationTime(poke.createdAt),
     })),
     ...incomingRequests.map((request): NotificationItem => ({
       id: `friend:${request.accountId}:${request.createdAt}`,
+      createdAt: notificationTime(request.createdAt),
       kind: 'friend',
       title: 'Yeni arkadaşlık isteği',
       detail: `${request.displayName} seninle arkadaş olmak istiyor.`,
@@ -89,6 +93,7 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
     })),
     ...invites.map((invite): NotificationItem => ({
       id: `room:${invite.roomId}:${invite.createdAt}`,
+      createdAt: notificationTime(invite.createdAt),
       kind: 'room',
       title: 'Oda daveti',
       detail: `${invite.invitedBy}, seni “${invite.roomName}” odasına çağırıyor.`,
@@ -100,6 +105,7 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
 function createArrivalItems(arrivals: RoomArrivalNotification[]): NotificationItem[] {
   return arrivals.map((arrival) => ({
     id: `arrival:${arrival.id}`,
+    createdAt: notificationTime(arrival.createdAt),
     kind: 'room-arrival',
     title: 'Özel odaya katılım',
     detail: `${arrival.participantName}, “${arrival.roomName}” odasına girdi.`,
@@ -151,10 +157,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     () => conversation?.friendId === messageHistory.friendId ? messageHistory.messages : [],
     [conversation?.friendId, messageHistory],
   )
+  const visibleItems = useMemo(() => latestNotifications([...items, ...roomArrivals]), [items, roomArrivals])
 
   useEffect(() => {
     if (!open || !seenLoaded || seenError || markingSeen.current) return
-    const ids = unreadNotificationIds([...items, ...roomArrivals], seenNotificationIds).slice(0, 1000)
+    const ids = unreadNotificationIds(visibleItems, seenNotificationIds)
     if (ids.length === 0) return
     const operation = Symbol()
     markingSeen.current = operation
@@ -174,7 +181,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       if (localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken)
         setSeenError(e instanceof Error ? `Bildirimler görüldü olarak kaydedilemedi: ${e.message}` : 'Bildirimler görüldü olarak kaydedilemedi.')
     })
-  }, [open, items, roomArrivals, seenNotificationIds, seenLoaded, seenError, sessionToken])
+  }, [open, visibleItems, seenNotificationIds, seenLoaded, seenError, sessionToken])
 
   const openConversation = useCallback((friendId: string, friendName: string) => {
     setMessageToast(null)
@@ -418,15 +425,16 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           getFriends(), getRoomInvitations(), getFriendPokes(), getMissedCalls(), getNotifications(),
         ])
         if (cancelled) return
+        const nextArrivals = createArrivalItems(notifications.arrivals)
+        const nextItems = createItems(overview.incomingRequests, invites, pokes, missedCalls)
         if (revision !== seenRevision.current && !markingSeen.current) {
           refreshRequested = true
         } else if (!markingSeen.current) {
           setSeenNotificationIds(new Set(notifications.seenIds))
           setSeenLoaded(true)
         }
-        setRoomArrivals(createArrivalItems(notifications.arrivals))
+        setRoomArrivals(nextArrivals)
         setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
-        const nextItems = createItems(overview.incomingRequests, invites, pokes, missedCalls)
         setItems(nextItems)
         setError(null)
         window.dispatchEvent(new CustomEvent<SocialUpdate>(SOCIAL_UPDATED_EVENT, {
@@ -653,7 +661,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   if (!hasSession || !host) return null
 
   const unreadNotificationCount = seenLoaded
-    ? unreadNotificationIds([...items, ...roomArrivals], seenNotificationIds).length
+    ? unreadNotificationIds(visibleItems, seenNotificationIds).length
     : 0
 
   const renderItem = (item: NotificationItem) => (
@@ -706,12 +714,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 ×
               </button>
             </header>
-            {items.length === 0 && roomArrivals.length === 0 ? (
+            {visibleItems.length === 0 ? (
               <p className="account-empty">Şimdilik yeni bildirimin yok.</p>
             ) : (
               <div className="notification-list">
-                {roomArrivals.map((item) => renderItem(item))}
-                {items.map((item) => renderItem(item))}
+                {visibleItems.map((item) => renderItem(item))}
               </div>
             )}
             {error && <p className="form-error">{error}</p>}

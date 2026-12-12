@@ -171,7 +171,41 @@ public sealed class RoomsController(
             return Conflict(new { detail = "Odaya katılmadan önce benzersiz bir kullanıcı adı seç." });
         var existing = await rooms.GetByCodeAsync(code, accountId);
         if (existing is null) return NotFound();
+        if (existing.IsLocked) return Conflict(new { detail = "Oda kilitli; yeni katılımcı kabul edilmiyor." });
         return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();
+    }
+
+    [Authorize]
+    [HttpPost("{roomId:guid}/unlock")]
+    public async Task<IActionResult> Unlock(Guid roomId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
+        await features.ChangeGate.WaitAsync(HttpContext.RequestAborted);
+        LiveRoom? live = null;
+        var acquired = false;
+        try
+        {
+            var room = await rooms.GetAsync(roomId, accountId);
+            if (room is null || room.OwnerAccountId != accountId) return Forbid();
+            live = presence.ForRoom(roomId);
+            if (live is not null)
+            {
+                await live.ActivityChange.WaitAsync(HttpContext.RequestAborted);
+                acquired = true;
+            }
+            if (!await rooms.SetPrivateRoomLockAsync(roomId, accountId, false)) return Forbid();
+            if (live is not null)
+            {
+                lock (live.Sync) live.IsLocked = false;
+                await hub.Clients.Group($"room:{roomId}").SendAsync("roomLockChanged", false);
+            }
+            return NoContent();
+        }
+        finally
+        {
+            if (acquired) live!.ActivityChange.Release();
+            features.ChangeGate.Release();
+        }
     }
 
     [Authorize]
@@ -283,8 +317,17 @@ public sealed class RoomsController(
         await live.ActivityChange.WaitAsync();
         try
         {
+            lock (live.Sync)
+                if (live.IsClosed || (request.CanInvite || request.CanKick) &&
+                    !live.Members.Values.Any(member => member.AccountId == request.AccountId))
+                    return Conflict(new { detail = "Moderatör yetkisi yalnızca odadaki kişilere verilebilir." });
             if (!await rooms.SetPermissionsAsync(roomId, accountId, request.AccountId, request.CanInvite, request.CanKick))
                 return Forbid();
+            lock (live.Sync)
+            {
+                foreach (var member in live.Members.Values.Where(member => member.AccountId == request.AccountId).ToArray())
+                    live.Members[member.ConnectionId] = member with { CanInvite = request.CanInvite, CanKick = request.CanKick };
+            }
             await hub.Clients.Group($"room:{roomId}").SendAsync(
                 "permissionsChanged", request.AccountId, request.CanInvite, request.CanKick);
             return NoContent();

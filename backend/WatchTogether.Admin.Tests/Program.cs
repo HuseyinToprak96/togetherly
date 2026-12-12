@@ -807,6 +807,20 @@ await persistentOwnerHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 Check(await persistentOwnerHub.GetActivityPrice("youtube") == 0, "purchased room activities survive leaving and rejoining");
 await persistentOwnerHub.LeaveRoom();
+await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
+await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
+await persistentOwnerHub.SetRoomLocked(true);
+await persistentOwnerHub.LeaveRoom();
+await persistentFriendHub.LeaveRoom();
+Check((await rooms.GetOwnedRoomsAsync(persistentOwner)).Single(room => room.Id == persistentRoom.Id).IsLocked,
+    "an empty two-person room retains its lock in the room list");
+try { await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner"); throw new Exception("founder entered empty locked room"); }
+catch (HubException) { }
+CreationAs(persistentOwner);
+Check(await creationController.Unlock(persistentRoom.Id) is NoContentResult,
+    "founder can unlock an empty two-person room");
+await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
+await persistentFriendHub.LeaveRoom();
 var deletedActivityRoom = Guid.NewGuid();
 var deletedPayment = new RoomActivityPayment(deletedActivityRoom, "youtube", persistentFriend, 2, 1);
 await database.TryCreateAsync($"roomActivityPayments/{deletedActivityRoom:N}/youtube", deletedPayment);
@@ -1448,6 +1462,163 @@ Check(activeTaboo.ViewFor("private-two").Result == "One kazandı!",
     "two-player results name the player whose clues earned more points");
 await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/tabooCards"] = savedCards });
 
+var circleOwner = Guid.NewGuid();
+var circleModerator = Guid.NewGuid();
+var circleListener = Guid.NewGuid();
+var circleOther = Guid.NewGuid();
+var circleRecord = await rooms.CreateAsync(new CreateRoomRequest("Taboo circle", "Owner", IsPublic: true, OwnerAccountId: circleOwner));
+var circleRoom = presence.GetOrCreate(circleRecord.Id, true, false, circleOwner, false, microphoneSeats: 2);
+circleRoom.ActiveGame = "taboo";
+var circleNow = LiveRoom.Now();
+circleRoom.Members["circle-owner"] = new LiveMember("circle-owner", "Owner", false, false, true, circleOwner, IsRoomOwner: true, SeatIndex: 0, ExpiresAt: circleNow + 100_000);
+circleRoom.Members["circle-mod"] = new LiveMember("circle-mod", "Mod", false, false, false, circleModerator, CanKick: true, SeatIndex: 1, ExpiresAt: circleNow + 100_000);
+circleRoom.Members["circle-listener"] = new LiveMember("circle-listener", "Listener", false, false, false, circleListener);
+circleRoom.Members["circle-other"] = new LiveMember("circle-other", "Other", false, false, false, circleOther);
+RoomHub CircleHub(string id)
+{
+    presence.Track(id, circleRoom.Id);
+    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    {
+        Context = new TestContext(id),
+        Clients = new TestCallerClients(hub.Proxy),
+        Groups = hub.Groups,
+    };
+}
+var circleOwnerHub = CircleHub("circle-owner");
+var circleModHub = CircleHub("circle-mod");
+var circleListenerHub = CircleHub("circle-listener");
+var circleOtherHub = CircleHub("circle-other");
+await circleOwnerHub.SelectTabooTeam(0);
+await circleModHub.SelectTabooTeam(1);
+await circleListenerHub.SelectTabooTeam(0);
+await circleOtherHub.SelectTabooTeam(1);
+Check(circleRoom.Members.Values.All(member => member.SeatIndex is null && member.InTabooVoice && circleRoom.IsInVoice(member, LiveRoom.Now())) &&
+      circleRoom.Members["circle-owner"].ExpiresAt == circleNow + 100_000 &&
+      (await usage.GetTodayUsageAsync(circleListener)).PublicRoomJoins == 1,
+    "Taboo participants leave seats and listeners join independently with their voice allowance");
+await circleOwnerHub.StartTaboo();
+try { await circleOtherHub.RemoveTabooPlayer("circle-listener"); throw new Exception("ordinary player removed a Taboo player"); }
+catch (HubException) { }
+try { await circleModHub.RemoveTabooPlayer("circle-owner"); throw new Exception("moderator removed the founder"); }
+catch (HubException) { }
+await circleModHub.RemoveTabooPlayer("circle-listener");
+Check(!circleRoom.TabooSelections.ContainsKey("circle-listener") && circleRoom.Members["circle-listener"].InTabooVoice,
+    "a moderator removes a player from the game without ending their voice session");
+await circleListenerHub.SelectTabooTeam(0);
+Check(circleRoom.TabooSelections.ContainsKey("circle-listener") &&
+      (await usage.GetTodayUsageAsync(circleListener)).PublicRoomJoins == 1,
+    "a moderator-removed player can rejoin without paying for the same voice session again");
+await circleOwnerHub.RemoveTabooPlayer("circle-listener");
+try { await circleListenerHub.SelectTabooTeam(0); throw new Exception("founder-blocked player rejoined"); }
+catch (HubException) { }
+try { await circleModHub.AllowTabooPlayer("circle-listener"); throw new Exception("moderator allowed founder-blocked player"); }
+catch (HubException) { }
+Check(circleRoom.TabooBlockedAccounts.Contains(circleListener) &&
+      (await rooms.GetTabooBlockedAccountsAsync(circleRoom.Id)).Contains(circleListener),
+    "founder removal persists the block until the founder allows rejoining");
+var restartedPresence = new RoomPresence();
+var restartedListener = new RoomHub(rooms, restartedPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+{
+    Context = new TestContext("restarted-listener", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, circleListener.ToString()), new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var restartedSnapshot = await restartedListener.JoinRoom(circleRecord.JoinCode, "Listener");
+restartedPresence.ForRoom(circleRoom.Id)!.ActiveGame = "taboo";
+try { await restartedListener.SelectTabooTeam(0); throw new Exception("persistently blocked player joined after restart"); }
+catch (HubException) { }
+Check(restartedSnapshot.TabooBlockedAccounts!.Contains(circleListener), "a new room session reloads the founder's Taboo block");
+await circleOwnerHub.AllowTabooPlayer("circle-listener");
+await circleListenerHub.SelectTabooTeam(0);
+Check(!circleRoom.TabooBlockedAccounts.Contains(circleListener) &&
+      !(await rooms.GetTabooBlockedAccountsAsync(circleRoom.Id)).Contains(circleListener) &&
+      circleRoom.TabooSelections.ContainsKey("circle-listener"),
+    "founder can allow a blocked player to rejoin");
+var circleExpiry = circleRoom.Members["circle-listener"].ExpiresAt;
+await circleListenerHub.OnDisconnectedAsync(null);
+var savedCircleVoice = presence.TakeReconnectVoice(circleRoom, circleListener, LiveRoom.Now());
+Check(savedCircleVoice is { InTabooVoice: true, SeatIndex: null } && savedCircleVoice.Value.ExpiresAt == circleExpiry,
+    "reconnecting preserves a seat-independent Taboo voice allowance");
+var restoredCircleMembers = circleRoom.RestoreTabooVoiceSeats();
+Check(restoredCircleMembers.Length == 3 && circleRoom.Members["circle-owner"].SeatIndex is not null &&
+      circleRoom.Members.Values.Count(member => member.SeatIndex is not null) == 2 &&
+      circleRoom.Members.Values.All(member => !member.InTabooVoice) &&
+      circleRoom.Members.Values.Count(member => member.ExpiresAt is null) == 1,
+    "leaving Taboo restores available seats, prioritizes the founder and returns excess players to listening");
+var fullCircle = new LiveRoom(Guid.NewGuid(), true, false, circleOwner, false, microphoneSeats: 1) { ActiveGame = "taboo" };
+fullCircle.Members["owner"] = new LiveMember("owner", "Owner", true, false, true, circleOwner, IsRoomOwner: true, ExpiresAt: circleNow + 100_000, InTabooVoice: true);
+fullCircle.Members["occupant"] = new LiveMember("occupant", "Occupant", true, false, false, circleOther, SeatIndex: 0, ExpiresAt: circleNow + 100_000);
+fullCircle.RestoreTabooVoiceSeats();
+Check(fullCircle.Members["owner"].SeatIndex == 0 && fullCircle.Members["owner"].ExpiresAt is not null &&
+      fullCircle.Members["occupant"] is { SeatIndex: null, ExpiresAt: null, Mic: false },
+    "founder keeps their timed voice session even when all seats fill while Taboo is active");
+var disconnectedCircle = new LiveRoom(Guid.NewGuid(), true, false, circleOwner, false, microphoneSeats: 1) { ActiveGame = "taboo" };
+disconnectedCircle.Members["occupant"] = new LiveMember("occupant", "Occupant", true, false, false, circleOther, SeatIndex: 0, ExpiresAt: circleNow + 100_000);
+disconnectedCircle.DisconnectedOwner = new LiveMember("owner", "Owner", false, false, true, circleOwner, IsRoomOwner: true, ExpiresAt: circleNow + 100_000, InTabooVoice: true);
+disconnectedCircle.OwnerReconnectUntil = circleNow + 30_000;
+disconnectedCircle.DisconnectedVoice[circleOwner] = (circleNow + 100_000, circleNow + 30_000, null, true);
+disconnectedCircle.RestoreTabooVoiceSeats();
+var restoredFounder = presence.TakeReconnectVoice(disconnectedCircle, circleOwner, circleNow);
+Check(restoredFounder is { SeatIndex: 0, InTabooVoice: false } &&
+      disconnectedCircle.Members["occupant"] is { SeatIndex: null, Mic: false },
+    "leaving Taboo reserves a seat for a temporarily disconnected founder");
+var expiringCircle = new LiveRoom(Guid.NewGuid(), true, false, null, false) { ActiveGame = "taboo" };
+expiringCircle.Members["expired"] = new LiveMember("expired", "Expired", true, false, false, Guid.NewGuid(), ExpiresAt: circleNow - 1, InTabooVoice: true);
+expiringCircle.TabooSelections["expired"] = 0;
+presence.ExpireDueMembers(expiringCircle, circleNow);
+Check(expiringCircle.Members["expired"] is { InTabooVoice: false, Mic: false, ExpiresAt: null } &&
+      !expiringCircle.TabooSelections.ContainsKey("expired"),
+    "expiring Taboo voice time removes the player and microphone access");
+
+var paidCircleAccount = Guid.NewGuid();
+for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(paidCircleAccount);
+await wallet.CreditAsync(paidCircleAccount, 10, "taboo-voice-funds", "Test bakiyesi");
+var oldCircleTariffs = await socialFeatures.GetOperationTariffsAsync();
+await socialFeatures.SetOperationTariffsAsync(oldCircleTariffs with { VoiceEntry = 5 });
+var paidCircleRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+paidCircleRoom.ActiveGame = "taboo";
+paidCircleRoom.Members["paid-circle"] = new LiveMember("paid-circle", "Paid", false, false, false, paidCircleAccount);
+presence.Track("paid-circle", paidCircleRoom.Id);
+var paidCircleHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+{
+    Context = new TestContext("paid-circle"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+try { await paidCircleHub.SelectTabooTeam(0, 4); throw new Exception("stale Taboo voice price accepted"); }
+catch (HubException) { }
+Check(await wallet.GetBalanceAsync(paidCircleAccount) == 10 && paidCircleRoom.TabooSelections.Count == 0,
+    "a stale Taboo voice price does not charge or join the player");
+await paidCircleHub.SelectTabooTeam(0, 5);
+Check(await wallet.GetBalanceAsync(paidCircleAccount) == 5 &&
+      (await usage.GetTodayUsageAsync(paidCircleAccount)).PublicRoomJoins == 11 &&
+      paidCircleRoom.Members["paid-circle"].InTabooVoice,
+    "Taboo listener entry uses the configured voice tariff after free entries are exhausted");
+await socialFeatures.SetOperationTariffsAsync(oldCircleTariffs);
+
+var timeNoticeRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+var timeNoticeSender = Guid.NewGuid();
+timeNoticeRoom.Members["time-sender"] = new LiveMember("time-sender", "Uzatıcı", false, false, false, timeNoticeSender);
+timeNoticeRoom.Members["time-target"] = new LiveMember("time-target", "Hedef", false, false, false, Guid.NewGuid(), SeatIndex: 0, ExpiresAt: LiveRoom.Now() + 30_000);
+presence.Track("time-sender", timeNoticeRoom.Id);
+var timeNoticeClients = new TestCallerClients(hub.Proxy);
+var timeNoticeHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+{
+    Context = new TestContext("time-sender"),
+    Clients = timeNoticeClients,
+};
+var beforeTimeExtension = timeNoticeRoom.Members["time-target"].ExpiresAt;
+await timeNoticeHub.ExtendMemberTime("time-target", 0);
+Check(timeNoticeRoom.Members["time-target"].ExpiresAt == beforeTimeExtension + 500_000 &&
+      timeNoticeClients.ClientEvents.Any(item => item.Connection == "time-target" &&
+          item.Method == "memberTimeExtended" && item.Args.SequenceEqual(new object?[] { "Uzatıcı" })),
+    "extending another member's time tells only the recipient who extended it");
+try { await timeNoticeHub.ExtendMemberTime("missing-target", 0); throw new Exception("missing target extended"); }
+catch (HubException) { }
+Check(timeNoticeClients.ClientEvents.Count(item => item.Method == "memberTimeExtended") == 1,
+    "failed time extensions do not send a recipient notification");
+
 var managedOwner = Guid.NewGuid();
 var managedModerator = Guid.NewGuid();
 var managedGuest = Guid.NewGuid();
@@ -1467,6 +1638,104 @@ try { await ManagedHub("managed-anonymous", null).JoinRoom(managedRoom.JoinCode,
 catch (HubException) { Console.WriteLine("PASS owned public rooms require membership"); }
 Check(await rooms.JoinAsync(managedRoom.JoinCode, new JoinRoomRequest("Anonymous")) is null,
     "REST join also requires a profile for owned public rooms");
+
+var controlOwner = Guid.NewGuid();
+var controlModerator = Guid.NewGuid();
+var controlOtherModerator = Guid.NewGuid();
+var controlMember = Guid.NewGuid();
+var controlRoom = await rooms.CreateAsync(new CreateRoomRequest("Controls", "Owner", IsPublic: true, OwnerAccountId: controlOwner));
+var controlOwnerHub = ManagedHub("control-owner", controlOwner);
+var controlModHub = ManagedHub("control-moderator", controlModerator);
+var controlOtherModHub = ManagedHub("control-other-moderator", controlOtherModerator);
+var controlMemberHub = ManagedHub("control-member", controlMember);
+await controlOwnerHub.JoinRoom(controlRoom.JoinCode, "Owner");
+await controlModHub.JoinRoom(controlRoom.JoinCode, "Moderator");
+await controlOtherModHub.JoinRoom(controlRoom.JoinCode, "Other moderator");
+await controlMemberHub.JoinRoom(controlRoom.JoinCode, "Member");
+CreationAs(controlOwner);
+Check(await creationController.SetPermissions(controlRoom.Id, new(controlModerator, true, true)) is NoContentResult &&
+      await creationController.SetPermissions(controlRoom.Id, new(controlOtherModerator, true, true)) is NoContentResult,
+    "founder grants moderation to present participants and updates live roles");
+var controlLive = presence.ForRoom(controlRoom.Id)!;
+try { await controlMemberHub.SetMemberMuted("control-moderator", true); throw new Exception("member muted moderator"); }
+catch (HubException) { }
+try { await controlModHub.SetMemberMuted("control-owner", true); throw new Exception("moderator muted founder"); }
+catch (HubException) { }
+try { await controlModHub.SetMemberMuted("control-other-moderator", true); throw new Exception("moderator muted moderator"); }
+catch (HubException) { }
+await controlOwnerHub.SetMemberMuted("control-other-moderator", true);
+Check(controlLive.Members["control-other-moderator"].IsMuted, "founder can mute a moderator");
+await controlOwnerHub.SetMemberMuted("control-other-moderator", false);
+await controlMemberHub.TakeSeat(1);
+await controlMemberHub.SetMedia(true, false);
+await controlModHub.SetMemberMuted("control-member", true);
+Check(controlLive.Members["control-member"] is { IsMuted: true, Mic: false } &&
+      (await rooms.GetAsync(controlRoom.Id, controlMember))!.IsMuted,
+    "moderator mutes a regular member and persists the mute");
+try { await controlMemberHub.SetMedia(true, false); throw new Exception("muted microphone opened"); }
+catch (HubException) { }
+using (var sendingAudio = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"}}"""))
+{
+    try { await controlMemberHub.Signal("control-owner", sendingAudio.RootElement); throw new Exception("muted audio signaling accepted"); }
+    catch (HubException) { }
+}
+await controlMemberHub.LeaveRoom();
+var mutedRejoin = await controlMemberHub.JoinRoom(controlRoom.JoinCode, "Member");
+Check(mutedRejoin.Members.Single(member => member.ConnectionId == "control-member").IsMuted,
+    "mute survives leaving and rejoining");
+await controlModHub.SetMemberMuted("control-member", false);
+Check(controlLive.Members["control-member"] is { IsMuted: false, Mic: false },
+    "unmuting does not turn the microphone back on");
+await controlMemberHub.TakeSeat(1);
+await controlMemberHub.SetMedia(true, false);
+Check(controlLive.Members["control-member"].Mic, "unmuted member can turn on their microphone");
+
+try { await controlMemberHub.SetRoomLocked(true); throw new Exception("member locked room"); }
+catch (HubException) { }
+await controlModHub.SetRoomLocked(true);
+Check((await new RoomService(database, Array.Empty<IMediaProvider>()).GetAsync(controlRoom.Id, controlOwner))!.IsLocked &&
+      (await rooms.GetGroupRoomsAsync(controlOwner)).Single(room => room.Id == controlRoom.Id).IsLocked,
+    "moderator locks room persistently and the lobby reports it");
+var lockedReplacement = ManagedHub("control-owner-locked-replacement", controlOwner);
+try { await lockedReplacement.JoinRoom(controlRoom.JoinCode, "Owner"); throw new Exception("founder entered locked room"); }
+catch (HubException) { }
+Check(presence.ForConnection("control-owner") == controlLive,
+    "locked entry does not remove an existing session");
+await controlMemberHub.OnDisconnectedAsync(null);
+try { await controlMemberHub.JoinRoom(controlRoom.JoinCode, "Member"); throw new Exception("disconnected member entered locked room"); }
+catch (HubException) { }
+CreationAs(controlOwner);
+Check((await creationController.Join(controlRoom.JoinCode, new JoinRoomRequest("Owner"))).Result is ConflictObjectResult,
+    "REST join rejects locked rooms for the founder");
+CreationAs(controlModerator);
+Check(await creationController.Unlock(controlRoom.Id) is ForbidResult, "only founder can unlock from outside");
+CreationAs(controlOwner);
+Check(await creationController.Unlock(controlRoom.Id) is NoContentResult && !controlLive.IsLocked,
+    "founder can unlock from outside and update the live room");
+await controlMemberHub.JoinRoom(controlRoom.JoinCode, "Member");
+var replacementModHub = ManagedHub("control-moderator-replacement", controlModerator);
+await replacementModHub.JoinRoom(controlRoom.JoinCode, "Moderator");
+Check(controlLive.Members["control-moderator-replacement"].CanKick,
+    "replacing a connection in the same room preserves moderation");
+await replacementModHub.OnDisconnectedAsync(null);
+Check(!(await rooms.GetAsync(controlRoom.Id, controlModerator))!.CanKick,
+    "disconnecting removes moderation");
+await replacementModHub.JoinRoom(controlRoom.JoinCode, "Moderator");
+Check(!controlLive.Members["control-moderator-replacement"].CanKick,
+    "rejoining does not restore moderation");
+Check(await creationController.SetPermissions(controlRoom.Id, new(controlModerator, true, true)) is NoContentResult,
+    "founder can grant moderation again");
+await replacementModHub.LeaveRoom();
+Check(!(await rooms.GetAsync(controlRoom.Id, controlModerator))!.CanKick,
+    "leaving removes moderation");
+await replacementModHub.JoinRoom(controlRoom.JoinCode, "Moderator");
+await creationController.SetPermissions(controlRoom.Id, new(controlModerator, true, true));
+await controlOwnerHub.KickMember("control-moderator-replacement");
+var controlRecord = await database.GetAsync<FirebaseRoomRecord>($"rooms/{controlRoom.Id:N}");
+Check(controlRecord!.Permissions.All(permission => permission.AccountId != controlModerator),
+    "kicking removes moderation");
+await controlOwnerHub.LeaveRoom();
+
 var managedGuestHub = ManagedHub("managed-guest", managedGuest);
 await managedGuestHub.JoinRoom(managedRoom.JoinCode, "Guest");
 try { await managedGuestHub.TakeSeat(0); throw new Exception("founder's seat was taken"); }
@@ -2574,11 +2843,12 @@ sealed class TestClients(IClientProxy proxy) : IHubClients
 sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
 {
     public List<(string Group, string Method)> GroupEvents { get; } = [];
+    public List<(string Connection, string Method, object?[] Args)> ClientEvents { get; } = [];
     public IClientProxy All => proxy;
     public IClientProxy Caller => proxy;
     public IClientProxy Others => proxy;
     public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => proxy;
-    public IClientProxy Client(string connectionId) => proxy;
+    public IClientProxy Client(string connectionId) => new TestClientProxy(proxy, connectionId, ClientEvents);
     public IClientProxy Clients(IReadOnlyList<string> connectionIds) => proxy;
     public IClientProxy Group(string groupName) => new TestGroupProxy(proxy, groupName, GroupEvents);
     public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => proxy;
@@ -2586,6 +2856,14 @@ sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
     public IClientProxy OthersInGroup(string groupName) => proxy;
     public IClientProxy User(string userId) => proxy;
     public IClientProxy Users(IReadOnlyList<string> userIds) => proxy;
+}
+sealed class TestClientProxy(IClientProxy inner, string connectionId, List<(string Connection, string Method, object?[] Args)> events) : IClientProxy
+{
+    public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
+    {
+        events.Add((connectionId, method, args));
+        return inner.SendCoreAsync(method, args, cancellationToken);
+    }
 }
 sealed class TestGroupProxy(IClientProxy inner, string groupName, List<(string Group, string Method)> events) : IClientProxy
 {

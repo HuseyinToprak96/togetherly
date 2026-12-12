@@ -33,6 +33,7 @@ import {
   purchaseAvatar,
   sendFriendPoke,
   startGoldCheckout,
+  unlockMyRoom,
   type Account,
   type Friend,
   type FriendCallHistory,
@@ -49,6 +50,7 @@ import {
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
+import { RoomLockIcon } from './RoomLockIcon'
 
 type Props = {
   initialCode: string | null
@@ -583,7 +585,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     void run(async () => {
       if (createType === 'oneToOne' && !selectedFriendId) throw new Error('Özel oda için arkadaşlarından birini seç.')
       if (createType === 'open' && (!Number.isInteger(publicSeatCount) || publicSeatCount < 2 || publicSeatCount > 20))
-        throw new Error('Ses koltuğu sayısı 2 ile 20 arasında olmalı.')
+        throw new Error('Koltuk sayısı 2 ile 20 arasında olmalı.')
       const confirmedFrom = onConfirmRoomCreation()
       if (confirmedFrom === false) return
       const options = createType === 'open'
@@ -874,6 +876,20 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
+  const unlockRoom = async (room: RoomSummary) => {
+    setRoomAction(room.id)
+    setAuthError(null)
+    try {
+      await unlockMyRoom(room.id)
+      setOwnedRooms((rooms) => rooms.map((item) => item.id === room.id ? { ...item, isLocked: false } : item))
+      setGroupRooms((rooms) => rooms.map((item) => item.id === room.id ? { ...item, isLocked: false } : item))
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : 'Oda kilidi açılamadı.')
+    } finally {
+      setRoomAction(null)
+    }
+  }
+
   const authForm = (
     <>
       <form className="account-form" onSubmit={authenticate}>
@@ -1097,7 +1113,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     )}
                     {createType === 'open' && (
                       <label>
-                        Ses koltuğu sayısı
+                        Koltuk sayısı
                         <input
                           type="number"
                           min="2"
@@ -1196,9 +1212,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         </div>)}
                       </div>}
                       <div className="private-room-actions">
-                        <button className="secondary-button" disabled={Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => requestRoomJoin(room)}>
-                          Odaya gir
+                        <button className="secondary-button" disabled={room.isLocked || Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => requestRoomJoin(room)}>
+                          {room.isLocked ? 'Oda kilitli' : 'Odaya gir'}
                         </button>
+                        {room.isLocked && room.isOwner && (
+                          <button type="button" className="ghost-button room-toolbar-icon" disabled={roomAction !== null}
+                            aria-label={`${room.name} odasının kilidini aç`} title="Odanın kilidini aç"
+                            onClick={() => void unlockRoom(room)}>
+                            <RoomLockIcon locked />
+                          </button>
+                        )}
                         {room.isOwner && (
                           <button
                             className="delete-room-button"

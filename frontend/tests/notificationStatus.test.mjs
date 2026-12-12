@@ -7,7 +7,7 @@ const source = await readFile(new URL('../src/lib/notificationStatus.ts', import
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { unreadNotificationIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { latestNotifications, notificationTime, unreadNotificationIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('counts only notifications not recorded as seen, including new instances from the same sender', () => {
   const items = [
@@ -20,4 +20,23 @@ test('counts only notifications not recorded as seen, including new instances fr
   for (const id of unreadNotificationIds(items, seen)) seen.add(id)
   assert.deepEqual(unreadNotificationIds(items, seen), [])
   assert.deepEqual(unreadNotificationIds([...items, { id: 'poke:new' }], seen), ['poke:new'])
+})
+
+test('shows at most the newest 20 notifications across types without changing the source', () => {
+  const items = Array.from({ length: 25 }, (_, index) => ({
+    id: `${['friend', 'room', 'arrival', 'poke', 'missed-call'][index % 5]}:${index}`,
+    createdAt: notificationTime(index % 2 === 0 ? new Date(index * 1000).toISOString() : index * 1000),
+  })).reverse()
+  const original = [...items]
+  const visible = latestNotifications(items)
+  assert.equal(visible.length, 20)
+  assert.deepEqual(visible.map((item) => item.createdAt), Array.from({ length: 20 }, (_, index) => (24 - index) * 1000))
+  assert.deepEqual(items, original)
+  assert.deepEqual(unreadNotificationIds(visible, new Set(visible.slice(0, 2).map((item) => item.id))), visible.slice(2).map((item) => item.id))
+})
+
+test('orders equal timestamps deterministically and rejects invalid timestamps', () => {
+  assert.deepEqual(latestNotifications([]), [])
+  assert.deepEqual(latestNotifications([{ id: 'b', createdAt: 1 }, { id: 'a', createdAt: 1 }]).map((item) => item.id), ['a', 'b'])
+  assert.throws(() => notificationTime('not-a-date'), /Bildirim tarihi geçersiz/)
 })

@@ -383,6 +383,9 @@ input::placeholder { color: #5f5e66; }
 .taboo-heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .taboo-heading h2 { margin-top: 5px; font-size: clamp(18px, 3vw, 26px); }
 .taboo-circle { position: relative; display: grid; width: min(100%, 600px); aspect-ratio: 1; margin: 20px auto; place-items: center; border: 1px dashed rgba(var(--accent-rgb),.35); border-radius: 50%; background: radial-gradient(circle, rgba(var(--accent-rgb),.08), transparent 66%); }
+.taboo-circle-scroll { overflow-x: auto; padding: 20px 35px; }
+.taboo-circle.crowded { width: var(--circle-size); }
+.taboo-circle.crowded .taboo-circle-player { transform: translate(-50%, -50%) rotate(var(--player-angle)) translateY(calc(var(--circle-size) * -.4)) rotate(calc(-1 * var(--player-angle))); }
 .taboo-circle-center { z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 .taboo-circle-center strong { color: var(--ink); font-size: 18px; }
 .taboo-team-score { font-weight: 700; }
@@ -507,10 +510,6 @@ select:focus { outline: 1px solid #6f7450; }
 .room-invite-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 9px; background: #1d1e24; }
 .room-invite-row strong { overflow: hidden; color: #dddce0; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .room-people-section { max-width: 1500px; margin: 20px auto 0; padding: 0 clamp(16px, 3vw, 40px); }
-.room-people-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.room-people-heading h2 { display: flex; align-items: center; gap: 9px; font-size: 19px; }
-.room-people-heading h2 span { display: inline-grid; place-items: center; min-width: 21px; height: 21px; padding: 0 6px; border-radius: 12px; color: #292a24; background: var(--lime); font-size: 10px; letter-spacing: 0; }
-.room-people-heading p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
 .room-people-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .room-person-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
 .room-person-trigger { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 82px; padding: 11px; border: 0; color: inherit; background: transparent; text-align: left; }
@@ -521,6 +520,7 @@ select:focus { outline: 1px solid #6f7450; }
 .private-room-people .room-person-video { width: 100%; height: 100%; border-radius: 0; }
 .private-room-people .room-person-video video { display: block; object-fit: cover; }
 .private-room-people .room-person-copy { display: block; width: 100%; padding: 10px 6px; }
+.private-room-people .room-person-copy small { display: block; margin-top: 4px; }
 .room-person-video { display: block; flex: none; width: 96px; height: 76px; overflow: hidden; border-radius: 10px; background: #000; }
 .room-person-video video { width: 100%; height: 100%; object-fit: contain; }
 .room-person-video.self video { transform: scaleX(-1); }

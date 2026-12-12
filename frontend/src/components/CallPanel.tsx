@@ -36,7 +36,7 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'report' | 'remove' }) {
+function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'report' | 'remove' | 'mute' | 'unmute' }) {
   const paths = {
     gift: <><path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18M7 4l2 5 3-5 3 5 2-5M9 9l3 11 3-11" /></>,
     moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
@@ -44,6 +44,8 @@ function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'c
     'camera-off': <><path d="M10 5h4a2 2 0 0 1 2 2v3l5-3v10l-3-1.8M16 17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7c0-.6.3-1.2.7-1.6M2 2l20 20" /></>,
     report: <><path d="M5 21V4" /><path d="M5 5c5-4 9 4 14 0v11c-5 4-9-4-14 0" /></>,
     remove: <><path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" /></>,
+    mute: <><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.7 3M12 18v4M8 22h8M3 3l18 18" /></>,
+    unmute: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -171,7 +173,7 @@ export function CallPanel({
           {chatControl}
         </div>
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
-        {!allowMicrophone && <p className="call-hint">{microphoneHint ?? 'Dinleyicisin. Konuşmak için boş bir ses koltuğuna otur.'}</p>}
+        {!allowMicrophone && <p className="call-hint">{microphoneHint ?? 'Dinleyicisin. Konuşmak için boş bir koltuğa otur.'}</p>}
         {call.error && (
           <p className="form-error small" onClick={call.clearError}>
             {call.error}
@@ -208,6 +210,14 @@ export function RoomPeopleGrid({
   isOwner,
   onKick,
   onMoveToListener,
+  tabooPlayerIds,
+  tabooBlockedAccounts,
+  onRemoveTabooPlayer,
+  onAllowTabooPlayer,
+  showMicrophoneStatus,
+  canModerate,
+  onSetMuted,
+  mutingMemberId,
   onToggleModerator,
   onToggleCameraPermission,
   onAddFriend,
@@ -245,6 +255,14 @@ export function RoomPeopleGrid({
   isOwner: boolean
   onKick: (connectionId: string) => void
   onMoveToListener?: (connectionId: string) => void
+  tabooPlayerIds?: string[]
+  tabooBlockedAccounts?: string[]
+  onRemoveTabooPlayer?: (connectionId: string, displayName: string) => void
+  onAllowTabooPlayer?: (connectionId: string) => void
+  showMicrophoneStatus?: boolean
+  canModerate?: boolean
+  onSetMuted?: (connectionId: string, muted: boolean) => void
+  mutingMemberId?: string | null
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onToggleCameraPermission?: (accountId: string, enabled: boolean) => void
   onAddFriend: (accountId: string) => void
@@ -330,6 +348,7 @@ export function RoomPeopleGrid({
                 ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">
                   <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  {showMicrophoneStatus && <small aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member.mic ? '🎙️ Mikrofon açık' : '🔇 Mikrofon kapalı'}</small>}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
                   </small>}
@@ -351,15 +370,7 @@ export function RoomPeopleGrid({
 
   return (
     <section className={`room-people-section${videoStreams ? ' private-room-people' : ''}`} aria-label={visibleMembers ? 'Konuşanlar' : 'Odada olan kişiler'}>
-      {(visibleMembers === undefined || visibleMembers.length > 0) && <>
-        <header className="room-people-heading">
-          <div>
-            <h2>{visibleMembers ? 'Konuşanlar' : 'Odada olanlar'} <span>{(visibleMembers ?? members).length}</span></h2>
-            <p>Diğer seçenekleri görmek için bir kişiye tıkla.</p>
-          </div>
-        </header>
-        {cards(visibleMembers ?? members)}
-      </>}
+      {(visibleMembers === undefined || visibleMembers.length > 0) && cards(visibleMembers ?? members)}
       {guestsOpen && (
         <div className="room-guests-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseGuests?.() }}>
           <section ref={guestsDialogRef} tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>
@@ -408,12 +419,17 @@ export function RoomPeopleGrid({
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
                   const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
+                  const canRemoveFromTaboo = (isOwner || canKick) && !isMe && !sameAccount && !selectedMember.isRoomOwner &&
+                    tabooPlayerIds?.includes(selectedMember.connectionId) && onRemoveTabooPlayer
+                  const canAllowTaboo = isOwner && selectedMember.accountId && tabooBlockedAccounts?.includes(selectedMember.accountId) && onAllowTabooPlayer
+                  const canMuteMember = canModerate && onSetMuted && !isMe && !sameAccount && selectedMember.accountId &&
+                    !selectedMember.isRoomOwner && (isOwner || !selectedMember.canInvite && !selectedMember.canKick)
                   const remainingSeconds = selectedMember.expiresAt != null
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener
+                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
@@ -508,6 +524,16 @@ export function RoomPeopleGrid({
                           <MemberActionIcon name={selectedMember.canUseCamera ? 'camera' : 'camera-off'} />
                         </button>
                       )}
+                      {canMuteMember && (
+                        <button type="button" className="member-action icon-only action-moderator"
+                          disabled={mutingMemberId != null}
+                          aria-label={selectedMember.isMuted ? 'Susturmayı kaldır' : 'Mikrofonu sustur'}
+                          aria-pressed={selectedMember.isMuted === true}
+                          title={selectedMember.isMuted ? 'Susturmayı kaldır' : 'Mikrofonu sustur'}
+                          onClick={() => onSetMuted(selectedMember.connectionId, !selectedMember.isMuted)}>
+                          <MemberActionIcon name={selectedMember.isMuted ? 'unmute' : 'mute'} />
+                        </button>
+                      )}
                       {canReportMember && selectedMember.accountId && (
                         <button
                           type="button"
@@ -530,6 +556,16 @@ export function RoomPeopleGrid({
                       {canMoveToListener && (
                         <button className="member-action" onClick={() => onMoveToListener(selectedMember.connectionId)}>
                           Dinleyiciye indir
+                        </button>
+                      )}
+                      {canRemoveFromTaboo && (
+                        <button className="member-action danger" onClick={() => onRemoveTabooPlayer(selectedMember.connectionId, selectedMember.displayName)}>
+                          Oyundan çıkar
+                        </button>
+                      )}
+                      {canAllowTaboo && (
+                        <button className="member-action" onClick={() => onAllowTabooPlayer(selectedMember.connectionId)}>
+                          Tabu'ya katılmasına izin ver
                         </button>
                       )}
                       {!hasActions && <p className="room-person-no-actions">{isMe ? 'Bu senin profilin.' : 'Bu kişi için ek işlem yok.'}</p>}

@@ -38,9 +38,42 @@ test('gift action stays visible while gifts and balance are loading or unavailab
   assert.match(render({ giftError: 'Hata', walletError: 'Hata' }), /aria-label="Hediye gönder"/)
 })
 
+test('room participant cards remain visible without the heading and guidance', () => {
+  const markup = render()
+  assert.match(markup, /Ben, sen, mikrofon kapalı/)
+  assert.match(markup, /Diğer, mikrofon kapalı/)
+  assert.doesNotMatch(markup, /<h2>Odada olanlar|Diğer seçenekleri görmek için bir kişiye tıkla/)
+  assert.doesNotMatch(render({ visibleMembers: [other] }), /<h2>Konuşanlar/)
+})
+
 test('gift action is hidden for disabled gold, own profile and guest recipients', () => {
   assert.doesNotMatch(render({ canSendGifts: false }), /aria-label="Hediye gönder"/)
   assert.doesNotMatch(render({ selectedMemberId: 'me' }), /aria-label="Hediye gönder"/)
   assert.doesNotMatch(render({ myAccountId: 'two' }), /aria-label="Hediye gönder"/)
   assert.doesNotMatch(render({ members: [me, { ...other, isGuest: true }] }), /aria-label="Hediye gönder"/)
+})
+
+test('two-person room cards show each microphone state', () => {
+  const markup = render({ showMicrophoneStatus: true, videoStreams: {}, members: [me, { ...other, mic: true }] })
+  assert.match(markup, /Mikrofon kapalı/)
+  assert.match(markup, /Mikrofon açık/)
+})
+
+test('Taboo moderation actions are shown only for eligible profiles and managers', () => {
+  const actions = { tabooPlayerIds: ['other'], onRemoveTabooPlayer: noop, onAllowTabooPlayer: noop }
+  assert.match(render({ ...actions, canKick: true }), />Oyundan çıkar</)
+  assert.doesNotMatch(render(actions), />Oyundan çıkar</)
+  assert.doesNotMatch(render({ ...actions, canKick: true, members: [me, { ...other, isRoomOwner: true }] }), />Oyundan çıkar</)
+  assert.match(render({ ...actions, isOwner: true, tabooPlayerIds: [], tabooBlockedAccounts: ['two'] }), /Tabu&#x27;ya katılmasına izin ver/)
+  assert.doesNotMatch(render({ ...actions, canKick: true, tabooPlayerIds: [], tabooBlockedAccounts: ['two'] }), /katılmasına izin ver/)
+})
+
+test('mute action respects the manager and target roles', () => {
+  const action = { canModerate: true, onSetMuted: noop }
+  assert.match(render({ ...action, isOwner: true, members: [me, { ...other, canKick: true }] }), /aria-label="Mikrofonu sustur"/)
+  assert.match(render({ ...action, members: [me, { ...other, isMuted: true }] }), /aria-label="Susturmayı kaldır"/)
+  assert.doesNotMatch(render({ ...action, members: [me, { ...other, canInvite: true }] }), /aria-label="Mikrofonu sustur"/)
+  assert.doesNotMatch(render({ ...action, isOwner: true, members: [me, { ...other, isRoomOwner: true }] }), /aria-label="Mikrofonu sustur"/)
+  assert.doesNotMatch(render({ ...action, selectedMemberId: 'me' }), /aria-label="Mikrofonu sustur"/)
+  assert.doesNotMatch(render({ ...action, canModerate: false }), /aria-label="Mikrofonu sustur"/)
 })

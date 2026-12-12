@@ -8,12 +8,13 @@ type Props = {
   selections: TabooPlayer[]
   me: string
   serverOffset: number
-  isPublic: boolean
   isOneToOne: boolean
+  blocked: boolean
   connected: boolean
   canManage: boolean
   onStart: () => Promise<void | undefined>
   onSelectTeam: (team: number) => Promise<void | undefined>
+  onLeaveTaboo: () => Promise<void | undefined>
   onSelectMember: (connectionId: string) => void
   onCorrect: () => Promise<void | undefined>
   onSkip: () => Promise<void | undefined>
@@ -25,14 +26,13 @@ type Props = {
 }
 
 export function TabooGame({
-  state, members, selections, me, serverOffset, isPublic, isOneToOne, connected, canManage,
-  onStart, onSelectTeam, onSelectMember, onCorrect, onSkip, onBuzz, onEndTurn, onEndGame, onSetPaused,
+  state, members, selections, me, serverOffset, isOneToOne, blocked, connected, canManage,
+  onStart, onSelectTeam, onLeaveTaboo, onSelectMember, onCorrect, onSkip, onBuzz, onEndTurn, onEndGame, onSetPaused,
   onClose,
 }: Props) {
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const member = members.find((item) => item.connectionId === me)
-  const inVoice = isOneToOne || (isPublic && member?.seatIndex != null && (member.expiresAt == null || member.expiresAt > now + serverOffset)) || (member?.expiresAt != null && member.expiresAt > now + serverOffset)
   const minimumPlayers = isOneToOne ? 2 : 4
   const counts = [0, 1].map((team) => selections.filter((player) => player.team === team).length)
   const enoughPlayers = selections.length >= minimumPlayers && counts[0] === counts[1]
@@ -62,11 +62,15 @@ export function TabooGame({
         <div className="taboo-heading-actions">
           {state && !state.finished && myPlayer && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onEndGame)}>Oyunu bitir</button>}
           {state && !state.finished && canManage && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(() => onSetPaused(!state.manuallyPaused))}>{!state.manuallyPaused ? 'Süreyi durdur' : 'Süreyi devam ettir'}</button>}
+          {(mySelection || member?.inTabooVoice) && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onLeaveTaboo)}>Tabu'dan ayrıl</button>}
           {onClose && <button className="ghost-button" onClick={onClose}>Oyun modundan çık</button>}
         </div>
       </header>
 
-      <div className={`taboo-circle${state ? ' playing' : ''}`} aria-label={`${players.length} oyuncu daire şeklinde`}>
+      <div className="taboo-circle-scroll">
+      <div className={`taboo-circle${state ? ' playing' : ''}${players.length > 7 ? ' crowded' : ''}`}
+        style={players.length > 7 ? { '--circle-size': `${Math.max(600, players.length * 34)}px` } as CSSProperties : undefined}
+        aria-label={`${players.length} oyuncu daire şeklinde`}>
         <div className="taboo-circle-center">
           {state ? (
             <>
@@ -78,10 +82,12 @@ export function TabooGame({
             <><strong>{players.length} oyuncu</strong><span>takım seçti</span></>
           )}
         </div>
+        </div>
         {players.map((player, index) => {
           const angle = (360 / Math.max(players.length, 1)) * index
           const isGiver = state?.currentClueGiver === player.connectionId
           const member = members.find((item) => item.connectionId === player.connectionId)
+          const voiceRemaining = member?.expiresAt == null ? null : Math.max(0, Math.ceil((member.expiresAt - (now + serverOffset)) / 1000))
           const style = { '--player-angle': `${angle}deg`, '--player-count': players.length } as CSSProperties
           return (
             <div className={`taboo-circle-player team-${player.team === 0 ? 'a' : 'b'}${isGiver ? ' clue-giver' : ''}${player.connectionId === me ? ' is-me' : ''}`}
@@ -90,7 +96,9 @@ export function TabooGame({
                 <Avatar avatarId={player.avatarId} name={player.displayName} className="taboo-avatar" />
                 <strong>{player.displayName}{player.connectionId === me ? ' (sen)' : ''}</strong>
               </button>
-              <small>{isGiver ? 'İpucu veriyor' : isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}{member?.mic ? ' · 🎙️' : ''}</small>
+              <small>{isGiver ? 'İpucu veriyor' : isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}</small>
+              <small aria-label={member?.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member?.mic ? '🎙️ Açık' : '🔇 Kapalı'}</small>
+              {voiceRemaining !== null && <small className="room-person-expiry" aria-label={`Koltuk süresi ${voiceRemaining} saniye`}>⏱ {Math.floor(voiceRemaining / 60)}:{String(voiceRemaining % 60).padStart(2, '0')}</small>}
             </div>
           )
         })}
@@ -98,9 +106,9 @@ export function TabooGame({
 
       {(!state || state.finished || !myPlayer) && (
         <div className="taboo-team-select">
-          <p>{!inVoice ? 'Takım seçmek için ses alanına katıl.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
+          <p>{blocked ? 'Kurucu izin verene kadar oyuna katılamazsın.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
           {[0, 1].map((team) => (
-            <button key={team} className="secondary-button" disabled={!connected || !inVoice || busy || mySelection?.team === team}
+            <button key={team} className="secondary-button" disabled={!connected || blocked || busy || mySelection?.team === team}
               onClick={() => void run(() => onSelectTeam(team))}>Takım {team === 0 ? 'A' : 'B'} · {counts[team]} kişi</button>
           ))}
         </div>
