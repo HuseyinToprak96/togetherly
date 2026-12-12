@@ -1443,6 +1443,7 @@ public sealed class RoomHub(
         try
         {
             LiveMember updated;
+            int assignedSeat;
             lock (live.Sync)
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
@@ -1453,11 +1454,6 @@ public sealed class RoomHub(
                     throw new HubException("Bu odada koltuklar kapalı.");
                 if (seatIndex < 0 || seatIndex >= live.MicrophoneSeats)
                     throw new HubException("Koltuk bulunamadı.");
-                if (seatIndex == 0 && live.OwnerInitialSeatPending && current.AccountId != live.OwnerAccountId)
-                    throw new HubException("İlk koltuk oda kurucusu için ayrıldı.");
-                if (live.IsGroupRoom && live.DisconnectedOwner is { SeatIndex: { } reservedSeat } &&
-                    live.OwnerReconnectUntil > LiveRoom.Now() && seatIndex == reservedSeat && current.AccountId != live.OwnerAccountId)
-                    throw new HubException("Kurucunun koltuğu yeniden bağlantı için ayrıldı.");
                 if (current.SeatIndex is not null)
                     throw new HubException("Zaten bir koltuktasın.");
                 if (current.InTabooVoice)
@@ -1469,10 +1465,16 @@ public sealed class RoomHub(
                         throw new HubException($"Tekrar koltuğa oturmak için {Math.Ceiling((cooldownUntil - LiveRoom.Now()) / 1000d):0} saniye beklemelisin.");
                     live.SeatCooldowns.Remove(accountId);
                 }
-                if (live.Members.Values.Any(member => member.SeatIndex == seatIndex))
-                    throw new HubException("Bu koltuk dolu.");
                 if (current.AccountId is null)
                     throw new HubException("Sese çıkmak için hesap veya misafir profili oluşturmalısın.");
+                var now = LiveRoom.Now();
+                assignedSeat = Enumerable.Range(0, live.MicrophoneSeats).FirstOrDefault(index =>
+                    !(index == 0 && live.OwnerInitialSeatPending && current.AccountId != live.OwnerAccountId) &&
+                    !(live.IsGroupRoom && live.DisconnectedOwner?.SeatIndex == index &&
+                      live.OwnerReconnectUntil > now && current.AccountId != live.OwnerAccountId) &&
+                    !live.Members.Values.Any(member => member.SeatIndex == index), -1);
+                if (assignedSeat < 0)
+                    throw new HubException("Boş koltuk bulunmuyor.");
             }
             try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
             catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
@@ -1482,7 +1484,7 @@ public sealed class RoomHub(
                     throw new HubException("Önce odaya katılmalısın.");
                 updated = current with
                 {
-                    SeatIndex = seatIndex,
+                    SeatIndex = assignedSeat,
                     ExpiresAt = live.NewVoiceExpiry(current, LiveRoom.Now()),
                     SeatCooldownUntil = null
                 };

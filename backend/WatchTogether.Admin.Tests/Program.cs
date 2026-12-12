@@ -2054,6 +2054,40 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups,
 };
+var seatRace = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 2);
+var raceAccountA = Guid.NewGuid();
+var raceAccountB = Guid.NewGuid();
+seatRace.Members["seat-race-occupied"] = new LiveMember("seat-race-occupied", "Occupied", false, false, false, SeatIndex: 0);
+seatRace.Members["seat-race-a"] = new LiveMember("seat-race-a", "A", false, false, false, raceAccountA);
+seatRace.Members["seat-race-b"] = new LiveMember("seat-race-b", "B", false, false, false, raceAccountB);
+presence.Track("seat-race-a", seatRace.Id);
+presence.Track("seat-race-b", seatRace.Id);
+async Task<bool> TryTakeLastSeat(RoomHub client)
+{
+    try { await client.TakeSeat(1); return true; }
+    catch (HubException exception) when (exception.Message == "Boş koltuk bulunmuyor.") { return false; }
+}
+var seatRaceResults = await Task.WhenAll(TryTakeLastSeat(ManagedHub("seat-race-a", raceAccountA)),
+    TryTakeLastSeat(ManagedHub("seat-race-b", raceAccountB)));
+Check(seatRaceResults.Count(result => result) == 1 &&
+      seatRace.Members.Values.Count(member => member.SeatIndex == 1) == 1 &&
+      (await usage.GetTodayUsageAsync(raceAccountA)).PublicRoomJoins +
+      (await usage.GetTodayUsageAsync(raceAccountB)).PublicRoomJoins == 1,
+    "simultaneous requests for the last seat assign and charge only one participant");
+presence.Untrack("seat-race-a");
+presence.Untrack("seat-race-b");
+seatRace.Members.Clear();
+var gapRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 10);
+var gapAccount = Guid.NewGuid();
+gapRoom.Members["gap-first"] = new LiveMember("gap-first", "First", false, false, false, SeatIndex: 0);
+gapRoom.Members["gap-last"] = new LiveMember("gap-last", "Last", false, false, false, SeatIndex: 9);
+gapRoom.Members["gap-new"] = new LiveMember("gap-new", "New", false, false, false, gapAccount);
+presence.Track("gap-new", gapRoom.Id);
+await ManagedHub("gap-new", gapAccount).TakeSeat(8);
+Check(gapRoom.Members["gap-new"].SeatIndex == 1 && gapRoom.Members["gap-last"].SeatIndex == 9,
+    "the first gap is filled without moving existing participants");
+presence.Untrack("gap-new");
+gapRoom.Members.Clear();
 try { await ManagedHub("managed-anonymous", null).JoinRoom(managedRoom.JoinCode, "Anonymous"); throw new Exception("anonymous joined owned room"); }
 catch (HubException) { Console.WriteLine("PASS owned public rooms require membership"); }
 Check(await rooms.JoinAsync(managedRoom.JoinCode, new JoinRoomRequest("Anonymous")) is null,
@@ -2225,8 +2259,10 @@ await controlOwnerHub.LeaveRoom();
 
 var managedGuestHub = ManagedHub("managed-guest", managedGuest);
 await managedGuestHub.JoinRoom(managedRoom.JoinCode, "Guest");
-try { await managedGuestHub.TakeSeat(0); throw new Exception("founder's seat was taken"); }
-catch (HubException) { Console.WriteLine("PASS first seat is reserved for the founder"); }
+await managedGuestHub.TakeSeat(0);
+Check(groupCapacityLive.Members["managed-guest"].SeatIndex == 1,
+    "automatic seating skips the founder's reserved first seat");
+await managedGuestHub.LeaveSeat();
 var managedOwnerHub = ManagedHub("managed-owner", managedOwner);
 var managedSnapshot = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
 Check(managedSnapshot.Members.Single(member => member.ConnectionId == "managed-owner").SeatIndex == 0 &&
@@ -2251,6 +2287,10 @@ Check(presence.ForConnection("managed-owner-replacement") is not null,
 await managedOwnerHub.OnDisconnectedAsync(null);
 var reconnectDeadline = presence.ForRoom(managedRoom.Id)!.OwnerReconnectUntil!.Value - LiveRoom.Now();
 Check(reconnectDeadline is > 28_000 and <= 30_000, "founder disconnect starts a 30-second reconnect deadline");
+await managedGuestHub.TakeSeat(9);
+Check(groupCapacityLive.Members["managed-guest"].SeatIndex == 1,
+    "automatic seating skips the disconnected founder's reserved seat");
+await managedGuestHub.LeaveSeat();
 managedOwnerHub = ManagedHub("managed-owner-rejoined", managedOwner);
 var managedRejoin = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
 Check(managedRejoin.Members.Single(member => member.ConnectionId == "managed-owner-rejoined").SeatIndex == 0 &&
@@ -2310,13 +2350,16 @@ catch (ArgumentException) { Console.WriteLine("PASS empty room names are rejecte
 await managedGuestHub.TakeSeat(2);
 await managedGuestHub.SetMedia(true, false);
 await managedModeratorHub.TakeSeat(4);
+Check(groupCapacityLive.Members["managed-guest"].SeatIndex == 1 &&
+      groupCapacityLive.Members["managed-moderator"].SeatIndex == 2,
+    "group room seats fill in order regardless of the requested seat");
 try { await managedGuestHub.AddSeat(); throw new Exception("guest changed seat count"); }
 catch (HubException) { Console.WriteLine("PASS ordinary participants cannot change the seat count"); }
 await managedModeratorHub.AddSeat();
-await managedModeratorHub.RemoveSeat(2);
+await managedModeratorHub.RemoveSeat(1);
 var managedLive = presence.ForConnection("managed-owner-rejoined")!;
 Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] is { SeatIndex: null, Mic: false, ExpiresAt: null } &&
-      managedLive.Members["managed-moderator"].SeatIndex == 3 &&
+      managedLive.Members["managed-moderator"].SeatIndex == 1 &&
       (await rooms.GetAsync(managedRoom.Id, managedOwner))!.MicrophoneSeats == 10,
     "moderator can add seats and deleting an occupied seat moves its occupant to the audience");
 await managedGuestHub.TakeSeat(1);
@@ -2542,17 +2585,23 @@ Check(publicLive.Members["visitor"].ExpiresAt is not null &&
       (await usage.GetTodayUsageAsync(other)).PublicRoomJoins == 2,
     "each new voice entry consumes a daily allowance and starts a timer");
 await firstSpeaker.SetMedia(true, false);
-Check(publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIndex == 2, "seated participant can enable microphone");
-try { await secondSpeaker.TakeSeat(2); throw new Exception("occupied seat taken"); }
-catch (HubException) { Console.WriteLine("PASS occupied seat cannot be taken"); }
-await secondSpeaker.TakeSeat(1);
-await thirdSpeaker.TakeSeat(0);
+Check(publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIndex == 0,
+    "requesting a later seat assigns the first seat and allows microphone use");
+await secondSpeaker.TakeSeat(2);
+await thirdSpeaker.TakeSeat(2);
+Check(publicLive.Members["visitor2"].SeatIndex == 1 && publicLive.Members["visitor3"].SeatIndex == 2,
+    "public room seats fill in order even when the same later seat is requested");
+var listenerUsageBeforeFullSeat = (await usage.GetTodayUsageAsync(listenerAccount)).PublicRoomJoins;
+try { await seatRejoinHub.TakeSeat(2); throw new Exception("full room accepted a new speaker"); }
+catch (HubException) { Console.WriteLine("PASS full room rejects additional seating"); }
+Check((await usage.GetTodayUsageAsync(listenerAccount)).PublicRoomJoins == listenerUsageBeforeFullSeat,
+    "a full room does not charge or use a voice allowance");
 Check(await roomsController.SetSeats(created.Id, new(2), default) is ConflictObjectResult &&
       publicLive.MicrophoneSeats == 3, "cannot reduce seats below occupancy");
 await thirdSpeaker.LeaveSeat();
 Check(await roomsController.SetSeats(created.Id, new(2), default) is NoContentResult &&
-      publicLive.MicrophoneSeats == 2 && publicLive.Members["visitor"].SeatIndex == 1 &&
-      publicLive.Members["visitor2"].SeatIndex == 0 &&
+      publicLive.MicrophoneSeats == 2 && publicLive.Members["visitor"].SeatIndex == 0 &&
+      publicLive.Members["visitor2"].SeatIndex == 1 &&
       (await database.GetAsync<FirebaseRoomRecord>($"rooms/{created.Id:N}"))!.MicrophoneSeats == 2,
     "seat reduction preserves seated participants and persists");
 using (var sending = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\n"}}"""))
@@ -2567,6 +2616,8 @@ Check(!publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIn
       publicLive.Members["visitor"].ExpiresAt is null,
     "leaving a seat disables its microphone");
 await firstSpeaker.TakeSeat(1);
+Check(publicLive.Members["visitor"].SeatIndex == 0,
+    "a freed earlier seat is used before the requested later seat");
 await firstSpeaker.SetMedia(true, false);
 var due = publicLive.Members["visitor"].ExpiresAt!.Value;
 var expiredVoice = presence.ExpireDueMembers(publicLive, due);

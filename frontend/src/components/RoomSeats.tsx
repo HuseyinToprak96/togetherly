@@ -57,6 +57,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
       <h2>Koltuklar <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span>
         {onAddSeat && <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>}
       </h2>
+      {onTakeSeat && <p className="room-seat-order-hint">İlk uygun boş koltuğa oturursun.</p>}
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
