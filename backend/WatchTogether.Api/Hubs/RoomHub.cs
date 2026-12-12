@@ -53,7 +53,6 @@ public sealed class RoomHub(
     SocialFeatureSettings socialFeatures) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
-    private const int MemberTimeExtensionGoldCost = 1;
 
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
@@ -65,7 +64,7 @@ public sealed class RoomHub(
         await base.OnConnectedAsync();
     }
 
-    public async Task<RoomSnapshot> JoinRoom(string code, string displayName)
+    public async Task<RoomSnapshot> JoinRoom(string code, string displayName, int? expectedVoicePrice = null)
     {
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
@@ -73,12 +72,12 @@ public sealed class RoomHub(
             if (Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
                 calls.IsInCall(accountId))
                 throw new HubException("Arama devam ederken odalara katılamazsın.");
-            return await JoinRoomCore(code, displayName);
+            return await JoinRoomCore(code, displayName, expectedVoicePrice);
         }
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    private async Task<RoomSnapshot> JoinRoomCore(string code, string displayName)
+    private async Task<RoomSnapshot> JoinRoomCore(string code, string displayName, int? expectedVoicePrice)
     {
         var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
         if (accountId is not null)
@@ -158,7 +157,7 @@ public sealed class RoomHub(
                 try
                 {
                     dailyUsage = (!live.UsesVoiceSeats || autoSeatOwner) && reconnectingVoice is null
-                        ? await usage.RecordVoiceJoinAsync(voiceAccountId)
+                        ? await usage.RecordVoiceJoinAsync(voiceAccountId, expectedVoicePrice)
                         : await usage.GetTodayUsageAsync(voiceAccountId);
                 }
                 catch (RoomUsageLimitException exception)
@@ -617,7 +616,7 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
     }
 
-    public async Task<object> ExtendMyTime()
+    public async Task<object> ExtendMyTime(int? expectedPrice = null)
     {
         var (live, me) = Current();
         if (!live.HasVoiceLimit || me.AccountId is not { } accountId)
@@ -631,7 +630,7 @@ public sealed class RoomHub(
                     throw new HubException("Ses süren doldu.");
 
             FirebaseDailyRoomUsageRecord dailyUsage;
-            try { dailyUsage = await usage.RecordTimeExtensionAsync(accountId); }
+            try { dailyUsage = await usage.RecordTimeExtensionAsync(accountId, expectedPrice); }
             catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
 
             LiveMember updated;
@@ -653,12 +652,15 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task<object> ExtendMemberTime(string targetConnectionId)
+    public async Task<object> ExtendMemberTime(string targetConnectionId, int? expectedPrice = null)
     {
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
             throw new HubException("Süre uzatmak için bir hesaba giriş yapmalısın.");
-        if (bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest)
+        var price = moderation.IsAdmin(accountId) ? 0 : (await socialFeatures.GetOperationTariffsAsync()).MemberTimeExtension;
+        if (price > 0 && expectedPrice != price || expectedPrice is not null && expectedPrice != price)
+            throw new HubException("Süre uzatma ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
+        if (price > 0 && bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest)
             throw new HubException("Altın kullanarak süre uzatmak için üye hesabı gerekli.");
 
         LiveMember target;
@@ -677,11 +679,8 @@ public sealed class RoomHub(
         int balance;
         try
         {
-            balance = await wallet.DebitAsync(
-                accountId,
-                MemberTimeExtensionGoldCost,
-                transactionId,
-                $"{target.DisplayName} için oda süresi uzatma");
+            balance = price == 0 ? await wallet.GetBalanceAsync(accountId) : await wallet.DebitAsync(
+                accountId, price, transactionId, $"{target.DisplayName} için oda süresi uzatma");
         }
         catch (GoldWalletInsufficientFundsException exception)
         {
@@ -703,13 +702,14 @@ public sealed class RoomHub(
 
         if (updated is null)
         {
-            var refundedBalance = await wallet.CreditAsync(
+            var refundedBalance = price == 0 ? balance : await wallet.CreditAsync(
                 accountId,
-                MemberTimeExtensionGoldCost,
+                price,
                 $"refund:{transactionId}",
                 "Uzatılamayan oda süresi için altın iadesi");
             await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", refundedBalance);
-            throw new HubException("Bu kişinin süresi artık uzatılamıyor; 1 altın bakiyene iade edildi.");
+            throw new HubException(price == 0 ? "Bu kişinin süresi artık uzatılamıyor." :
+                $"Bu kişinin süresi artık uzatılamıyor; {price} altın bakiyene iade edildi.");
         }
 
         await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
@@ -958,7 +958,7 @@ public sealed class RoomHub(
         await Clients.Group(Group(live.Id)).SendAsync("countdown", new { startsAt, by = me.DisplayName });
     }
 
-    public async Task SetMedia(bool mic, bool cam)
+    public async Task SetMedia(bool mic, bool cam, int? expectedVoicePrice = null)
     {
         var (live, me) = Current();
         if (live.IsPublic && !live.IsGroupRoom && cam)
@@ -984,7 +984,7 @@ public sealed class RoomHub(
             }
             if (needsVoiceEntry)
             {
-                try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value); }
+                try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
                 catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
             }
             lock (live.Sync)
@@ -1003,7 +1003,7 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task TakeSeat(int seatIndex)
+    public async Task TakeSeat(int seatIndex, int? expectedVoicePrice = null)
     {
         var (live, me) = Current();
         if (!live.IsPublic) throw new HubException("Ses koltukları yalnızca public odalarda kullanılabilir.");
@@ -1040,7 +1040,7 @@ public sealed class RoomHub(
                 if (current.AccountId is null)
                     throw new HubException("Sese çıkmak için hesap veya misafir profili oluşturmalısın.");
             }
-            try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value); }
+            try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
             catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
             lock (live.Sync)
             {

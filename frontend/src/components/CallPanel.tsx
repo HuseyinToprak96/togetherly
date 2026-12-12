@@ -181,6 +181,7 @@ export function RoomPeopleGrid({
   onReport,
   currentTime,
   walletBalance,
+  memberTimeExtensionPrice,
   myAccountId,
   onExtendTime,
   extendingMemberId,
@@ -212,6 +213,7 @@ export function RoomPeopleGrid({
   onReport: (accountId: string, displayName: string) => void
   currentTime: number
   walletBalance: number | null
+  memberTimeExtensionPrice: number | null
   myAccountId?: string | null
   onExtendTime: (connectionId: string, displayName: string) => void
   extendingMemberId: string | null
@@ -405,11 +407,11 @@ export function RoomPeopleGrid({
                       {canExtendTime && (
                         <button
                           className="member-action"
-                          disabled={extendingMemberId !== null || (walletBalance ?? 0) < 1}
-                          title={(walletBalance ?? 0) < 1 ? 'Bu işlem için 1 altın gerekli.' : '500 saniye için 1 altın kullanılır.'}
+                          disabled={extendingMemberId !== null || memberTimeExtensionPrice === null || (walletBalance ?? 0) < memberTimeExtensionPrice}
+                          title={memberTimeExtensionPrice === null ? 'Ücret yükleniyor.' : (walletBalance ?? 0) < memberTimeExtensionPrice ? `Bu işlem için ${memberTimeExtensionPrice} altın gerekli.` : `500 saniye için ${memberTimeExtensionPrice} altın kullanılır.`}
                           onClick={() => onExtendTime(selectedMember.connectionId, selectedMember.displayName)}
                         >
-                          {extendingMemberId === selectedMember.connectionId ? 'Uzatılıyor…' : 'Süreyi uzat · 1 altın'}
+                          {extendingMemberId === selectedMember.connectionId ? 'Uzatılıyor…' : `Süreyi uzat · ${memberTimeExtensionPrice === null ? 'yükleniyor' : memberTimeExtensionPrice === 0 ? 'ücretsiz' : `${memberTimeExtensionPrice} altın`}`}
                         </button>
                       )}
                       {canChangeModerator && selectedMember.accountId && (

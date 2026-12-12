@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getOperationTariffs, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -67,12 +67,24 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
   const [reportReason, setReportReason] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
+  const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
   const [clockNow, setClockNow] = useState(() => Date.now())
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [showGuests, setShowGuests] = useState(false)
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      void getOperationTariffs().then((tariffs) => { if (active) setOperationTariffs(tariffs) })
+        .catch((e: unknown) => { if (active) { setOperationTariffs(null); setSocialError(e instanceof Error ? e.message : 'Ücretler alınamadı.') } })
+    }
+    refresh()
+    window.addEventListener('togetherly:social-features-changed', refresh)
+    return () => { active = false; window.removeEventListener('togetherly:social-features-changed', refresh) }
+  }, [])
 
   useEffect(() => {
     onUnreadChatCountChange(room.unreadChatCount)
@@ -184,7 +196,8 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
   const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 5
-  const canPayForExtension = (room.walletBalance ?? 0) >= 1
+  const extensionPrice = freeExtensionsRemaining ? 0 : operationTariffs?.timeExtension
+  const canPayForExtension = extensionPrice !== undefined && (room.walletBalance ?? 0) >= extensionPrice
   const leaveRoom = () => {
     if (isOwner && isGroupRoom) {
       if (!window.confirm('Kurucu ayrılırsa oda kapanacak. Devam edilsin mi?')) return
@@ -201,9 +214,11 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
     onMinimize(state.name)
   }
   const extendTime = async () => {
+    if (extensionPrice === undefined) return
+    if (extensionPrice > 0 && !window.confirm(`Süre uzatma ${extensionPrice} altın. Devam edilsin mi?`)) return
     setExtendBusy(true)
     try {
-      await room.extendTime()
+      await room.extendTime(extensionPrice)
     } catch {
       // The room hook displays the server's error.
     } finally {
@@ -213,21 +228,23 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
 
   const timeExtension = state && !state.isOneToOne && me?.expiresAt != null ? {
     disabled: extendBusy || remainingSeconds === 0 || me.accountId == null ||
-      (!freeExtensionsRemaining && !canPayForExtension),
+      !canPayForExtension,
     busy: extendBusy,
     title: freeExtensionsRemaining
       ? 'Süreyi 500 saniye uzat'
-      : 'Süreyi 500 saniye uzat · 1 altın',
+      : extensionPrice === undefined ? 'Ücret yükleniyor' : `Süreyi 500 saniye uzat · ${extensionPrice === 0 ? 'ücretsiz' : `${extensionPrice} altın`}`,
     onClick: () => void extendTime(),
   } : undefined
 
   const extendMemberTime = async (connectionId: string, displayName: string) => {
-    if (!window.confirm(`${displayName} için süreyi 500 saniye uzatmak 1 altın kullanacak. Devam edilsin mi?`)) return
+    const price = operationTariffs?.memberTimeExtension
+    if (price === undefined) { setSocialError('Ücretler henüz yüklenmedi.'); return }
+    if (price > 0 && !window.confirm(`${displayName} için süreyi 500 saniye uzatmak ${price} altın kullanacak. Devam edilsin mi?`)) return
     setExtendingMemberId(connectionId)
     setSocialError(null)
     setSocialMessage(null)
     try {
-      const result = await room.extendMemberTime(connectionId)
+      const result = await room.extendMemberTime(connectionId, price)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.balance)
       setSocialMessage(`${displayName} için ses süresi 500 saniye uzatıldı.`)
@@ -665,6 +682,7 @@ export function Room({ code, name, onLeave, onMinimize, onUnreadChatCountChange,
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         currentTime={clockNow + state.serverOffset}
         walletBalance={room.walletBalance}
+        memberTimeExtensionPrice={operationTariffs?.memberTimeExtension ?? null}
         myAccountId={me?.accountId}
         onExtendTime={(connectionId, displayName) => void extendMemberTime(connectionId, displayName)}
         extendingMemberId={extendingMemberId}

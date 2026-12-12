@@ -64,6 +64,17 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
 
     public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
     {
+        if (request.OperationId is Guid operationId)
+        {
+            if (operationId == Guid.Empty) throw new ArgumentException("Oda işlem kimliği geçersiz.");
+            var existingRoom = await db.GetAsync<FirebaseRoomRecord>(RoomPath(operationId));
+            if (existingRoom is not null)
+            {
+                if (existingRoom.OwnerAccountId != request.OwnerAccountId)
+                    throw new UnauthorizedAccessException("Oda işlem kimliği başka bir hesaba ait.");
+                return ToDto(existingRoom, request.OwnerAccountId);
+            }
+        }
         if (!request.IsPublic || request.OwnerAccountId is not { } ownerId)
             return await CreateCoreAsync(request);
 
@@ -71,6 +82,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         try
         {
             var existing = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
+            if (request.OperationId is Guid id && existing?.Values.FirstOrDefault(room => room.Id == id && room.OwnerAccountId == ownerId) is { } created)
+                return ToDto(created, ownerId);
             if (existing?.Values.Any(room => room.IsPublic && !room.IsClosed && room.OwnerAccountId == ownerId) == true)
                 throw new PublicRoomLimitException();
             return await CreateCoreAsync(request);
@@ -117,7 +130,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var host = Clean(!request.IsPublic ? inviter?.DisplayName ?? request.HostName : request.HostName, 30, "Misafir");
         var room = new FirebaseRoomRecord
         {
-            Id = Guid.NewGuid(),
+            Id = request.OperationId ?? Guid.NewGuid(),
             Name = Clean(request.Name, 60, request.IsPublic ? $"{host} odası" : $"{host} Odası"),
             OwnerAccountId = request.OwnerAccountId,
             IsPublic = request.IsPublic,
@@ -158,6 +171,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             }
             catch
             {
+                var saved = await db.GetAsync<FirebaseRoomRecord>(RoomPath(room.Id));
+                if (saved is not null && saved.OwnerAccountId == room.OwnerAccountId)
+                    return ToDto(saved, saved.OwnerAccountId);
                 await db.DeleteIfEqualAsync($"joinCodes/{room.JoinCode}", room.Id.ToString("N"));
                 throw;
             }

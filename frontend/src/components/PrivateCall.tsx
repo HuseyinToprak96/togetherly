@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getSocialTariffs, getWallet, type Friend } from '../lib/api'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getSocialTariffs, getWallet, type Friend } from '../lib/api'
 import { Avatar } from '../lib/avatars'
 import { useCall } from '../lib/useCall'
 import type { SignalHandler, SignalPayload } from '../lib/useRoom'
@@ -57,6 +57,8 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
   const [audioRetry, setAudioRetry] = useState(0)
   const [now, setNow] = useState(0)
   const [minimized, setMinimized] = useState(false)
+  const [cameraPrice, setCameraPrice] = useState(0)
+  const [cameraPaid, setCameraPaid] = useState(false)
   const current = useRef<Call | null>(null)
   const connection = useRef<HubConnection | null>(null)
   const generation = useRef(0)
@@ -64,6 +66,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
   const invitingRef = useRef<string | null>(null)
   const inviteNames = useRef(new Map<string, string>())
   const serverCamera = useRef(false)
+  const cameraPriceRef = useRef(0)
   const signalHandlers = useRef(new Set<SignalHandler>())
   const pendingSignals = useRef<{ callId: string; from: string; payload: SignalPayload }[]>([])
   const knownParticipants = useRef(new Set<string>())
@@ -114,9 +117,10 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
       serverCamera.current = false
       return
     }
-    const balance = await hub.invoke<number>('SetCamera', active.id, cam)
+    const balance = await hub.invoke<number>('SetCamera', active.id, cam, cam ? cameraPriceRef.current : null)
     if (current.current?.id !== active.id) throw new Error('Arama sona erdi.')
     serverCamera.current = cam
+    if (cam) setCameraPaid(true)
     window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance }))
   }, [])
   const members = useMemo<Member[]>(() => (call?.participants ?? []).map((member) => ({
@@ -143,6 +147,9 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
     generation.current++
     mediaRef.current?.resetCall()
     serverCamera.current = false
+    setCameraPaid(false)
+    setCameraPrice(0)
+    cameraPriceRef.current = 0
     pendingSignals.current = []
     knownParticipants.current.clear()
     signalSelf.current = null
@@ -378,16 +385,29 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
     const active = current.current
     const hub = connection.current
     if (!active || !hub || hub.state !== HubConnectionState.Connected || invitingRef.current) return
-    if (!window.confirm(`${friend.displayName} katılırsa senden 2 altın alınacak. Davet edilsin mi?`)) return
     invitingRef.current = friend.id
     inviteNames.current.set(friend.id, friend.displayName)
     setInviting(friend.id)
     try {
-      const sent = await hub.invoke<string | null>('Invite', active.id, friend.id)
+      const { callInvitation: price } = await getOperationTariffs()
+      if (current.current?.id !== active.id) return
+      if (price > 0 && !window.confirm(`${friend.displayName} katılırsa senden ${price} altın alınacak. Davet edilsin mi?`)) return
+      const sent = await hub.invoke<string | null>('Invite', active.id, friend.id, price)
       setMessage(sent ? 'Davet gönderildi; ücret yalnızca katılırsa alınır.' : 'Arkadaşın çevrimdışı.')
       if (sent) setInviteOpen(false)
     } catch (e) { setMessage(errorMessage(e)) }
     finally { invitingRef.current = null; setInviting(null) }
+  }
+  const toggleCamera = async () => {
+    if (media.cam) { media.toggleCam(); return }
+    try {
+      const activeId = current.current?.id
+      const { camera } = await getOperationTariffs()
+      if (!activeId || current.current?.id !== activeId) return
+      cameraPriceRef.current = camera
+      setCameraPrice(camera)
+      media.toggleCam()
+    } catch (e) { setMessage(errorMessage(e)) }
   }
   const cancelInvite = async (invitationId: string) => {
     const hub = connection.current
@@ -456,7 +476,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
               <div className="private-call-actions">
                 <button className="secondary-button" disabled={media.micBusy} onClick={() => void media.toggleMic()}>{media.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}</button>
                 <button className="call-button icon-call-button" disabled={media.camBusy || participants.length < 2}
-                  onClick={media.toggleCam} aria-label={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'} title={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
+                  onClick={() => void toggleCamera()} aria-label={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'} title={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
                   <span aria-hidden="true">{media.cam ? '📹' : '📷'}</span>
                 </button>
                 {media.cam && <button className="call-button icon-call-button" disabled={media.camBusy} onClick={media.switchCamera} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">⇄</button>}
@@ -472,7 +492,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
               </div>)}
             </div>}
             {!minimized && inviteOpen && <div className="private-call-invites">
-              <strong>Arkadaş davet et · katılım başına 2 altın</strong>
+              <strong>Arkadaş davet et</strong>
               {friends === null ? <p>Arkadaşlar yükleniyor…</p> : friends.filter((friend) => !participants.some((participant) => participant.id === friend.id) && !pendingInvites.some((item) => item.friendId === friend.id)).map((friend) => (
                 <button className="secondary-button" key={friend.id} disabled={Boolean(inviting) || !friend.isOnline} onClick={() => void invite(friend)}>
                   {friend.displayName}{friend.isOnline ? '' : ' · çevrimdışı'}
@@ -492,7 +512,7 @@ export function PrivateCall({ onCallStatusChange }: { onCallStatusChange: (activ
             ) : participants.length > 0 && <small>Ses çıkışı cihazın sistem ayarlarından seçilir.</small>)}
             {!minimized && participants.length > 0 && <button className="ghost-button" onClick={() => setAudioRetry((retry) => retry + 1)}>Ses aç</button>}
           </section>
-          <CameraPreviewDialog call={media} priceHint="İlk paylaşımın 1 altın; bu katılımda tekrar açmak ücretsizdir." />
+          <CameraPreviewDialog call={media} priceHint={cameraPaid || cameraPrice === 0 ? 'Bu paylaşım ücretsizdir.' : `İlk paylaşım ${cameraPrice} altın; bu katılımda tekrar açmak ücretsizdir.`} />
         </div>
       )}
     </>

@@ -4,7 +4,7 @@ namespace WatchTogether.Api.Realtime;
 
 public sealed record CallParticipant(Guid AccountId, string ConnectionId, string Name, string? AvatarId, Guid ParticipationId,
     Guid CameraPaymentId, bool CameraPaid = false, bool CameraOn = false);
-public sealed record CallInvitation(Guid Id, Guid CallId, Guid InviterId, Guid RecipientId, string InviterName, string? AvatarId);
+public sealed record CallInvitation(Guid Id, Guid CallId, Guid InviterId, Guid RecipientId, string InviterName, string? AvatarId, int Price = 0);
 
 public sealed record PrivateCall(Guid Id, Guid CallerId, Guid RecipientId, string CallerConnection, string? RecipientConnection, string CallerName,
     int? DurationMinutes = null, long? ExpiresAt = null, int Price = 0, IReadOnlyList<CallParticipant>? Participants = null,
@@ -124,7 +124,7 @@ public sealed class PrivateCallRegistry
         lock (_sync) return Snapshot(ActiveState(id, accountId, connectionId));
     }
 
-    public CallInvitation? Invite(Guid callId, Guid inviterId, string connectionId, Guid recipientId)
+    public CallInvitation? Invite(Guid callId, Guid inviterId, string connectionId, Guid recipientId, int price = 0)
     {
         lock (_sync)
         {
@@ -135,7 +135,7 @@ public sealed class PrivateCallRegistry
                 throw new InvalidOperationException("Aramada en fazla dört kişi olabilir.");
             if (!_connections.TryGetValue(recipientId, out var connections) || connections.Count == 0) return null;
             var inviter = state.Participants[inviterId];
-            var invitation = new CallInvitation(Guid.NewGuid(), callId, inviterId, recipientId, inviter.Name, inviter.AvatarId);
+            var invitation = new CallInvitation(Guid.NewGuid(), callId, inviterId, recipientId, inviter.Name, inviter.AvatarId, price);
             state.Invitations.Add(invitation.Id, invitation);
             _invitations.Add(recipientId, invitation);
             return invitation;
@@ -164,7 +164,7 @@ public sealed class PrivateCallRegistry
             _invitations.Remove(recipient);
             state.Participants.Add(recipient, new(recipient, connectionId, name, avatarId, invitation.Id, Guid.NewGuid()));
             _calls.Add(recipient, state);
-            _completedPayments.Add((invitation.CallId, recipient, invitation.Id, "invite"));
+            if (invitation.Price > 0) _completedPayments.Add((invitation.CallId, recipient, invitation.Id, "invite"));
             return Snapshot(state);
         }
     }
@@ -252,14 +252,14 @@ public sealed class PrivateCallRegistry
         lock (_sync) _completedPayments.Remove((callId, accountId, operationId, kind));
     }
 
-    public PrivateCall SetCamera(Guid id, Guid accountId, string connectionId, bool paid, bool on)
+    public PrivateCall SetCamera(Guid id, Guid accountId, string connectionId, bool paid, bool on, bool paymentPending = false)
     {
         lock (_sync)
         {
             var state = ActiveState(id, accountId, connectionId);
             var member = state.Participants[accountId];
             state.Participants[accountId] = member with { CameraPaid = member.CameraPaid || paid, CameraOn = on };
-            if (paid && !member.CameraPaid)
+            if (paymentPending && paid && !member.CameraPaid)
                 _completedPayments.Add((id, accountId, member.CameraPaymentId, "camera"));
             return Snapshot(state);
         }

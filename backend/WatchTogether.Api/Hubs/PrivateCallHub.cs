@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -10,7 +11,7 @@ namespace WatchTogether.Api.Hubs;
 
 [Authorize]
 public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDatabase db, SocialFeatureSettings features,
-    GoldWalletService wallet, ILogger<PrivateCallHub> logger, RoomPresence presence) : Hub
+    GoldWalletService wallet, ILogger<PrivateCallHub> logger, RoomPresence presence, ModerationService moderation) : Hub
 {
     private Guid AccountId => Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
         ? id : throw new HubException("Oturum bulunamadı.");
@@ -57,6 +58,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         if (!await features.IsEnabledAsync(SocialFeatureSettings.Calls))
             throw new HubException("Bire bir aramalar yönetici tarafından kapatıldı.");
         var tariff = await features.GetTariffAsync(SocialFeatureSettings.Calls);
+        if (moderation.IsAdmin(AccountId)) tariff = tariff with { Price = 0 };
         if (tariff.DurationMinutes != expectedDurationMinutes || tariff.Price != expectedPrice)
             throw new HubException("Arama koşulları değişti. Güncel ücret ve süreyi kontrol edip tekrar dene.");
         var accountId = AccountId;
@@ -164,14 +166,17 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         return call.ExpiresAt;
     }
 
-    public async Task<Guid?> Invite(Guid callId, Guid friendId)
+    public async Task<Guid?> Invite(Guid callId, Guid friendId, int? expectedPrice = null)
     {
         await features.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
             if (!await AreFriends(AccountId, friendId)) throw new HubException("Yalnızca arkadaşlarını davet edebilirsin.");
+            var price = moderation.IsAdmin(AccountId) ? 0 : (await features.GetOperationTariffsAsync()).CallInvitation;
+            if (price > 0 && expectedPrice != price || expectedPrice is not null && expectedPrice != price)
+                throw new HubException("Davet ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
             CallInvitation? invitation;
-            try { invitation = calls.Invite(callId, AccountId, Context.ConnectionId, friendId); }
+            try { invitation = calls.Invite(callId, AccountId, Context.ConnectionId, friendId, price); }
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
             if (invitation is null) return null;
             var delivered = false;
@@ -222,9 +227,9 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             try { invitation = calls.PendingInvitation(invitationId, AccountId, Context.ConnectionId); }
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
             if (!await AreFriends(invitation.InviterId, AccountId)) throw new HubException("Seni davet eden kişi artık arkadaşın değil.");
-            var payment = new SocialCallPayment(invitation.Id, invitation.InviterId, invitation.RecipientId, 2,
+            var payment = new SocialCallPayment(invitation.Id, invitation.InviterId, invitation.RecipientId, invitation.Price,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, "invite", invitation.CallId);
-            try { await ReservePayment(payment); }
+            try { if (payment.Price > 0) await ReservePayment(payment); }
             catch (GoldWalletInsufficientFundsException e)
             {
                 await Clients.Group(AccountGroup(invitation.InviterId)).SendAsync("callInvitationPaymentFailed", invitation.CallId, e.Message);
@@ -245,7 +250,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
                     Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın", Context.User?.FindFirstValue("avatar_id"));
             }
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
-            await FinishPayment(payment);
+            if (payment.Price > 0) await FinishPayment(payment);
             var joinedName = Context.User?.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın";
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             await SaveHistory(new PendingCallHistory(invitation.Id, invitation.InviterId, invitation.RecipientId,
@@ -272,7 +277,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         finally { features.ChangeGate.Release(); }
     }
 
-    public async Task<int> SetCamera(Guid callId, bool enabled)
+    public async Task<int> SetCamera(Guid callId, bool enabled, int? expectedPrice = null)
     {
         await features.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
@@ -282,18 +287,21 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             catch (InvalidOperationException e) { throw new HubException(e.Message); }
             if (enabled && !participant.CameraPaid)
             {
+                var price = moderation.IsAdmin(AccountId) ? 0 : (await features.GetOperationTariffsAsync()).Camera;
+                if (price > 0 && expectedPrice != price || expectedPrice is not null && expectedPrice != price)
+                    throw new HubException("Kamera ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
                 var existing = await db.GetAsync<FirebaseWalletRecord>($"wallets/{AccountId:N}");
                 if (existing?.SocialPayments.GetValueOrDefault(participant.CameraPaymentId.ToString("N"))?.State == "refunded")
                     participant = calls.RenewCameraPayment(callId, AccountId, Context.ConnectionId);
-                var payment = new SocialCallPayment(participant.CameraPaymentId, AccountId, AccountId, 1,
+                var payment = new SocialCallPayment(participant.CameraPaymentId, AccountId, AccountId, price,
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, "camera", callId);
-                try { await ReservePayment(payment); }
+                try { if (price > 0) await ReservePayment(payment); }
                 catch (GoldWalletInsufficientFundsException e) { throw new HubException(e.Message); }
                 catch (GoldTransactionConflictException e) { throw new HubException(e.Message); }
                 PrivateCall paidCall;
-                try { paidCall = calls.SetCamera(callId, AccountId, Context.ConnectionId, true, true); }
+                try { paidCall = calls.SetCamera(callId, AccountId, Context.ConnectionId, true, true, price > 0); }
                 catch (InvalidOperationException e) { throw new HubException(e.Message); }
-                await FinishPayment(payment);
+                if (price > 0) await FinishPayment(payment);
                 await NotifyMembers(paidCall);
             }
             else

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility } from './api'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility, getOperationTariffs } from './api'
 import type { GameVisibility } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomSnapshot, TabooState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
@@ -116,7 +116,7 @@ export function useRoom(code: string, displayName: string) {
       update((r) => ({ ...r, seatsRequired, members })))
 
     const join = async () => {
-      const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName)
+      const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (cancelled) return
       const { serverTime, ...rest } = snapshot
       setRoom({ ...rest, serverOffset: serverTime - Date.now() })
@@ -180,6 +180,13 @@ export function useRoom(code: string, displayName: string) {
     }
   }, [])
 
+  const confirmVoicePrice = useCallback(async () => {
+    const { voiceEntry } = await getOperationTariffs()
+    if (voiceEntry > 0 && !window.confirm(`Günlük ücretsiz sese çıkış hakkın bittiyse bu işlem ${voiceEntry} altın. Devam edilsin mi?`))
+      throw new Error('Sese çıkış iptal edildi.')
+    return voiceEntry
+  }, [])
+
   const actions = useMemo(
     () => ({
       sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
@@ -192,9 +199,13 @@ export function useRoom(code: string, displayName: string) {
       setMedia: async (mic: boolean, cam: boolean) => {
         const connection = connectionRef.current
         if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
-        await invoke('SetMedia', mic, cam)
+        const current = roomRef.current
+        const me = current?.members.find((member) => member.connectionId === current.you)
+        const needsVoice = mic && current && !current.isOneToOne && !(current.isPublic && current.seatsRequired) && me?.expiresAt == null
+        const price = needsVoice ? await confirmVoicePrice() : null
+        await invoke('SetMedia', mic, cam, price)
       },
-      takeSeat: (index: number) => invoke('TakeSeat', index),
+      takeSeat: async (index: number) => invoke('TakeSeat', index, await confirmVoicePrice()),
       leaveSeat: () => invoke('LeaveSeat'),
       addSeat: () => invoke('AddSeat'),
       removeSeat: (index: number) => invoke('RemoveSeat', index),
@@ -217,9 +228,9 @@ export function useRoom(code: string, displayName: string) {
       endTaboo: () => invoke('EndTaboo'),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
       leave: () => invoke('LeaveRoom'),
-      extendTime: () => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime'),
-      extendMemberTime: (targetConnectionId: string) =>
-        invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId),
+      extendTime: (price: number) => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime', price),
+      extendMemberTime: (targetConnectionId: string, expectedPrice: number) =>
+        invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId, expectedPrice),
       sendGift: (targetConnectionId: string, amount: number) =>
         invoke<{ senderBalance: number; recipientBalance: number; amount: number; fee: number; recipientAmount: number }>(
           'SendGift',
@@ -247,7 +258,7 @@ export function useRoom(code: string, displayName: string) {
       clearError: () => setError(null),
       clearCountdown: () => setCountdown(null),
     }),
-    [invoke],
+    [invoke, confirmVoicePrice],
   )
 
   return { room, status, error, countdown, roomDeleted, roomRemoved, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }

@@ -33,6 +33,8 @@ export type RoomCreateOptions = {
   invitedFriendAccountId?: string
   publicSeatCount?: number
   publicSeatsRequired?: boolean
+  operationId?: string
+  expectedPrice?: number
 }
 export type Account = {
   id: string
@@ -55,6 +57,14 @@ export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'f
 export type SocialFeatures = Record<SocialFeatureId, boolean>
 export type SocialTariff = { price: number; durationMinutes: number | null }
 export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
+export type OperationTariffs = {
+  camera: number
+  callInvitation: number
+  voiceEntry: number
+  timeExtension: number
+  memberTimeExtension: number
+  roomCreation: number
+}
 export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number | null }
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendMissedCall = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
@@ -222,6 +232,11 @@ export const getFriends = () => request<FriendsOverview>('/api/friends')
 export const getCallHistory = () => request<FriendCallHistory[]>('/api/calls/history', { cache: 'no-store' })
 export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })
 export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
+export const getAdminSocialTariffs = () => request<SocialTariffs>('/api/admin/social/tariffs', { cache: 'no-store' })
+export const getOperationTariffs = () => request<OperationTariffs>('/api/operation-tariffs', { cache: 'no-store' })
+export const getAdminOperationTariffs = () => request<OperationTariffs>('/api/admin/operation-tariffs', { cache: 'no-store' })
+export const setOperationTariffs = (tariffs: OperationTariffs) =>
+  request<OperationTariffs>('/api/admin/operation-tariffs', { method: 'PUT', body: JSON.stringify(tariffs) })
 export const setSocialTariff = (feature: SocialFeatureId, tariff: SocialTariff) =>
   request<SocialTariffs>(`/api/admin/social/tariffs/${encodeURIComponent(feature)}`, {
     method: 'PUT',

@@ -41,8 +41,9 @@ var tabooCards = new TabooCardService(database);
 var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var wallet = new GoldWalletService(database);
-var usage = new RoomUsageService(database, wallet);
 var socialFeatures = new SocialFeatureSettings(database);
+var usage = new RoomUsageService(database, wallet, socialFeatures, moderation);
+var creationPayments = new RoomCreationPayments(database, wallet, rooms);
 var privateCalls = new PrivateCallRegistry();
 var callTestPresence = new RoomPresence();
 var hub = new TestHubContext();
@@ -95,6 +96,96 @@ Check(await socialController.SetCallDuration(new(5), default) is ForbidResult,
     "non-admin cannot change call duration");
 Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is ForbidResult,
     "non-admin cannot set social tariffs");
+Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, 6), default) is ForbidResult,
+    "non-admin cannot change operation tariffs");
+As(socialController, admin);
+Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, -1), default) is BadRequestObjectResult,
+    "invalid operation tariffs are rejected");
+Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, 6), default) is OkObjectResult &&
+      ((OperationTariffs)((OkObjectResult)await socialController.GetOperationTariffs(default)).Value!) == new OperationTariffs() &&
+      ((OperationTariffs)((OkObjectResult)await socialController.GetAdminOperationTariffs(default)).Value!).RoomCreation == 6,
+    "administrators see their free prices while the settings retain configured prices");
+As(socialController, other);
+Check(((OperationTariffs)((OkObjectResult)await socialController.GetOperationTariffs(default)).Value!).RoomCreation == 6,
+    "configured operation prices apply to other accounts");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
+var creationOwner = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"wallets/{creationOwner:N}"] = new FirebaseWalletRecord { Balance = 10 },
+    [$"accounts/{creationOwner:N}"] = new FirebaseAccountRecord(creationOwner, "", "", "Creator", "", 0)
+});
+var creationId = Guid.NewGuid();
+var creationRequest = new CreateRoomRequest("Paid room", "Creator", creationOwner,
+    IsPublic: true, OperationId: creationId, ExpectedPrice: 3);
+var creation = new RoomCreationOperation(creationId, creationOwner, 3, creationRequest, 1);
+var paidCreated = await creationPayments.ExecuteAsync(creation);
+Check((await creationPayments.ExecuteAsync(creation)).Id == paidCreated.Id && await wallet.GetBalanceAsync(creationOwner) == 7,
+    "retrying a paid room creation does not create or charge twice");
+try { await creationPayments.ExecuteAsync(creation with { Request = creationRequest with { Name = "Different" } }); throw new Exception("changed room request accepted"); }
+catch (GoldTransactionConflictException) { Console.WriteLine("PASS paid room creation rejects conflicting retries"); }
+var failedId = Guid.NewGuid();
+var invalidCreation = new RoomCreationOperation(failedId, creationOwner, 3,
+    creationRequest with { OperationId = failedId, IsPublic = false, PublicSeatCount = 1 }, 1);
+try { await creationPayments.ExecuteAsync(invalidCreation); throw new Exception("invalid room created"); }
+catch (ArgumentException) { Check(await wallet.GetBalanceAsync(creationOwner) == 7, "invalid paid room creation is refunded"); }
+var recoveryOwner = Guid.NewGuid();
+var recoveryId = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"wallets/{recoveryOwner:N}"] = new FirebaseWalletRecord { Balance = 5 }
+});
+var recoveryRequest = new CreateRoomRequest("Recover", "Creator", recoveryOwner, IsPublic: true,
+    OperationId: recoveryId, ExpectedPrice: 3);
+var recoveryOperation = new RoomCreationOperation(recoveryId, recoveryOwner, 3, recoveryRequest, 1);
+await database.TryCreateAsync($"roomCreationPayments/{recoveryOwner:N}/{recoveryId:N}", recoveryOperation);
+await wallet.DebitAsync(recoveryOwner, 3, $"room-creation:{recoveryId:N}", "Oda oluşturma");
+var recoveredRoom = await rooms.CreateAsync(recoveryRequest);
+Check((await creationPayments.ProcessAsync(recoveryOperation)).Id == recoveredRoom.Id &&
+      await wallet.GetBalanceAsync(recoveryOwner) == 2, "room creation recovery finishes an already created room without another debit");
+var interruptedOwner = Guid.NewGuid();
+var interruptedId = Guid.NewGuid();
+await database.TryCreateAsync($"wallets/{interruptedOwner:N}", new FirebaseWalletRecord { Balance = 4 });
+var interrupted = new RoomCreationOperation(interruptedId, interruptedOwner, 3,
+    new CreateRoomRequest("Interrupted", "Creator", interruptedOwner, IsPublic: true, OperationId: interruptedId, ExpectedPrice: 3), 1);
+handler.FailPatchCountdown = 2;
+try { await creationPayments.ExecuteAsync(interrupted); throw new Exception("result write unexpectedly succeeded"); }
+catch (HttpRequestException) { }
+var resumedRoom = await creationPayments.ExecuteAsync(interrupted);
+Check(resumedRoom.Id == interruptedId && await wallet.GetBalanceAsync(interruptedOwner) == 1,
+    "result write failure resumes without a duplicate room or charge");
+var unfundedOwner = Guid.NewGuid();
+var unfundedId = Guid.NewGuid();
+var unfunded = new RoomCreationOperation(unfundedId, unfundedOwner, 3,
+    new CreateRoomRequest("Unfunded", "Creator", unfundedOwner, IsPublic: true, OperationId: unfundedId, ExpectedPrice: 3), 1);
+try { await creationPayments.ExecuteAsync(unfunded); throw new Exception("unfunded room created"); }
+catch (GoldWalletInsufficientFundsException)
+{
+    Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{unfundedId:N}") is null,
+        "insufficient funds cannot create a paid room");
+}
+var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
+void CreationAs(Guid id) => creationController.ControllerContext = new ControllerContext
+{
+    HttpContext = new DefaultHttpContext
+    {
+        User = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim("username_unique", "true")
+        ], "test"))
+    }
+};
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(RoomCreation: 4));
+CreationAs(creationOwner);
+Check((await creationController.Create(creationRequest)).Result is CreatedAtActionResult &&
+      await wallet.GetBalanceAsync(creationOwner) == 7, "retry preserves confirmed room price after a tariff change");
+var mismatchedRequest = new CreateRoomRequest("Mismatch", "Creator", IsPublic: true, OperationId: Guid.NewGuid(), ExpectedPrice: 3);
+Check((await creationController.Create(mismatchedRequest)).Result is ConflictObjectResult,
+    "new room creation requires confirmation of the current tariff");
+CreationAs(admin);
+var adminCreate = new CreateRoomRequest("Admin free", "Admin", IsPublic: true, ExpectedPrice: 0);
+Check((await creationController.Create(adminCreate)).Result is CreatedAtActionResult &&
+      await wallet.GetBalanceAsync(admin) == 0, "admin can create a room for free under a paid tariff");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 As(socialController, admin);
 Check(await socialController.Set("unknown", new(true), default) is BadRequestObjectResult &&
       await socialController.Set(SocialFeatureSettings.Calls, new(null), default) is BadRequestObjectResult,
@@ -413,7 +504,7 @@ Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the 
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
-var publicRoomsController = new RoomsController(rooms, presence, hub);
+var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
 As(publicRoomsController, previewOwner);
 var ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 var privateCard = ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id);
@@ -665,7 +756,7 @@ privateCalls.Start(callId, callerAccount, recipientAccount, "caller");
 try { privateCalls.SignalTarget(callId, callerAccount, "caller"); throw new Exception("unaccepted call signaled"); }
 catch (InvalidOperationException) { }
 var missedRegistry = new PrivateCallRegistry();
-var callerCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance, callTestPresence)
+var callerCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance, callTestPresence, moderation)
 {
     Context = new TestContext("missed-caller", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, previewOwner.ToString()), new Claim(ClaimTypes.Name, "Owner")
@@ -673,7 +764,7 @@ var callerCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures,
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups
 };
-var recipientCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance, callTestPresence)
+var recipientCallHub = new PrivateCallHub(missedRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance, callTestPresence, moderation)
 {
     Context = new TestContext("missed-recipient", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, previewInvitee.ToString()), new Claim(ClaimTypes.Name, "Friend")
@@ -854,7 +945,7 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"wallets/{groupPayer:N}"] = new FirebaseWalletRecord { Balance = 10 },
     [$"wallets/{groupThird:N}"] = new FirebaseWalletRecord { Balance = 2 }
 });
-PrivateCallHub MakeGroupHub(Guid id, string connectionId) => new(groupHubRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance, callTestPresence)
+PrivateCallHub MakeGroupHub(Guid id, string connectionId) => new(groupHubRegistry, database, socialFeatures, wallet, NullLogger<PrivateCallHub>.Instance, callTestPresence, moderation)
 {
     Context = new TestContext(connectionId, new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim(ClaimTypes.Name, connectionId)
@@ -865,6 +956,8 @@ PrivateCallHub MakeGroupHub(Guid id, string connectionId) => new(groupHubRegistr
 var payerHub = MakeGroupHub(groupPayer, "payer");
 var secondHub = MakeGroupHub(groupSecond, "second");
 var thirdHub = MakeGroupHub(groupThird, "third");
+Check(await socialFeatures.GetOperationTariffsAsync() == new OperationTariffs(), "new operation tariffs default to free");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(Camera: 1, CallInvitation: 2));
 await payerHub.OnConnectedAsync();
 await secondHub.OnConnectedAsync();
 await thirdHub.OnConnectedAsync();
@@ -900,12 +993,12 @@ await secondHub.Accept(paidGroupId);
 Check(groupHubRegistry.IsInCall(groupSecond), "a caller can answer after leaving the room");
 Guid LatestInvitation() => JsonSerializer.SerializeToElement(hub.Proxy.Arguments.Last(item => item.Method == "incomingGroupCall").Args[0])
     .GetProperty("invitationId").GetGuid();
-var cancelledInvitation = (await payerHub.Invite(paidGroupId, groupThird))!.Value;
+var cancelledInvitation = (await payerHub.Invite(paidGroupId, groupThird, 2))!.Value;
 await payerHub.CancelInvitation(cancelledInvitation);
 try { await thirdHub.AcceptInvitation(cancelledInvitation); throw new Exception("cancelled invitation accepted"); }
 catch (HubException) { }
 Check(await wallet.GetBalanceAsync(groupPayer) == 10, "a cancelled invitation is not charged and cannot be accepted");
-await payerHub.Invite(paidGroupId, groupThird);
+await payerHub.Invite(paidGroupId, groupThird, 2);
 var paidInvitation = LatestInvitation();
 Check(await wallet.GetBalanceAsync(groupPayer) == 10, "group invitation does not charge before acceptance");
 occupiedRoom.Members["third-room"] = new LiveMember("third-room", "Third", false, false, false, groupThird);
@@ -922,7 +1015,7 @@ try { await thirdHub.SignalTo(paidGroupId, groupPayer, videoSignal); throw new E
 catch (HubException) { }
 var cameraPaymentId = groupHubRegistry.CameraParticipant(paidGroupId, groupThird, "third").CameraPaymentId;
 handler.FailNextPatch = true;
-Check(await thirdHub.SetCamera(paidGroupId, true) == 1, "first camera opening charges its user one gold");
+Check(await thirdHub.SetCamera(paidGroupId, true, 1) == 1, "first camera opening charges its user one gold");
 await thirdHub.SignalTo(paidGroupId, groupPayer, videoSignal);
 await thirdHub.SetCamera(paidGroupId, false);
 Check(await thirdHub.SetCamera(paidGroupId, true) == 1, "reopening the camera in the same participation is free");
@@ -965,18 +1058,18 @@ Check(paidGroupWallet?.SocialPayments[paidInvitation.ToString("N")].State == "co
       paidCameraWallet?.SocialPayments[cameraPaymentId.ToString("N")].State == "completed" &&
       paidGroupWallet.Balance == 8 && paidCameraWallet.Balance == 1,
     "payment recovery completes accepted group and camera charges after departure without duplicates");
-await payerHub.Invite(paidGroupId, groupThird);
+await payerHub.Invite(paidGroupId, groupThird, 2);
 await thirdHub.AcceptInvitation(LatestInvitation());
-Check(await wallet.GetBalanceAsync(groupPayer) == 6 && await thirdHub.SetCamera(paidGroupId, true) == 0,
+Check(await wallet.GetBalanceAsync(groupPayer) == 6 && await thirdHub.SetCamera(paidGroupId, true, 1) == 0,
     "reinviting and reopening the camera charges again after rejoining");
 await thirdHub.End(paidGroupId);
-try { await secondHub.SetCamera(paidGroupId, true); throw new Exception("camera opened without funds"); }
+try { await secondHub.SetCamera(paidGroupId, true, 1); throw new Exception("camera opened without funds"); }
 catch (HubException) { }
 try { await secondHub.SignalTo(paidGroupId, groupPayer, videoSignal); throw new Exception("unpaid camera signal accepted after payment failure"); }
 catch (HubException) { }
 Check(await wallet.GetBalanceAsync(groupSecond) == 0, "insufficient funds prevent camera use without charging");
 await wallet.DebitAsync(groupPayer, 6, "group-test-empty", "test");
-await payerHub.Invite(paidGroupId, groupThird);
+await payerHub.Invite(paidGroupId, groupThird, 2);
 var unfundedInvitation = LatestInvitation();
 try { await thirdHub.AcceptInvitation(unfundedInvitation); throw new Exception("invitation accepted without inviter funds"); }
 catch (HubException) { }
@@ -1165,7 +1258,7 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
-var managedController = new RoomsController(rooms, presence, hub);
+var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
 As(managedController, managedOwner);
 try { await managedGuestHub.SetMedia(false, true); throw new Exception("camera opened without permission"); }
 catch (HubException) { Console.WriteLine("PASS camera requires founder permission"); }
@@ -1240,6 +1333,11 @@ await rooms.CreateAsync(new CreateRoomRequest("Replacement", "Owner", IsPublic: 
 try { await rooms.SetAdminPublicRoomClosedAsync(adminClosedRoom.Id, true, false); throw new Exception("admin reopened a second public room"); }
 catch (PublicRoomLimitException) { Console.WriteLine("PASS admin cannot reopen a second public room for the same founder"); }
 var limitedFounder = Guid.NewGuid();
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 1, TimeExtension: 1));
+await database.TryCreateAsync($"wallets/{admin:N}", new FirebaseWalletRecord { Balance = 5 });
+for (var index = 0; index < 11; index++) await usage.RecordVoiceJoinAsync(admin);
+for (var index = 0; index < 6; index++) await usage.RecordTimeExtensionAsync(admin);
+Check(await wallet.GetBalanceAsync(admin) == 5, "admin voice entries and extensions remain free beyond daily limits");
 for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedFounder);
 var limitedFounderRoom = await rooms.CreateAsync(new CreateRoomRequest("No gold", "Owner", IsPublic: true, OwnerAccountId: limitedFounder));
 var limitedFounderSnapshot = await ManagedHub("limited-founder", limitedFounder).JoinRoom(limitedFounderRoom.JoinCode, "Owner");
@@ -1425,16 +1523,20 @@ for (var index = 0; index < 10; index++)
     {
         for (var extension = 0; extension < 5; extension++) await paidHub.ExtendMyTime();
         Check(await wallet.GetBalanceAsync(paidAccount) == 2, "first five time extensions are free");
-        await paidHub.ExtendMyTime();
+        try { await paidHub.ExtendMyTime(); throw new Exception("unconfirmed extension succeeded"); }
+        catch (HubException) { Check(await wallet.GetBalanceAsync(paidAccount) == 2, "paid extension requires price confirmation"); }
+        await paidHub.ExtendMyTime(1);
         Check(await wallet.GetBalanceAsync(paidAccount) == 1, "sixth time extension costs one gold");
     }
     await paidHub.LeaveSeat();
 }
 Check(await wallet.GetBalanceAsync(paidAccount) == 1, "first ten voice entries are free");
-await paidHub.TakeSeat(0);
+try { await paidHub.TakeSeat(0, 2); throw new Exception("incorrect voice price accepted"); }
+catch (HubException) { Check(await wallet.GetBalanceAsync(paidAccount) == 1, "changed voice price does not debit"); }
+await paidHub.TakeSeat(0, 1);
 Check(await wallet.GetBalanceAsync(paidAccount) == 0, "eleventh voice entry costs one gold");
 var paidExpiry = paidRoom.Members["paid"].ExpiresAt;
-try { await paidHub.ExtendMyTime(); throw new Exception("extension succeeded without gold"); }
+try { await paidHub.ExtendMyTime(1); throw new Exception("extension succeeded without gold"); }
 catch (HubException)
 {
     Check(paidRoom.Members["paid"].ExpiresAt == paidExpiry &&
@@ -1442,7 +1544,7 @@ catch (HubException)
         "insufficient gold prevents a paid extension without changing the timer");
 }
 await paidHub.LeaveSeat();
-try { await paidHub.TakeSeat(0); throw new Exception("voice entry succeeded without gold"); }
+try { await paidHub.TakeSeat(0, 1); throw new Exception("voice entry succeeded without gold"); }
 catch (HubException)
 {
     Check(paidRoom.Members["paid"].SeatIndex is null &&
@@ -1922,6 +2024,7 @@ sealed class FakeFirebase : HttpMessageHandler
     private readonly object _sync = new();
     public string? FailNextPutPath { get; set; }
     public bool FailNextPatch { get; set; }
+    public int FailPatchCountdown { get; set; }
     public string? FailPutPathOnAttempt { get; set; }
     public int FailPutCountdown { get; set; }
 
@@ -1961,6 +2064,8 @@ sealed class FakeFirebase : HttpMessageHandler
             }
             else if (request.Method == HttpMethod.Patch)
             {
+                if (FailPatchCountdown > 0 && --FailPatchCountdown == 0)
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError) { Content = new StringContent("test failure") };
                 if (FailNextPatch)
                 {
                     FailNextPatch = false;

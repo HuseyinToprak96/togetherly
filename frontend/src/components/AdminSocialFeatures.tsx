@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getSocialFeatures, getSocialTariffs, setSocialFeature, setSocialTariff, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getSocialFeatures, setOperationTariffs, setSocialFeature, setSocialTariff, type OperationTariffs, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -7,6 +7,66 @@ const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'direct-messages', name: 'Özel mesajlaşma' },
   { id: 'friend-requests', name: 'Arkadaşlık istekleri' },
 ]
+
+const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
+  { id: 'camera', name: 'Aramada kamera açma' },
+  { id: 'callInvitation', name: 'Aramaya kişi ekleme' },
+  { id: 'voiceEntry', name: 'Ücretsiz hak sonrası sese çıkma' },
+  { id: 'timeExtension', name: 'Ücretsiz hak sonrası süre uzatma' },
+  { id: 'memberTimeExtension', name: 'Başkasının süresini uzatma' },
+  { id: 'roomCreation', name: 'Oda oluşturma' },
+]
+
+function OperationTariffSettings() {
+  const [values, setValues] = useState<Partial<Record<keyof OperationTariffs, string>>>({})
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const load = async () => {
+    setError(null)
+    try {
+      const prices = await getAdminOperationTariffs()
+      setValues(Object.fromEntries(OPERATION_PRICES.map(({ id }) => [id, String(prices[id])])))
+      setLoaded(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'İşlem ücretleri alınamadı.') }
+  }
+  useEffect(() => { void load() }, [])
+  const save = async () => {
+    const prices = Object.fromEntries(OPERATION_PRICES.map(({ id }) => [id, values[id] === '' || values[id] === undefined ? NaN : Number(values[id])]))
+    if (OPERATION_PRICES.some(({ id }) => !Number.isInteger(prices[id]) || prices[id] < 0 || prices[id] > 1000000)) {
+      setError('Her ücret 0 ile 1000000 arasında bir tam sayı olmalı.')
+      return
+    }
+    const tariffs: OperationTariffs = {
+      camera: prices.camera, callInvitation: prices.callInvitation, voiceEntry: prices.voiceEntry,
+      timeExtension: prices.timeExtension, memberTimeExtension: prices.memberTimeExtension, roomCreation: prices.roomCreation,
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      await setOperationTariffs(tariffs)
+      setSaved(true)
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) { setError(e instanceof Error ? e.message : 'İşlem ücretleri kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>İşlem ücretleri</h2>
+    <p className="account-empty">0 ücretsizdir. Yöneticiler bu işlemleri ücretsiz kullanır.</p>
+    {error && <p className="form-error">{error}</p>}
+    {!loaded ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      {OPERATION_PRICES.map(({ id, name }) => <div className="admin-social-tariff" key={id}>
+        <label htmlFor={`operation-price-${id}`}>{name} (altın)</label>
+        <input id={`operation-price-${id}`} type="number" min="0" max="1000000" step="1" value={values[id] ?? ''}
+          onChange={(event) => { setSaved(false); setValues((current) => ({ ...current, [id]: event.target.value })) }} />
+      </div>)}
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Ücretleri kaydet'}</button>
+      {saved && <p role="status">Ücretler kaydedildi.</p>}
+    </>}
+  </section>
+}
 
 export function AdminSocialFeatures() {
   const [features, setFeatures] = useState<SocialFeatures | null>(null)
@@ -21,7 +81,7 @@ export function AdminSocialFeatures() {
   const load = async () => {
     setError(null)
     try {
-      const [settings, tariffs] = await Promise.all([getSocialFeatures(), getSocialTariffs()])
+      const [settings, tariffs] = await Promise.all([getSocialFeatures(), getAdminSocialTariffs()])
       setFeatures(settings)
       setDrafts(tariffs)
     }
@@ -29,7 +89,7 @@ export function AdminSocialFeatures() {
   }
   useEffect(() => {
     let active = true
-    Promise.all([getSocialFeatures(), getSocialTariffs()]).then(([result, tariffs]) => {
+    Promise.all([getSocialFeatures(), getAdminSocialTariffs()]).then(([result, tariffs]) => {
       if (active) {
         setFeatures(result)
         setDrafts(tariffs)
@@ -68,6 +128,7 @@ export function AdminSocialFeatures() {
     finally { setBusy(null) }
   }
   return (
+    <>
     <section className="admin-section">
       <h2>Sosyal özellikler</h2>
       <p className="account-empty">Aramayı kapatmak devam eden aramaları da sonlandırır. Mesajlar ve istekler görüntülenmeye devam eder.</p>
@@ -98,5 +159,7 @@ export function AdminSocialFeatures() {
         </article>
       ))}
     </section>
+    <OperationTariffSettings />
+    </>
   )
 }

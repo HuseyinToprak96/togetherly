@@ -10,7 +10,9 @@ public record CreateRoomRequest(
     int? PublicSeatCount = null,
     bool? PublicSeatsRequired = null,
     string? ActiveGame = null,
-    bool PublicYouTubeEnabled = false);
+    bool PublicYouTubeEnabled = false,
+    Guid? OperationId = null,
+    int? ExpectedPrice = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(

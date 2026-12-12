@@ -292,7 +292,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         return wallet?.DailyUsage.GetValueOrDefault(TurkeyDay());
     }
 
-    public async Task<FirebaseDailyRoomUsageRecord?> RecordDailyUsageAsync(Guid accountId, int freeLimit, bool extendTime)
+    public async Task<FirebaseDailyRoomUsageRecord?> RecordDailyUsageAsync(Guid accountId, int freeLimit, bool extendTime, int price, int? expectedPrice)
     {
         var path = WalletPath(accountId);
         var existingWallet = await database.GetAsync<FirebaseWalletRecord>(path);
@@ -319,25 +319,27 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
             }
 
             var count = extendTime ? usage.TimeExtensions : usage.PublicRoomJoins;
-            if (count >= freeLimit)
+            if (count >= freeLimit && price > 0)
             {
+                if (expectedPrice != price)
+                    throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
                 if (current.Transactions.TryGetValue(transactionId, out var prior))
                 {
-                    EnsureSameTransaction(prior, "debit", -1);
+                    EnsureSameTransaction(prior, "debit", -price);
                     return current;
                 }
 
-                if (current.Balance < 1)
+                if (current.Balance < price)
                 {
                     var detail = extendTime
-                        ? "Bugünkü ücretsiz süre uzatma hakkın bitti. Devam etmek için 1 altın gerekli; bakiyen yetersiz."
-                        : "Bugünkü ücretsiz sese çıkış hakkın bitti. Devam etmek için 1 altın gerekli; bakiyen yetersiz.";
+                        ? $"Bugünkü ücretsiz süre uzatma hakkın bitti. Devam etmek için {price} altın gerekli; bakiyen yetersiz."
+                        : $"Bugünkü ücretsiz sese çıkış hakkın bitti. Devam etmek için {price} altın gerekli; bakiyen yetersiz.";
                     throw new RoomUsageLimitException(detail);
                 }
 
-                current.Balance--;
+                current.Balance -= price;
                 current.Transactions[transactionId] = NewTransaction(
-                    "debit", -1, extendTime ? "Günlük sınır sonrası süre uzatma" : "Günlük sınır sonrası sese çıkış");
+                    "debit", -price, extendTime ? "Günlük sınır sonrası süre uzatma" : "Günlük sınır sonrası sese çıkış");
             }
 
             if (extendTime) usage.TimeExtensions++;

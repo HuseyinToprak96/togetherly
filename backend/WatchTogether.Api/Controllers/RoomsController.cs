@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 
@@ -13,7 +14,10 @@ namespace WatchTogether.Api.Controllers;
 public sealed class RoomsController(
     IRoomService rooms,
     RoomPresence presence,
-    IHubContext<RoomHub> hub) : ControllerBase
+    IHubContext<RoomHub> hub,
+    SocialFeatureSettings features,
+    ModerationService moderation,
+    RoomCreationPayments creationPayments) : ControllerBase
 {
     [Authorize]
     [HttpPost]
@@ -25,10 +29,27 @@ public sealed class RoomsController(
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Özel oda oluşturmak için üye hesabı gerekli." });
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Özel oda oluşturmadan önce benzersiz bir kullanıcı adı seç." });
-        RoomDto room;
+        await features.ChangeGate.WaitAsync(HttpContext.RequestAborted);
         try
         {
-            room = await rooms.CreateAsync(request with { OwnerAccountId = ownerId });
+            var normalized = request with { OwnerAccountId = ownerId };
+            var previous = request.OperationId is { } id && id != Guid.Empty
+                ? await creationPayments.FindAsync(ownerId, id) : null;
+            var price = previous?.Price ?? (moderation.IsAdmin(ownerId) ? 0 : (await features.GetOperationTariffsAsync()).RoomCreation);
+            if (request.ExpectedPrice != price && (request.ExpectedPrice is not null || price > 0))
+                return Conflict(new { detail = "Oda oluşturma ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
+            RoomDto room;
+            if (price > 0)
+            {
+                if (request.OperationId is null || request.OperationId == Guid.Empty)
+                    return BadRequest(new { detail = "Ücretli oda için işlem kimliği gerekli." });
+                room = await creationPayments.ExecuteAsync(new RoomCreationOperation(request.OperationId.Value, ownerId,
+                    price, normalized, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            }
+            else room = await rooms.CreateAsync(normalized with { OperationId = null });
+            if (request.InvitedFriendAccountId is { } friendAccountId)
+                await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
+            return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
         }
         catch (ArgumentException exception)
         {
@@ -42,9 +63,9 @@ public sealed class RoomsController(
         {
             return StatusCode(StatusCodes.Status403Forbidden, new { detail = exception.Message });
         }
-        if (request.InvitedFriendAccountId is { } friendAccountId)
-            await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
-        return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
+        catch (GoldWalletInsufficientFundsException exception) { return Conflict(new { detail = exception.Message }); }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        finally { features.ChangeGate.Release(); }
     }
 
     [HttpGet("public")]

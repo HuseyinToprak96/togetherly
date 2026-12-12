@@ -34,7 +34,62 @@ public sealed class SocialFeaturesController(
     public async Task<IActionResult> GetTariffs(CancellationToken cancellationToken)
     {
         Response.Headers.CacheControl = "no-store";
+        var tariffs = await features.GetTariffsAsync(cancellationToken);
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) && moderation.IsAdmin(accountId))
+            tariffs[SocialFeatureSettings.Calls] = tariffs[SocialFeatureSettings.Calls] with { Price = 0 };
+        return Ok(tariffs);
+    }
+
+    [Authorize]
+    [HttpGet("api/admin/social/tariffs")]
+    public async Task<IActionResult> GetAdminTariffs(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+            return Forbid();
+        Response.Headers.CacheControl = "no-store";
         return Ok(await features.GetTariffsAsync(cancellationToken));
+    }
+
+    [HttpGet("api/operation-tariffs")]
+    public async Task<IActionResult> GetOperationTariffs(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) && moderation.IsAdmin(accountId))
+            return Ok(new OperationTariffs());
+        return Ok(await features.GetOperationTariffsAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpGet("api/admin/operation-tariffs")]
+    public async Task<IActionResult> GetAdminOperationTariffs(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+            return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetOperationTariffsAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/operation-tariffs")]
+    public async Task<IActionResult> SetOperationTariffs(OperationTariffsRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+            return Forbid();
+        if (request.Camera is null || request.CallInvitation is null || request.VoiceEntry is null ||
+            request.TimeExtension is null || request.MemberTimeExtension is null || request.RoomCreation is null)
+            return BadRequest(new { detail = "Tüm ücretler belirtilmeli." });
+        var tariff = new OperationTariffs(request.Camera.Value, request.CallInvitation.Value, request.VoiceEntry.Value,
+            request.TimeExtension.Value, request.MemberTimeExtension.Value, request.RoomCreation.Value);
+        if (!SocialFeatureSettings.ValidOperationTariffs(tariff))
+            return BadRequest(new { detail = "Ücretler 0 ile 1000000 arasında olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            await features.SetOperationTariffsAsync(tariff);
+            await roomHub.Clients.All.SendAsync("socialFeaturesChanged");
+            return Ok(tariff);
+        }
+        finally { features.ChangeGate.Release(); }
     }
 
     [Authorize]
@@ -106,3 +161,5 @@ public sealed record SocialFeatureRequest(bool? Enabled);
 public sealed record CallDurationRequest(int? DurationMinutes);
 public sealed record CallDurationResponse(int? DurationMinutes);
 public sealed record SocialTariffRequest(int? Price, int? DurationMinutes);
+public sealed record OperationTariffsRequest(int? Camera, int? CallInvitation, int? VoiceEntry, int? TimeExtension,
+    int? MemberTimeExtension, int? RoomCreation);

@@ -19,6 +19,7 @@ import {
   getGroupRooms,
   getModerationAccess,
   getMyRooms,
+  getOperationTariffs,
   getOwnedAvatars,
   getPublicRooms,
   getRoom,
@@ -608,7 +609,33 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
       const options = createType === 'open'
         ? { isPublic: true, publicSeatCount, publicSeatsRequired: true }
         : { isOneToOne: true, invitedFriendAccountId: selectedFriendId }
-      const room = await createRoom(remember(), roomName.trim() || undefined, options)
+      const hostName = remember()
+      const cleanName = roomName.trim() || undefined
+      const key = JSON.stringify({ hostName, cleanName, options })
+      const storageKey = `togetherly:room-creation:${account?.id ?? 'anonymous'}`
+      const saved = localStorage.getItem(storageKey)
+      const pending: { key: string; id: string; price: number } | null = saved ? JSON.parse(saved) : null
+      if (pending && pending.key !== key)
+        throw new Error('Önce sonucu belirsiz önceki oda oluşturma işlemini aynı bilgilerle tekrar dene.')
+      const { roomCreation } = await getOperationTariffs()
+      const price = pending?.price ?? roomCreation
+      if (price > 0 && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
+      let operation = pending
+      if (price > 0 && !operation) {
+        if (!globalThis.crypto?.randomUUID) throw new Error('Oda oluşturmak için HTTPS gerekli.')
+        operation = { key, id: crypto.randomUUID(), price }
+        localStorage.setItem(storageKey, JSON.stringify(operation))
+      }
+      let room
+      try {
+        room = await createRoom(hostName, cleanName, { ...options, expectedPrice: price, operationId: operation?.id })
+      } catch (error) {
+        if (error instanceof ApiError && [400, 403, 409].includes(error.status)) localStorage.removeItem(storageKey)
+        throw error
+      }
+      localStorage.removeItem(storageKey)
+      void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
+        .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Bakiye güncellenemedi.'))
       onEnter(room.joinCode, name.trim())
     })
   }
@@ -1169,8 +1196,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
                     </label>
                     <p className="room-create-note">
                       {createType === 'open'
-                        ? 'Herkes Özel Odalar sekmesinden katılabilir. Günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkından sonra her işlem 1 altın.'
-                        : 'Oda oluşturmak ücretsizdir. Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
+                        ? 'Herkes Özel Odalar sekmesinden katılabilir. Günlük ücretsiz haklardan sonraki ücretler yönetim tarafından belirlenir.'
+                        : 'Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
                     </p>
                     <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
                       {busy ? 'Bekle…' : 'Oda oluştur'}
@@ -1485,7 +1512,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, unreadMessageSen
                 {!account.isGuest && <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0} <span>altın</span></strong>}
               </div>
               <p className="gold-wallet-copy">
-                Üyelikte 100 altın hediye edilir. Oda oluşturmak ücretsizdir; günlük ücretsiz katılım ve süre uzatma hakları bittikten sonra her işlem 1 altındır.
+                Üyelikte 100 altın hediye edilir. İşlem ücretleri yönetim tarafından belirlenir.
               </p>
               {account.isGuest ? (
                 <p className="account-empty">Altın kazanmak ve satın almak için ücretsiz üyelik oluştur.</p>

@@ -3,6 +3,13 @@ using WatchTogether.Infrastructure.Persistence;
 namespace WatchTogether.Api.Realtime;
 
 public sealed record SocialTariff(int Price, int? DurationMinutes);
+public sealed record OperationTariffs(
+    int Camera = 0,
+    int CallInvitation = 0,
+    int VoiceEntry = 0,
+    int TimeExtension = 0,
+    int MemberTimeExtension = 0,
+    int RoomCreation = 0);
 
 public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 {
@@ -15,6 +22,23 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
     public static bool IsKnown(string feature) => Features.Contains(feature);
+
+    public async Task<OperationTariffs> GetOperationTariffsAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await database.GetAsync<OperationTariffs>("settings/operationTariffs", cancellationToken) ?? new();
+        if (!ValidOperationTariffs(result)) throw new InvalidOperationException("İşlem ücret ayarları geçersiz.");
+        return result;
+    }
+
+    public static bool ValidOperationTariffs(OperationTariffs tariff) =>
+        new[] { tariff.Camera, tariff.CallInvitation, tariff.VoiceEntry, tariff.TimeExtension, tariff.MemberTimeExtension, tariff.RoomCreation }
+            .All(price => price is >= 0 and <= 1000000);
+
+    public Task SetOperationTariffsAsync(OperationTariffs tariff)
+    {
+        if (!ValidOperationTariffs(tariff)) throw new ArgumentException("İşlem ücret ayarları geçersiz.");
+        return database.PatchRootAsync(new Dictionary<string, object?> { ["settings/operationTariffs"] = tariff });
+    }
 
     public async Task<Dictionary<string, bool>> GetAsync(CancellationToken cancellationToken = default)
     {
