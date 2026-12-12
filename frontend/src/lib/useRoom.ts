@@ -195,6 +195,13 @@ export function useRoom(code: string, displayName: string) {
     return voiceEntry
   }, [])
 
+  const confirmActivityPrice = useCallback(async (activity: string) => {
+    const price = await invoke<number>('GetActivityPrice', activity)
+    if (price === undefined) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+    if (price > 0 && !window.confirm(`Bu özellik bu oda için bir kez ${price} altın. Devam edilsin mi?`)) return null
+    return price
+  }, [invoke])
+
   const actions = useMemo(
     () => ({
       sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
@@ -219,8 +226,14 @@ export function useRoom(code: string, displayName: string) {
       removeSeat: (index: number) => invoke('RemoveSeat', index),
       moveToListener: (connectionId: string) => invoke('MoveToListener', connectionId),
       setAvatar: (avatarId: string) => invoke('SetAvatar', avatarId).catch(() => undefined),
-      setYouTubeEnabled: (enabled: boolean) => invoke('SetYouTubeEnabled', enabled),
-      setActiveGame: (game: RoomSnapshot['activeGame']) => invoke('SetActiveGame', game),
+      setYouTubeEnabled: async (enabled: boolean) => {
+        const price = enabled && roomRef.current?.isOneToOne ? await confirmActivityPrice('youtube') : 0
+        if (price !== null) await invoke('SetYouTubeEnabledWithPrice', enabled, price)
+      },
+      setActiveGame: async (game: RoomSnapshot['activeGame']) => {
+        const price = game && roomRef.current?.isOneToOne ? await confirmActivityPrice(game) : 0
+        if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
+      },
       startBackgammon: () => invoke('StartBackgammon'),
       rollBackgammon: () => invoke('RollBackgammon'),
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
@@ -278,7 +291,7 @@ export function useRoom(code: string, displayName: string) {
       clearError: () => setError(null),
       clearCountdown: () => setCountdown(null),
     }),
-    [invoke, confirmVoicePrice],
+    [invoke, confirmVoicePrice, confirmActivityPrice],
   )
 
   return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, ...actions }

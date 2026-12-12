@@ -100,6 +100,25 @@ public sealed class SocialOperationsLifecycleService(
                     }
                     finally { features.ChangeGate.Release(); }
                 }
+                var activityPayments = await database.GetAsync<Dictionary<string, Dictionary<string, RoomActivityPayment>>>(
+                    "roomActivityPayments", stoppingToken);
+                foreach (var payment in activityPayments?.Values.SelectMany(group => group.Values) ?? [])
+                {
+                    if (payment.CreatedAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 10_000) continue;
+                    await features.ChangeGate.WaitAsync(stoppingToken);
+                    try
+                    {
+                        var current = await database.GetAsync<RoomActivityPayment>(
+                            $"roomActivityPayments/{payment.RoomId:N}/{payment.Activity}", stoppingToken);
+                        if (current is not null)
+                            await scope.ServiceProvider.GetRequiredService<RoomActivityPayments>().ProcessAsync(current);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                    {
+                        logger.LogError(exception, "Could not reconcile room activity payment for {RoomId}.", payment.RoomId);
+                    }
+                    finally { features.ChangeGate.Release(); }
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception) { logger.LogError(exception, "Could not load pending social operations."); }

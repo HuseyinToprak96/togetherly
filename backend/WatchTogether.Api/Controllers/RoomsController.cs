@@ -35,7 +35,9 @@ public sealed class RoomsController(
             var normalized = request with { OwnerAccountId = ownerId };
             var previous = request.OperationId is { } id && id != Guid.Empty
                 ? await creationPayments.FindAsync(ownerId, id) : null;
-            var price = previous?.Price ?? (moderation.IsAdmin(ownerId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).RoomCreation);
+            var tariffs = await features.GetEffectiveOperationTariffsAsync();
+            var price = previous?.Price ?? (moderation.IsAdmin(ownerId) ? 0 :
+                normalized.IsOneToOne ? tariffs.PrivateRoomCreation : tariffs.RoomCreation);
             if (request.ExpectedPrice != price && (request.ExpectedPrice is not null || price > 0))
                 return Conflict(new { detail = "Oda oluşturma ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
             RoomDto room;

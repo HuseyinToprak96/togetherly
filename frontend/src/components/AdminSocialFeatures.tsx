@@ -14,7 +14,13 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'voiceEntry', name: 'Ücretsiz hak sonrası sese çıkma' },
   { id: 'timeExtension', name: 'Ücretsiz hak sonrası süre uzatma' },
   { id: 'memberTimeExtension', name: 'Başkasının süresini uzatma' },
-  { id: 'roomCreation', name: 'Oda oluşturma' },
+  { id: 'roomCreation', name: 'Herkese açık oda oluşturma' },
+  { id: 'privateRoomCreation', name: 'İki kişilik oda oluşturma' },
+  { id: 'privateYouTube', name: 'İki kişilik odada YouTube' },
+  { id: 'privateElementParkour', name: 'İki kişilik odada İkili Element Parkuru' },
+  { id: 'privateBackgammon', name: 'İki kişilik odada Tavla' },
+  { id: 'privateMemoryMatch', name: 'İki kişilik odada Eşini Bul' },
+  { id: 'privateTaboo', name: 'İki kişilik odada Tabu' },
 ]
 
 function OperationTariffSettings() {
@@ -41,6 +47,9 @@ function OperationTariffSettings() {
     const tariffs: OperationTariffs = {
       camera: prices.camera, callInvitation: prices.callInvitation, voiceEntry: prices.voiceEntry,
       timeExtension: prices.timeExtension, memberTimeExtension: prices.memberTimeExtension, roomCreation: prices.roomCreation,
+      privateRoomCreation: prices.privateRoomCreation, privateYouTube: prices.privateYouTube,
+      privateElementParkour: prices.privateElementParkour, privateBackgammon: prices.privateBackgammon,
+      privateMemoryMatch: prices.privateMemoryMatch, privateTaboo: prices.privateTaboo,
     }
     setBusy(true)
     setError(null)
@@ -55,6 +64,7 @@ function OperationTariffSettings() {
   return <section className="admin-section">
     <h2>İşlem ücretleri</h2>
     <p className="account-empty">0 ücretsizdir. Yöneticiler bu işlemleri ücretsiz kullanır.</p>
+    <p className="account-empty">İki kişilik odalarda YouTube ve her oyun için ücret oda başına yalnızca bir kez alınır.</p>
     {error && <p className="form-error">{error}</p>}
     {!loaded ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
       {OPERATION_PRICES.map(({ id, name }) => <div className="admin-social-tariff" key={id}>

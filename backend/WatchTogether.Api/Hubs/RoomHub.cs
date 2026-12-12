@@ -50,7 +50,8 @@ public sealed class RoomHub(
     TabooCardService tabooCards,
     AvatarVisibilityService avatars,
     PrivateCallRegistry calls,
-    SocialFeatureSettings socialFeatures) : Hub
+    SocialFeatureSettings socialFeatures,
+    RoomActivityPayments activityPayments) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
 
@@ -254,34 +255,56 @@ public sealed class RoomHub(
         }
     }
 
-    public async Task SetYouTubeEnabled(bool enabled)
+    public Task SetYouTubeEnabled(bool enabled) => SetYouTubeEnabledWithPrice(enabled, 0);
+
+    public async Task<int> GetActivityPrice(string activity)
     {
         var (live, me) = Current();
-        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
-        try
-        {
-            if (me.AccountId is not { } accountId ||
-                !await rooms.SetYouTubeEnabledAsync(live.Id, accountId, enabled))
-                throw new HubException("YouTube ayarını değiştirme yetkin yok.");
-
-            RoomActivity activity;
-            lock (live.Sync)
-            {
-                if (!enabled) PausePlayback(live);
-                live.CanUseYouTube = enabled;
-                if (enabled) { live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.TabooGame = null; live.TabooSelections.Clear(); }
-                activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
-            }
-            await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
-            await BroadcastTaboo(live);
-        }
-        finally
-        {
-            live.ActivityChange.Release();
-        }
+        if (!live.IsOneToOne || me.AccountId is not { } accountId || !RoomActivityPayments.IsKnown(activity))
+            throw new HubException("Etkinlik ücreti bu odada kullanılamıyor.");
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try { return await activityPayments.QuoteAsync(live.Id, activity, moderation.IsAdmin(accountId)); }
+        catch (Exception exception) when (exception is InvalidOperationException or GoldWalletInsufficientFundsException or GoldTransactionConflictException)
+        { throw new HubException(exception.Message); }
+        finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    public async Task SetActiveGame(string? game)
+    public async Task SetYouTubeEnabledWithPrice(bool enabled, int expectedPrice)
+    {
+        var (live, me) = Current();
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                EnsureCurrentMember(live, me);
+                if (me.AccountId is not { } accountId || !await rooms.CanKickAsync(live.Id, accountId))
+                    throw new HubException("YouTube ayarını değiştirme yetkin yok.");
+                if (enabled && !live.CanUseYouTube && live.IsOneToOne)
+                    await PurchaseActivity(live, accountId, "youtube", expectedPrice);
+                if (!await rooms.SetYouTubeEnabledAsync(live.Id, accountId, enabled))
+                    throw new HubException("YouTube ayarını değiştirme yetkin yok.");
+
+                RoomActivity activity;
+                lock (live.Sync)
+                {
+                    if (!enabled) PausePlayback(live);
+                    live.CanUseYouTube = enabled;
+                    if (enabled) { live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.TabooGame = null; live.TabooSelections.Clear(); }
+                    activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                }
+                await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+                await BroadcastTaboo(live);
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    public Task SetActiveGame(string? game) => SetActiveGameWithPrice(game, 0);
+
+    public async Task SetActiveGameWithPrice(string? game, int expectedPrice)
     {
         var (live, me) = Current();
         if (live.IsPublic && !live.IsGroupRoom)
@@ -296,40 +319,72 @@ public sealed class RoomHub(
             !me.IsHost && !me.IsRoomOwner && !me.CanKick)
             throw new HubException("Tabu oyununu yalnızca oda yöneticisi başlatabilir.");
 
-        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            if (game is not null && !(await gameVisibility.GetAsync(Context.ConnectionAborted))[game])
-                throw new HubException("Bu oyun şu anda kullanılamıyor.");
-            if (game is not null && live.CanUseYouTube &&
-                (me.AccountId is not { } accountId ||
-                 !await rooms.SetYouTubeEnabledAsync(live.Id, accountId, false)))
-                throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
-
-            RoomActivity activity;
-            lock (live.Sync)
+            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
             {
-                if (game is not null && live.CanUseYouTube)
+                EnsureCurrentMember(live, me);
+                if (game is not null && !(await gameVisibility.GetAsync(Context.ConnectionAborted))[game])
+                    throw new HubException("Bu oyun şu anda kullanılamıyor.");
+                if (game is not null && live.CanUseYouTube &&
+                    (me.AccountId is not { } accountId ||
+                     !await rooms.CanKickAsync(live.Id, accountId)))
+                    throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
+                if (game is not null && live.IsOneToOne && game != live.ActiveGame)
                 {
-                    PausePlayback(live);
-                    live.CanUseYouTube = false;
+                    if (me.AccountId is not { } payerId) throw new HubException("Etkinlik için üye hesabı gerekli.");
+                    await PurchaseActivity(live, payerId, game, expectedPrice);
                 }
-                if (live.ActiveGame != game)
+                if (game is not null && live.CanUseYouTube &&
+                    (me.AccountId is not { } managerId || !await rooms.SetYouTubeEnabledAsync(live.Id, managerId, false)))
+                    throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
+
+                RoomActivity activity;
+                lock (live.Sync)
                 {
-                    live.Backgammon = null;
-                    live.MemoryMatch = null;
-                    live.TabooGame = null;
-                    live.TabooSelections.Clear();
+                    if (game is not null && live.CanUseYouTube)
+                    {
+                        PausePlayback(live);
+                        live.CanUseYouTube = false;
+                    }
+                    if (live.ActiveGame != game)
+                    {
+                        live.Backgammon = null;
+                        live.MemoryMatch = null;
+                        live.TabooGame = null;
+                        live.TabooSelections.Clear();
+                    }
+                    live.ActiveGame = game;
+                    activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
-                live.ActiveGame = game;
-                activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+                await BroadcastTaboo(live);
             }
-            await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
-            await BroadcastTaboo(live);
+            finally { live.ActivityChange.Release(); }
         }
-        finally
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    private async Task PurchaseActivity(LiveRoom live, Guid accountId, string activity, int expectedPrice)
+    {
+        try
         {
-            live.ActivityChange.Release();
+            if (await activityPayments.PurchaseAsync(live.Id, activity, accountId, moderation.IsAdmin(accountId), expectedPrice))
+                await Clients.Caller.SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(accountId));
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or GoldWalletInsufficientFundsException or GoldTransactionConflictException)
+        { throw new HubException(exception.Message); }
+    }
+
+    private void EnsureCurrentMember(LiveRoom live, LiveMember me)
+    {
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.TryGetValue(Context.ConnectionId, out var current) ||
+                current.AccountId != me.AccountId)
+                throw new HubException("Oda oturumu artık geçerli değil.");
         }
     }
 

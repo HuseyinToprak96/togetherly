@@ -51,6 +51,8 @@ Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemc
 
 Sosyal işlemler varsayılan olarak ücretsizdir; arama ve mesajlaşma süresi varsayılan olarak sınırsızdır. Ücretli işlemlerde onaylanan tarife ve işlem kimliği sunucuya gönderilir. Ödemeler ve bekleyen işlem kayıtları Firebase'de saklanır; kesinti sonrası bekleyen işlemler yeniden işlenir. Canlı aramalar ve eşzamanlama kilitleri sunucu belleğinde olduğundan mevcut yapı tek API örneğiyle çalıştırılmalıdır.
 
+Oda oluşturma tarifeleri herkese açık kullanıcı odaları ve iki kişilik odalar için ayrıdır. İki kişilik odalarda YouTube ve her oyun ayrı fiyatlandırılabilir; ilk ücretli açılışta onaylanan tutar işlemi başlatandan alınır ve satın alma oda için saklanır. `GetActivityPrice`, `SetYouTubeEnabledWithPrice` ve `SetActiveGameWithPrice` güncel fiyat onayıyla çalışır; yarım kalan ödemeler yeniden işlenir ve silinmiş oda için tahsil edilen tutar iade edilir. Tüm yeni tarifeler varsayılan olarak sıfırdır.
+
 `gold` özelliği varsayılan olarak açıktır ve sosyal özellik yönetiminden değiştirilebilir. Kapalıyken kullanıcıya sunulan ve yeni işlemlerde uygulanan ücretler sıfırdır; yönetici tarifeleri değiştirebilir ve kayıtlı değerler açılınca tekrar geçerli olur. Önceden başlatılmış ödeme kayıtları mutabakat için korunur; ödeme kaydı oluşmamış bekleyen arama ve davetler kapalıyken ücretsiz yanıtlanır. Geçici seçilmiş ücretli avatarlar yeniden açılışta varsayılana döner; satın alınmış avatarlar korunur.
 
 Hediyeler kapalı altın özelliğinde gönderilemez. Oda sunucusundaki `SendGift`, hediye kimliğiyle istemcideki tarifenin tutarını ve kesintisini alır; ayarlar değişmişse tahsilat yapmadan isteği reddeder. Hediye tarifeleri Firebase'de saklanır ve altın kapalıyken de yönetilebilir.

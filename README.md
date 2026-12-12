@@ -67,6 +67,8 @@ Arama küçültülerek oda listelerine bakılabilir ve özel mesaj yazılabilir.
 
 Arama ödemelerinin kaydı geçici olarak başarısız olursa sunucu çalıştığı sürece yeniden denenir. Bu sırada sunucu yeniden başlarsa sonucu belirsiz arama, grup daveti veya kamera ödemeleri otomatik iade edilmez; sunucu günlüğünde belirtilir ve elle incelenmeleri gerekir.
 
+Yönetici, herkese açık kullanıcı odası ve iki kişilik oda oluşturma ücretlerini ayrı belirleyebilir. İki kişilik odalarda YouTube ve her oyun için ayrı ücret tanımlanabilir; ücret onayla açan kişiden alınır ve satın alınan özellik o odada iki katılımcı için tekrar ücretsiz açılır. Varsayılan ücretler sıfırdır; altın kapalıyken ücret uygulanmaz.
+
 Satın alma paketleri:
 
 | Altın | Fiyat |

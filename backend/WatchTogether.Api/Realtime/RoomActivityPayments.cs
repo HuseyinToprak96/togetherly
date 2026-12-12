@@ -1,0 +1,88 @@
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Realtime;
+
+public sealed record RoomActivityPayment(Guid RoomId, string Activity, Guid AccountId, int Price, long CreatedAt);
+public sealed class RoomActivityUnavailableException(string message) : InvalidOperationException(message);
+
+public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, GoldWalletService wallet, SocialFeatureSettings features)
+{
+    private static string Path(Guid roomId, string activity) => $"roomActivityPayments/{roomId:N}/{activity}";
+    private static string DebitId(RoomActivityPayment payment) => $"room-activity:{payment.RoomId:N}:{payment.Activity}";
+    private static string RefundId(RoomActivityPayment payment) => $"refund:{DebitId(payment)}";
+
+    public static bool IsKnown(string activity) =>
+        activity is "youtube" or "element-parkour" or "backgammon" or "memory-match" or "taboo";
+
+    private static int Price(OperationTariffs tariffs, string activity) => activity switch
+    {
+        "youtube" => tariffs.PrivateYouTube,
+        "element-parkour" => tariffs.PrivateElementParkour,
+        "backgammon" => tariffs.PrivateBackgammon,
+        "memory-match" => tariffs.PrivateMemoryMatch,
+        "taboo" => tariffs.PrivateTaboo,
+        _ => throw new ArgumentException("Bilinmeyen oda etkinliği.")
+    };
+
+    public async Task<int> QuoteAsync(Guid roomId, string activity, bool isAdmin)
+    {
+        if (!IsKnown(activity)) throw new ArgumentException("Bilinmeyen oda etkinliği.");
+        var pending = await database.GetAsync<RoomActivityPayment>(Path(roomId, activity));
+        if (pending is not null) await ProcessAsync(pending);
+        var room = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}");
+        if (room is null || room.IsClosed || !room.IsOneToOne)
+            throw new InvalidOperationException("İki kişilik oda bulunamadı.");
+        if (room.PurchasedActivities.GetValueOrDefault(activity) || isAdmin) return 0;
+        return Price(await features.GetEffectiveOperationTariffsAsync(), activity);
+    }
+
+    public async Task<bool> PurchaseAsync(Guid roomId, string activity, Guid accountId, bool isAdmin, int expectedPrice)
+    {
+        var price = await QuoteAsync(roomId, activity, isAdmin);
+        if (price > 0 && price != expectedPrice)
+            throw new InvalidOperationException("Etkinlik ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
+        if (price == 0) return false;
+        var payment = new RoomActivityPayment(roomId, activity, accountId, price, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var path = Path(roomId, activity);
+        await database.TryCreateAsync(path, payment);
+        var saved = await database.GetAsync<RoomActivityPayment>(path)
+            ?? throw new InvalidOperationException("Etkinlik ödeme kaydı bulunamadı.");
+        await ProcessAsync(saved);
+        return true;
+    }
+
+    public async Task ProcessAsync(RoomActivityPayment payment)
+    {
+        if (!IsKnown(payment.Activity) || payment.Price <= 0)
+            throw new InvalidOperationException("Etkinlik ödeme kaydı geçersiz.");
+        var path = Path(payment.RoomId, payment.Activity);
+        var accountWallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{payment.AccountId:N}");
+        if (accountWallet?.Transactions.ContainsKey(RefundId(payment)) == true)
+        {
+            await database.DeleteAsync(path);
+            return;
+        }
+        try { await wallet.DebitAsync(payment.AccountId, payment.Price, DebitId(payment), $"Oda etkinliği: {payment.Activity}"); }
+        catch (GoldWalletInsufficientFundsException)
+        {
+            await database.DeleteAsync(path);
+            throw;
+        }
+        try
+        {
+            await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{payment.RoomId:N}", room =>
+            {
+                if (room.IsClosed || !room.IsOneToOne) throw new RoomActivityUnavailableException("Oda artık kullanılamıyor.");
+                room.PurchasedActivities[payment.Activity] = true;
+                return room;
+            });
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or RoomActivityUnavailableException)
+        {
+            await wallet.CreditAsync(payment.AccountId, payment.Price, RefundId(payment), "Kullanılamayan oda etkinliği iadesi");
+            await database.DeleteAsync(path);
+            throw;
+        }
+        await database.DeleteAsync(path);
+    }
+}

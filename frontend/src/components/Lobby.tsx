@@ -598,8 +598,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       const pending: { key: string; id: string; price: number } | null = saved ? JSON.parse(saved) : null
       if (pending && pending.key !== key)
         throw new Error('Önce sonucu belirsiz önceki oda oluşturma işlemini aynı bilgilerle tekrar dene.')
-      const { roomCreation } = await getOperationTariffs()
-      const price = pending?.price ?? roomCreation
+      const tariffs = await getOperationTariffs()
+      const price = pending?.price ?? (createType === 'oneToOne' ? tariffs.privateRoomCreation : tariffs.roomCreation)
       if (price > 0 && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
       let operation = pending
       if (price > 0 && !operation) {

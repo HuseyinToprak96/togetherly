@@ -65,6 +65,12 @@ export type OperationTariffs = {
   timeExtension: number
   memberTimeExtension: number
   roomCreation: number
+  privateRoomCreation: number
+  privateYouTube: number
+  privateElementParkour: number
+  privateBackgammon: number
+  privateMemoryMatch: number
+  privateTaboo: number
 }
 export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number | null }
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }

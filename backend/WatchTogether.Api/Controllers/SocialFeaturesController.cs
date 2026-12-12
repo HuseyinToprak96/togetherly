@@ -111,10 +111,14 @@ public sealed class SocialFeaturesController(
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
             return Forbid();
         if (request.Camera is null || request.CallInvitation is null || request.VoiceEntry is null ||
-            request.TimeExtension is null || request.MemberTimeExtension is null || request.RoomCreation is null)
+            request.TimeExtension is null || request.MemberTimeExtension is null || request.RoomCreation is null ||
+            request.PrivateRoomCreation is null || request.PrivateYouTube is null || request.PrivateElementParkour is null ||
+            request.PrivateBackgammon is null || request.PrivateMemoryMatch is null || request.PrivateTaboo is null)
             return BadRequest(new { detail = "Tüm ücretler belirtilmeli." });
         var tariff = new OperationTariffs(request.Camera.Value, request.CallInvitation.Value, request.VoiceEntry.Value,
-            request.TimeExtension.Value, request.MemberTimeExtension.Value, request.RoomCreation.Value);
+            request.TimeExtension.Value, request.MemberTimeExtension.Value, request.RoomCreation.Value,
+            request.PrivateRoomCreation.Value, request.PrivateYouTube.Value, request.PrivateElementParkour.Value,
+            request.PrivateBackgammon.Value, request.PrivateMemoryMatch.Value, request.PrivateTaboo.Value);
         if (!SocialFeatureSettings.ValidOperationTariffs(tariff))
             return BadRequest(new { detail = "Ücretler 0 ile 1000000 arasında olmalı." });
         await features.ChangeGate.WaitAsync(cancellationToken);
@@ -234,4 +238,6 @@ public sealed record CallDurationResponse(int? DurationMinutes);
 public sealed record SocialTariffRequest(int? Price, int? DurationMinutes);
 public sealed record GiftTariffRequest(string? Id, string? Name, int? Amount, int? Fee);
 public sealed record OperationTariffsRequest(int? Camera, int? CallInvitation, int? VoiceEntry, int? TimeExtension,
-    int? MemberTimeExtension, int? RoomCreation);
+    int? MemberTimeExtension, int? RoomCreation, int? PrivateRoomCreation = null, int? PrivateYouTube = null,
+    int? PrivateElementParkour = null, int? PrivateBackgammon = null, int? PrivateMemoryMatch = null,
+    int? PrivateTaboo = null);

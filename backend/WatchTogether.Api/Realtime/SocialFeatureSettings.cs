@@ -11,7 +11,13 @@ public sealed record OperationTariffs(
     int VoiceEntry = 0,
     int TimeExtension = 0,
     int MemberTimeExtension = 0,
-    int RoomCreation = 0);
+    int RoomCreation = 0,
+    int PrivateRoomCreation = 0,
+    int PrivateYouTube = 0,
+    int PrivateElementParkour = 0,
+    int PrivateBackgammon = 0,
+    int PrivateMemoryMatch = 0,
+    int PrivateTaboo = 0);
 
 public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 {
@@ -79,7 +85,9 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
         await IsEnabledAsync(Gold, cancellationToken) ? await GetOperationTariffsAsync(cancellationToken) : new();
 
     public static bool ValidOperationTariffs(OperationTariffs tariff) =>
-        new[] { tariff.Camera, tariff.CallInvitation, tariff.VoiceEntry, tariff.TimeExtension, tariff.MemberTimeExtension, tariff.RoomCreation }
+        new[] { tariff.Camera, tariff.CallInvitation, tariff.VoiceEntry, tariff.TimeExtension, tariff.MemberTimeExtension, tariff.RoomCreation,
+            tariff.PrivateRoomCreation, tariff.PrivateYouTube, tariff.PrivateElementParkour, tariff.PrivateBackgammon,
+            tariff.PrivateMemoryMatch, tariff.PrivateTaboo }
             .All(price => price is >= 0 and <= 1000000);
 
     public Task SetOperationTariffsAsync(OperationTariffs tariff)
