@@ -16,8 +16,9 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 ## REST
 
 - `GET /health`
-- `GET /api/rooms/public` — sabit ve kullanıcıların oluşturduğu açık public odalar; misafir erişimi açık
-- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi", "isPublic": true }` — açık public oda oluşturur
+- `GET /api/rooms/public` — yönetimin açık public odaları
+- `GET /api/rooms/groups` — özel odalar bölümündeki herkese açık kullanıcı odaları
+- `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi", "isPublic": true }` — herkese açık katılımlı kullanıcı odası oluşturur; oda özel odalar bölümünde görünür
 - `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi", "isOneToOne": true, "invitedFriendAccountId": "<friend-id>" }` — seçilmiş bir arkadaşla sınırlı özel oda oluşturur
 - `GET /api/rooms/{id}`, `GET /api/rooms/by-code/{code}`
 - `GET/POST /api/rooms/{roomId}/queue`, `DELETE /api/rooms/{roomId}/queue/{itemId}`
@@ -31,6 +32,7 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 - `GET /api/rooms/invitations` — gelen oda davetleri
 - `POST /api/rooms/{roomId}/invitations` — kurucu veya davet yetkili moderatör tarafından arkadaş daveti
 - `PUT /api/rooms/{roomId}/permissions` — yalnızca kurucu, odadaki üyeye davet/çıkarma yetkisi atayabilir
+- `PUT /api/rooms/{roomId}/camera-permissions` — yalnızca kurucu başka bir üyeye kamera izni verir veya kaldırır
 - `GET /api/config/ice` — WebRTC ICE sunucuları (`Ice:Servers` ayarından)
 - `GET /api/youtube/search?q=...` — YouTube Data API v3'te gömülebilir videoları arar; sunucu `YouTube:ApiKey` ayarını kullanır. IP başına 20 istek/dakika.
 
@@ -40,9 +42,9 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 Sunucu → istemci: `memberJoined`, `memberLeft`, `memberUpdated`, `memberExpired`, `roomClosed`, `permissionsChanged`, `removedFromRoom`, `queue`, `currentItem`, `playback`, `chat`, `countdown`, `signal`, `roomDeleted`.
 
-Tek arkadaşla sınırlı özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Açık public odalar misafirlere açıktır. Public oda katılımı hesap başına Türkiye günüyle 20, süre uzatma 10 defadır. Katılımcılar 500 saniye, kurucu 4000 saniye alır; uzatmalar 500 saniyedir. Kurucu süresi dolarsa veya kurucu bilerek ayrılırsa oda kapanır; kurucu bağlantısı beklenmedik biçimde kesilirse 2 dakikalık yeniden bağlanma süresi tanınır.
+Tek arkadaşla sınırlı özel odalara SignalR oturum belirteciyle bağlanılır; yalnızca kurucu ve oluşturma sırasında seçilen arkadaş katılabilir. Yönetimin public odaları anonim dinleyicilere açıktır. Herkese açık kullanıcı odaları özel odalar bölümünde görünür ve giriş için hesap veya misafir profili gerekir. Kurucu koltuğundan kalkarsa veya ses süresi dolarsa oda kapanır; bağlantı kesintisinde koltuğuna dönmesi için 30 saniye tanınır.
 
-Kullanıcıların oluşturduğu public odalara giriş için hesap veya misafir profili gerekir; yönetimin kurucu hesabı olmayan odaları anonim dinleyicilere açık kalır. Kurucu ilk koltuğa normal ses kullanım kurallarıyla oturur. Kurucu ve moderatör koltuk ekleyip silebilir; silinen koltuktaki kişi dinleyiciye iner. Kurucu konuşmacıyı dinleyiciye indirebilir; kurucu ve moderatör konuşmacı veya dinleyiciyi odadan çıkarabilir. Çıkarma hesap kimliğine ve yalnızca ilgili odaya uygulanır; kurucu `GET /api/rooms/{roomId}/blocked` ve `DELETE /api/rooms/{roomId}/blocked/{accountId}` ile listeyi yönetir. Misafir yeni bir profil oluşturarak engeli aşabilir. Her kurucunun aynı anda en fazla bir açık public odası olabilir.
+Kurucu ilk koltuğa normal ses kullanım kurallarıyla oturur. Kurucu ve moderatör diğer tüm koltukları silebilir; silinen koltuktaki kişi dinleyiciye iner. Kurucu konuşmacıyı dinleyiciye indirebilir; kurucu ve moderatör konuşmacı veya dinleyiciyi odadan çıkarabilir. Çıkarma hesap kimliğine ve yalnızca ilgili odaya uygulanır; kurucu `GET /api/rooms/{roomId}/blocked` ve `DELETE /api/rooms/{roomId}/blocked/{accountId}` ile listeyi yönetir. Misafir yeni bir profil oluşturarak engeli aşabilir. Her kurucunun aynı anda en fazla bir açık kullanıcı grup odası olabilir. Özel odalarda kamerayı kurucu ve yalnızca onun izin verdiği üyeler açabilir; WebRTC medya akışı doğrudan cihazlar arasında olduğundan değiştirilmiş bir istemcinin mevcut bağlantıda medya göndermeye devam etmesi sunucu tarafından kesin olarak engellenemez.
 
 Oynatma durumu `{ itemId, playing, position, updatedAt }` olarak tutulur; istemciler sunucu saat farkını hesaba katarak beklenen konumu hesaplar ve sapmayı düzeltir. Canlı durum (kimler çevrimiçi, oynatma, son 100 mesaj) bellektedir; üyelikler, odalar ve video sırası Firebase Realtime Database'dedir.
 

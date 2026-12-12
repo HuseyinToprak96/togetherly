@@ -42,8 +42,10 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   const toggling = useRef({ audio: false, video: false })
   const mediaGeneration = useRef({ audio: 0, video: 0 })
   const microphoneAllowed = useRef(allowMicrophone)
+  const cameraAllowed = useRef(allowCamera)
 
   useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
+  useEffect(() => { cameraAllowed.current = allowCamera }, [allowCamera])
 
   useEffect(() => {
     void getIceServers().then((servers) => (iceServers.current = servers))
@@ -237,16 +239,16 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
           return
         }
         const stream = await navigator.mediaDevices.getUserMedia(
-          isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { width: { ideal: 640 }, height: { ideal: 360 }, facingMode: 'user' } },
+          isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { facingMode: 'user' } },
         )
         pendingStream = stream
-        if (mediaGeneration.current[kind] !== generation || (isMic && !microphoneAllowed.current)) {
+        if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
-          setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : 'Mikrofon açmak için bir ses koltuğuna oturmalısın.')
+          setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : isMic ? 'Mikrofon açmak için bir ses koltuğuna oturmalısın.' : 'Kamera izni kaldırıldı.')
           return
         }
         await setMedia(isMic ? true : media.current.mic, isMic ? media.current.cam : true)
-        if (mediaGeneration.current[kind] !== generation || (isMic && !microphoneAllowed.current)) {
+        if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
           await setMedia(isMic ? false : media.current.mic, isMic ? media.current.cam : false)
           return

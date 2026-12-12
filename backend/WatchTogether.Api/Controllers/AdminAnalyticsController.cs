@@ -83,7 +83,7 @@ public sealed class AdminAnalyticsController(
                 else if (transaction.Type == "debit") daily[index].GoldSpent -= (long)transaction.Amount;
             }
         }
-        var topics = roomSnapshots.Where(item => item.Room.IsPublic)
+        var topics = roomSnapshots.Where(item => item.Room.IsPublic && item.Room.OwnerAccountId is null)
             .GroupBy(item => string.IsNullOrWhiteSpace(item.Room.Category) ? "Diğer" : item.Room.Category!)
             .Select(group => new AdminTopicMetric(group.Key, group.Count(), group.Sum(item => item.Occupants)))
             .OrderByDescending(topic => topic.Occupants).ThenBy(topic => topic.Name).ToArray();
@@ -93,11 +93,11 @@ public sealed class AdminAnalyticsController(
             generatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             registeredMembers = accounts.Count(account => !account.IsGuest),
             guestProfiles = accounts.Count(account => account.IsGuest),
-            publicRooms = rooms.Count(room => room.IsPublic),
-            privateRooms = rooms.Count(room => !room.IsPublic),
+            publicRooms = rooms.Count(room => room.IsPublic && room.OwnerAccountId is null),
+            privateRooms = rooms.Count(room => !room.IsPublic || room.OwnerAccountId is not null),
             roomOccupants = roomSnapshots.Sum(item => item.Occupants),
-            publicOccupants = roomSnapshots.Where(item => item.Room.IsPublic).Sum(item => item.Occupants),
-            privateOccupants = roomSnapshots.Where(item => !item.Room.IsPublic).Sum(item => item.Occupants),
+            publicOccupants = roomSnapshots.Where(item => item.Room.IsPublic && item.Room.OwnerAccountId is null).Sum(item => item.Occupants),
+            privateOccupants = roomSnapshots.Where(item => !item.Room.IsPublic || item.Room.OwnerAccountId is not null).Sum(item => item.Occupants),
             walletCount = wallets.Length,
             goldBalance = wallets.Sum(wallet => (long)wallet.Balance),
             purchased, granted, welcome, spent, daily, topics

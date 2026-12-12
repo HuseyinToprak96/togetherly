@@ -28,7 +28,8 @@ public record RoomDto(
     bool IsOneToOne = false,
     int MicrophoneSeats = 10,
     bool SeatsRequired = true,
-    string? ActiveGame = null);
+    string? ActiveGame = null,
+    bool CanUseCamera = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -87,6 +88,7 @@ public record SendDirectMessageRequest(string Text, Guid? OperationId = null, in
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
 public record RoomBlockedAccountDto(Guid AccountId, string DisplayName, string? AvatarId);
+public record SetRoomCameraPermissionRequest(Guid AccountId, bool Allowed);
 public sealed class PublicRoomLimitException() : Exception("Aynı anda yalnızca bir herkese açık oda oluşturabilirsin.") { }
 
 public interface IRoomService
@@ -97,6 +99,7 @@ public interface IRoomService
     Task<RoomDto> CreateAsync(CreateRoomRequest request);
     Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();
+    Task<IReadOnlyList<RoomSummaryDto>> GetGroupRoomsAsync(Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetOwnedRoomsAsync(Guid accountId);
     Task<bool> DeleteOwnedAsync(Guid accountId, Guid roomId);
     Task<bool> CloseOwnedPublicRoomAsync(Guid accountId, Guid roomId);
@@ -111,6 +114,7 @@ public interface IRoomService
     Task<IReadOnlyList<RoomBlockedAccountDto>> GetBlockedAccountsAsync(Guid roomId, Guid ownerAccountId);
     Task<bool> UnblockAccountAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId);
     Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count);
+    Task<bool> SetCameraPermissionAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId, bool allowed);
     Task SetAdminPublicRoomClosedAsync(Guid roomId, bool expectedClosed, bool closed);
     Task RegisterMemberAsync(Guid roomId, Guid accountId);
     Task<IReadOnlyList<QueueItemDto>> GetQueueAsync(Guid roomId);

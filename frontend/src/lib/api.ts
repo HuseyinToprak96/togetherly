@@ -191,6 +191,7 @@ export const startGoldCheckout = (details: {
 })
 export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
 export const getPublicRooms = () => request<RoomSummary[]>('/api/rooms/public')
+export const getGroupRooms = () => request<RoomSummary[]>('/api/rooms/groups')
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
 export const acceptRoomInvitation = (roomId: string) =>
   request<void>(`/api/rooms/invitations/${encodeURIComponent(roomId)}/accept`, { method: 'POST' })
@@ -338,6 +339,11 @@ export const setRoomPermissions = (roomId: string, accountId: string, canInvite:
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/permissions`, {
     method: 'PUT',
     body: JSON.stringify({ accountId, canInvite, canKick }),
+  })
+export const setRoomCameraPermission = (roomId: string, accountId: string, allowed: boolean) =>
+  request<void>(`/api/rooms/${encodeURIComponent(roomId)}/camera-permissions`, {
+    method: 'PUT',
+    body: JSON.stringify({ accountId, allowed }),
   })
 export type RoomBlockedAccount = { accountId: string; displayName: string; avatarId: string | null }
 export const getRoomBlockedAccounts = (roomId: string) =>

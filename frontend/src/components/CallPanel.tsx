@@ -6,7 +6,7 @@ import type { useCall } from '../lib/useCall'
 type Call = ReturnType<typeof useCall>
 const GIFT_AMOUNTS = [25, 50, 100, 250, 500]
 
-function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
+export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
   useEffect(() => {
     const el = ref.current
@@ -35,6 +35,7 @@ export function CallPanel({
   timeExtension,
   microphoneHint,
   chatControl,
+  embedVideos,
 }: {
   call: Call
   members: Member[]
@@ -44,6 +45,7 @@ export function CallPanel({
   timeExtension?: { disabled: boolean; busy: boolean; title: string; onClick: () => void }
   microphoneHint?: string
   chatControl?: ReactNode
+  embedVideos?: boolean
 }) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
@@ -95,7 +97,7 @@ export function CallPanel({
           </p>
         )}
       </div>
-      {tiles.length > 0 && (
+      {!embedVideos && tiles.length > 0 && (
         <div className={`video-grid count-${Math.min(tiles.length, 4)}`}>
           {tiles.map((m) => {
             const stream = m.connectionId === me ? call.localStream! : call.streams[m.connectionId]
@@ -125,6 +127,7 @@ export function RoomPeopleGrid({
   onKick,
   onMoveToListener,
   onToggleModerator,
+  onToggleCameraPermission,
   onAddFriend,
   friendRequestsEnabled,
   friendIds,
@@ -145,6 +148,8 @@ export function RoomPeopleGrid({
   onCloseGuests,
   selectedMemberId,
   onSelectMember,
+  videoStreams,
+  localStream,
 }: {
   members: Member[]
   me: string
@@ -153,6 +158,7 @@ export function RoomPeopleGrid({
   onKick: (connectionId: string) => void
   onMoveToListener?: (connectionId: string) => void
   onToggleModerator: (accountId: string, enabled: boolean) => void
+  onToggleCameraPermission?: (accountId: string, enabled: boolean) => void
   onAddFriend: (username: string, friendCode?: string) => void
   friendRequestsEnabled: boolean
   friendIds: string[]
@@ -173,6 +179,8 @@ export function RoomPeopleGrid({
   onCloseGuests?: () => void
   selectedMemberId: string | null
   onSelectMember: (connectionId: string | null) => void
+  videoStreams?: Record<string, MediaStream>
+  localStream?: MediaStream | null
 }) {
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
@@ -196,6 +204,7 @@ export function RoomPeopleGrid({
         {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
+          const videoStream = member.cam ? (isMe ? localStream : videoStreams?.[member.connectionId]) : null
           const remainingSeconds = member.expiresAt != null
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
             : null
@@ -214,7 +223,9 @@ export function RoomPeopleGrid({
                   setGiftMemberId(null)
                 }}
               >
-                <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
+                {videoStream?.getVideoTracks().length
+                  ? <span className={`room-person-video${isMe ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
+                  : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">
                   <strong>{member.displayName}{isMe ? ' (sen)' : ''}</strong>
                   <small>
@@ -237,7 +248,7 @@ export function RoomPeopleGrid({
   )
 
   return (
-    <section className="room-people-section" aria-label={visibleMembers ? 'Konuşanlar' : 'Odada olan kişiler'}>
+    <section className={`room-people-section${videoStreams ? ' private-room-people' : ''}`} aria-label={visibleMembers ? 'Konuşanlar' : 'Odada olan kişiler'}>
       {(visibleMembers === undefined || visibleMembers.length > 0) && <>
         <header className="room-people-heading">
           <div>
@@ -288,6 +299,7 @@ export function RoomPeopleGrid({
                   const canAddFriend = !isMe && !alreadyFriend && (!selectedMember.accountId || friendsLoaded)
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
                   const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
+                  const canChangeCamera = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
                   const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
@@ -295,7 +307,7 @@ export function RoomPeopleGrid({
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount && walletBalance !== null
-                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canReportMember || canRemoveMember || canExtendTime || canMoveToListener
+                  const hasActions = canAddFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener
 
                   return (
                     <>
@@ -350,6 +362,11 @@ export function RoomPeopleGrid({
                           onClick={() => { if (selectedMember.accountId) onToggleModerator(selectedMember.accountId, !(selectedMember.canInvite || selectedMember.canKick)) }}
                         >
                           {selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini al' : 'Moderatör yap'}
+                        </button>
+                      )}
+                      {canChangeCamera && selectedMember.accountId && (
+                        <button className="member-action" onClick={() => { if (selectedMember.accountId) onToggleCameraPermission(selectedMember.accountId, !selectedMember.canUseCamera) }}>
+                          {selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
                         </button>
                       )}
                       {canReportMember && selectedMember.accountId && (

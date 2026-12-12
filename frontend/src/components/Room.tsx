@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomPermissions, unblockRoomAccount, type Friend, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -29,6 +29,9 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
   const room = useRoom(code, name)
   const { room: state, status } = room
   const me = state?.members.find((member) => member.connectionId === state.you)
+  const isGroupRoom = Boolean(state?.isPublic && state.ownerAccountId)
+  const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
+  const allowCamera = Boolean(privateRoom && me?.canUseCamera)
   const allowMicrophone = Boolean(state && (state.isOneToOne || me?.accountId) &&
     (!state.isPublic || !state.seatsRequired || me?.seatIndex != null))
   const call = useCall({
@@ -37,7 +40,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
     signal: room.signal,
     onSignal: room.onSignal,
     setMedia: room.setMedia,
-    allowCamera: Boolean(state && !state.isPublic),
+    allowCamera,
     allowMicrophone,
   })
   const { stopAllMedia, stopMicrophone } = call
@@ -75,8 +78,8 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
   }, [showRoomSettings])
 
   useEffect(() => {
-    if (showRoomSettings && state?.isPublic === false) void refreshGameVisibility()
-  }, [showRoomSettings, state?.isPublic, refreshGameVisibility])
+    if (showRoomSettings && privateRoom) void refreshGameVisibility()
+  }, [showRoomSettings, privateRoom, refreshGameVisibility])
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -465,7 +468,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
             </div>
           )}
           <div className="notification-host" ref={notificationHostRef} />
-          {state.isPublic ? (
+          {state.isPublic && !isGroupRoom ? (
             <button className="share-button" onClick={share}>
               {copied ? '✓ Link kopyalandı' : '🔗 Oda linki'}
             </button>
@@ -513,13 +516,13 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
             </div>
             <button type="button" className="ghost-button" onClick={() => setShowRoomSettings(false)} autoFocus>Kapat</button>
           </header>
-          {!state.isPublic && canManageRoom && (
+          {privateRoom && canManageRoom && (
             <button className="room-settings-choice" disabled={activityBusy || status !== 'online'} onClick={() => void toggleYouTube()}>
               <span className="room-choice-icon youtube-choice-icon" aria-hidden="true">▶</span>
               <span><strong>YouTube</strong><small>{state.canUseYouTube ? 'Açık · kapatmak için seç' : 'Birlikte video izle'}</small></span>
             </button>
           )}
-          {!state.isPublic && (
+          {privateRoom && (
             <section className="room-settings-games" aria-labelledby="room-games-title">
               <h3 id="room-games-title">Oyunlar</h3>
               {room.gameVisibilityError ? (
@@ -639,6 +642,11 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
           void room.moveToListener(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kişi dinleyiciye indirilemedi.'))
         } : undefined}
         onToggleModerator={(accountId, enabled) => void changeModerator(accountId, enabled)}
+        onToggleCameraPermission={privateRoom ? (accountId, enabled) => {
+          void setRoomCameraPermission(state.roomId, accountId, enabled).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kamera izni değiştirilemedi.'))
+        } : undefined}
+        videoStreams={privateRoom ? call.streams : undefined}
+        localStream={privateRoom && call.cam ? call.localStream : null}
         onAddFriend={(username, friendCode) => void addFriend(username, friendCode)}
         friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
         friendIds={friends.map((friend) => friend.id)}
@@ -653,7 +661,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
         canSendGifts={canSendGifts}
         onSendGift={(connectionId, amount, displayName) => void sendGift(connectionId, amount, displayName)}
         sendingGiftTo={sendingGiftTo}
-        visibleMembers={tabooActive ? [] : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? [] : state.members.filter((member) => member.mic)}
+        visibleMembers={tabooActive ? [] : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         guests={state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null) : state.members}
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
@@ -673,11 +681,14 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
           controlsOnly={tabooActive && !canManageSeats}
+          privateRoom={isGroupRoom}
+          videoStreams={isGroupRoom ? call.streams : undefined}
+          localStream={isGroupRoom && call.cam ? call.localStream : null}
         />
       )}
 
       <div className="room-content">
-        <CallPanel call={call} members={state.members} me={state.you} allowCamera={!state.isPublic} allowMicrophone={allowMicrophone} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
+        <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={!me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} portalContainer={roomElement} /> : undefined} />
         {state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
@@ -733,7 +744,7 @@ export function Room({ code, name, onLeave, onMinimize, notificationHostRef }: P
             onEndTurn={room.tabooEndTurn}
             onEndGame={room.endTaboo}
             onSetPaused={room.setTabooPaused}
-            onClose={!state.isPublic && (state.isOneToOne || canManageRoom || me?.isHost) ? () => void selectGame(null) : undefined}
+            onClose={privateRoom && (state.isOneToOne || canManageRoom || me?.isHost) ? () => void selectGame(null) : undefined}
           />
         )}
         {state.canUseYouTube && (

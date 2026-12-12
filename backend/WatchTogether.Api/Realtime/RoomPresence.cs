@@ -20,7 +20,8 @@ public sealed record LiveMember(
     bool IsGuest = false,
     string? About = null,
     int? SeatIndex = null,
-    long? SeatCooldownUntil = null);
+    long? SeatCooldownUntil = null,
+    bool CanUseCamera = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 
@@ -29,6 +30,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public const long VoiceDurationMilliseconds = 500_000L;
     public Guid Id { get; } = id;
     public bool IsPublic { get; } = isPublic;
+    public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
     public string? ActiveGame { get; set; }
     public Backgammon? Backgammon { get; set; }
@@ -132,7 +134,7 @@ public sealed class RoomPresence
         if (!_rooms.TryGetValue(roomId, out var room)) return [];
         lock (room.Sync)
         {
-            if (room.IsClosed || room.IsPublic) return [];
+            if (room.IsClosed || room.IsPublic && !room.IsGroupRoom) return [];
             return room.Members.Values.Select(member => new RoomCardMemberDto(
                 member.DisplayName, member.AvatarId,
                 room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId)).ToArray();
@@ -154,6 +156,11 @@ public sealed class RoomPresence
                 return [];
 
             var loserAccountId = players[1 - winner];
+            if (room.IsGroupRoom && room.OwnerAccountId == loserAccountId)
+            {
+                RequestClose(room, loserAccountId);
+                return [];
+            }
             var cooldownUntil = now + 60_000L;
             room.SeatCooldowns[loserAccountId] = cooldownUntil;
             var changed = new List<LiveMember>();
@@ -179,7 +186,7 @@ public sealed class RoomPresence
     {
         lock (room.Sync)
         {
-            if (!room.IsPublic || room.OwnerAccountId != ownerAccountId) return null;
+            if (!room.IsGroupRoom || room.OwnerAccountId != ownerAccountId) return null;
             if (_pendingClosures.TryGetValue(room.Id, out var pending)) return pending;
             if (room.IsClosed) return null;
             room.IsClosed = true;
@@ -283,6 +290,11 @@ public sealed class RoomPresence
                          .Where(member => member.ExpiresAt is { } expiry && expiry <= now)
                          .ToArray())
             {
+                if (room.IsGroupRoom && member.IsRoomOwner && member.AccountId is { } expiredMemberOwnerId)
+                {
+                    expiredOwner = expiredMemberOwnerId;
+                    continue;
+                }
                 var updated = member with { Mic = false, SeatIndex = null, ExpiresAt = null };
                 room.Members[member.ConnectionId] = updated;
                 room.RemoveTabooPlayer(member.ConnectionId, now);

@@ -69,6 +69,17 @@ public sealed class RoomsController(
         }).ToArray());
     }
 
+    [HttpGet("groups")]
+    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Groups()
+    {
+        Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+        var result = (await rooms.GetGroupRoomsAsync(accountId)).Select(room => WithVoicePreview(room) with
+        {
+            Participants = presence.GetPrivateRoomParticipants(room.Id)
+        }).ToArray();
+        return Ok(result);
+    }
+
     private RoomSummaryDto WithVoicePreview(RoomSummaryDto room)
     {
         var preview = presence.GetVoicePreview(room.Id);
@@ -187,6 +198,32 @@ public sealed class RoomsController(
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
         return await rooms.UnblockAccountAsync(roomId, accountId, targetId) ? NoContent() : NotFound();
+    }
+
+    [Authorize]
+    [HttpPut("{roomId:guid}/camera-permissions")]
+    public async Task<IActionResult> SetCameraPermission(Guid roomId, SetRoomCameraPermissionRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
+        var room = await rooms.GetAsync(roomId, accountId);
+        if (room is null || room.OwnerAccountId != accountId) return Forbid();
+        var live = presence.GetOrCreate(roomId, room.IsPublic, room.CanUseYouTube, room.OwnerAccountId,
+            room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+        await live.ActivityChange.WaitAsync();
+        try
+        {
+            if (!await rooms.SetCameraPermissionAsync(roomId, accountId, request.AccountId, request.Allowed)) return Forbid();
+            LiveMember[] updated;
+            lock (live.Sync)
+            {
+                updated = live.Members.Values.Where(member => member.AccountId == request.AccountId)
+                    .Select(member => member with { CanUseCamera = request.Allowed, Cam = request.Allowed && member.Cam }).ToArray();
+                foreach (var member in updated) live.Members[member.ConnectionId] = member;
+            }
+            foreach (var member in updated) await hub.Clients.Group($"room:{roomId}").SendAsync("memberUpdated", member);
+            return NoContent();
+        }
+        finally { live.ActivityChange.Release(); }
     }
 
     [Authorize]

@@ -177,7 +177,6 @@ function App() {
               onEnter={enterRoom}
               unreadMessageSenders={unreadMessageSenders}
               unreadMessageError={unreadMessageError}
-              season={displayedSeason}
               notificationHostRef={registerLobbyNotificationHost}
             />
           )}

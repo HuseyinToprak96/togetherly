@@ -15,6 +15,7 @@ import {
   getCurrentAccount,
   getDirectConversationSummaries,
   getFriends,
+  getGroupRooms,
   getModerationAccess,
   getMyRooms,
   getOwnedAvatars,
@@ -44,7 +45,6 @@ import {
   type WalletOverview,
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
-import { SEASON_LABELS, type Season } from '../lib/season'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type Props = {
@@ -52,7 +52,6 @@ type Props = {
   onEnter: (code: string, name: string) => void
   unreadMessageSenders: string[]
   unreadMessageError: string | null
-  season: Season
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
@@ -97,7 +96,7 @@ function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
   )
 }
 
-export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, season, notificationHostRef }: Props) {
+export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessageError, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
@@ -132,6 +131,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
   const [ownedRooms, setOwnedRooms] = useState<RoomSummary[]>([])
   const [roomAction, setRoomAction] = useState<string | null>(null)
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([])
+  const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
   const [roomInvitations, setRoomInvitations] = useState<RoomInvite[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
   const [messageSummaries, setMessageSummaries] = useState<{ accountId: string; messages: Record<string, DirectMessage> } | null>(null)
@@ -345,7 +345,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
     let timer = 0
     const refresh = () => {
       getPublicRooms()
-        .then((rooms) => !cancelled && setPublicRooms(rooms))
+        .then((rooms) => { if (!cancelled) setPublicRooms(rooms) })
         .catch((e: Error) => !cancelled && setError(e.message))
         .finally(() => {
           if (!cancelled) timer = window.setTimeout(refresh, 10000)
@@ -356,6 +356,19 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       cancelled = true
       window.clearTimeout(timer)
     }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let timer = 0
+    const refresh = () => {
+      getGroupRooms()
+        .then((rooms) => { if (!cancelled) setGroupRooms(rooms) })
+        .catch((error: unknown) => { if (!cancelled) setError(error instanceof Error ? error.message : 'Odalar alınamadı.') })
+        .finally(() => { if (!cancelled) timer = window.setTimeout(refresh, 10000) })
+    }
+    void refresh()
+    return () => { cancelled = true; window.clearTimeout(timer) }
   }, [])
 
   useEffect(() => {
@@ -504,6 +517,14 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
       .then((publicRoom) => onEnter(publicRoom.joinCode, account.displayName))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Public odaya katılınamadı.'))
       .finally(() => setBusy(false))
+  }
+
+  const requestGroupRoomJoin = (room: RoomSummary) => {
+    void run(async () => {
+      const profile = await ensureGuestProfile(account?.displayName ?? remember())
+      const target = await getRoom(room.joinCode)
+      onEnter(target.joinCode, profile.displayName)
+    })
   }
 
   const create = (e?: FormEvent) => {
@@ -883,13 +904,6 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
           </div>
         </div>
       </header>
-      {!invited && (
-        <section className="lobby-intro">
-          <p className="season-label"><span aria-hidden="true">{SEASON_LABELS[season].icon}</span> {SEASON_LABELS[season].name} teması</p>
-          <h1>Arkadaşlarınla birlikte izle, dinle ve sohbet et</h1>
-          <p>GatherMates'te YouTube videolarını senkron izle, müzik dinle ve ücretsiz odalarda arkadaşlarınla buluş.</p>
-        </section>
-      )}
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
           id="rooms-tab"
@@ -1064,7 +1078,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                     </label>
                     <p className="room-create-note">
                       {createType === 'open'
-                        ? 'Herkes Public Odalar sekmesinden katılabilir. Public ve çoklu özel odalarda günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkından sonra her işlem 1 altın.'
+                        ? 'Herkes Özel Odalar sekmesinden katılabilir. Günlük 10 ücretsiz sese çıkış ve 5 ücretsiz süre uzatma hakkından sonra her işlem 1 altın.'
                         : 'Oda oluşturmak ücretsizdir. Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
                     </p>
                     <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
@@ -1115,22 +1129,27 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
               </div>
             </section>
           )}
-          {account && (
+          {!account && !accountLoading && (
+            <label className="room-guest-name">Kullanıcı adın
+              <input value={name} maxLength={30} onChange={(event) => setName(event.target.value)} placeholder="ör. Ayşe" />
+            </label>
+          )}
+          {(
             <section className="private-rooms-section">
               <div className="account-room-heading">
                 <h3>Özel odalar</h3>
-                <span>{ownedRooms.filter((room) => !room.isPublic).length}</span>
+                <span>{ownedRooms.filter((room) => !room.isPublic).length + groupRooms.length}</span>
               </div>
-              {ownedRooms.filter((room) => !room.isPublic).length === 0 ? (
+              {ownedRooms.filter((room) => !room.isPublic).length === 0 && groupRooms.length === 0 ? (
                 <p className="account-empty">
-                  {account.isGuest ? 'Davet edildiğin özel odalar burada görünür.' : 'Henüz özel odan yok. Oda oluştururken türünü seçebilirsin.'}
+                  {account?.isGuest ? 'Davet edildiğin özel odalar burada görünür.' : 'Henüz açık oda yok.'}
                 </p>
               ) : (
                 <div className="private-room-list">
-                  {ownedRooms.filter((room) => !room.isPublic).map((room) => {
+                  {[...groupRooms, ...ownedRooms.filter((room) => !room.isPublic)].map((room) => {
                     const participants = room.participants ?? []
                     const owner = participants.find((member) => member.isOwner)
-                    const ownerName = owner?.displayName ?? room.ownerDisplayName ?? (room.isOwner ? account.displayName : 'Oda kurucusu')
+                    const ownerName = owner?.displayName ?? room.ownerDisplayName ?? (room.isOwner ? account?.displayName : null) ?? 'Oda kurucusu'
                     const others = participants.filter((member) => !member.isOwner)
                     const visible = others.slice(0, 4)
                     return <article className="private-room-card" key={room.id}>
@@ -1153,7 +1172,7 @@ export function Lobby({ initialCode, onEnter, unreadMessageSenders, unreadMessag
                         {others.length > visible.length && <div className="private-room-more" aria-label={`${others.length - visible.length} kişi daha`}>+{others.length - visible.length}</div>}
                       </div>}
                       <div className="private-room-actions">
-                        <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => onEnter(room.joinCode, account.displayName)}>
+                        <button className="secondary-button" disabled={Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => room.isPublic ? requestGroupRoomJoin(room) : account && onEnter(room.joinCode, account.displayName)}>
                           Odaya gir
                         </button>
                         {room.isOwner && (

@@ -9,6 +9,7 @@ export type Member = {
   accountId?: string | null
   canInvite?: boolean
   canKick?: boolean
+  canUseCamera?: boolean
   isRoomOwner?: boolean
   isGuest?: boolean
   friendCode?: string | null

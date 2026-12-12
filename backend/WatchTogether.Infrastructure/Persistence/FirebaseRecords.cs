@@ -69,6 +69,7 @@ public sealed class FirebaseRoomRecord
     public List<Guid> AcceptedAccountIds { get; set; } = [];
     public List<Guid> MemberAccountIds { get; set; } = [];
     public List<Guid> KickedAccountIds { get; set; } = [];
+    public List<Guid> CameraAllowedAccountIds { get; set; } = [];
     public List<FirebaseRoomPermission> Permissions { get; set; } = [];
     public List<RoomMemberDto> Members { get; set; } = [];
     public List<QueueItemDto> Queue { get; set; } = [];

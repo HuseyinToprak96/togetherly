@@ -440,6 +440,10 @@ var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation,
 };
 var privateRoomArrivalEvents = hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined");
 await privateRoomJoinHub.JoinRoom(privatePreviewRoom.JoinCode, "Friend");
+Check(!(await rooms.GetByCodeAsync(privatePreviewRoom.JoinCode, previewInvitee))!.CanUseCamera &&
+      await rooms.SetCameraPermissionAsync(privatePreviewRoom.Id, previewOwner, previewInvitee, true) &&
+      (await rooms.GetByCodeAsync(privatePreviewRoom.JoinCode, previewInvitee))!.CanUseCamera,
+    "one-to-one private rooms also require the founder to grant camera access");
 Check(hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined") == privateRoomArrivalEvents,
     "private room owner already in the room receives no arrival notification");
 privatePreviewLive.Members.Remove("owner");
@@ -785,6 +789,9 @@ var managedOwner = Guid.NewGuid();
 var managedModerator = Guid.NewGuid();
 var managedGuest = Guid.NewGuid();
 var managedRoom = await rooms.CreateAsync(new CreateRoomRequest("Managed", "Owner", IsPublic: true, OwnerAccountId: managedOwner));
+Check(!(await rooms.GetPublicRoomsAsync()).Any(room => room.Id == managedRoom.Id) &&
+      (await rooms.GetGroupRoomsAsync()).Any(room => room.Id == managedRoom.Id),
+    "user-created group rooms appear with private rooms rather than public rooms");
 RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
 {
     Context = new TestContext(connectionId, accountId is { } id
@@ -807,6 +814,8 @@ Check(managedSnapshot.Members.Single(member => member.ConnectionId == "managed-o
       (await usage.GetTodayUsageAsync(managedOwner)).PublicRoomJoins == 1,
     "founder automatically takes the first seat using a voice allowance");
 await managedOwnerHub.OnDisconnectedAsync(null);
+var reconnectDeadline = presence.ForRoom(managedRoom.Id)!.OwnerReconnectUntil!.Value - LiveRoom.Now();
+Check(reconnectDeadline is > 28_000 and <= 30_000, "founder disconnect starts a 30-second reconnect deadline");
 managedOwnerHub = ManagedHub("managed-owner-rejoined", managedOwner);
 var managedRejoin = await managedOwnerHub.JoinRoom(managedRoom.JoinCode, "Owner");
 Check(managedRejoin.Members.Single(member => member.ConnectionId == "managed-owner-rejoined").SeatIndex == 0 &&
@@ -831,6 +840,22 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
+var managedController = new RoomsController(rooms, presence, hub);
+As(managedController, managedOwner);
+try { await managedGuestHub.SetMedia(false, true); throw new Exception("camera opened without permission"); }
+catch (HubException) { Console.WriteLine("PASS camera requires founder permission"); }
+using (var sendingVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
+{
+    try { await managedGuestHub.Signal("managed-owner-rejoined", sendingVideo.RootElement); throw new Exception("camera signaling bypassed permission"); }
+    catch (HubException) { Console.WriteLine("PASS video signaling requires founder permission"); }
+}
+Check(await managedController.SetCameraPermission(managedRoom.Id, new(managedGuest, true)) is NoContentResult,
+    "founder can grant camera permission");
+await managedGuestHub.SetMedia(false, true);
+Check(managedLive.Members["managed-guest"].Cam, "camera opens after founder permission");
+Check(await managedController.SetCameraPermission(managedRoom.Id, new(managedGuest, false)) is NoContentResult &&
+      !managedLive.Members["managed-guest"].Cam && !managedLive.Members["managed-guest"].CanUseCamera,
+    "revoking camera permission immediately updates the participant");
 await managedModeratorHub.KickMember("managed-guest");
 Check(await rooms.GetAsync(managedRoom.Id, managedGuest) is null &&
       await rooms.GetByCodeAsync(managedRoom.JoinCode, managedGuest) is null &&
@@ -847,6 +872,31 @@ await managedGuestHub.TakeSeat(1);
 await managedModeratorHub.KickMember("managed-guest");
 Check(await rooms.GetByCodeAsync(managedRoom.JoinCode, managedGuest) is null && !managedLive.Members.ContainsKey("managed-guest"),
     "moderator can also block an active speaker");
+while (managedLive.MicrophoneSeats > 1) await managedOwnerHub.RemoveSeat(1);
+Check(managedLive.MicrophoneSeats == 1 && managedLive.Members["managed-owner-rejoined"].SeatIndex == 0,
+    "founder can remove all other seats and remain alone");
+try { await managedOwnerHub.RemoveSeat(0); throw new Exception("founder seat was removed"); }
+catch (HubException) { Console.WriteLine("PASS founder seat cannot be removed"); }
+await managedOwnerHub.LeaveSeat();
+Check(managedLive.IsClosed && await rooms.GetByCodeAsync(managedRoom.JoinCode, managedOwner) is null,
+    "the room closes when the founder leaves their seat");
+var graceOwner = Guid.NewGuid();
+var graceRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, graceOwner, false);
+graceRoom.DisconnectedOwner = new LiveMember("grace-owner", "Owner", false, false, true, graceOwner, IsRoomOwner: true, SeatIndex: 0);
+graceRoom.OwnerReconnectUntil = 30_000;
+presence.ExpireDueMembers(graceRoom, 29_999);
+Check(!graceRoom.IsClosed, "founder has the full 30-second reconnect window");
+presence.ExpireDueMembers(graceRoom, 30_000);
+Check(graceRoom.IsClosed, "room closes when the 30-second reconnect window expires");
+var lateOwner = Guid.NewGuid();
+var lateRoom = await rooms.CreateAsync(new CreateRoomRequest("Late", "Owner", IsPublic: true, OwnerAccountId: lateOwner));
+var lateHub = ManagedHub("late-owner", lateOwner);
+await lateHub.JoinRoom(lateRoom.JoinCode, "Owner");
+await lateHub.OnDisconnectedAsync(null);
+var lateLive = presence.ForRoom(lateRoom.Id)!;
+lateLive.OwnerReconnectUntil = LiveRoom.Now() - 1;
+try { await ManagedHub("late-rejoin", lateOwner).JoinRoom(lateRoom.JoinCode, "Owner"); throw new Exception("late founder rejoined"); }
+catch (HubException) { Check(lateLive.IsClosed, "late reconnect closes the room even before the lifecycle timer runs"); }
 var limitOwner = Guid.NewGuid();
 async Task<RoomDto?> CreateLimitedRoom()
 {

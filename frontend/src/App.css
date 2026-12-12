@@ -43,11 +43,6 @@ input::placeholder { color: #5f5e66; }
 .lobby-gold-chip { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 99px; color: var(--muted); background: rgba(var(--accent-rgb),.06); font-size: 12px; white-space: nowrap; }
 .lobby-gold-chip strong { color: var(--lime); font-size: 14px; }
 .lobby-gold-action { padding: 8px 10px; font-size: 11px; }
-.lobby-intro { width: min(720px, 100%); margin: 28px auto 0; }
-.lobby-intro .season-label { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 12px; padding: 6px 10px; border: 1px solid rgba(var(--accent-rgb), .25); border-radius: 99px; color: var(--lime); background: rgba(var(--accent-rgb), .07); font-size: 11px; font-weight: 600; line-height: 1; }
-.season-label span { font-size: 15px; }
-.lobby-intro h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.08; }
-.lobby-intro p { max-width: 620px; margin: 12px 0 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
 .lobby-tabs { position: fixed; z-index: 20; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; display: flex; width: min(720px, calc(100vw - 32px)); gap: 8px; margin: 0; padding: 5px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 12px; background: rgba(22,23,28,.96); box-shadow: 0 12px 36px rgba(0,0,0,.4); backdrop-filter: blur(16px); }
 .lobby-tab { position: relative; flex: 1; min-height: 42px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 14px; font-weight: 600; }
 .lobby-tab:hover { color: var(--ink); background: #202127; }
@@ -484,6 +479,10 @@ select:focus { outline: 1px solid #6f7450; }
 .room-people-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .room-person-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
 .room-person-trigger { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 82px; padding: 11px; border: 0; color: inherit; background: transparent; text-align: left; }
+.private-room-people .room-person-trigger { min-height: 102px; }
+.room-person-video { display: block; flex: none; width: 96px; height: 76px; overflow: hidden; border-radius: 10px; background: #000; }
+.room-person-video video { width: 100%; height: 100%; object-fit: contain; }
+.room-person-video.self video { transform: scaleX(-1); }
 .room-person-trigger:hover { background: #1e1f25; }
 .room-person-trigger:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .room-person-avatar { width: 54px; height: 54px; }
@@ -625,7 +624,7 @@ select:focus { outline: 1px solid #6f7450; }
 .video-grid { display: grid; gap: 6px; margin-top: 12px; }
 .video-grid.count-2, .video-grid.count-3, .video-grid.count-4 { grid-template-columns: 1fr 1fr; }
 .video-tile { position: relative; overflow: hidden; aspect-ratio: 16 / 10; border-radius: 10px; background: #000; }
-.video-tile video { width: 100%; height: 100%; object-fit: cover; }
+.video-tile video { width: 100%; height: 100%; object-fit: contain; }
 .video-tile.self video { transform: scaleX(-1); }
 .tile-name { position: absolute; left: 6px; bottom: 6px; padding: 3px 7px; border-radius: 6px; background: rgba(0,0,0,.6); font-size: 11px; }
 .chat-avatar { width: 28px; height: 28px; }
@@ -707,6 +706,7 @@ select:focus { outline: 1px solid #6f7450; }
   .room-people-section { margin: 16px 12px 0; padding: 0; }
   .room-people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
   .room-person-trigger { gap: 7px; min-height: 72px; padding: 8px; }
+  .private-room-people .room-person-trigger { min-height: 88px; }
   .room-person-avatar { width: 42px; height: 42px; }
   .room-person-status { font-size: 9px; }
   .room-person-sheet-backdrop { padding: 0; }
@@ -820,6 +820,8 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seats h2 { font-size: 16px; }
 .room-seats h2 span { color: var(--muted); font-size: 12px; }
 .room-seat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(135px, calc((100% - 24px) / 4))), 1fr)); gap: 10px; margin-top: 12px; }
+.private-room-seats .room-seat-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, calc((100% - 20px) / 3))), 1fr)); }
+.private-room-seats .room-seat.occupied { min-height: 220px; }
 .room-seat { position: relative; display: flex; min-width: 0; min-height: 120px; align-items: center; justify-content: center; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #202127; text-align: center; }
 .room-seats .seat-manage-add, .room-seat .seat-manage-remove { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 19px; line-height: 1; }
 .room-seats .seat-manage-add { margin-left: 10px; }
@@ -832,6 +834,9 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seat .room-seat-person { display: flex; width: 100%; max-width: 100%; align-items: center; flex-direction: column; gap: 8px; border: 0; color: var(--ink); background: transparent; }
 .room-seat .room-seat-person:focus-visible { border-radius: 10px; outline: 2px solid var(--lime); outline-offset: 3px; }
 .room-seat-avatar-wrap { position: relative; width: 96px; height: 96px; border-radius: 50%; }
+.room-seat-avatar-wrap.with-video { width: 100%; max-width: 210px; height: auto; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 10px; background: #000; }
+.room-seat-avatar-wrap.with-video video { width: 100%; height: 100%; object-fit: contain; }
+.room-seat-avatar-wrap.with-video.self video { transform: scaleX(-1); }
 .room-seat-avatar { width: 100%; height: 100%; border: 3px solid rgba(255,255,255,.15); box-shadow: 0 8px 26px rgba(0,0,0,.32); }
 .room-seat.mic-enabled .room-seat-avatar-wrap { animation: room-seat-mic-glow 2.2s ease-out infinite; }
 .room-seat-mic-indicator { position: absolute; right: -3px; bottom: 1px; display: grid; place-items: center; width: 30px; height: 30px; border: 2px solid #1b1c22; border-radius: 50%; color: #d3d2d7; background: #363740; font-size: 13px; }

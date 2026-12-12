@@ -28,7 +28,7 @@ public sealed class AdminPublicRoomsController(
         await rooms.GetPublicRoomsAsync();
         var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => room.IsPublic && (!room.IsClosed || room.ClosedByAdmin))
+        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => room.IsPublic && room.OwnerAccountId is null && (!room.IsClosed || room.ClosedByAdmin))
             .OrderBy(room => room.Name)
             .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
                 presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired,
@@ -76,7 +76,7 @@ public sealed class AdminPublicRoomsController(
         try
         {
             var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
-            if (record is null || !record.IsPublic || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            if (record is null || !record.IsPublic || record.OwnerAccountId is not null || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
             if (record.ActiveGame is not null && !request.SeatsRequired.Value)
                 return Conflict(new { detail = "Oyun odalarında koltuk modu açık kalmalı." });
             var live = presence.ForRoom(roomId);
@@ -139,7 +139,7 @@ public sealed class AdminPublicRoomsController(
         try
         {
             var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
-            if (record is null || !record.IsPublic || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            if (record is null || !record.IsPublic || record.OwnerAccountId is not null || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
             var live = presence.ForRoom(roomId);
             if (!record.IsClosed && live is null)
             {
@@ -207,7 +207,7 @@ public sealed class AdminPublicRoomsController(
         try
         {
             var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
-            if (record is null || !record.IsPublic) return NotFound();
+            if (record is null || !record.IsPublic || record.OwnerAccountId is not null) return NotFound();
             if (record.IsClosed && !record.ClosedByAdmin)
                 return Conflict(new { detail = "Bu oda kurucusu tarafından kapatılmış." });
             if (request.Closed.Value == record.IsClosed) return NoContent();
