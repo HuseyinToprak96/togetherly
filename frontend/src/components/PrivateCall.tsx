@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getSocialTariffs, getWallet, type Friend } from '../lib/api'
+import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getTargetSocialTariffs, getWallet, type Friend } from '../lib/api'
 import { Avatar, DEFAULT_AVATAR_ID } from '../lib/avatars'
 import { useCall } from '../lib/useCall'
 import type { SignalHandler, SignalPayload } from '../lib/useRoom'
@@ -324,7 +324,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       updateCall({ id, friendId: friend.id, friendName: friend.displayName, avatarId: friend.avatarId, phase: 'preparing', participants: [] })
       void (async () => {
         try {
-          const { durationMinutes, price } = (await getSocialTariffs())['private-calls']
+          const { durationMinutes, price } = (await getTargetSocialTariffs(friend.id)).calls
           if (generation.current !== revision || current.current?.id !== id) return
           const priceText = price === 0 ? 'Ücretsiz' : `${price} altın; yalnızca yanıtlanırsa alınır`
           const durationText = durationMinutes === null ? 'sınırsız' : `${durationMinutes} dakika`
@@ -411,7 +411,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     inviteNames.current.set(friend.id, friend.displayName)
     setInviting(friend.id)
     try {
-      const { callInvitation: price } = await getOperationTariffs()
+      const { callInvitation: price } = await getTargetSocialTariffs(friend.id)
       if (current.current?.id !== active.id) return
       if (price > 0 && !window.confirm(`${friend.displayName} katılırsa senden ${price} altın alınacak. Davet edilsin mi?`)) return
       const sent = await hub.invoke<string | null>('Invite', active.id, friend.id, price)

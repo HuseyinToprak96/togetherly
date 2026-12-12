@@ -32,7 +32,7 @@ public sealed class AdminPublicRoomsController(
             .OrderBy(room => room.Name)
             .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
                 presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired,
-                room.ActiveGame, room.YouTubeEnabled))
+                room.ActiveGame, room.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(room.Id), LiveRoom.IsListenerOnlyRoom(room.Id)))
             .ToArray());
     }
 
@@ -77,6 +77,8 @@ public sealed class AdminPublicRoomsController(
         {
             var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
             if (record is null || !record.IsPublic || record.OwnerAccountId is not null || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            if (LiveRoom.IsListenerOnlyRoom(roomId))
+                return Conflict(new { detail = "Bu odada yalnızca dinleyiciler bulunabilir." });
             if (record.ActiveGame is not null && !request.SeatsRequired.Value)
                 return Conflict(new { detail = "Oyun odalarında koltuk modu açık kalmalı." });
             var live = presence.ForRoom(roomId);
@@ -140,6 +142,8 @@ public sealed class AdminPublicRoomsController(
         {
             var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
             if (record is null || !record.IsPublic || record.OwnerAccountId is not null || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            if (LiveRoom.IsListenerOnlyRoom(roomId))
+                return Conflict(new { detail = "Bu odada koltuk bulunmuyor." });
             var live = presence.ForRoom(roomId);
             if (!record.IsClosed && live is null)
             {
@@ -282,4 +286,4 @@ public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
 public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
 public sealed record AdminPublicRoom(
     Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats,
-    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false);
+    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false, bool ListenerOnly = false);

@@ -88,7 +88,7 @@ public sealed class PrivateCallRegistry
     public void AcknowledgeHistory(Guid callId) { lock (_sync) _pendingHistory.Remove(callId); }
 
     public PrivateCall? Start(Guid id, Guid caller, Guid recipient, string connectionId, string callerName = "Arkadaşın",
-        int? durationMinutes = null, int price = 0, string? avatarId = null)
+        int? durationMinutes = null, int price = 0, string? avatarId = null, bool allowOfflineRecipient = false)
     {
         lock (_sync)
         {
@@ -99,7 +99,7 @@ public sealed class PrivateCallRegistry
                 throw new InvalidOperationException("Arama kimliği zaten kullanılıyor.");
             if (Busy(caller) || Busy(recipient))
                 throw new InvalidOperationException("Kullanıcılardan biri zaten bir aramada.");
-            if (!_connections.TryGetValue(recipient, out var connections) || connections.Count == 0) return null;
+            if (!allowOfflineRecipient && (!_connections.TryGetValue(recipient, out var connections) || connections.Count == 0)) return null;
             var state = new State(new PrivateCall(id, caller, recipient, connectionId, null, callerName, durationMinutes, Price: price));
             state.Participants.Add(caller, new(caller, connectionId, callerName, avatarId, Guid.NewGuid(), Guid.NewGuid()));
             _calls.Add(caller, state);
@@ -148,7 +148,7 @@ public sealed class PrivateCallRegistry
         lock (_sync) return Snapshot(ActiveState(id, accountId, connectionId));
     }
 
-    public CallInvitation? Invite(Guid callId, Guid inviterId, string connectionId, Guid recipientId, int price = 0)
+    public CallInvitation? Invite(Guid callId, Guid inviterId, string connectionId, Guid recipientId, int price = 0, bool allowOfflineRecipient = false)
     {
         lock (_sync)
         {
@@ -157,7 +157,7 @@ public sealed class PrivateCallRegistry
                 throw new InvalidOperationException("Kullanıcı zaten bir aramada veya davette.");
             if (state.Participants.Count + state.Invitations.Count >= 4)
                 throw new InvalidOperationException("Aramada en fazla dört kişi olabilir.");
-            if (!_connections.TryGetValue(recipientId, out var connections) || connections.Count == 0) return null;
+            if (!allowOfflineRecipient && (!_connections.TryGetValue(recipientId, out var connections) || connections.Count == 0)) return null;
             var inviter = state.Participants[inviterId];
             var invitation = new CallInvitation(Guid.NewGuid(), callId, inviterId, recipientId, inviter.Name, inviter.AvatarId, price);
             state.Invitations.Add(invitation.Id, invitation);

@@ -17,9 +17,10 @@ export type RoomInfo = {
 }
 export type RoomVoicePreview = {
   voiceCount: number
+  voiceCapacity?: number | null
   listenerCount: number
   voiceMembers: { displayName: string; avatarId?: string | null }[]
-  botListeners?: { displayName: string; avatarId: string }[] | null
+  activity?: string | null
 }
 export type RoomSummary = RoomInfo & RoomVoicePreview & {
   createdAt: string
@@ -128,8 +129,11 @@ export type ModerationBan = { accountId: string; displayName: string; reason: st
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
-export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean }
+export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean; listenerOnly?: boolean }
 export type PublicRoomBotOverview = { enabled: boolean; count: number; bots: { id: string; displayName: string; avatarId: string }[] }
+export type PrivateBotRoomSettings = { enabled: boolean; maxRooms: number; minIntervalMinutes: number; maxIntervalMinutes: number; minDurationMinutes: number; maxDurationMinutes: number }
+export type PrivateBotRoom = { id: string; name: string; joinCode: string; openedAt: number; closesAt: number; speakers: string[]; listeners: string[] }
+export type PrivateBotRoomOverview = { settings: PrivateBotRoomSettings; state: { nextOpenAt: number; rooms: PrivateBotRoom[] } }
 export type AdminTabooCard = { id: string; word: string; forbiddenWords: string[] }
 export type AvatarCatalog = {
   removed: Record<string, boolean>
@@ -243,6 +247,9 @@ export const getFriends = () => request<FriendsOverview>('/api/friends')
 export const getCallHistory = () => request<FriendCallHistory[]>('/api/calls/history', { cache: 'no-store' })
 export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })
 export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
+export const getTargetSocialTariffs = (targetId: string, roomId?: string) =>
+  request<{ friendRequests: SocialTariff; pokes: SocialTariff; calls: SocialTariff; callInvitation: number }>(
+    `/api/friends/${encodeURIComponent(targetId)}/tariffs${roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''}`, { cache: 'no-store' })
 export const getAdminSocialTariffs = () => request<SocialTariffs>('/api/admin/social/tariffs', { cache: 'no-store' })
 export const getOperationTariffs = () => request<OperationTariffs>('/api/operation-tariffs', { cache: 'no-store' })
 export const getGifts = () => request<GiftTariff[]>('/api/gifts', { cache: 'no-store' })
@@ -341,7 +348,7 @@ async function socialAction<T>(
 }
 
 export async function sendFriendRequest(roomId: string, targetAccountId: string) {
-  const tariff = (await getSocialTariffs())['friend-requests']
+  const tariff = (await getTargetSocialTariffs(targetAccountId, roomId)).friendRequests
   return socialAction('friend-requests', targetAccountId, targetAccountId, tariff, tariff.price > 0,
     (terms) => request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
       method: 'POST',
@@ -354,7 +361,7 @@ export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getFriendPokes = () => request<FriendPoke[]>('/api/friends/pokes', { cache: 'no-store' })
 export async function sendFriendPoke(accountId: string) {
-  const tariff = (await getSocialTariffs()).pokes
+  const tariff = (await getTargetSocialTariffs(accountId)).pokes
   return socialAction('pokes', accountId, accountId, tariff, tariff.price > 0,
     (terms) => request<void>(`/api/friends/${encodeURIComponent(accountId)}/poke`, { method: 'POST', body: JSON.stringify(terms) }))
 }
@@ -422,6 +429,15 @@ export const setAdminPublicRoomClosed = (id: string, closed: boolean) =>
 export const getPublicRoomBots = () => request<PublicRoomBotOverview>('/api/admin/public-room-bots', { cache: 'no-store' })
 export const setPublicRoomBots = (enabled: boolean, count: number) =>
   request<PublicRoomBotOverview>('/api/admin/public-room-bots', { method: 'PUT', body: JSON.stringify({ enabled, count }) })
+export const getPrivateBotRooms = () => request<PrivateBotRoomOverview>('/api/admin/private-room-bots', { cache: 'no-store' })
+export const setPrivateBotRoomSettings = (settings: PrivateBotRoomSettings) =>
+  request<PrivateBotRoomOverview>('/api/admin/private-room-bots', { method: 'PUT', body: JSON.stringify(settings) })
+export const openPrivateBotRoom = (speakers: number, listeners: number) =>
+  request<PrivateBotRoom>('/api/admin/private-room-bots/rooms', { method: 'POST', body: JSON.stringify({ speakers, listeners }) })
+export const updatePrivateBotRoom = (id: string, speakers: number, listeners: number) =>
+  request<void>(`/api/admin/private-room-bots/rooms/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ speakers, listeners }) })
+export const closePrivateBotRoom = (id: string) =>
+  request<void>(`/api/admin/private-room-bots/rooms/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getGameVisibility = () => request<GameVisibility>('/api/games/visibility', { cache: 'no-store' })
 export const setGameVisibility = (game: GameId, visible: boolean) =>
   request<GameVisibility>(`/api/admin/games/${encodeURIComponent(game)}/visibility`, {

@@ -39,7 +39,8 @@ public sealed record RoomSnapshot(
     Guid[]? TabooBlockedAccounts = null,
     bool IsLocked = false,
     ScreenShareState? ScreenShare = null,
-    IReadOnlyList<RoomBot>? Bots = null);
+    IReadOnlyList<RoomBot>? AdditionalListeners = null,
+    bool ListenerOnly = false);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -184,7 +185,7 @@ public sealed class RoomHub(
                     reconnectingVoice is null && !live.Members.Values.Any(existing => existing.SeatIndex == 0);
             var dailyUsage = (FirebaseDailyRoomUsageRecord?)null;
             string? voiceEntryError = null;
-            if (live.HasVoiceLimit && accountId is { } voiceAccountId)
+            if (live.HasVoiceLimit && !live.ListenerOnly && accountId is { } voiceAccountId)
             {
                 try
                 {
@@ -235,7 +236,7 @@ public sealed class RoomHub(
                     member = member with { ExpiresAt = restoredVoice.ExpiresAt, SeatIndex = restoredVoice.SeatIndex, InTabooVoice = restoredVoice.InTabooVoice };
                 else if (autoSeatOwner && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()), SeatIndex = 0 };
-                else if (live.HasVoiceLimit && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
+                else if (live.HasVoiceLimit && !live.ListenerOnly && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()) };
                 if (member.IsRoomOwner) live.OwnerInitialSeatPending = false;
                 live.Members[Context.ConnectionId] = member;
@@ -254,7 +255,7 @@ public sealed class RoomHub(
                 await rooms.RecordRoomArrivalAsync(recipientAccountId, notification);
                 await Clients.Group(AccountGroup(recipientAccountId)).SendAsync("privateRoomParticipantJoined", notification, Context.ConnectionAborted);
             }
-            if (live.HasVoiceLimit && (!live.UsesVoiceSeats || autoSeatOwner) && accountId is { } balanceAccountId)
+            if (live.HasVoiceLimit && !live.ListenerOnly && (!live.UsesVoiceSeats || autoSeatOwner) && accountId is { } balanceAccountId)
                 await Clients.Group(AccountGroup(balanceAccountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(balanceAccountId));
 
             lock (live.Sync)
@@ -267,7 +268,7 @@ public sealed class RoomHub(
                     room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
                     live.TabooGame?.ViewFor(Context.ConnectionId),
-                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray());
+                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly);
             }
         }
         finally
@@ -982,6 +983,8 @@ public sealed class RoomHub(
         LiveMember target;
         lock (live.Sync)
         {
+            if (live.Bots.Concat(live.BotSpeakers).Any(bot => bot.Id == targetConnectionId))
+                throw new HubException("Bu hesaba hediye gönderilemiyor.");
             if (live.IsClosed || !live.Members.TryGetValue(targetConnectionId, out var current))
                 throw new HubException("Bu kişi artık odada değil.");
             if (current.AccountId is not { } recipientId || current.IsGuest)
@@ -1192,8 +1195,22 @@ public sealed class RoomHub(
             text.Length > 500 ? text[..500] : text,
             LiveRoom.Now(),
             AvatarId: me.AvatarId);
-        lock (live.Sync) live.AddChat(message);
-        await Clients.Group(Group(live.Id)).SendAsync("chat", message);
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            ChatMessage? reply;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                    throw new HubException("Önce odaya katılmalısın.");
+                live.AddChat(message);
+                reply = live.ReplyToGreeting(message.Text);
+                if (reply is not null) live.AddChat(reply);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("chat", message);
+            if (reply is not null) await Clients.Group(Group(live.Id)).SendAsync("chat", reply);
+        }
+        finally { live.ActivityChange.Release(); }
     }
 
     public async Task SendGamePlayer(GamePlayerUpdate update)
@@ -1353,6 +1370,8 @@ public sealed class RoomHub(
     private async Task SetMediaCore(bool mic, bool cam, int? expectedVoicePrice)
     {
         var (live, me) = Current();
+        if (mic && live.ListenerOnly)
+            throw new HubException("Bu odada yalnızca dinleyici olarak bulunabilirsin.");
         if (live.IsPublic && !live.IsGroupRoom && cam)
             throw new HubException("Kamera public odalarda kapalı.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -1407,6 +1426,7 @@ public sealed class RoomHub(
     private async Task TakeSeatCore(int seatIndex, int? expectedVoicePrice)
     {
         var (live, me) = Current();
+        if (live.ListenerOnly) throw new HubException("Bu odada koltuk bulunmuyor.");
         if (!live.IsPublic) throw new HubException("Koltuklar yalnızca public odalarda kullanılabilir.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try

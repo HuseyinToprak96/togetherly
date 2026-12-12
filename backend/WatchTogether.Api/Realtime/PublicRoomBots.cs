@@ -16,15 +16,9 @@ public sealed class PublicRoomBots(
     ILogger<PublicRoomBots> logger) : BackgroundService
 {
     private const string SettingsPath = "settings/publicRoomBots";
-    private static readonly string[] Names =
-    [
-        "Alara", "Lavin", "Luna", "Mira", "Lorin", "Liya", "Alya", "Vera", "Sera", "Arya",
-        "Atlas", "Arven", "Poyraz", "Kuzey", "Pars", "Alp", "Miran", "Ruzgar", "Eymen", "Tuna"
-    ];
-    private static readonly string[] Avatars =
-        ["fox", "cat", "owl", "bear", "bunny", "panda", "frog", "tiger", "whale", "dino", "alien", "bee"];
     private sealed record BotSession(RoomBot Bot, Guid RoomId, long Until);
     private readonly Dictionary<string, BotSession> _bots = new();
+    private List<RoomBot>? _profiles;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private LiveRoom[] _knownRooms = [];
     private string[] _availableAvatars = [];
@@ -90,7 +84,7 @@ public sealed class PublicRoomBots(
                 discoveredRooms.Add(presence.GetOrCreate(room.Id, true, room.CanUseYouTube, null, false, room.MicrophoneSeats, room.SeatsRequired));
             }
             var removedAvatars = await scope.ServiceProvider.GetRequiredService<AvatarVisibilityService>().GetRemovedAsync(cancellationToken);
-            var avatars = Avatars.Where(id => !removedAvatars.GetValueOrDefault(id)).ToArray();
+            var avatars = BotProfiles.Avatars.Where(id => !removedAvatars.GetValueOrDefault(id)).ToArray();
             _availableAvatars = avatars.Length > 0 ? avatars : [WatchTogether.Domain.Entities.AvatarCatalog.DefaultId];
             _knownRooms = discoveredRooms.ToArray();
             _nextDiscovery = now + 30_000;
@@ -99,13 +93,20 @@ public sealed class PublicRoomBots(
         var availableAvatars = _availableAvatars;
         now = Math.Max(now, LiveRoom.Now());
         var count = availableRooms.Length > 0 ? settings.Count : 0;
+        if (count > 0 && _profiles is null)
+        {
+            var storedProfiles = await database.GetAsync<Dictionary<string, RoomBot>>("publicRoomBotProfiles", cancellationToken);
+            _profiles = storedProfiles?.Values.OrderBy(bot => bot.Id, StringComparer.Ordinal).ToList() ?? [];
+        }
         foreach (var key in _bots.Keys.Skip(count).ToArray()) _bots.Remove(key);
         while (_bots.Count < count)
         {
-            string name;
-            do { name = $"{Names[Random.Shared.Next(Names.Length)]}{Random.Shared.Next(1, 10000)}"; }
-            while (_bots.Values.Any(session => session.Bot.DisplayName == name));
-            var bot = new RoomBot(Guid.NewGuid().ToString("N"), name, availableAvatars[Random.Shared.Next(availableAvatars.Length)]);
+            var bot = _profiles!.FirstOrDefault(profile => !_bots.ContainsKey(profile.Id));
+            if (bot is null)
+            {
+                bot = await BotProfiles.CreateAsync(database, "publicRoomBotProfiles", availableAvatars, now, cancellationToken);
+                _profiles!.Add(bot);
+            }
             var target = availableRooms[Random.Shared.Next(availableRooms.Length)];
             _bots.Add(bot.Id, new BotSession(bot, target.Id, NextExpiry(now)));
         }
@@ -113,6 +114,14 @@ public sealed class PublicRoomBots(
         {
             var bot = availableAvatars.Contains(session.Bot.AvatarId)
                 ? session.Bot : session.Bot with { AvatarId = availableAvatars[Random.Shared.Next(availableAvatars.Length)] };
+            if (bot != session.Bot)
+            {
+                await database.UpdateAsync<FirebaseAccountRecord>($"accounts/{bot.Id}",
+                    account => account with { AvatarId = bot.AvatarId }, cancellationToken);
+                await database.PatchRootAsync(new Dictionary<string, object?> { [$"publicRoomBotProfiles/{bot.Id}"] = bot }, cancellationToken);
+                var profileIndex = _profiles!.FindIndex(profile => profile.Id == id);
+                if (profileIndex >= 0) _profiles[profileIndex] = bot;
+            }
             if (session.Until <= now || availableRooms.All(room => room.Id != session.RoomId))
             {
                 var candidates = availableRooms.Where(room => room.Id != session.RoomId).ToArray();
@@ -142,7 +151,7 @@ public sealed class PublicRoomBots(
                     changed = !room.Bots.SequenceEqual(bots);
                     room.Bots = bots;
                 }
-                if (changed) await hub.Clients.Group($"room:{room.Id}").SendAsync("roomBotsChanged", bots, cancellationToken);
+                if (changed) await hub.Clients.Group($"room:{room.Id}").SendAsync("roomListenersChanged", bots, cancellationToken);
             }
             finally { room.ActivityChange.Release(); }
         }

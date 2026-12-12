@@ -41,7 +41,7 @@ export type Playback = { itemId: string | null; playing: boolean; position: numb
 
 export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null }
 export type ScreenShare = { connectionId: string; shareId: string }
-export type RoomBot = { id: string; displayName: string; avatarId: string }
+export type RoomListener = { id: string; displayName: string; avatarId: string }
 
 export type BackgammonMove = { from: number; to: number; die: number }
 export type BackgammonState = {
@@ -95,7 +95,7 @@ export type RoomSnapshot = {
   joinCode: string
   you: string
   members: Member[]
-  bots: RoomBot[]
+  additionalListeners: RoomListener[]
   queue: QueueItem[]
   currentItem: QueueItem | null
   playback: Playback
@@ -111,6 +111,7 @@ export type RoomSnapshot = {
   screenShare: ScreenShare | null
   microphoneSeats: number
   seatsRequired: boolean
+  listenerOnly: boolean
   activeGame: GameId | null
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null

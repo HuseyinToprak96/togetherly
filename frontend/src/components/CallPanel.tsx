@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Avatar } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
 import type { GiftTariff } from '../lib/api'
-import type { Member, RoomBot } from '../lib/types'
+import type { Member, RoomListener } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 
 type Call = ReturnType<typeof useCall>
@@ -242,7 +242,7 @@ export function RoomPeopleGrid({
   sendingGiftTo,
   visibleMembers,
   guests,
-  guestBots,
+  additionalGuests,
   guestsOpen,
   onCloseGuests,
   selectedMemberId,
@@ -288,7 +288,7 @@ export function RoomPeopleGrid({
   sendingGiftTo: string | null
   visibleMembers?: Member[]
   guests?: Member[]
-  guestBots?: RoomBot[]
+  additionalGuests?: RoomListener[]
   guestsOpen?: boolean
   onCloseGuests?: () => void
   selectedMemberId: string | null
@@ -298,7 +298,11 @@ export function RoomPeopleGrid({
 }) {
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
-  const selectedMember = members.find((member) => member.connectionId === selectedMemberId)
+  const additionalMembers: Member[] = (additionalGuests ?? []).map((guest) => ({
+    connectionId: guest.id, accountId: guest.id, displayName: guest.displayName, avatarId: guest.avatarId,
+    mic: false, cam: false, isHost: false,
+  }))
+  const selectedMember = [...members, ...additionalMembers].find((member) => member.connectionId === selectedMemberId)
   const selectedRemainingSeconds = selectedMember?.expiresAt != null
     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
     : null
@@ -376,17 +380,10 @@ export function RoomPeopleGrid({
       {guestsOpen && (
         <div className="room-guests-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseGuests?.() }}>
           <section ref={guestsDialogRef} tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>
-            <header><h2 id="room-guests-title">Dinleyiciler <span>{(guests?.length ?? 0) + (guestBots?.length ?? 0)}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
+            <header><h2 id="room-guests-title">Dinleyiciler <span>{(guests?.length ?? 0) + (additionalGuests?.length ?? 0)}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
             {guests?.length ? cards(guests) : null}
-            {guestBots && guestBots.length > 0 && <div className="room-people-grid">
-              {guestBots.map((bot) => <article className="room-person-card" key={bot.id}>
-                <div className="room-person-trigger">
-                  <Avatar avatarId={bot.avatarId} name={bot.displayName} className="room-person-avatar" />
-                  <span className="room-person-copy"><strong>{bot.displayName}</strong><small>Bot · Dinleyici</small></span>
-                </div>
-              </article>)}
-            </div>}
-            {!guests?.length && !guestBots?.length && <p>Henüz dinleyici yok.</p>}
+            {additionalMembers.length > 0 && cards(additionalMembers)}
+            {!guests?.length && !additionalGuests?.length && <p>Henüz dinleyici yok.</p>}
           </section>
         </div>
       )}

@@ -282,8 +282,29 @@ public sealed class SocialOperations(
                 await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, false);
             }
         }
+        DirectMessageDto? reply = null;
+        var target = await database.GetAsync<FirebaseAccountRecord>($"accounts/{operation.TargetId:N}");
+        if (target is { IsBot: true })
+        {
+            await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(operation.AccountId, operation.TargetId), conversation =>
+            {
+                var key = operation.Id.ToString("N");
+                if (conversation.AutomatedReplies.TryGetValue(key, out var replyId))
+                    reply = conversation.Messages.FirstOrDefault(message => message.Id == replyId);
+                else
+                {
+                    reply = new DirectMessageDto(Guid.NewGuid(), operation.TargetId, operation.AccountId,
+                        target.DisplayName, "selam", Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), operation.CreatedAt + 1));
+                    conversation.Messages.Add(reply);
+                    if (conversation.Messages.Count > 200) conversation.Messages.RemoveRange(0, conversation.Messages.Count - 200);
+                    conversation.AutomatedReplies[key] = reply.Id;
+                }
+                return conversation;
+            });
+        }
         await NotifyMessageAsync(new DirectMessageDto(operation.Id, operation.AccountId, operation.TargetId,
             operation.SenderName, operation.MessageText!, operation.CreatedAt));
+        if (reply is not null) await NotifyMessageAsync(reply);
         await database.DeleteAsync(QueuePath(operation.AccountId, operation.Id));
     }
 

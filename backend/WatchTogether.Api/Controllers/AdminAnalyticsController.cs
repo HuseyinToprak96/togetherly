@@ -24,10 +24,10 @@ public sealed class AdminAnalyticsController(
         var accounts = await db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
         var query = (search ?? "").Trim();
         var matches = (accounts?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseAccountRecord>())
-            .Where(account => query.Length == 0 ||
+            .Where(account => !account.IsBot && (query.Length == 0 ||
                 (account.DisplayName?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
                 (account.Email?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
-                account.Id.ToString().Contains(query, StringComparison.OrdinalIgnoreCase))
+                account.Id.ToString().Contains(query, StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(account => account.CreatedAt)
             .ThenBy(account => account.Id)
             .ToArray();
@@ -49,7 +49,7 @@ public sealed class AdminAnalyticsController(
         var walletsTask = db.GetAsync<Dictionary<string, FirebaseWalletRecord>>("wallets", cancellationToken);
         await Task.WhenAll(accountsTask, roomsTask, walletsTask);
 
-        var accounts = accountsTask.Result?.Values.ToArray() ?? [];
+        var accounts = accountsTask.Result?.Values.Where(account => !account.IsBot).ToArray() ?? [];
         var rooms = roomsTask.Result?.Values.Where(room => !room.IsClosed).ToArray() ?? [];
         var roomSnapshots = rooms.Select(room => (Room: room, Occupants: presence.GetMemberCount(room.Id))).ToArray();
         var wallets = walletsTask.Result?.Values.ToArray() ?? [];

@@ -104,11 +104,11 @@ using (var botServices = new ServiceCollection()
         "bots have unique nicknames and avatars and count only as listeners");
     var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments);
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
-    Check(publicPreviews.Sum(room => room.BotListeners?.Count ?? 0) == 20 &&
-          publicPreviews.All(room => room.ListenerCount == (room.BotListeners?.Count ?? 0)) &&
-          publicPreviews.SelectMany(room => room.BotListeners ?? []).All(bot =>
-              botOverview.Bots.Any(active => active.DisplayName == bot.DisplayName && active.AvatarId == bot.AvatarId)),
-        "public room previews include bot nicknames, avatars and listener counts");
+    var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
+    Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
+          botOverview.Bots.All(bot => !serializedPreviews.Contains(bot.DisplayName, StringComparison.Ordinal)) &&
+          !serializedPreviews.Contains("BotListeners", StringComparison.Ordinal),
+        "public room previews count bots without exposing listener identities");
     await botService.ReconcileAsync(start + 59_000);
     Check(publicBotRooms.SelectMany(room => room.Bots.Select(bot => (bot.Id, RoomId: room.Id)))
         .All(item => firstLocations[item.Id] == item.RoomId),
@@ -117,20 +117,121 @@ using (var botServices = new ServiceCollection()
     Check(publicBotRooms.SelectMany(room => room.Bots.Select(bot => (bot.Id, RoomId: room.Id)))
         .All(item => firstLocations[item.Id] != item.RoomId),
         "bots move to another public room within their scheduled thirty-minute limit");
-    var firstPublicRoom = (await botRooms.GetPublicRoomsAsync()).First();
+    var roomWithBots = publicBotRooms.OrderByDescending(room => room.Bots.Length).First();
+    var firstPublicRoom = (await botRooms.GetAsync(roomWithBots.Id))!;
+    var humanAccount = Guid.NewGuid();
+    await botDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{humanAccount:N}"] = new FirebaseAccountRecord(humanAccount, "", "", "Human", "", start)
+    });
     var realJoin = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
     {
         Context = new TestContext("bot-test-human", new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new Claim(ClaimTypes.NameIdentifier, humanAccount.ToString()),
             new Claim("username_unique", "true")
         ], "test"))),
         Clients = new TestCallerClients(botHubContext.Proxy),
         Groups = botHubContext.Groups,
     };
     var botSnapshot = await realJoin.JoinRoom(firstPublicRoom.JoinCode, "Human");
-    Check(botSnapshot.Members.Single().IsHost && botSnapshot.Bots!.Count == botPresence.ForRoom(firstPublicRoom.Id)!.Bots.Length,
-        "bots appear separately without taking host or participant positions");
+    Check(botSnapshot.Members.Single().IsHost && botSnapshot.AdditionalListeners!.Count == botPresence.ForRoom(firstPublicRoom.Id)!.Bots.Length &&
+          !JsonSerializer.Serialize(botSnapshot).Contains("\"Bots\"", StringComparison.OrdinalIgnoreCase),
+        "room snapshots include listener profiles without a bot-labelled field");
+    var targetBot = roomWithBots.Bots[0];
+    var targetId = Guid.ParseExact(targetBot.Id, "N");
+    var botAccount = await botDatabase.GetAsync<FirebaseAccountRecord>($"accounts/{targetBot.Id}");
+    var botFeatures = new SocialFeatureSettings(botDatabase);
+    var botWallet = new GoldWalletService(botDatabase);
+    var botOperations = new SocialOperations(botDatabase, botWallet, botHubContext);
+    var botFriends = new FriendsController(botDatabase, botPresence, botHubContext, botFeatures,
+        botOperations, privateCalls, moderation);
+    As(botFriends, humanAccount);
+    ((ClaimsIdentity)botFriends.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+    Check(botAccount is { IsBot: true } && botAccount.DisplayName == targetBot.DisplayName &&
+          botPresence.AreAccountsInRoom(firstPublicRoom.Id, humanAccount, targetId) &&
+          await botFriends.Add(new(firstPublicRoom.Id, targetId)) is OkObjectResult &&
+          await botDatabase.GetAsync<bool>($"friendships/{targetBot.Id}/{humanAccount:N}"),
+        "bot profiles automatically accept friend requests");
+    await botFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(1, null));
+    await botFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(2, null));
+    await botFeatures.SetTariffAsync(SocialFeatureSettings.Messages, new SocialTariff(3, 10));
+    await botFeatures.SetTariffAsync(SocialFeatureSettings.Calls, new SocialTariff(4, 10));
+    var anotherBot = roomWithBots.Bots[1];
+    var anotherBotId = Guid.ParseExact(anotherBot.Id, "N");
+    var targetTariffs = (TargetSocialTariffs)((OkObjectResult)await botFriends.GetTargetTariffs(anotherBotId, firstPublicRoom.Id)).Value!;
+    Check(targetTariffs.FriendRequests.Price == 0 &&
+          await botFriends.Add(new(firstPublicRoom.Id, anotherBotId, ExpectedPrice: 0)) is OkObjectResult &&
+          await botDatabase.GetAsync<bool>($"friendships/{anotherBot.Id}/{humanAccount:N}"),
+        "bot friend requests are free and automatically accepted even with paid tariffs");
+    targetTariffs = (TargetSocialTariffs)((OkObjectResult)await botFriends.GetTargetTariffs(targetId, null)).Value!;
+    Check(targetTariffs.Pokes.Price == 0 && targetTariffs.Calls.Price == 0 &&
+          await botFriends.Poke(targetId, new(null, 0)) is NoContentResult &&
+          await botWallet.GetBalanceAsync(humanAccount) == 0,
+        "bot pokes and calls are quoted free and pokes do not charge");
+    var botMessages = new MessagesController(botDatabase, botHubContext, botFeatures, botOperations);
+    As(botMessages, humanAccount);
+    var botAccess = (MessageAccess)((OkObjectResult)await botMessages.Access(targetId)).Value!;
+    var botMessageId = Guid.NewGuid();
+    var botMessageRequest = new SendDirectMessageRequest("merhaba", botMessageId);
+    Check(botAccess.Price == 0 && botAccess.DurationMinutes is null &&
+          (await botMessages.Send(targetId, botMessageRequest)).Result is OkObjectResult &&
+          (await botMessages.Send(targetId, botMessageRequest)).Result is OkObjectResult,
+        "bot messages are free and retries succeed");
+    var botConversation = await botDatabase.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(humanAccount, targetId));
+    Check(botConversation!.Messages.Count == 2 && botConversation.Messages[1] is { Text: "selam" } reply &&
+          reply.FromAccountId == targetId && reply.ToAccountId == humanAccount &&
+          await botWallet.GetBalanceAsync(humanAccount) == 0,
+        "bot replies once to each message without charging");
+    var botFriendOverview = (FriendsOverviewDto)((OkObjectResult)(await botFriends.Get()).Result!).Value!;
+    Check(botFriendOverview.Friends.Single(friend => friend.Id == targetId).IsOnline,
+        "a bot present in a room appears online to friends");
+    var testGift = (await socialFeatures.GetGiftsAsync()).First();
+    try { await realJoin.SendGift(targetBot.Id, testGift.Id, testGift.Amount, testGift.Fee); throw new Exception("paid gift to bot was allowed"); }
+    catch (HubException exception) when (exception.Message.Contains("hediye gönderilemiyor")) { }
+    await realJoin.SendChat("selam herkese");
+    Check(roomWithBots.Chat.TakeLast(2).Select(message => message.Text).SequenceEqual(["selam herkese", "Aleykümselam"]) &&
+          roomWithBots.Bots.Any(bot => bot.Id == roomWithBots.Chat.Last().ConnectionId),
+        "a room greeting receives a response from a present bot");
     await realJoin.LeaveRoom();
+    var musicSnapshot = await realJoin.JoinRoom("PUB003", "Human");
+    Check(musicSnapshot.ListenerOnly && musicSnapshot.Members.Single().ExpiresAt is null &&
+          botPresence.GetVoicePreview(musicSnapshot.RoomId) is { VoiceCount: 0 },
+        "music room joins as a listener without starting voice time");
+    var botRoomsAdmin = new AdminPublicRoomsController(botRooms, botDatabase, moderation, botPresence, botHubContext, games);
+    As(botRoomsAdmin, admin);
+    Check(await botRoomsAdmin.SetMicrophoneMode(musicSnapshot.RoomId, new(false), default) is ConflictObjectResult &&
+          await botRoomsAdmin.SetSeats(musicSnapshot.RoomId, new(5), default) is ConflictObjectResult,
+        "music room cannot be switched to microphone or seat modes");
+    try { await realJoin.TakeSeat(0); throw new Exception("music room seat was available"); }
+    catch (HubException) { }
+    try { await realJoin.SetMedia(true, false); throw new Exception("music room microphone was available"); }
+    catch (HubException) { }
+    await realJoin.LeaveRoom();
+    var botCallRegistry = new PrivateCallRegistry();
+    botCallRegistry.Connect(humanAccount, "bot-call-human");
+    var botCallHub = new PrivateCallHub(botCallRegistry, botDatabase, botFeatures, botWallet,
+        NullLogger<PrivateCallHub>.Instance, botPresence, moderation)
+    {
+        Context = new TestContext("bot-call-human", new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, humanAccount.ToString())
+        ], "test"))),
+        Clients = new TestCallerClients(botHubContext.Proxy),
+        Groups = botHubContext.Groups
+    };
+    var botCallId = Guid.NewGuid();
+    Check(await botCallHub.StartWithTariff(botCallId, targetId, 10, 0) &&
+          botCallRegistry.IsInCall(humanAccount) && await botWallet.GetBalanceAsync(humanAccount) == 0,
+        "a present bot can be called for free and leaves the call unanswered");
+    await botCallHub.End(botCallId);
+    var greetings = new LiveRoom(Guid.NewGuid(), true, false, null, false)
+    {
+        Bots = [new RoomBot("first", "First", "cat"), new RoomBot("second", "Second", "fox")]
+    };
+    Check(greetings.ReplyToGreeting("Nasılsınız?") is null &&
+          greetings.ReplyToGreeting("Selam!") is { ConnectionId: "first", Text: "Aleykümselam" } &&
+          greetings.ReplyToGreeting("Merhaba herkese") is { ConnectionId: "second", Text: "Merhaba" } &&
+          greetings.ReplyToGreeting("selamlaşmak") is null,
+        "bots take turns responding only to greetings");
     Check(await botController.Set(new(true, 100), default) is OkObjectResult &&
           (await botService.GetOverviewAsync()).Bots.Length == 100,
         "admin can increase the active bot count to one hundred");
@@ -141,8 +242,73 @@ using (var botServices = new ServiceCollection()
           (await botService.GetOverviewAsync()).Bots.Length == 0 &&
           botPresence.Rooms.All(room => room.Bots.Length == 0) &&
           await botService.GetSettingsAsync() == new PublicRoomBotSettings(false, 3) &&
-          botHubContext.Proxy.Events.Contains("roomBotsChanged"),
+          botHubContext.Proxy.Events.Contains("roomListenersChanged") &&
+          !botHubContext.Proxy.Events.Contains("roomBotsChanged"),
         "disabling bots immediately clears rooms, broadcasts and persists settings");
+    var storedBotProfiles = await botDatabase.GetAsync<Dictionary<string, RoomBot>>("publicRoomBotProfiles");
+    var restartedBotService = new PublicRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
+        botPresence, botHubContext, NullLogger<PublicRoomBots>.Instance);
+    await restartedBotService.SetSettingsAsync(new(true, 3));
+    Check((await restartedBotService.GetOverviewAsync()).Bots.All(bot => storedBotProfiles!.ContainsKey(bot.Id)),
+        "bot identities survive service restarts");
+
+    var privateBots = new PrivateRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
+        botPresence, NullLogger<PrivateRoomBots>.Instance);
+    var privateBotsController = new PrivateRoomBotsController(privateBots, moderation);
+    As(privateBotsController, other);
+    Check(await privateBotsController.Get(default) is ForbidResult &&
+          await privateBotsController.Open(new(8, 2), default) is ForbidResult,
+        "only admins can manage private bot rooms");
+    As(privateBotsController, admin);
+    var privateDefaults = await privateBots.GetAsync();
+    Check(privateDefaults.Settings == new PrivateBotRoomSettings() &&
+          privateDefaults.State.NextOpenAt >= LiveRoom.Now() + 29 * 60_000L &&
+          privateDefaults.State.NextOpenAt <= LiveRoom.Now() + 120 * 60_000L &&
+          JsonSerializer.Deserialize<PrivateBotRoomState>("""{"nextOpenAt":1}""", new JsonSerializerOptions(JsonSerializerDefaults.Web))!.Rooms.Length == 0,
+        "private bot rooms default to the requested random schedule");
+    await privateBots.SetAsync(new(false));
+    var botPrivateRoom = await privateBots.OpenAsync(8, 2);
+    var privateRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{botPrivateRoom.Id:N}");
+    var privateRoomPreview = botPresence.GetVoicePreview(botPrivateRoom.Id);
+    Check(privateRecord is { IsPublic: true, IsLocked: true, IsClosed: false } &&
+          privateRoomPreview is { VoiceCount: 8, ListenerCount: 2 } &&
+          botPresence.GetPrivateRoomParticipants(botPrivateRoom.Id).Count == 8 &&
+          botPrivateRoom.ClosesAt - botPrivateRoom.OpenedAt is >= 3_600_000L and <= 21_600_000L &&
+          !botPrivateRoom.Speakers.Concat(botPrivateRoom.Listeners).Any(storedBotProfiles!.ContainsKey),
+        "locked private bot rooms use a separate pool and the requested counts and duration");
+    As(botRoomsController, other);
+    var groupCards = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Groups()).Result!).Value!;
+    var botPrivateCard = groupCards.Single(room => room.Id == botPrivateRoom.Id);
+    var privateSerialized = JsonSerializer.Serialize(botPrivateCard);
+    var privateProfiles = await botDatabase.GetAsync<Dictionary<string, RoomBot>>("privateRoomBotProfiles");
+    Check(botPrivateCard is { IsLocked: true, VoiceCount: 8, ListenerCount: 2 } &&
+          botPrivateRoom.Listeners.All(id => !privateSerialized.Contains(privateProfiles![id].DisplayName, StringComparison.Ordinal)),
+        "private room cards show speakers but do not expose listeners");
+    await privateBots.UpdateAsync(botPrivateRoom.Id, 20, 10);
+    Check(botPresence.GetVoicePreview(botPrivateRoom.Id) is { VoiceCount: 20, ListenerCount: 10 } &&
+          (await privateBots.GetAsync()).State.Rooms.Single().Speakers[0] == botPrivateRoom.Speakers[0],
+        "admin can update private bot counts without changing the owner");
+    var restoredPrivatePresence = new RoomPresence();
+    var restoredPrivateBots = new PrivateRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
+        restoredPrivatePresence, NullLogger<PrivateRoomBots>.Instance);
+    await restoredPrivateBots.GetAsync();
+    Check(restoredPrivatePresence.GetVoicePreview(botPrivateRoom.Id) is { VoiceCount: 20, ListenerCount: 10 },
+        "private bot room state survives restart");
+    await privateBots.ReconcileAsync(botPrivateRoom.OpenedAt + 59 * 60_000L);
+    Check((await privateBots.GetAsync()).State.Rooms.Length == 1, "private bot room stays open at least one hour");
+    await privateBots.CloseAsync(botPrivateRoom.Id);
+    Check((await privateBots.GetAsync()).State.Rooms.Length == 0 &&
+          (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{botPrivateRoom.Id:N}"))!.IsClosed,
+        "admin can close a private bot room early");
+    await privateBots.SetAsync(new(true, 3, 1, 1, 360, 360));
+    for (var attempt = 0; attempt < 4; attempt++)
+        await privateBots.ReconcileAsync((await privateBots.GetAsync()).State.NextOpenAt);
+    Check((await privateBots.GetAsync()).State.Rooms.Length == 3,
+        "automatic scheduling never opens more than three private bot rooms");
+    await privateBots.SetAsync(new(false, 3, 1, 1, 360, 360));
+    await privateBots.ReconcileAsync((await privateBots.GetAsync()).State.Rooms.Max(room => room.ClosesAt) + 1);
+    Check((await privateBots.GetAsync()).State.Rooms.Length == 0,
+        "private bot rooms close automatically when their time expires");
 }
 var historyAccount = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
@@ -702,20 +868,54 @@ var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, fals
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
 var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
+var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
+Check(publicCards.Single(room => room.Id == gameRoom.Id) is { VoiceCount: 0, VoiceCapacity: 4 } &&
+      publicCards.Single(room => room.Id == openMicRoom.Id).VoiceCapacity is null &&
+      publicCards.Single(room => room.JoinCode == "PUB003").VoiceCapacity is null,
+    "public room cards expose seat capacity only for seated rooms");
+var capacityLive = presence.GetOrCreate(gameRoom.Id, true, false, null, false, 4);
+capacityLive.Members["capacity-one"] = new LiveMember("capacity-one", "One", false, false, false, SeatIndex: 0);
+capacityLive.Members["capacity-two"] = new LiveMember("capacity-two", "Two", false, false, false, SeatIndex: 1);
+publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
+Check(publicCards.Single(room => room.Id == gameRoom.Id) is { VoiceCount: 2, VoiceCapacity: 4 },
+    "public room cards show the occupied seat count and capacity");
+capacityLive.Members.Clear();
 As(publicRoomsController, previewOwner);
 var ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 var privateCard = ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id);
-Check(privateCard.OwnerDisplayName == "Owner" && privateCard.OwnerAvatarId == "wizard" &&
+Check(privateCard is { VoiceCount: 2, VoiceCapacity: 2 } &&
+      privateCard.OwnerDisplayName is null && privateCard.OwnerAvatarId is null &&
       privateCard.Participants is { } previewParticipants &&
       previewParticipants.Any(member => member.IsOwner && member.AvatarId == "bee") &&
       previewParticipants.Any(member => !member.IsOwner && member.AvatarId == "hero-star"),
     "private room preview includes the creator and live participants with their avatars");
+privatePreviewLive.CanUseYouTube = true;
+privatePreviewLive.Playback = new PlaybackState(Guid.NewGuid(), true, 0, LiveRoom.Now());
+Check(presence.GetVoicePreview(privatePreviewRoom.Id).Activity == "youtube",
+    "private room previews show active video");
+privatePreviewLive.Playback = privatePreviewLive.Playback with { Playing = false };
+Check(presence.GetVoicePreview(privatePreviewRoom.Id).Activity is null,
+    "a selected but paused video is not exposed as playing");
+privatePreviewLive.CanUseYouTube = false;
+privatePreviewLive.ActiveGame = "memory-match";
+Check(presence.GetVoicePreview(privatePreviewRoom.Id).Activity is null,
+    "a selected but unstarted game is not shown as playing");
+privatePreviewLive.MemoryMatch = new MemoryMatch(previewOwner, previewInvitee, _ => 0);
+ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
+Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).Activity == "memory-match",
+    "private room cards identify the active game");
+privatePreviewLive.ActiveGame = null;
+privatePreviewLive.MemoryMatch = null;
 privatePreviewLive.Members.Remove("friend");
 privatePreviewLive.Members.Remove("owner");
 ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id) is
-      { OwnerDisplayName: "Owner", OwnerAvatarId: "wizard", Participants.Count: 0 },
+      { OwnerDisplayName: null, OwnerAvatarId: null, Participants.Count: 0 },
     "an absent private room creator is not included among live participants");
+var privateDetails = (RoomDto)((OkObjectResult)(await publicRoomsController.Get(privatePreviewRoom.Id)).Result!).Value!;
+var privateCodeDetails = (RoomDto)((OkObjectResult)(await publicRoomsController.GetByCode(privatePreviewRoom.JoinCode)).Result!).Value!;
+Check(!privateDetails.Members.Any() && !privateCodeDetails.Members.Any(),
+    "room details do not expose stored member identities outside the room");
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 var groupPreview = presence.GetOrCreate(Guid.NewGuid(), false, false, previewOwner, false);
 groupPreview.Members["owner"] = new LiveMember("owner", "Owner listener", false, false, true, previewOwner);
@@ -943,7 +1143,7 @@ friendPresence.Connect(previewInvitee, "friend-presence-1");
 friendPresence.Connect(previewInvitee, "friend-presence-2");
 friendPresence.Disconnect(previewInvitee, "friend-presence-1");
 var friendsController = new FriendsController(database, presence, hub, socialFeatures,
-    new SocialOperations(database, wallet, hub), friendPresence);
+    new SocialOperations(database, wallet, hub), friendPresence, moderation);
 As(friendsController, previewOwner);
 var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
 Check(friendOverview.Friends.Single().AvatarId == "hero-star", "friends API returns the current account avatar");
@@ -1731,6 +1931,16 @@ var managedRoom = await rooms.CreateAsync(new CreateRoomRequest("Managed", "Owne
 Check(!(await rooms.GetPublicRoomsAsync()).Any(room => room.Id == managedRoom.Id) &&
       (await rooms.GetGroupRoomsAsync()).Any(room => room.Id == managedRoom.Id),
     "user-created group rooms appear with private rooms rather than public rooms");
+var groupCapacityCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Groups()).Result!).Value!;
+Check(groupCapacityCards.Single(room => room.Id == managedRoom.Id) is { VoiceCount: 0, VoiceCapacity: 10 },
+    "empty group room cards retain their seat capacity");
+var groupCapacityLive = presence.GetOrCreate(managedRoom.Id, true, false, managedOwner, false, 10);
+groupCapacityLive.Members["group-capacity-one"] = new LiveMember("group-capacity-one", "One", false, false, false, SeatIndex: 0);
+groupCapacityLive.Members["group-capacity-two"] = new LiveMember("group-capacity-two", "Two", false, false, false, SeatIndex: 1);
+groupCapacityCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Groups()).Result!).Value!;
+Check(groupCapacityCards.Single(room => room.Id == managedRoom.Id) is { VoiceCount: 2, VoiceCapacity: 10 },
+    "group room cards show occupied seats and capacity");
+groupCapacityLive.Members.Clear();
 RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
 {
     Context = new TestContext(connectionId, accountId is { } id

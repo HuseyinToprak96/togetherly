@@ -75,6 +75,9 @@ public sealed class MessagesController(
         {
             await operations.RecoverMessageAsync(accountId, friendId);
             var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Messages);
+            var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{friendId:N}");
+            if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+            if (target.IsBot) tariff = new SocialTariff(0, null);
             var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
             Response.Headers.CacheControl = "no-store";
             return Ok(new MessageAccess(
@@ -109,8 +112,11 @@ public sealed class MessagesController(
             return Conflict(new { detail = "Özel mesaj gönderimi yönetici tarafından kapatıldı." });
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (sender is null) return Unauthorized();
+        var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{friendId:N}");
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
         await operations.RecoverMessageAsync(accountId, friendId);
         var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Messages);
+        if (target.IsBot) tariff = new SocialTariff(0, null);
         var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
         var alreadySent = request.OperationId is Guid existingId &&
             conversation?.SocialMessageOperations.ContainsKey(existingId.ToString("N")) == true;

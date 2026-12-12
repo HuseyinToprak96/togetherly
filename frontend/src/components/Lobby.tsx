@@ -51,6 +51,8 @@ import {
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { RoomLockIcon } from './RoomLockIcon'
+import { RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
+import { GAMES } from '../lib/games'
 
 type Props = {
   initialCode: string | null
@@ -71,7 +73,7 @@ const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = 
   Müzik: { className: 'topic-music', icon: '♫' },
 }
 
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'mic' | 'headphones' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' }) {
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
@@ -81,8 +83,6 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     poke: <><path d="M8 12V5a2 2 0 0 1 4 0v5h3a4 4 0 0 1 4 4v2a5 5 0 0 1-5 5h-2a5 5 0 0 1-4-2l-3-4a2 2 0 0 1 3-3Z" /><path d="M16 3v3M20 6l-2 2" /></>,
     call: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 2.7a2 2 0 0 1-.6 1.8L7.7 9.5a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 1.8-.6l2.7.5a2 2 0 0 1 1.5 2.8Z" />,
     delete: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></>,
-    mic: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
-    headphones: <><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="13" width="4" height="7" rx="2" /><rect x="17" y="13" width="4" height="7" rx="2" /></>,
     profile: <><circle cx="12" cy="8" r="4" /><path d="M5 21a7 7 0 0 1 14 0" /></>,
     friends: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" /></>,
     wallet: <><rect x="3" y="6" width="18" height="15" rx="2" /><path d="M3 9h18M16 15h.01" /><path d="M6 6V4a1 1 0 0 1 1-1h12" /></>,
@@ -92,26 +92,25 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
 
-function VoicePreview({ preview }: { preview: RoomVoicePreview }) {
+function RoomActivityBadge({ activity }: { activity?: string | null }) {
+  const game = GAMES.find((item) => item.id === activity)
+  const label = activity === 'youtube' ? 'Video izleniyor' : game ? `${game.name} oynanıyor` : null
+  if (!label) return null
+  return <span className="private-room-activity" role="img" aria-label={label} title={label}>{game?.icon ?? '▶'}</span>
+}
+
+function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePreview; compactCounts?: boolean }) {
   return (
     <div className="room-voice-preview">
-      <small>{preview.voiceCount} seste · {preview.listenerCount} dinleyici</small>
+      {compactCounts
+        ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} activity={<RoomActivityBadge activity={preview.activity} />} />
+        : <small><RoomVoiceCount count={preview.voiceCount} capacity={preview.voiceCapacity} /><span aria-hidden="true"> seste</span> · {preview.listenerCount} dinleyici <RoomActivityBadge activity={preview.activity} /></small>}
       {preview.voiceMembers.length > 0 && (
         <div className="room-voice-members" aria-label="Sesteki kişiler">
           {preview.voiceMembers.map((member, index) => (
             <span className="room-voice-member" key={`${member.displayName}-${index}`}>
               <Avatar avatarId={member.avatarId} name={member.displayName} />
               <span>{member.displayName}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      {preview.botListeners && preview.botListeners.length > 0 && (
-        <div className="room-voice-members" aria-label="Dinleyici botlar">
-          {preview.botListeners.map((bot, index) => (
-            <span className="room-voice-member" key={`${bot.displayName}-${index}`}>
-              <Avatar avatarId={bot.avatarId} name={bot.displayName} />
-              <span>{bot.displayName} · Bot</span>
             </span>
           ))}
         </div>
@@ -1071,11 +1070,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <div className="public-room-info">
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
                       <strong>{room.name}</strong>
-                      <span className="public-room-count">
-                        <i aria-hidden="true" />
-                        {room.memberCount ?? 0} kişi içeride
-                      </span>
-                      <VoicePreview preview={room} />
+                      <VoicePreview preview={room} compactCounts />
                     </div>
                     <button
                       className="secondary-button public-room-join"
@@ -1229,10 +1224,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     return <article className="private-room-card" key={room.id}>
                       <div className="private-room-heading">
                         <h3>{room.name}</h3>
-                        <div className="private-room-counts">
-                          <span title="Seste" aria-label={`${room.voiceCount} seste`}><ActionIcon name="mic" />{room.voiceCount}</span>
-                          <span title="Dinleyici" aria-label={`${room.listenerCount} dinleyici`}><ActionIcon name="headphones" />{room.listenerCount}</span>
-                        </div>
+                        <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={<RoomActivityBadge activity={room.activity} />} />
                       </div>
                       {owner && <div className="private-room-owner" aria-label={`Oda kurucusu: ${owner.displayName}`}>
                         <Avatar avatarId={owner.avatarId} name={owner.displayName} />

@@ -16,7 +16,8 @@ public sealed record FirebaseAccountRecord(
     long RecoveryCodeExpiresAt = 0,
     string? AvatarId = null,
     string? About = null,
-    bool TemporaryAvatar = false);
+    bool TemporaryAvatar = false,
+    bool IsBot = false);
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
@@ -90,6 +91,7 @@ public sealed class FirebaseDirectConversationRecord
     public Guid? PendingSocialOperationId { get; set; }
     public Guid? PendingSocialAccountId { get; set; }
     public Dictionary<string, bool> SocialMessageOperations { get; set; } = new();
+    public Dictionary<string, Guid> AutomatedReplies { get; set; } = new();
 }
 
 public sealed class FirebaseDailyRoomUsageRecord

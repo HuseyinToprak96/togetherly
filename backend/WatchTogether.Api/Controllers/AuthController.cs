@@ -82,7 +82,7 @@ public sealed class AuthController(
             ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}")
             : null;
         var model = account is null ? null : ToDomain(account);
-        if (account is null || account.IsGuest || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
+        if (account is null || account.IsGuest || account.IsBot || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
 
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);

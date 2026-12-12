@@ -108,6 +108,8 @@ builder.Services.AddScoped<RoomCreationPayments>();
 builder.Services.AddScoped<RoomActivityPayments>();
 builder.Services.AddSingleton<PublicRoomBots>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PublicRoomBots>());
+builder.Services.AddSingleton<PrivateRoomBots>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<PrivateRoomBots>());
 builder.Services.AddHostedService<RoomLifecycleService>();
 builder.Services.AddHostedService<PrivateCallLifecycleService>();
 builder.Services.AddHostedService<SocialOperationsLifecycleService>();

@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using WatchTogether.Application.Contracts;
 
 namespace WatchTogether.Api.Realtime;
@@ -33,6 +34,7 @@ public sealed record RoomBot(string Id, string DisplayName, string AvatarId);
 public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true)
 {
     public const long VoiceDurationMilliseconds = 500_000L;
+    public static bool IsListenerOnlyRoom(Guid roomId) => roomId == Guid.Parse("c0000000-0000-0000-0000-000000000003");
     public Guid Id { get; } = id;
     public bool IsPublic { get; } = isPublic;
     public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
@@ -46,6 +48,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public bool HasVoiceLimit => !IsOneToOne;
+    public bool ListenerOnly => IsPublic && OwnerAccountId is null && IsListenerOnlyRoom(Id);
     public bool UsesVoiceSeats => IsPublic && SeatsRequired;
     public int MicrophoneSeats { get; set; } = microphoneSeats;
     public bool SeatsRequired { get; set; } = seatsRequired;
@@ -54,6 +57,8 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
     public RoomBot[] Bots { get; set; } = [];
+    public RoomBot[] BotSpeakers { get; set; } = [];
+    private int _nextGreetingBot;
     public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
     public Dictionary<Guid, long> SeatCooldowns { get; } = new();
@@ -70,11 +75,11 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public bool IsInVoice(LiveMember member, long now) =>
-        IsOneToOne ||
+        !ListenerOnly && (IsOneToOne ||
         (UsesVoiceSeats
             ? (member.SeatIndex is not null || member.InTabooVoice && ActiveGame == "taboo") &&
               (member.ExpiresAt is null || member.ExpiresAt > now)
-            : member.ExpiresAt is { } expiry && expiry > now);
+            : member.ExpiresAt is { } expiry && expiry > now));
 
     public LiveMember[] RestoreTabooVoiceSeats()
     {
@@ -157,6 +162,19 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
         Chat.Add(message);
         if (Chat.Count > 100) Chat.RemoveRange(0, Chat.Count - 100);
     }
+
+    public ChatMessage? ReplyToGreeting(string text)
+    {
+        if (Bots.Length == 0) return null;
+        const string boundary = @"[\p{L}\p{N}]";
+        var selam = Regex.IsMatch(text, $@"(?<!{boundary})selam(?:ünaleyküm|unaleykum)?(?!{boundary})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var merhaba = Regex.IsMatch(text, $@"(?<!{boundary})merhaba(?!{boundary})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!selam && !merhaba) return null;
+        var bot = Bots[_nextGreetingBot % Bots.Length];
+        _nextGreetingBot = (_nextGreetingBot + 1) % Bots.Length;
+        return new ChatMessage(Guid.NewGuid().ToString("N"), bot.Id, bot.DisplayName,
+            selam ? "Aleykümselam" : "Merhaba", Now(), AvatarId: bot.AvatarId);
+    }
 }
 
 /// <summary>In-memory live state (who is online, playback position, recent chat). Queue lives in the database.</summary>
@@ -193,7 +211,8 @@ public sealed class RoomPresence
         foreach (var room in _rooms.Values)
         {
             lock (room.Sync)
-                if (!room.IsClosed && room.Members.Values.Any(member => member.AccountId == accountId)) return true;
+                if (!room.IsClosed && (room.Members.Values.Any(member => member.AccountId == accountId) ||
+                    room.Bots.Concat(room.BotSpeakers).Any(bot => Guid.TryParseExact(bot.Id, "N", out var id) && id == accountId))) return true;
         }
         return false;
     }
@@ -206,10 +225,25 @@ public sealed class RoomPresence
             if (room.IsClosed) return new(0, 0, []);
             var now = LiveRoom.Now();
             var voice = room.Members.Values.Where(member => room.IsInVoice(member, now)).ToArray();
-            return new(voice.Length, room.Members.Count - voice.Length + room.Bots.Length,
-                voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId)).ToArray(),
-                room.Bots.Select(bot => new RoomBotPreviewDto(bot.DisplayName, bot.AvatarId)).ToArray());
+            return new(voice.Length + room.BotSpeakers.Length, room.Members.Count - voice.Length + room.Bots.Length,
+                voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId))
+                    .Concat(room.BotSpeakers.Select(bot => new RoomVoiceMemberDto(bot.DisplayName, bot.AvatarId))).ToArray(),
+                GetPrivateRoomActivity(room));
         }
+    }
+
+    private static string? GetPrivateRoomActivity(LiveRoom room)
+    {
+        if (room.IsPublic && !room.IsGroupRoom || room.Members.Count == 0) return null;
+        if (room.ActiveGame == "backgammon" && room.Backgammon is { } backgammon && backgammon.Snapshot().Winner is null)
+            return room.ActiveGame;
+        if (room.ActiveGame == "memory-match" && room.MemoryMatch is { } memory && !memory.Snapshot().Finished)
+            return room.ActiveGame;
+        if (room.ActiveGame == "taboo" && room.TabooGame is { Finished: false })
+            return room.ActiveGame;
+        if (room.ActiveGame == "element-parkour" && room.Members.Count >= 2)
+            return room.ActiveGame;
+        return room.CanUseYouTube && room.Playback.Playing && room.Playback.ItemId is not null ? "youtube" : null;
     }
 
     public IReadOnlyList<RoomCardMemberDto> GetPrivateRoomParticipants(Guid roomId)
@@ -221,7 +255,9 @@ public sealed class RoomPresence
             var now = LiveRoom.Now();
             return room.Members.Values.Where(member => room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
                 member.DisplayName, member.AvatarId,
-                room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId)).ToArray();
+                room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId))
+                .Concat(room.BotSpeakers.Select(bot => new RoomCardMemberDto(bot.DisplayName, bot.AvatarId,
+                    room.OwnerAccountId is Guid ownerId && Guid.TryParseExact(bot.Id, "N", out var id) && id == ownerId))).ToArray();
         }
     }
 
@@ -411,8 +447,9 @@ public sealed class RoomPresence
         if (!_rooms.TryGetValue(roomId, out var room)) return false;
         lock (room.Sync)
         {
-            return room.Members.Values.Any(member => member.AccountId == firstAccountId) &&
-                room.Members.Values.Any(member => member.AccountId == secondAccountId);
+            return !room.IsClosed && room.Members.Values.Any(member => member.AccountId == firstAccountId) &&
+                (room.Members.Values.Any(member => member.AccountId == secondAccountId) ||
+                 room.Bots.Concat(room.BotSpeakers).Any(bot => Guid.TryParseExact(bot.Id, "N", out var id) && id == secondAccountId));
         }
     }
 

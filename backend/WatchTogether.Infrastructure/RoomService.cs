@@ -977,7 +977,11 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         room.YouTubeEnabled || room.IsPublic && room.JoinCode == YouTubePublicRoomCode;
 
     private static RoomSummaryDto ToSummary(FirebaseRoomRecord room) =>
-        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category, IsOneToOne: room.IsOneToOne, IsLocked: room.IsLocked);
+        new(room.Id, room.Name, room.JoinCode, room.CreatedAt, room.IsPublic, room.Category,
+            IsOneToOne: room.IsOneToOne, IsLocked: room.IsLocked,
+            VoiceCapacity: room.IsOneToOne ? 2 :
+                room.IsPublic && room.SeatsRequired && !(room.OwnerAccountId is null && room.JoinCode == YouTubePublicRoomCode)
+                    ? room.MicrophoneSeats : null);
 
     private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
     {

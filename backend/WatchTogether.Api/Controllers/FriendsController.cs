@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.RateLimiting;
 using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
@@ -20,8 +21,38 @@ public sealed class FriendsController(
     IHubContext<RoomHub> hub,
     SocialFeatureSettings features,
     SocialOperations operations,
-    PrivateCallRegistry calls) : ControllerBase
+    PrivateCallRegistry calls,
+    ModerationService moderation) : ControllerBase
 {
+    [HttpGet("{targetId:guid}/tariffs")]
+    public async Task<IActionResult> GetTargetTariffs(Guid targetId, [FromQuery] Guid? roomId)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (targetId == accountId) return BadRequest(new { detail = "İşlem geçersiz." });
+        var inRoom = roomId is { } id && presence.AreAccountsInRoom(id, accountId, targetId);
+        if (!inRoom && (!await db.GetAsync<bool>($"friendships/{accountId:N}/{targetId:N}") ||
+                        !await db.GetAsync<bool>($"friendships/{targetId:N}/{accountId:N}")))
+            return Forbid();
+        var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetId:N}");
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        var requests = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests);
+        var pokes = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Pokes);
+        var callsTariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Calls);
+        var invitation = (await features.GetEffectiveOperationTariffsAsync()).CallInvitation;
+        if (target.IsBot)
+        {
+            requests = requests with { Price = 0 };
+            pokes = pokes with { Price = 0 };
+        }
+        if (target.IsBot || moderation.IsAdmin(accountId))
+        {
+            callsTariff = callsTariff with { Price = 0 };
+            invitation = 0;
+        }
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new TargetSocialTariffs(requests, pokes, callsTariff, invitation));
+    }
+
     [HttpGet]
     public async Task<ActionResult<FriendsOverviewDto>> Get()
     {
@@ -40,7 +71,8 @@ public sealed class FriendsController(
             if (!Guid.TryParseExact(friendId, "N", out var id)) continue;
             var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}");
             if (account is not null)
-                friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode, account.AvatarId, calls.IsOnline(account.Id)));
+                friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode, account.AvatarId,
+                    calls.IsOnline(account.Id) || account.IsBot && presence.IsInRoom(account.Id)));
         }
 
         var incoming = (await incomingTask)?.Values
@@ -102,7 +134,8 @@ public sealed class FriendsController(
         lock (live.Sync)
         {
             if (live.IsClosed || !live.Members.Values.Any(member => member.AccountId == accountId) ||
-                !live.Members.Values.Any(member => member.AccountId == targetIdResolved))
+                !(live.Members.Values.Any(member => member.AccountId == targetIdResolved) ||
+                  live.Bots.Concat(live.BotSpeakers).Any(bot => Guid.TryParseExact(bot.Id, "N", out var botId) && botId == targetIdResolved)))
                 return Forbid();
         }
         var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetIdResolved:N}");
@@ -126,8 +159,15 @@ public sealed class FriendsController(
             return NotFound(new { detail = "Hesap bulunamadı." });
 
         var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests);
+        if (target.IsBot) tariff = tariff with { Price = 0 };
         if ((request.ExpectedPrice ?? 0) != tariff.Price)
             return Conflict(new { detail = "Arkadaşlık isteği ücreti değişti; güncel ücreti kontrol et." });
+        if (target.IsBot)
+        {
+            await AcceptRequestAsync(accountId, targetIdResolved);
+            await NotifyFriendshipUpdatedAsync(accountId, targetIdResolved);
+            return Ok(new { accepted = true });
+        }
         var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (tariff.Price > 0)
         {
@@ -229,6 +269,9 @@ public sealed class FriendsController(
         var sender = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (sender is null) return Unauthorized();
         var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Pokes);
+        var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{friendId:N}");
+        if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        if (target.IsBot) tariff = tariff with { Price = 0 };
         if ((request?.ExpectedPrice ?? 0) != tariff.Price)
             return Conflict(new { detail = "Dürtme ücreti değişti; güncel ücreti kontrol et." });
         if (tariff.Price > 0)
@@ -363,3 +406,4 @@ public sealed class FriendsController(
 
 public sealed record FriendPoke(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public sealed record SocialActionRequest(Guid? OperationId, int? ExpectedPrice);
+public sealed record TargetSocialTariffs(SocialTariff FriendRequests, SocialTariff Pokes, SocialTariff Calls, int CallInvitation);

@@ -3,6 +3,7 @@ import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPubli
 import { Avatar } from '../lib/avatars'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
+import { AdminPrivateBotRooms } from './AdminPrivateBotRooms'
 
 function PublicRoomBotSettings() {
   const [settings, setSettings] = useState<PublicRoomBotOverview | null>(null)
@@ -53,7 +54,7 @@ function PublicRoomBotSettings() {
   }
   return <section className="admin-bot-settings" aria-labelledby="public-bot-title">
     <h3 id="public-bot-title">Public oda botları</h3>
-    <p className="account-empty">Botlar yalnızca dinleyicidir; odalarda 1–30 dakika kalır. Bot oldukları görünür.</p>
+    <p className="account-empty">Public oda botları yalnızca dinleyicidir; odalarda 1–30 dakika kalır.</p>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!settings ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
       <form className="account-form" onSubmit={(event) => void save(event)}>
@@ -190,6 +191,7 @@ export function AdminPublicRooms() {
       <h2>Public odalar</h2>
       <p className="account-empty">Eklediğin odalar kapatılana kadar açık kalır. Kapattığın odaları yeniden açabilirsin.</p>
       <PublicRoomBotSettings />
+      <AdminPrivateBotRooms />
       {!preview ? (
         <form className="account-form" onSubmit={showPreview}>
           <label>Public oda adı<input maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Yeni oda adı" /></label>
@@ -241,15 +243,15 @@ export function AdminPublicRooms() {
             <article className="admin-item" key={room.id}>
               <div className="owned-room-info">
                 <strong>{room.name}</strong>
-                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
+                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
               </div>
-              <label className="admin-seat-input">Ses modu
+              {!room.listenerOnly && <label className="admin-seat-input">Ses modu
                 <select value={room.seatsRequired ? 'seats' : 'everyone'} disabled={busy !== null}
                   onChange={(event) => void changeMicrophoneMode(room, event.target.value === 'seats')}>
                   <option value="seats">Koltuklu</option><option value="everyone">Herkes</option>
                 </select>
-              </label>
-              {room.seatsRequired && <>
+              </label>}
+              {!room.listenerOnly && room.seatsRequired && <>
               <label className="admin-seat-input">Koltuk
                 <input type="number" min="2" max="20" value={seatDrafts[room.id] ?? room.seatCount}
                   disabled={busy !== null} onChange={(event) => setSeatDrafts((current) => ({ ...current, [room.id]: Number(event.target.value) }))} />

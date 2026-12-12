@@ -131,7 +131,9 @@ public sealed class RoomsController(
             VoiceCount = preview.VoiceCount,
             ListenerCount = preview.ListenerCount,
             VoiceMembers = preview.VoiceMembers,
-            BotListeners = preview.BotListeners
+            Activity = preview.Activity,
+            OwnerDisplayName = null,
+            OwnerAvatarId = null
         };
     }
 
@@ -151,14 +153,14 @@ public sealed class RoomsController(
     public async Task<ActionResult<RoomDto>> Get(Guid id)
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
-        return await rooms.GetAsync(id, accountId) is { } room ? Ok(room) : NotFound();
+        return await rooms.GetAsync(id, accountId) is { } room ? Ok(room with { Members = [] }) : NotFound();
     }
 
     [HttpGet("by-code/{code}")]
     public async Task<ActionResult<RoomDto>> GetByCode(string code)
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
-        return await rooms.GetByCodeAsync(code, accountId) is { } room ? Ok(room) : NotFound();
+        return await rooms.GetByCodeAsync(code, accountId) is { } room ? Ok(room with { Members = [] }) : NotFound();
     }
 
     [Authorize]
@@ -173,7 +175,7 @@ public sealed class RoomsController(
         var existing = await rooms.GetByCodeAsync(code, accountId);
         if (existing is null) return NotFound();
         if (existing.IsLocked) return Conflict(new { detail = "Oda kilitli; yeni katılımcı kabul edilmiyor." });
-        return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room) : NotFound();
+        return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room with { Members = [] }) : NotFound();
     }
 
     [Authorize]
