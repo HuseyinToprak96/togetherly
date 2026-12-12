@@ -73,7 +73,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
             <div className={`room-seat occupied${occupant.mic ? ' mic-enabled' : ''}`} key={index}>
               {onRemoveSeat && !occupant.isRoomOwner && <button type="button" className="seat-manage-remove" aria-label={`${index + 1}. koltuğu sil`} title="Koltuk sil" disabled={disabled || busy || seatCount <= 1} onClick={() => { if (window.confirm('Koltuk silinince kişi dinleyiciye iner. Devam edilsin mi?')) void run(() => onRemoveSeat(index)) }}>×</button>}
               <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${privateRoom ? privateMemberName(occupant) : occupant.displayName}, ${occupant.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, profilini aç`}>
-                <span className={`room-seat-avatar-wrap${videoStream?.getVideoTracks().length ? ' with-video' : ''}${occupant.connectionId === me ? ' self' : ''}`}>
+                <span className={`room-seat-avatar-wrap${videoStream?.getVideoTracks().length ? ' with-video' : ''}${occupant.connectionId === me && videoStream?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}>
                   {videoStream?.getVideoTracks().length ? <MediaElement stream={videoStream} kind="video" muted /> : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />}
                   <span className={`room-seat-mic-indicator${occupant.mic ? ' enabled' : ''}`} aria-hidden="true">{occupant.mic ? '🎙' : '🔇'}</span>
                 </span>

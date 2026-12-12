@@ -472,6 +472,31 @@ await privateRoomOwnerHub.JoinRoom(privatePreviewRoom.JoinCode, "Owner");
 Check(privateRoomOwnerClients.GroupEvents.Where(e => e.Method == "privateRoomParticipantJoined")
         .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewInvitee)]),
     "owner arrival is sent to the absent invitee's account group");
+var notificationsController = new NotificationsController(database, hub);
+As(notificationsController, previewOwner);
+var arrivalData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+var arrival = arrivalData.GetProperty("arrivals").EnumerateArray().Single();
+Check(arrival.GetProperty("roomId").GetGuid() == privatePreviewRoom.Id &&
+      arrival.GetProperty("participantName").GetString() == "Friend",
+    "private room arrival is stored for the absent participant");
+var seenId = $"friend:{previewInvitee}:2026-01-01";
+Check(await notificationsController.MarkSeen(new([seenId])) is NoContentResult,
+    "notification seen state is saved");
+var seenData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value);
+Check(seenData.GetProperty("seenIds").EnumerateArray().Any(id => id.GetString() == seenId),
+    "saved notification seen state is returned after a new request");
+As(notificationsController, previewOutsider);
+var otherSeenData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value);
+Check(otherSeenData.GetProperty("seenIds").GetArrayLength() == 0 &&
+      otherSeenData.GetProperty("arrivals").GetArrayLength() == 0,
+    "notification state is isolated per account");
+Check(await notificationsController.MarkSeen(new([])) is BadRequestObjectResult,
+    "empty seen requests are rejected");
+As(notificationsController, previewOwner);
+Check(await notificationsController.DeleteArrival(arrival.GetProperty("id").GetGuid()) is NoContentResult &&
+      JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value)
+          .GetProperty("arrivals").GetArrayLength() == 0,
+    "opening a room arrival removes only that account's notification");
 var friendsController = new FriendsController(database, new UsernameRegistry(database), hub, socialFeatures,
     new SocialOperations(database, wallet, hub));
 As(friendsController, previewOwner);

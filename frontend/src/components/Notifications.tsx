@@ -8,6 +8,7 @@ import {
   acceptFriendRequest,
   acceptRoomInvitation,
   declineRoomInvitation,
+  deleteRoomArrivalNotification,
   dismissFriendPoke,
   dismissMissedCall,
   getDirectConversationSummaries,
@@ -16,8 +17,10 @@ import {
   getFriendPokes,
   getMissedCalls,
   getMessageAccess,
+  getNotifications,
   getRoomInvitations,
   markDirectMessagesRead,
+  markNotificationsSeen,
   sendDirectMessage,
   type DirectMessage,
   type DirectMessagesRead,
@@ -26,8 +29,10 @@ import {
   type FriendMissedCall,
   type MessageAccess,
   type RoomInvite,
+  type RoomArrivalNotification,
 } from '../lib/api'
 import { notifyMessageIfBackground } from '../lib/deviceNotifications'
+import { unreadNotificationIds } from '../lib/notificationStatus'
 import { Avatar } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
@@ -41,7 +46,7 @@ type Props = {
 type NotificationItem =
   | { id: string; kind: 'friend'; title: string; detail: string; request: FriendRequest }
   | { id: string; kind: 'room'; title: string; detail: string; invite: RoomInvite }
-  | { id: string; kind: 'room-arrival'; title: string; detail: string; joinCode: string }
+  | { id: string; kind: 'room-arrival'; title: string; detail: string; arrival: RoomArrivalNotification }
   | { id: string; kind: 'poke'; title: string; detail: string; poke: FriendPoke }
   | { id: string; kind: 'missed-call'; title: string; detail: string; missedCall: FriendMissedCall }
 
@@ -55,7 +60,6 @@ type SocialUpdate = {
 const SESSION_CHANGED_EVENT = 'togetherly:session-changed'
 const SOCIAL_UPDATED_EVENT = 'togetherly:notifications-updated'
 const DISPLAY_NAME_KEY = 'togetherly:name'
-const SEEN_NOTIFICATIONS_KEY = 'togetherly:seen-notifications'
 type Conversation = { friendId: string; friendName: string }
 
 function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): DirectMessage[] {
@@ -77,14 +81,14 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
       id: `poke:${poke.id}`, kind: 'poke', title: 'Dürtme', detail: `${poke.fromDisplayName} seni dürttü.`, poke,
     })),
     ...incomingRequests.map((request): NotificationItem => ({
-      id: `friend:${request.accountId}`,
+      id: `friend:${request.accountId}:${request.createdAt}`,
       kind: 'friend',
       title: 'Yeni arkadaşlık isteği',
       detail: `${request.displayName} seninle arkadaş olmak istiyor.`,
       request,
     })),
     ...invites.map((invite): NotificationItem => ({
-      id: `room:${invite.roomId}`,
+      id: `room:${invite.roomId}:${invite.createdAt}`,
       kind: 'room',
       title: 'Oda daveti',
       detail: `${invite.invitedBy}, seni “${invite.roomName}” odasına çağırıyor.`,
@@ -93,20 +97,27 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
   ]
 }
 
+function createArrivalItems(arrivals: RoomArrivalNotification[]): NotificationItem[] {
+  return arrivals.map((arrival) => ({
+    id: `arrival:${arrival.id}`,
+    kind: 'room-arrival',
+    title: 'Özel odaya katılım',
+    detail: `${arrival.participantName}, “${arrival.roomName}” odasına girdi.`,
+    arrival,
+  }))
+}
+
 export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
   const { features } = useSocialFeatures()
-  const [hasSession, setHasSession] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
+  const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY))
+  const hasSession = Boolean(sessionToken)
   const [items, setItems] = useState<NotificationItem[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
   const [open, setOpen] = useState(false)
-  const [seenNotificationIds, setSeenNotificationIds] = useState<Set<string>>(() => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(SEEN_NOTIFICATIONS_KEY) ?? '[]')
-      return new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [])
-    } catch {
-      return new Set()
-    }
-  })
+  const [seenNotificationIds, setSeenNotificationIds] = useState<Set<string>>(() => new Set())
+  const [seenLoaded, setSeenLoaded] = useState(false)
+  const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set())
+  const [seenError, setSeenError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
   const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
@@ -126,11 +137,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   })
   const [unreadSenders, setUnreadSenders] = useState<Set<string>>(() => new Set())
   const [unreadError, setUnreadError] = useState<string | null>(null)
-  const knownIds = useRef<Set<string> | null>(null)
-  const announcedIds = useRef(new Set<string>())
   const refreshRef = useRef<(() => Promise<void>) | null>(null)
   const refreshUnreadRef = useRef<(() => Promise<void>) | null>(null)
   const unreadRevision = useRef(0)
+  const seenRevision = useRef(0)
+  const markingSeen = useRef<symbol | null>(null)
   const readsInFlight = useRef(new Set<string>())
   const conversationRef = useRef<Conversation | null>(null)
   const messageToastTimer = useRef<number | null>(null)
@@ -141,16 +152,28 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   )
 
   useEffect(() => {
-    if (!open) return
-    const ids = [...items, ...roomArrivals].map((item) => item.id)
+    if (!open || !seenLoaded || seenError || markingSeen.current) return
+    const ids = unreadNotificationIds([...items, ...roomArrivals], seenNotificationIds).slice(0, 1000)
     if (ids.length === 0) return
-    setSeenNotificationIds((current) => {
-      const next = new Set(current)
-      ids.forEach((id) => next.add(id))
-      localStorage.setItem(SEEN_NOTIFICATIONS_KEY, JSON.stringify([...next].slice(-500)))
-      return next
+    const operation = Symbol()
+    markingSeen.current = operation
+    seenRevision.current++
+    void markNotificationsSeen(ids).then(() => {
+      if (markingSeen.current !== operation) return
+      seenRevision.current++
+      markingSeen.current = null
+      if (localStorage.getItem(AUTH_TOKEN_KEY) !== sessionToken) return
+      setHighlightedIds((current) => new Set([...current, ...ids]))
+      setSeenNotificationIds((current) => new Set([...current, ...ids]))
+      void refreshRef.current?.()
+    }).catch((e: unknown) => {
+      if (markingSeen.current !== operation) return
+      seenRevision.current++
+      markingSeen.current = null
+      if (localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken)
+        setSeenError(e instanceof Error ? `Bildirimler görüldü olarak kaydedilemedi: ${e.message}` : 'Bildirimler görüldü olarak kaydedilemedi.')
     })
-  }, [open, items, roomArrivals])
+  }, [open, items, roomArrivals, seenNotificationIds, seenLoaded, seenError, sessionToken])
 
   const openConversation = useCallback((friendId: string, friendName: string) => {
     setMessageToast(null)
@@ -297,13 +320,18 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
 
   useEffect(() => {
     const syncSession = () => {
-      const active = Boolean(localStorage.getItem(AUTH_TOKEN_KEY))
-      setHasSession(active)
-      if (!active) {
-        knownIds.current = null
-        announcedIds.current.clear()
+      const token = localStorage.getItem(AUTH_TOKEN_KEY)
+      setSessionToken(token)
+      if (token !== sessionToken) {
         setItems([])
         setRoomArrivals([])
+        setSeenNotificationIds(new Set())
+        setSeenLoaded(false)
+        setHighlightedIds(new Set())
+        setSeenError(null)
+        setOpen(false)
+        seenRevision.current++
+        markingSeen.current = null
         setMessageToast(null)
         setConversation(null)
         conversationRef.current = null
@@ -323,11 +351,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       window.removeEventListener(SESSION_CHANGED_EVENT, syncSession)
       window.removeEventListener('storage', syncSession)
     }
-  }, [])
+  }, [sessionToken])
 
   useEffect(() => {
     if (!hasSession) {
-      knownIds.current = null
       return
     }
 
@@ -375,15 +402,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       }
       refreshing = true
       try {
-        const [overview, invites, pokes, missedCalls] = await Promise.all([getFriends(), getRoomInvitations(), getFriendPokes(), getMissedCalls()])
+        const revision = seenRevision.current
+        const [overview, invites, pokes, missedCalls, notifications] = await Promise.all([
+          getFriends(), getRoomInvitations(), getFriendPokes(), getMissedCalls(), getNotifications(),
+        ])
         if (cancelled) return
+        if (revision !== seenRevision.current && !markingSeen.current) {
+          refreshRequested = true
+        } else if (!markingSeen.current) {
+          setSeenNotificationIds(new Set(notifications.seenIds))
+          setSeenLoaded(true)
+        }
+        setRoomArrivals(createArrivalItems(notifications.arrivals))
         setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
         const nextItems = createItems(overview.incomingRequests, invites, pokes, missedCalls)
-        const previousIds = knownIds.current
-        const received = nextItems.filter((item) =>
-          previousIds ? !previousIds.has(item.id) || announcedIds.current.has(item.id) : announcedIds.current.has(item.id))
-        received.forEach((item) => announcedIds.current.delete(item.id))
-        knownIds.current = new Set(nextItems.map((item) => item.id))
         setItems(nextItems)
         setError(null)
         window.dispatchEvent(new CustomEvent<SocialUpdate>(SOCIAL_UPDATED_EVENT, {
@@ -424,31 +456,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       .build()
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
-    connection.on('friendRequestReceived', (accountId: string) => {
-      announcedIds.current.add(`friend:${accountId}`)
-      void refresh()
-    })
+    connection.on('friendRequestReceived', () => { void refresh() })
     connection.on('friendPokeReceived', () => { void refresh() })
-    connection.on('roomInvitationReceived', (roomId: string) => {
-      announcedIds.current.add(`room:${roomId}`)
-      void refresh()
-    })
-    connection.on('privateRoomParticipantJoined', (event: {
-      roomId: string
-      roomName: string
-      joinCode: string
-      participantName: string
-    }) => {
-      if (!event?.roomId || !event.roomName || !event.joinCode || !event.participantName) return
-      const item: NotificationItem = {
-        id: `arrival:${event.roomId}:${Date.now()}`,
-        kind: 'room-arrival',
-        title: 'Özel odaya katılım',
-        detail: `${event.participantName}, “${event.roomName}” odasına girdi.`,
-        joinCode: event.joinCode,
-      }
-      setRoomArrivals((current) => [item, ...current].slice(0, 8))
-    })
+    connection.on('roomInvitationReceived', () => { void refresh() })
+    connection.on('privateRoomParticipantJoined', () => { void refresh() })
+    connection.on('notificationsSeen', () => { void refresh() })
     connection.on('directMessageReceived', (message: DirectMessage) => {
       unreadRevision.current++
       setUnreadSenders((current) => new Set(current).add(message.fromAccountId))
@@ -528,11 +540,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       refreshRef.current = null
       if (connection) void connection.stop()
     }
-  }, [hasSession])
-
-  const dismissToast = (id: string) => {
-    setRoomArrivals((current) => current.filter((item) => item.id !== id))
-  }
+  }, [hasSession, sessionToken])
 
   const handleAction = async (item: NotificationItem) => {
     if (item.kind === 'poke' || item.kind === 'missed-call') {
@@ -550,9 +558,18 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       return
     }
     if (item.kind === 'room-arrival') {
-      dismissToast(item.id)
-      setOpen(false)
-      onEnterRoom(item.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')
+      setActionId(item.id)
+      setError(null)
+      try {
+        await deleteRoomArrivalNotification(item.arrival.id)
+        setRoomArrivals((current) => current.filter((arrival) => arrival.id !== item.id))
+        setOpen(false)
+        onEnterRoom(item.arrival.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Bildirim güncellenemedi.')
+      } finally {
+        setActionId(null)
+      }
       return
     }
 
@@ -625,10 +642,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
 
   if (!hasSession || !host) return null
 
-  const unreadNotificationCount = [...items, ...roomArrivals].filter((item) => !seenNotificationIds.has(item.id)).length
+  const unreadNotificationCount = seenLoaded
+    ? unreadNotificationIds([...items, ...roomArrivals], seenNotificationIds).length
+    : 0
 
   const renderItem = (item: NotificationItem) => (
-    <article className={`notification-item${seenNotificationIds.has(item.id) ? '' : ' unread'}`} key={item.id}>
+    <article className={`notification-item${seenLoaded && (!seenNotificationIds.has(item.id) || highlightedIds.has(item.id)) ? ' unread' : ''}`} key={item.id}>
       <div className="notification-item-copy">
         <strong>{item.title}</strong>
         <span>{item.detail}</span>
@@ -651,14 +670,23 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       <div className="notification-widget">
         <button
           className={`notification-bell${unreadNotificationCount > 0 ? ' has-unread' : ''}`}
-          aria-label="Bildirimler"
+          aria-label={unreadNotificationCount > 0 ? `Bildirimler, ${unreadNotificationCount} yeni bildirim` : 'Bildirimler'}
           aria-expanded={open}
           aria-controls="notification-panel"
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            if (!open) {
+              setHighlightedIds(new Set())
+              setSeenError(null)
+            }
+            setOpen(!open)
+          }}
         >
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
           </svg>
+          {unreadNotificationCount > 0 && (
+            <span className="notification-count">{unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}</span>
+          )}
         </button>
         {open && (
           <section className="notification-panel" id="notification-panel" aria-label="Bildirimler">
@@ -677,6 +705,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               </div>
             )}
             {error && <p className="form-error">{error}</p>}
+            {seenError && <p className="form-error">{seenError}</p>}
           </section>
         )}
       </div>

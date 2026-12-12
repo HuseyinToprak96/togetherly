@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
 import type { Member } from '../lib/types'
@@ -6,6 +6,10 @@ import type { useCall } from '../lib/useCall'
 
 type Call = ReturnType<typeof useCall>
 const GIFT_AMOUNTS = [25, 50, 100, 250, 500]
+
+function CameraSwitchIcon() {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
+}
 
 export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
@@ -50,6 +54,11 @@ export function CallPanel({
 }) {
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
+  const previewDialogRef = useRef<HTMLDialogElement>(null)
+
+  useLayoutEffect(() => {
+    if (call.previewOpen) previewDialogRef.current?.showModal()
+  }, [call.previewOpen])
 
   return (
     <div className="call-panel">
@@ -88,6 +97,12 @@ export function CallPanel({
               <span aria-hidden="true">{call.cam ? '📹' : '📷'}</span>
             </button>
           )}
+          {allowCamera && call.cam && (
+            <button type="button" className="call-button icon-call-button camera-switch-button"
+              onClick={call.switchCamera} disabled={call.camBusy} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">
+              <CameraSwitchIcon />
+            </button>
+          )}
           {chatControl}
         </div>
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
@@ -98,12 +113,37 @@ export function CallPanel({
           </p>
         )}
       </div>
+      {call.previewOpen && (
+        <dialog ref={previewDialogRef} className="camera-preview-dialog" aria-labelledby="camera-preview-title"
+          onCancel={(event) => { event.preventDefault(); call.cancelCameraPreview() }}>
+          <h2 id="camera-preview-title">Kamera önizlemesi</h2>
+          <p>Onaylayana kadar görüntüyü yalnızca sen görürsün.</p>
+          <div className={`camera-preview-video${call.cameraFacing === 'user' ? ' mirrored' : ''}`}>
+            {call.previewStream ? <MediaElement stream={call.previewStream} kind="video" muted /> : <span>Kamera bekleniyor…</span>}
+          </div>
+          {call.error && <p className="form-error" role="alert">{call.error}</p>}
+          <div className="camera-preview-actions">
+            <button type="button" className="call-button icon-call-button" onClick={call.cancelCameraPreview}
+              aria-label="Kamera önizlemesini iptal et" title="İptal et">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M5 5l14 14M19 5 5 19" /></svg>
+            </button>
+            <button type="button" className="call-button icon-call-button" onClick={call.switchCamera}
+              disabled={call.camBusy || !call.previewStream} aria-label="Ön ve arka kamerayı değiştir" title="Ön ve arka kamerayı değiştir">
+              <CameraSwitchIcon />
+            </button>
+            <button type="button" className="call-button icon-call-button on" onClick={call.confirmCamera}
+              disabled={call.camBusy || !call.previewStream} aria-label="Kamerayı paylaş" title="Kamerayı paylaş">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 4 4L19 6" /></svg>
+            </button>
+          </div>
+        </dialog>
+      )}
       {!embedVideos && tiles.length > 0 && (
         <div className={`video-grid count-${Math.min(tiles.length, 4)}`}>
           {tiles.map((m) => {
             const stream = m.connectionId === me ? call.localStream! : call.streams[m.connectionId]
             return (
-              <div className={`video-tile ${m.connectionId === me ? 'self' : ''}`} key={m.connectionId}>
+              <div className={`video-tile ${m.connectionId === me && call.cameraFacing === 'user' ? 'self' : ''}`} key={m.connectionId}>
                 <MediaElement stream={stream} kind="video" />
                 <span className="tile-name">
                   {m.mic ? '🎙️' : '🔇'} {m.connectionId === me ? 'Sen' : m.displayName}
@@ -231,7 +271,7 @@ export function RoomPeopleGrid({
                 {privateRoom ? (
                   <span className="room-person-visual">
                     {videoStream?.getVideoTracks().length
-                      ? <span className={`room-person-video${isMe ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
+                      ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                   </span>
                 ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}

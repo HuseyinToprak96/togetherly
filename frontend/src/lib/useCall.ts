@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getIceServers } from './api'
+import { CameraPreview, type CameraFacing } from './cameraPreview'
 import type { Member } from './types'
 import type { SignalHandler, SignalPayload } from './useRoom'
 
@@ -34,6 +35,13 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   const [error, setError] = useState<string | null>(null)
   const [streams, setStreams] = useState<Record<string, MediaStream>>({})
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewStream, setPreviewStream] = useState<MediaStream | null>(null)
+  const [cameraFacing, setCameraFacing] = useState<CameraFacing>('user')
+  const [preview] = useState(() => new CameraPreview((constraints) => {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('Kamera için site HTTPS üzerinden açılmalı.')
+    return navigator.mediaDevices.getUserMedia(constraints)
+  }))
   const peers = useRef(new Map<string, Peer>())
   const local = useRef(new MediaStream())
   const iceServers = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }])
@@ -155,9 +163,11 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
 
   useEffect(
     () => () => {
+      mediaGeneration.current.video++
+      preview.close()
       local.current.getTracks().forEach((t) => t.stop())
     },
-    [],
+    [preview],
   )
 
   const addTrack = (track: MediaStreamTrack) => {
@@ -184,13 +194,21 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     setLocalStream(local.current.getTracks().length ? new MediaStream(local.current.getTracks()) : null)
   }, [])
 
+  const cancelCameraPreview = useCallback(() => {
+    mediaGeneration.current.video++
+    preview.close()
+    setPreviewStream(null)
+    setPreviewOpen(false)
+  }, [preview])
+
   const stopAllMedia = useCallback(() => {
+    cancelCameraPreview()
     removeTracks('audio')
     removeTracks('video')
     media.current = { mic: false, cam: false }
     setMic(false)
     setCam(false)
-  }, [removeTracks])
+  }, [cancelCameraPreview, removeTracks])
   const stopMicrophone = useCallback(() => {
     removeTracks('audio')
     media.current = { ...media.current, mic: false }
@@ -199,12 +217,14 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   }, [removeTracks])
 
   useEffect(() => {
-    if (allowCamera || !media.current.cam) return
+    if (allowCamera) return
+    cancelCameraPreview()
+    if (!media.current.cam) return
     removeTracks('video')
     media.current = { ...media.current, cam: false }
     setCam(false)
     void setMedia(media.current.mic, false).catch((e: unknown) => setError(e instanceof Error ? e.message : 'Kamera durumu güncellenemedi.'))
-  }, [allowCamera, removeTracks, setMedia])
+  }, [allowCamera, cancelCameraPreview, removeTracks, setMedia])
 
   useEffect(() => {
     if (allowMicrophone || !media.current.mic) return
@@ -216,9 +236,9 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
 
   const toggle = async (kind: 'audio' | 'video') => {
     const isMic = kind === 'audio'
-    if (!isMic && !allowCamera) return
-    if (isMic && !allowMicrophone) return
-    if (toggling.current[kind]) return
+    if (!isMic && !allowCamera) return false
+    if (isMic && !allowMicrophone) return false
+    if (toggling.current[kind]) return false
     toggling.current[kind] = true
     setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: true }))
     const on = isMic ? media.current.mic : media.current.cam
@@ -232,11 +252,11 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
         setMic(media.current.mic)
         setCam(media.current.cam)
         await setMedia(media.current.mic, media.current.cam)
-        return
+        return true
       } else {
         if (!navigator.mediaDevices?.getUserMedia) {
           setError('Kamera/mikrofon için site HTTPS üzerinden açılmalı.')
-          return
+          return false
         }
         const stream = await navigator.mediaDevices.getUserMedia(
           isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { facingMode: 'user' } },
@@ -245,13 +265,13 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
         if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
           setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : isMic ? 'Mikrofon açmak için bir ses koltuğuna oturmalısın.' : 'Kamera izni kaldırıldı.')
-          return
+          return false
         }
         await setMedia(isMic ? true : media.current.mic, isMic ? media.current.cam : true)
         if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
           await setMedia(isMic ? false : media.current.mic, isMic ? media.current.cam : false)
-          return
+          return false
         }
         stream.getTracks().forEach(addTrack)
         pendingStream = null
@@ -259,15 +279,100 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
       media.current = isMic ? { ...media.current, mic: true } : { ...media.current, cam: true }
       setMic(media.current.mic)
       setCam(media.current.cam)
+      return true
     } catch (e) {
       pendingStream?.getTracks().forEach((track) => track.stop())
       setError(e instanceof DOMException
         ? isMic ? 'Mikrofon izni verilmedi veya mikrofon kullanılamıyor.' : 'Kamera izni verilmedi veya kamera kullanılamıyor.'
         : e instanceof Error ? e.message : isMic ? 'Mikrofon açılamadı.' : 'Kamera açılamadı.')
+      return false
     } finally {
       toggling.current[kind] = false
       setBusy((current) => ({ ...current, [isMic ? 'mic' : 'cam']: false }))
     }
+  }
+
+  const openCameraPreview = async (facing: CameraFacing = 'user', exact = false) => {
+    if (!cameraAllowed.current || toggling.current.video) return
+    toggling.current.video = true
+    setBusy((current) => ({ ...current, cam: true }))
+    setPreviewOpen(true)
+    setError(null)
+    const generation = mediaGeneration.current.video
+    try {
+      const stream = await preview.open(facing, exact)
+      if (!stream || generation !== mediaGeneration.current.video || !cameraAllowed.current) return
+      setPreviewStream(stream)
+      setCameraFacing(stream.getVideoTracks()[0]?.getSettings().facingMode === 'environment' ? 'environment' : facing)
+    } catch (e) {
+      if (generation !== mediaGeneration.current.video) return
+      setPreviewStream(preview.current())
+      setError(e instanceof DOMException
+        ? exact ? 'Diğer kamera açılamadı veya cihazda bulunamadı.' : 'Kamera izni verilmedi veya kamera kullanılamıyor.'
+        : e instanceof Error ? e.message : 'Kamera açılamadı.')
+    } finally {
+      toggling.current.video = false
+      setBusy((current) => ({ ...current, cam: false }))
+    }
+  }
+
+  const confirmCamera = async () => {
+    const stream = preview.current()
+    if (!stream || !cameraAllowed.current || toggling.current.video) return
+    toggling.current.video = true
+    setBusy((current) => ({ ...current, cam: true }))
+    setError(null)
+    const generation = mediaGeneration.current.video
+    let serverEnabled = false
+    let transferred: MediaStream | null = null
+    try {
+      if (!stream.getVideoTracks().some((track) => track.readyState === 'live'))
+        throw new Error('Kamera görüntüsü kullanılamıyor. Önizlemeyi yeniden aç.')
+      await setMedia(media.current.mic, true)
+      serverEnabled = true
+      if (generation !== mediaGeneration.current.video || !cameraAllowed.current || preview.current() !== stream) {
+        await setMedia(media.current.mic, false)
+        serverEnabled = false
+        return
+      }
+      if (!stream.getVideoTracks().some((track) => track.readyState === 'live'))
+        throw new Error('Kamera görüntüsü kullanılamıyor. Önizlemeyi yeniden aç.')
+      transferred = preview.take()
+      if (!transferred) throw new Error('Kamera önizlemesi artık kullanılamıyor.')
+      transferred.getTracks().forEach(addTrack)
+      media.current = { ...media.current, cam: true }
+      setCam(true)
+      setPreviewStream(null)
+      setPreviewOpen(false)
+    } catch (e) {
+      if (transferred) {
+        removeTracks('video')
+        transferred.getTracks().forEach((track) => track.stop())
+        setPreviewStream(null)
+      }
+      let rollbackError: unknown = null
+      if (serverEnabled) {
+        try { await setMedia(media.current.mic, false) }
+        catch (error) { rollbackError = error }
+      }
+      if (generation === mediaGeneration.current.video || transferred || rollbackError)
+        setError(rollbackError instanceof Error
+          ? `Kamera kapatılamadı: ${rollbackError.message}`
+          : e instanceof Error ? e.message : 'Kamera paylaşılamadı.')
+    } finally {
+      toggling.current.video = false
+      setBusy((current) => ({ ...current, cam: false }))
+    }
+  }
+
+  const switchCamera = async () => {
+    if (toggling.current.video) return
+    const next = cameraFacing === 'user' ? 'environment' : 'user'
+    if (media.current.cam) {
+      const generation = mediaGeneration.current.video
+      if (!await toggle('video') || mediaGeneration.current.video !== generation + 1 || !cameraAllowed.current) return
+    }
+    await openCameraPreview(next, true)
   }
 
   return {
@@ -278,8 +383,14 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     error,
     localStream,
     streams,
+    previewOpen,
+    previewStream,
+    cameraFacing,
     toggleMic: () => void toggle('audio'),
-    toggleCam: () => void toggle('video'),
+    toggleCam: () => { if (media.current.cam) void toggle('video'); else void openCameraPreview() },
+    switchCamera: () => void switchCamera(),
+    confirmCamera: () => void confirmCamera(),
+    cancelCameraPreview,
     stopAllMedia,
     stopMicrophone,
     clearError: () => setError(null),

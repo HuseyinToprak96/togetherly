@@ -8,6 +8,12 @@ namespace WatchTogether.Infrastructure;
 
 public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers) : IRoomService
 {
+    public async Task RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification)
+    {
+        if (!await db.TryCreateAsync($"roomArrivalNotifications/{accountId:N}/{notification.Id:N}", notification))
+            throw new InvalidOperationException("Odaya katılım bildirimi kaydedilemedi.");
+    }
+
     private const string YouTubePublicRoomCode = "PUB003";
     private static readonly SemaphoreSlim PublicRoomCreation = new(1, 1);
 

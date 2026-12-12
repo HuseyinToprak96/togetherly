@@ -68,6 +68,14 @@ export type RoomInvite = {
   requiresAcceptance: boolean
   voicePreview?: RoomVoicePreview | null
 }
+export type RoomArrivalNotification = {
+  id: string
+  roomId: string
+  roomName: string
+  joinCode: string
+  participantName: string
+  createdAt: number
+}
 export type DirectMessage = {
   id: string
   fromAccountId: string
@@ -195,6 +203,12 @@ export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
 export const getPublicRooms = () => request<RoomSummary[]>('/api/rooms/public')
 export const getGroupRooms = () => request<RoomSummary[]>('/api/rooms/groups')
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
+export const getNotifications = () =>
+  request<{ seenIds: string[]; arrivals: RoomArrivalNotification[] }>('/api/notifications', { cache: 'no-store' })
+export const markNotificationsSeen = (ids: string[]) =>
+  request<void>('/api/notifications/seen', { method: 'POST', body: JSON.stringify({ ids }) })
+export const deleteRoomArrivalNotification = (id: string) =>
+  request<void>(`/api/notifications/arrivals/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const acceptRoomInvitation = (roomId: string) =>
   request<void>(`/api/rooms/invitations/${encodeURIComponent(roomId)}/accept`, { method: 'POST' })
 export const declineRoomInvitation = (roomId: string) =>

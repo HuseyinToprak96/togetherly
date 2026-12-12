@@ -629,6 +629,16 @@ select:focus { outline: 1px solid #6f7450; }
 .call-button:disabled { cursor: wait; opacity: .65; }
 .call-button:hover { border-color: #45464e; }
 .call-button.on { color: #20241a; border-color: transparent; background: var(--lime); }
+.camera-switch-button svg, .camera-preview-actions svg { width: 22px; height: 22px; }
+.camera-preview-dialog { width: min(460px, calc(100vw - 32px)); max-height: 90dvh; margin: auto; overflow-y: auto; padding: 20px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #17181d; }
+.camera-preview-dialog::backdrop { background: rgba(0,0,0,.75); }
+.camera-preview-dialog h2 { font-size: 18px; }
+.camera-preview-dialog p { margin: 8px 0 14px; color: var(--muted); font-size: 13px; }
+.camera-preview-dialog .form-error { color: #ff9a9a; }
+.camera-preview-video { display: grid; place-items: center; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 10px; background: #000; color: var(--muted); }
+.camera-preview-video video { width: 100%; height: 100%; object-fit: contain; }
+.camera-preview-video.mirrored video { transform: scaleX(-1); }
+.camera-preview-actions { display: flex; justify-content: center; gap: 16px; margin-top: 16px; }
 .call-hint { margin: 10px 0 0; color: #8a8990; font-size: 12px; }
 .video-grid { display: grid; gap: 6px; margin-top: 12px; }
 .video-grid.count-2, .video-grid.count-3, .video-grid.count-4 { grid-template-columns: 1fr 1fr; }
