@@ -28,7 +28,7 @@ type Props = {
 }
 
 export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
-  const { features: socialFeatures } = useSocialFeatures()
+  const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
@@ -73,7 +73,11 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
-  const [gifts, setGifts] = useState<GiftTariff[]>([])
+  const [gifts, setGifts] = useState<GiftTariff[] | null>(null)
+  const [giftError, setGiftError] = useState<string | null>(null)
+  const [giftRetry, setGiftRetry] = useState(0)
+  const [walletError, setWalletError] = useState<string | null>(null)
+  const [walletRetry, setWalletRetry] = useState(0)
   const [clockNow, setClockNow] = useState(() => Date.now())
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [showGuests, setShowGuests] = useState(false)
@@ -113,15 +117,19 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
 
   useEffect(() => {
     let active = true
+    let revision = 0
     const refresh = () => {
       if (!socialFeatures?.gold) return
-      void getGifts().then((items) => { if (active) setGifts(items) })
-        .catch((e: unknown) => { if (active) { setGifts([]); setSocialError(e instanceof Error ? e.message : 'Hediyeler alınamadı.') } })
+      const request = ++revision
+      setGiftError(null)
+      setGifts(null)
+      void getGifts().then((items) => { if (active && request === revision) setGifts(items) })
+        .catch((e: unknown) => { if (active && request === revision) setGiftError(e instanceof Error ? e.message : 'Hediyeler alınamadı.') })
     }
     if (socialFeatures?.gold) refresh()
     window.addEventListener('togetherly:social-features-changed', refresh)
     return () => { active = false; window.removeEventListener('togetherly:social-features-changed', refresh) }
-  }, [socialFeatures?.gold])
+  }, [socialFeatures?.gold, giftRetry])
 
   useEffect(() => {
     onUnreadChatCountChange(room.unreadChatCount)
@@ -169,15 +177,20 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   useEffect(() => {
     if (!socialFeatures?.gold || !state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
     let cancelled = false
+    setWalletError(null)
     getWallet()
       .then(({ balance }) => {
         if (!cancelled) updateWalletBalance(balance)
       })
       .catch((e: unknown) => {
-        if (!cancelled) setSocialError(e instanceof Error ? e.message : 'Altın bakiyesi alınamadı.')
+        if (!cancelled) {
+          const message = e instanceof Error ? e.message : 'Altın bakiyesi alınamadı.'
+          setWalletError(message)
+          setSocialError(message)
+        }
       })
     return () => { cancelled = true }
-  }, [state?.roomId, updateWalletBalance, socialFeatures?.gold])
+  }, [state?.roomId, updateWalletBalance, socialFeatures?.gold, walletRetry])
 
   useEffect(() => {
     if (!state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
@@ -217,7 +230,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   useEffect(() => {
     const handleBalanceChanged = (event: Event) => {
       const balance = (event as CustomEvent<unknown>).detail
-      if (typeof balance === 'number') updateWalletBalance(balance)
+      if (typeof balance === 'number') { updateWalletBalance(balance); setWalletError(null) }
     }
     window.addEventListener('togetherly:wallet-balance-changed', handleBalanceChanged)
     return () => window.removeEventListener('togetherly:wallet-balance-changed', handleBalanceChanged)
@@ -234,7 +247,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canManageSeats = canManageRoom || me?.canInvite === true
-  const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest && room.walletBalance !== null && gifts.length)
+  const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest)
   const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
@@ -312,8 +325,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       setSocialMessage({ text: `${displayName} kişisine ${result.amount} altınlık hediye gönderildi.`, autoDismiss: true })
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Hediye gönderilemedi.')
-      try { setGifts(await getGifts()) }
-      catch (refreshError) { setGifts([]); setSocialError(refreshError instanceof Error ? refreshError.message : 'Hediyeler yenilenemedi.') }
+      setGiftRetry((retry) => retry + 1)
     } finally {
       setSendingGiftTo(null)
     }
@@ -692,6 +704,12 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         </dialog>
       )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
+      {socialFeaturesError && (
+        <div className="banner error" role="alert">
+          Sosyal ayarlar alınamadı: {socialFeaturesError}
+          <button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button>
+        </div>
+      )}
       {room.error && (
         <div className="banner error" onClick={room.clearError}>
           {room.error} <span>✕</span>
@@ -782,13 +800,17 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         currentTime={clockNow + state.serverOffset}
-        walletBalance={socialFeatures?.gold ? room.walletBalance : null}
+        walletBalance={socialFeatures?.gold && !walletError ? room.walletBalance : null}
         memberTimeExtensionPrice={operationTariffs?.memberTimeExtension ?? null}
         myAccountId={me?.accountId}
         onExtendTime={(connectionId, displayName) => void extendMemberTime(connectionId, displayName)}
         extendingMemberId={extendingMemberId}
         canSendGifts={canSendGifts}
         gifts={gifts}
+        giftError={giftError}
+        walletError={walletError}
+        onRetryGifts={() => setGiftRetry((retry) => retry + 1)}
+        onRetryWallet={() => setWalletRetry((retry) => retry + 1)}
         onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
         visibleMembers={tabooActive ? [] : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}

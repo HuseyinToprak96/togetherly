@@ -558,6 +558,12 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-actions .member-action { flex: 1 1 auto; min-height: 32px; }
 .room-person-actions .member-action.icon-only { display: grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; min-height: 38px; padding: 8px; }
 .room-person-actions .member-action.icon-only svg { width: 18px; height: 18px; }
+.room-person-actions .action-gift { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
+.room-person-actions .action-gift svg { width: 18px; height: 18px; flex: none; }
+.room-person-actions .action-moderator { color: #b7a5ff; border-color: rgba(183,165,255,.35); background: rgba(183,165,255,.1); }
+.room-person-actions .action-camera { color: #80d5f1; border-color: rgba(128,213,241,.35); background: rgba(128,213,241,.1); }
+.room-person-actions .action-report { color: #ffba77; border-color: rgba(255,186,119,.35); background: rgba(255,186,119,.1); }
+.room-person-actions .action-remove { color: #ff9a9a; border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.1); }
 .room-person-no-actions { width: 100%; margin: 0; color: var(--dim); font-size: 11px; text-align: center; }
 
 .room-content { width: min(1120px, calc(100% - 32px)); margin: 20px auto 0; }
@@ -699,6 +705,7 @@ select:focus { outline: 1px solid #6f7450; }
 .account-about-form .form-error { margin: 0; }
 .room-gift-picker { display: flex; flex-direction: column; gap: 7px; width: 100%; padding: 9px 0; }
 .room-gift-picker > strong { color: var(--ink); font-size: 11px; }
+.room-gift-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
 .room-gift-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .room-gift-option { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 1px solid transparent; border-radius: 9px; color: var(--ink); background: transparent; text-align: center; }
 .room-gift-option:hover:not(:disabled) { border-color: var(--line); background: rgba(255,255,255,.04); }

@@ -224,6 +224,10 @@ export function RoomPeopleGrid({
   extendingMemberId,
   canSendGifts,
   gifts,
+  giftError,
+  walletError,
+  onRetryGifts,
+  onRetryWallet,
   onSendGift,
   sendingGiftTo,
   visibleMembers,
@@ -256,7 +260,11 @@ export function RoomPeopleGrid({
   onExtendTime: (connectionId: string, displayName: string) => void
   extendingMemberId: string | null
   canSendGifts: boolean
-  gifts: GiftTariff[]
+  gifts: GiftTariff[] | null
+  giftError: string | null
+  walletError: string | null
+  onRetryGifts: () => void
+  onRetryWallet: () => void
   onSendGift: (connectionId: string, gift: GiftTariff, displayName: string) => void
   sendingGiftTo: string | null
   visibleMembers?: Member[]
@@ -417,7 +425,7 @@ export function RoomPeopleGrid({
                       {canSendGift && (
                         <button
                           type="button"
-                          className="member-action icon-only"
+                          className="member-action action-gift"
                           aria-label={giftMemberId === selectedMember.connectionId ? 'Hediye seçeneklerini kapat' : 'Hediye gönder'}
                           aria-expanded={giftMemberId === selectedMember.connectionId}
                           aria-controls="room-gift-picker"
@@ -425,21 +433,35 @@ export function RoomPeopleGrid({
                           onClick={() => setGiftMemberId(giftMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)}
                         >
                           <MemberActionIcon name="gift" />
+                          <span>Hediye gönder</span>
                         </button>
                       )}
                       {canSendGift && giftMemberId === selectedMember.connectionId && (
                         <div className="room-gift-picker" id="room-gift-picker">
                           <strong>Hediye seç</strong>
+                          {giftError ? (
+                            <div className="room-gift-notice" role="alert">
+                              <span>Hediyeler alınamadı: {giftError}</span>
+                              <button type="button" className="member-action" onClick={onRetryGifts}>Tekrar dene</button>
+                            </div>
+                          ) : gifts === null ? <p className="room-gift-notice" role="status">Hediyeler yükleniyor…</p>
+                            : gifts.length === 0 ? <p className="room-gift-notice">Şu anda hediye bulunmuyor.</p> : null}
+                          {walletError ? (
+                            <div className="room-gift-notice" role="alert">
+                              <span>Altın bakiyesi alınamadı: {walletError}</span>
+                              <button type="button" className="member-action" onClick={onRetryWallet}>Tekrar dene</button>
+                            </div>
+                          ) : walletBalance === null && <p className="room-gift-notice" role="status">Altın bakiyesi yükleniyor…</p>}
                           <div className="room-gift-options">
-                            {[...gifts].sort((a, b) => b.amount - a.amount).map((gift) => {
+                            {[...(gifts ?? [])].sort((a, b) => b.amount - a.amount).map((gift) => {
                               const { id, amount, name } = gift
-                              const insufficientGold = (walletBalance ?? 0) < amount
+                              const insufficientGold = walletBalance !== null && walletBalance < amount
                               return (
                                 <button
                                   type="button"
                                   className="room-gift-option"
                                   key={id}
-                                  disabled={sendingGiftTo !== null || insufficientGold}
+                                  disabled={sendingGiftTo !== null || walletBalance === null || insufficientGold}
                                   aria-label={`${name} gönder, ${amount} altın`}
                                   title={insufficientGold ? 'Yetersiz altın bakiyesi.' : `${name} · ${amount} altın`}
                                   onClick={() => onSendGift(selectedMember.connectionId, gift, selectedMember.displayName)}
@@ -466,7 +488,7 @@ export function RoomPeopleGrid({
                       {canChangeModerator && selectedMember.accountId && (
                         <button
                           type="button"
-                          className="member-action icon-only"
+                          className="member-action icon-only action-moderator"
                           aria-label={selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini kaldır' : 'Moderatör yetkisi ver'}
                           title={selectedMember.canInvite || selectedMember.canKick ? 'Moderatör yetkisini kaldır' : 'Moderatör yetkisi ver'}
                           onClick={() => { if (selectedMember.accountId) onToggleModerator(selectedMember.accountId, !(selectedMember.canInvite || selectedMember.canKick)) }}
@@ -477,7 +499,7 @@ export function RoomPeopleGrid({
                       {canChangeCamera && selectedMember.accountId && (
                         <button
                           type="button"
-                          className="member-action icon-only"
+                          className="member-action icon-only action-camera"
                           aria-label={selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
                           aria-pressed={selectedMember.canUseCamera}
                           title={selectedMember.canUseCamera ? 'Kamera iznini kaldır' : 'Kamera izni ver'}
@@ -489,7 +511,7 @@ export function RoomPeopleGrid({
                       {canReportMember && selectedMember.accountId && (
                         <button
                           type="button"
-                          className="member-action icon-only"
+                          className="member-action icon-only action-report"
                           aria-label={`${selectedMember.displayName} kişisini raporla`}
                           title="Raporla"
                           onClick={() => {
@@ -501,7 +523,7 @@ export function RoomPeopleGrid({
                         </button>
                       )}
                       {canRemoveMember && (
-                        <button type="button" className="member-action icon-only danger" aria-label="Odadan çıkar" title="Odadan çıkar" onClick={() => onKick(selectedMember.connectionId)}>
+                        <button type="button" className="member-action icon-only danger action-remove" aria-label="Odadan çıkar" title="Odadan çıkar" onClick={() => onKick(selectedMember.connectionId)}>
                           <MemberActionIcon name="remove" />
                         </button>
                       )}
