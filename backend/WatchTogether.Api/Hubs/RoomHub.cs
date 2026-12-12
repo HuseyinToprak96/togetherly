@@ -756,23 +756,6 @@ public sealed class RoomHub(
     public async Task LeaveRoom()
     {
         var (live, me) = Current();
-        if (live.IsOneToOne && me.IsRoomOwner && me.AccountId is { } privateOwnerId)
-        {
-            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
-            try
-            {
-                if (!await rooms.DeleteOwnedAsync(privateOwnerId, live.Id))
-                    throw new HubException("Özel oda kapatılamadı.");
-                if (!presence.BeginAdminClose(live))
-                    throw new HubException("Oda zaten kapatıldı.");
-                var connectionIds = presence.FinishAdminClose(live);
-                await Clients.Group(Group(live.Id)).SendAsync("roomClosed");
-                foreach (var connectionId in connectionIds)
-                    await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
-            }
-            finally { live.ActivityChange.Release(); }
-            return;
-        }
         if (live.IsPublic && me.IsRoomOwner && me.AccountId is { } ownerAccountId)
         {
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);

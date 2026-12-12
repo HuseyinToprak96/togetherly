@@ -497,6 +497,53 @@ Check(await notificationsController.DeleteArrival(arrival.GetProperty("id").GetG
       JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value)
           .GetProperty("arrivals").GetArrayLength() == 0,
     "opening a room arrival removes only that account's notification");
+
+var persistentOwner = Guid.NewGuid();
+var persistentFriend = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{persistentOwner:N}"] = new FirebaseAccountRecord(persistentOwner, "", "", "Owner", "", 0),
+    [$"accounts/{persistentFriend:N}"] = new FirebaseAccountRecord(persistentFriend, "", "", "Friend", "", 0),
+    [$"friendships/{persistentOwner:N}/{persistentFriend:N}"] = true,
+    [$"friendships/{persistentFriend:N}/{persistentOwner:N}"] = true
+});
+var persistentRoom = await rooms.CreateAsync(new CreateRoomRequest("Persistent", "Owner",
+    persistentOwner, IsOneToOne: true, InvitedFriendAccountId: persistentFriend));
+Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
+RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars)
+{
+    Context = new TestContext(connectionId, new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, accountId.ToString()),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var persistentOwnerHub = PrivateLeaveHub("persistent-owner", persistentOwner);
+var persistentFriendHub = PrivateLeaveHub("persistent-friend", persistentFriend);
+await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
+await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
+var privateClosures = hub.Proxy.Events.Count(name => name == "roomClosed");
+await persistentOwnerHub.LeaveRoom();
+Check(presence.ForConnection("persistent-owner") is null &&
+      presence.ForConnection("persistent-friend")?.Members.ContainsKey("persistent-friend") == true &&
+      await rooms.GetByCodeAsync(persistentRoom.JoinCode, persistentOwner) is not null &&
+      hub.Proxy.Events.Count(name => name == "roomClosed") == privateClosures,
+    "founder leaving a two-person room does not close it or remove the other participant");
+await persistentFriendHub.LeaveRoom();
+Check(presence.ForConnection("persistent-friend") is null &&
+      await rooms.GetByCodeAsync(persistentRoom.JoinCode, persistentFriend) is not null &&
+      (await rooms.GetOwnedRoomsAsync(persistentOwner)).Any(room => room.Id == persistentRoom.Id) &&
+      (await rooms.GetOwnedRoomsAsync(persistentFriend)).Any(room => room.Id == persistentRoom.Id),
+    "an empty two-person room remains available to both participants");
+await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
+await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
+await persistentFriendHub.LeaveRoom();
+Check(presence.ForConnection("persistent-owner")?.Members.ContainsKey("persistent-owner") == true &&
+      await rooms.GetByCodeAsync(persistentRoom.JoinCode, persistentOwner) is not null,
+    "both participants can rejoin, and the friend can leave without closing the room");
+await persistentOwnerHub.LeaveRoom();
+
 var friendsController = new FriendsController(database, new UsernameRegistry(database), hub, socialFeatures,
     new SocialOperations(database, wallet, hub));
 As(friendsController, previewOwner);
