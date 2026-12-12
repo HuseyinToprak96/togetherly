@@ -18,19 +18,22 @@ import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
+import { roomPresenceCounts } from '../lib/roomMembers'
+import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 
 type Props = {
   code: string
   name: string
   onLeave: () => void
   onSessionReplaced: () => void
-  onMinimize: (roomName: string) => void
+  onMinimize: (summary: MinimizedRoomSummary) => void
+  onRoomSummaryChange: (summary: MinimizedRoomSummary) => void
   onUnreadChatCountChange: (count: number) => void
   onRegisterCallLeave: (handler: (() => Promise<void>) | null, closesRoom?: boolean) => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
+export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
@@ -271,6 +274,17 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
       ? member.seatIndex == null && !member.inTabooVoice
       : member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset)).length + state.additionalListeners.length
     : null
+  const counts = state ? roomPresenceCounts(state, clockNow + state.serverOffset) : null
+  const voiceCapacity = state?.isPublic && state.seatsRequired && !state.listenerOnly ? state.microphoneSeats : null
+  const roomName = state?.name
+  const displayName = me?.displayName ?? name
+  const avatarId = me?.avatarId
+  const voiceCount = counts?.voiceCount
+  const minimizedListenerCount = counts?.listenerCount
+  useEffect(() => {
+    if (roomName === undefined || voiceCount === undefined || minimizedListenerCount === undefined) return
+    onRoomSummaryChange({ name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount })
+  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, onRoomSummaryChange])
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, clearCountdown } = room
@@ -295,10 +309,10 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onUnr
     }).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Odadan ayrılamadın.'))
   }
   const minimizeRoom = () => {
-    if (!state) return
+    if (!state || !counts) return
     setShowRoomSettings(false)
     roomChatRef.current?.closeForMinimize()
-    onMinimize(state.name)
+    onMinimize({ name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount })
   }
   const extendTime = async () => {
     if (extensionPrice === undefined) return

@@ -207,11 +207,29 @@ using (var botServices = new ServiceCollection()
     var botFriendOverview = (FriendsOverviewDto)((OkObjectResult)(await botFriends.Get()).Result!).Value!;
     Check(botFriendOverview.Friends.Single(friend => friend.Id == targetId).IsOnline,
         "a bot present in a room appears online to friends");
+    var realFriend = Guid.NewGuid();
+    await botDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{realFriend:N}"] = new FirebaseAccountRecord(realFriend, "", "", "Friend", "", start),
+        [$"friendships/{humanAccount:N}/{realFriend:N}"] = true,
+        [$"friendships/{realFriend:N}/{humanAccount:N}"] = true,
+    });
+    var directTypingEvents = botHubContext.GroupEvents.Count;
+    Check(await botMessages.SetTyping(realFriend, new(true)) is NoContentResult &&
+          await botMessages.SetTyping(realFriend, new(false)) is NoContentResult &&
+          botHubContext.GroupEvents.Skip(directTypingEvents).SequenceEqual([
+              (RoomHub.AccountGroup(realFriend), "directTyping"), (RoomHub.AccountGroup(realFriend), "directTyping")]) &&
+          botHubContext.Proxy.Arguments.TakeLast(2).Select(item => item.Args.Last()).SequenceEqual([true, false]),
+        "real friends receive start and stop typing events only in the recipient account group");
     var testGift = (await socialFeatures.GetGiftsAsync()).First();
     try { await realJoin.SendGift(targetBot.Id, testGift.Id, testGift.Amount, testGift.Fee); throw new Exception("paid gift to bot was allowed"); }
     catch (HubException exception) when (exception.Message.Contains("hediye gönderilemiyor")) { }
     await realJoin.SetChatTyping(true);
-    Check(botHubContext.Proxy.Events.Contains("roomTyping"), "room participants can publish typing status");
+    await realJoin.SetChatTyping(false);
+    Check(((TestCallerClients)realJoin.Clients).OtherGroupEvents.TakeLast(2).SequenceEqual([
+              ($"room:{firstPublicRoom.Id}", "roomTyping"), ($"room:{firstPublicRoom.Id}", "roomTyping")]) &&
+          botHubContext.Proxy.Arguments.TakeLast(2).Select(item => item.Args.Last()).SequenceEqual([true, false]),
+        "room participants send start and stop typing to the other room members");
     await realJoin.SendChat("selam herkese");
     var pendingRoomReply = roomWithBots.PendingReplies.Single();
     await replyService.ProcessRoomRepliesAsync(pendingRoomReply.DueAt - 1);
@@ -3231,7 +3249,8 @@ sealed class TestHubContext : IHubContext<RoomHub>, IGroupManager
 {
     public TestProxy Proxy { get; } = new();
     public List<string> GroupsRemoved { get; } = [];
-    public IHubClients Clients => new TestClients(Proxy);
+    public List<(string Group, string Method)> GroupEvents { get; } = [];
+    public IHubClients Clients => new TestClients(Proxy, GroupEvents);
     public IGroupManager Groups => this;
     public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
     public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
@@ -3246,13 +3265,13 @@ sealed class TestPrivateCallHubContext : IHubContext<PrivateCallHub>
     public IHubClients Clients => new TestClients(Proxy);
     public IGroupManager Groups { get; } = new TestHubContext();
 }
-sealed class TestClients(IClientProxy proxy) : IHubClients
+sealed class TestClients(IClientProxy proxy, List<(string Group, string Method)>? groupEvents = null) : IHubClients
 {
     public IClientProxy All => proxy;
     public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Client(string connectionId) => proxy;
     public IClientProxy Clients(IReadOnlyList<string> connectionIds) => proxy;
-    public IClientProxy Group(string groupName) => proxy;
+    public IClientProxy Group(string groupName) => groupEvents is null ? proxy : new TestGroupProxy(proxy, groupName, groupEvents);
     public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Groups(IReadOnlyList<string> groupNames) => proxy;
     public IClientProxy User(string userId) => proxy;
@@ -3261,6 +3280,7 @@ sealed class TestClients(IClientProxy proxy) : IHubClients
 sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
 {
     public List<(string Group, string Method)> GroupEvents { get; } = [];
+    public List<(string Group, string Method)> OtherGroupEvents { get; } = [];
     public List<(string Connection, string Method, object?[] Args)> ClientEvents { get; } = [];
     public IClientProxy All => proxy;
     public IClientProxy Caller => proxy;
@@ -3271,7 +3291,7 @@ sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
     public IClientProxy Group(string groupName) => new TestGroupProxy(proxy, groupName, GroupEvents);
     public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Groups(IReadOnlyList<string> groupNames) => proxy;
-    public IClientProxy OthersInGroup(string groupName) => proxy;
+    public IClientProxy OthersInGroup(string groupName) => new TestGroupProxy(proxy, groupName, OtherGroupEvents);
     public IClientProxy User(string userId) => proxy;
     public IClientProxy Users(IReadOnlyList<string> userIds) => proxy;
 }

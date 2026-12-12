@@ -31,12 +31,14 @@ export function useTypingSender(send: (active: boolean) => Promise<unknown>, onE
   const lastSent = useRef(0)
   const timer = useRef<number | null>(null)
   const mounted = useRef(true)
+  const pending = useRef<Promise<void>>(Promise.resolve())
   useLayoutEffect(() => {
     sendRef.current = send
     errorRef.current = onError
   }, [send, onError])
   const notify = useCallback((value: boolean) => {
-    void sendRef.current(value).catch((error: unknown) => {
+    const send = sendRef.current
+    pending.current = pending.current.then(() => send(value)).then(() => undefined).catch((error: unknown) => {
       if (mounted.current) errorRef.current(error)
       else console.error('Yazma durumu gönderilemedi.', error)
     })

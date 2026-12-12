@@ -6,6 +6,7 @@ import { Notifications } from './components/Notifications'
 import { PrivateCall } from './components/PrivateCall'
 import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
+import { MinimizedRoomBar, type MinimizedRoomSummary } from './components/MinimizedRoomBar'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import './App.css'
@@ -32,7 +33,7 @@ function App() {
   const leaveRoomForCallRef = useRef<(() => Promise<void>) | null>(null)
   const leavingClosesRoomRef = useRef(false)
   const roomTransitionRef = useRef(false)
-  const [minimizedRoomName, setMinimizedRoomName] = useState('')
+  const [minimizedRoom, setMinimizedRoom] = useState<MinimizedRoomSummary | null>(null)
   const [season, setSeason] = useState(() => getSeason(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
   const [notificationHost, setNotificationHost] = useState<HTMLDivElement | null>(null)
@@ -50,7 +51,7 @@ function App() {
     history.pushState(null, '', '/')
     setInviteCode(null)
     setRoomMinimized(false)
-    setMinimizedRoomName('')
+    setMinimizedRoom(null)
     setSession(null)
   }, [])
   const leaveRoomBeforeCall = useCallback(async () => {
@@ -122,7 +123,7 @@ function App() {
     const onPop = () => {
       setSession(null)
       setRoomMinimized(false)
-      setMinimizedRoomName('')
+      setMinimizedRoom(null)
       setInviteCode(codeFromUrl())
       setAdminPage(location.pathname === '/admin')
     }
@@ -169,7 +170,7 @@ function App() {
       if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
       setAdminPage(false)
       setRoomMinimized(false)
-      setMinimizedRoomName('')
+      setMinimizedRoom(null)
       setInviteCode(code)
       setSession({ code, name })
       return true
@@ -224,9 +225,10 @@ function App() {
                 name={session.name}
                 notificationHostRef={registerRoomNotificationHost}
                 onUnreadChatCountChange={setUnreadRoomChatCount}
+                onRoomSummaryChange={setMinimizedRoom}
                 onRegisterCallLeave={registerRoomCallLeave}
-                onMinimize={(roomName) => {
-                  setMinimizedRoomName(roomName)
+                onMinimize={(summary) => {
+                  setMinimizedRoom(summary)
                   setRoomMinimized(true)
                 }}
                 onLeave={leaveRoom}
@@ -248,21 +250,9 @@ function App() {
               notificationHostRef={registerLobbyNotificationHost}
             />
           )}
-          {session && roomMinimized && (
-            <aside className="minimized-room-bar" aria-label="Küçültülmüş oda">
-              <span className="live-dot" aria-hidden="true" />
-              <div className="minimized-room-info">
-                <strong>{minimizedRoomName}</strong>
-                <small>Oda açık ve bağlantı devam ediyor</small>
-              </div>
-              <button
-                ref={restoreRoomButtonRef}
-                className="secondary-button"
-                onClick={() => setRoomMinimized(false)}
-              >
-                Odaya dön
-              </button>
-            </aside>
+          {session && roomMinimized && minimizedRoom && (
+            <MinimizedRoomBar summary={minimizedRoom} unreadCount={unreadRoomChatCount}
+              buttonRef={restoreRoomButtonRef} onRestore={() => setRoomMinimized(false)} />
           )}
         </>
       )}

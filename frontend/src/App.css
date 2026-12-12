@@ -68,7 +68,8 @@ input::placeholder { color: #5f5e66; }
 .profile-section-tabs button > svg { width: 20px; height: 20px; flex: none; }
 .profile-section-tabs button:hover { color: var(--ink); background: #202127; }
 .profile-section-tabs button.active { color: #24261e; background: var(--lime); }
-.profile-section-tabs button span { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; color: #24261e; background: rgba(0,0,0,.12); font-size: 10px; }
+.profile-section-tabs button span { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; color: #f7f5f0; background: #34363d; font-size: 10px; }
+.profile-section-tabs button.active span { color: #24261e; background: rgba(0,0,0,.12); }
 .profile-section-tabs button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .lobby-content { width: min(720px, 100%); margin-top: 28px; }
 .lobby-content.private-rooms-content { width: 100%; }
@@ -342,9 +343,12 @@ input::placeholder { color: #5f5e66; }
 .app-shell { min-height: 100vh; padding-bottom: calc(110px + env(safe-area-inset-bottom)); color: var(--ink); background: radial-gradient(ellipse at 50% -20%, var(--season-glow), transparent 55%), var(--bg); }
 .room-stage-minimized { display: none; }
 .minimized-room-bar { position: fixed; z-index: 30; bottom: calc(76px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; width: min(460px, calc(100vw - 24px)); padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background: rgba(22,23,28,.97); box-shadow: 0 16px 44px rgba(0,0,0,.5); backdrop-filter: blur(16px); }
+.minimized-room-bar .minimized-room-avatar { width: 40px; height: 40px; }
 .minimized-room-info { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
 .minimized-room-info strong { overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
-.minimized-room-info small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.minimized-room-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.minimized-room-unread { display: inline-flex; align-items: center; gap: 4px; color: var(--lime); font-size: 12px; }
+.minimized-room-unread svg { width: 17px; height: 17px; }
 .minimized-room-bar .secondary-button { flex: none; padding: 9px 12px; }
 .loading-screen { min-height: 100vh; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; color: var(--muted); background: var(--bg); }
 .spin { display: inline-block; animation: spin 1.2s linear infinite; font-size: 36px; }

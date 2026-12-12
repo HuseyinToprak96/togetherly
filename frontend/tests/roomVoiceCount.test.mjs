@@ -9,7 +9,21 @@ const source = await readFile(new URL('../src/components/RoomVoiceCount.tsx', im
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText.replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
-const { RoomVoiceCount, RoomCardCounts } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const voiceModule = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
+const { RoomVoiceCount, RoomCardCounts } = await import(voiceModule)
+const membersSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
+const membersCompiled = ts.transpileModule(membersSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { roomPresenceCounts } = await import(`data:text/javascript;base64,${Buffer.from(membersCompiled).toString('base64')}`)
+const barSource = await readFile(new URL('../src/components/MinimizedRoomBar.tsx', import.meta.url), 'utf8')
+const barCompiled = ts.transpileModule(barSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from '../lib/avatars'", `from 'data:text/javascript,export function Avatar(props){return props.name}'`)
+  .replace("from './RoomVoiceCount'", `from '${voiceModule}'`)
+const { MinimizedRoomBar } = await import(`data:text/javascript;base64,${Buffer.from(barCompiled).toString('base64')}`)
 
 test('voice count shows occupied and total seats, including empty rooms', () => {
   for (const [count, expected] of [[0, '0/4'], [2, '2/4']]) {
@@ -33,4 +47,28 @@ test('room cards show voice and listener counts with icons, without visible labe
   assert.match(markup, />0\/4<\/span>/)
   assert.match(markup, />5<\/span>/)
   assert.doesNotMatch(markup, />[^<]*(?:seste|dinleyici|kişi içeride)/)
+})
+
+test('minimized room counts follow seats, expiry and listener-only rooms', () => {
+  const room = {
+    members: [{ seatIndex: 0 }, { seatIndex: 1, expiresAt: 100 }, { seatIndex: null }, { inTabooVoice: true }],
+    additionalListeners: [{}, {}], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true, activeGame: 'taboo',
+  }
+  assert.deepEqual(roomPresenceCounts(room, 99), { voiceCount: 3, listenerCount: 3 })
+  assert.deepEqual(roomPresenceCounts(room, 100), { voiceCount: 2, listenerCount: 4 })
+  assert.deepEqual(roomPresenceCounts({ ...room, listenerOnly: true }, 100), { voiceCount: 0, listenerCount: 6 })
+  assert.deepEqual(roomPresenceCounts({ ...room, isOneToOne: true }, 100), { voiceCount: 4, listenerCount: 2 })
+  assert.deepEqual(roomPresenceCounts({ ...room, isPublic: false, isOneToOne: false }, 99), { voiceCount: 1, listenerCount: 5 })
+})
+
+test('minimized room displays the name, own avatar, live counts and unread messages', () => {
+  const markup = renderToStaticMarkup(createElement(MinimizedRoomBar, {
+    summary: { name: 'Sohbet odası', displayName: 'Ben', avatarId: 'cat', voiceCount: 2, voiceCapacity: 4, listenerCount: 3 },
+    unreadCount: 5, onRestore() {},
+  }))
+  assert.match(markup, /Sohbet odası/)
+  assert.match(markup, /Ben/)
+  assert.match(markup, /aria-label="2\/4 seste"/)
+  assert.match(markup, /aria-label="3 dinleyici"/)
+  assert.match(markup, /aria-label="5 okunmamış mesaj"/)
 })

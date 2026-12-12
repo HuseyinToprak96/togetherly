@@ -156,7 +156,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const { change: changeTyping, stop: stopTyping } = useTypingSender(
     (active) => {
-      const friendId = conversationRef.current?.friendId
+      const friendId = conversation?.friendId
       return friendId ? setDirectTyping(friendId, active) : Promise.resolve()
     },
     (error) => setMessageError(error instanceof Error ? error.message : 'Yazma durumu gönderilemedi.'),
