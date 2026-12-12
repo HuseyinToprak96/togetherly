@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../lib/avatars'
+import { privateMemberName } from '../lib/roomMembers'
 import type { Member } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 
@@ -185,6 +186,9 @@ export function RoomPeopleGrid({
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
   const selectedMember = members.find((member) => member.connectionId === selectedMemberId)
+  const selectedRemainingSeconds = selectedMember?.expiresAt != null
+    ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
+    : null
 
   useEffect(() => {
     if (guestsOpen) guestsDialogRef.current?.focus()
@@ -204,6 +208,7 @@ export function RoomPeopleGrid({
         {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
+          const privateRoom = videoStreams !== undefined
           const videoStream = member.cam ? (isMe ? localStream : videoStreams?.[member.connectionId]) : null
           const remainingSeconds = member.expiresAt != null
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
@@ -216,30 +221,34 @@ export function RoomPeopleGrid({
                 className="room-person-trigger"
                 aria-haspopup="dialog"
                 aria-expanded={selected}
-                aria-label={`${member.displayName}${isMe ? ', sen' : ''} profilini aç`}
+                aria-label={`${privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
                 onClick={() => {
                   onSelectMember(selected ? null : member.connectionId)
                   onCloseGuests?.()
                   setGiftMemberId(null)
                 }}
               >
-                {videoStream?.getVideoTracks().length
-                  ? <span className={`room-person-video${isMe ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
-                  : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
+                {privateRoom ? (
+                  <span className="room-person-visual">
+                    {videoStream?.getVideoTracks().length
+                      ? <span className={`room-person-video${isMe ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
+                      : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
+                  </span>
+                ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">
-                  <strong>{member.displayName}{isMe ? ' (sen)' : ''}</strong>
-                  <small>
+                  <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
-                  </small>
-                  {remainingSeconds !== null && (
+                  </small>}
+                  {!privateRoom && remainingSeconds !== null && (
                     <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>
                   )}
                 </span>
-                <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : '', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ') || 'Medya kapalı'}>
+                {!privateRoom && <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : '', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ') || 'Medya kapalı'}>
                   {member.mic && <i title="Mikrofon açık">🎙️</i>}
                   {member.cam && <i title="Kamera açık">📹</i>}
                   {!member.mic && !member.cam && <i aria-hidden="true">•••</i>}
-                </span>
+                </span>}
               </button>
             </article>
           )
@@ -283,6 +292,9 @@ export function RoomPeopleGrid({
                 <small>
                   {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? 'Moderatör' : 'Odada'}
                 </small>
+                {videoStreams !== undefined && selectedRemainingSeconds !== null && (
+                  <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
+                )}
               </div>
               <button type="button" className="ghost-button" onClick={() => onSelectMember(null)} aria-label="Profili kapat">Kapat</button>
             </header>

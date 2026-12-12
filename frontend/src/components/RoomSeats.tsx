@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Avatar } from '../lib/avatars'
+import { privateMemberName } from '../lib/roomMembers'
 import type { Member } from '../lib/types'
 import { MediaElement } from './CallPanel'
 
@@ -62,19 +63,24 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
           const occupant = members.find((member) => member.seatIndex === index)
           const remainingSeconds = occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
           const videoStream = occupant?.cam ? (occupant.connectionId === me ? localStream : videoStreams?.[occupant.connectionId]) : null
-          return occupant ? (
+          const details = occupant && (!privateRoom || remainingSeconds !== null || (occupant.connectionId === me && onLeaveSeat)) && (
+            <div className="room-seat-details">
+              {!privateRoom && <small>{occupant.mic ? '🎙️ Mikrofon açık' : 'Mikrofon kapalı'}</small>}
+              {remainingSeconds !== null && <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>}
+              {occupant.connectionId === me && onLeaveSeat && <button type="button" className="ghost-button" disabled={disabled || busy} onClick={leaveSeat}>{privateRoom && occupant.isRoomOwner ? 'Kalk ve odayı kapat' : 'Kalk'}</button>}
+            </div>
+          )
+          const seat = occupant ? (
             <div className={`room-seat occupied${occupant.mic ? ' mic-enabled' : ''}`} key={index}>
               {onRemoveSeat && !occupant.isRoomOwner && <button type="button" className="seat-manage-remove" aria-label={`${index + 1}. koltuğu sil`} title="Koltuk sil" disabled={disabled || busy || seatCount <= 1} onClick={() => { if (window.confirm('Koltuk silinince kişi dinleyiciye iner. Devam edilsin mi?')) void run(() => onRemoveSeat(index)) }}>×</button>}
-              <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${occupant.displayName} profilini aç`}>
+              <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${privateRoom ? privateMemberName(occupant) : occupant.displayName}, ${occupant.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, profilini aç`}>
                 <span className={`room-seat-avatar-wrap${videoStream?.getVideoTracks().length ? ' with-video' : ''}${occupant.connectionId === me ? ' self' : ''}`}>
                   {videoStream?.getVideoTracks().length ? <MediaElement stream={videoStream} kind="video" muted /> : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" />}
                   <span className={`room-seat-mic-indicator${occupant.mic ? ' enabled' : ''}`} aria-hidden="true">{occupant.mic ? '🎙' : '🔇'}</span>
                 </span>
-                <strong>{occupant.displayName}{occupant.connectionId === me ? ' (sen)' : ''}</strong>
+                <strong>{privateRoom ? privateMemberName(occupant) : `${occupant.displayName}${occupant.connectionId === me ? ' (sen)' : ''}`}</strong>
               </button>
-              <small>{occupant.mic ? '🎙️ Mikrofon açık' : 'Mikrofon kapalı'}</small>
-              {remainingSeconds !== null && <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>}
-              {occupant.connectionId === me && onLeaveSeat && <button type="button" className="ghost-button" disabled={disabled || busy} onClick={leaveSeat}>{privateRoom && occupant.isRoomOwner ? 'Kalk ve odayı kapat' : 'Kalk'}</button>}
+              {!privateRoom && details}
             </div>
           ) : (
             <div className="room-seat" key={index}>
@@ -85,6 +91,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
               {onTakeSeat && <button type="button" className="secondary-button" disabled={disabled || busy || mySeat != null || cooldownSeconds > 0} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
             </div>
           )
+          return privateRoom && occupant ? <div className="private-room-seat-item" key={index}>{seat}{details}</div> : seat
         })}
       </div>
     </section>
