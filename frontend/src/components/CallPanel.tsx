@@ -353,7 +353,7 @@ export function RoomPeopleGrid({
                   <span className="room-person-visual">
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
-                      : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
+                      : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
                   </span>
                 ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">

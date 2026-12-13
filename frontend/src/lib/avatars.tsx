@@ -253,7 +253,7 @@ function CustomAvatar({ option }: { option: Extract<typeof AVATAR_OPTIONS[number
   )
 }
 
-export function Avatar({ avatarId, name, className = '', showRemoved = false }: { avatarId?: string | null; name: string; className?: string; showRemoved?: boolean }) {
+export function Avatar({ avatarId, name, className = '', showRemoved = false, fillFrame = false }: { avatarId?: string | null; name: string; className?: string; showRemoved?: boolean; fillFrame?: boolean }) {
   const { removed, customAvatars } = useAvatarSettings()
   const resolvedId = avatarIdForDisplay(avatarId, name)
   const customAvatar = customAvatars.find((candidate) => candidate.id === resolvedId)
@@ -261,18 +261,19 @@ export function Avatar({ avatarId, name, className = '', showRemoved = false }: 
   const displayId = !showRemoved && (isRemoved || (isUploadedAvatarId(resolvedId) && !customAvatar)) ? DEFAULT_AVATAR_ID : resolvedId
   const option = AVATAR_OPTIONS.find((candidate) => candidate.id === displayId) ?? AVATAR_OPTIONS[0]
   const pointed = option.shape === 'pointed'
+  const frameStyle = fillFrame ? { backgroundColor: option.background } : undefined
 
   if (removed === null && !showRemoved)
     return <span className={`avatar-art ${className}`} aria-hidden="true" />
 
   if (customAvatar && !isRemoved)
-    return <span className={`avatar-art ${className}`} aria-hidden="true"><img className="avatar-custom-image" src={customAvatar.imageUrl} alt="" /></span>
+    return <span className={`avatar-art ${className}`} style={frameStyle} aria-hidden="true"><img className="avatar-custom-image" src={customAvatar.imageUrl} alt="" /></span>
 
   if (option.shape === 'photo')
-    return <span className={`avatar-art avatar-photo ${className}`} aria-hidden="true"><img className="avatar-custom-image" src={`/avatars/${option.id}.png`} alt="" /></span>
+    return <span className={`avatar-art avatar-photo ${className}`} style={frameStyle} aria-hidden="true"><img className="avatar-custom-image" src={`/avatars/${option.id}.png`} alt="" /></span>
 
   return (
-    <span className={`avatar-art ${className}`} aria-hidden="true">
+    <span className={`avatar-art ${className}`} style={frameStyle} aria-hidden="true">
       {option.id === DEFAULT_AVATAR_ID ? <DefaultAvatar /> : option.id === 'pink-cat' ? <PinkCatAvatar /> : option.shape === 'hero' ? <HeroAvatar option={option} /> : option.shape === 'custom' ? <CustomAvatar option={option} /> : option.shape === 'featured' ? <FeaturedAvatar option={option} /> : <svg viewBox="0 0 64 64" focusable="false">
         <circle cx="32" cy="32" r="31" fill={option.background} />
         {option.shape === 'long' ? (

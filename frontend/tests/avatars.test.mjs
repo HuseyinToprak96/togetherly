@@ -81,6 +81,17 @@ test('new avatar renders independently when shown more than once', () => {
   for (const id of gradientIds) assert.ok(markup.includes(`url(#${id})`))
 })
 
+test('full-frame avatars fill transparent artwork corners with the displayed avatar background', () => {
+  const render = (avatarId, removed = {}) => renderToStaticMarkup(createElement(
+    AvatarSettingsContext.Provider,
+    { value: { removed, customAvatars: [], error: null } },
+    createElement(Avatar, { avatarId, name: 'Ali', fillFrame: true }),
+  ))
+  assert.match(render('pink-cat'), /background-color:#fff2fb/)
+  assert.match(render('pink-cat', { 'pink-cat': true }), /background-color:#e5d8f3/)
+  assert.doesNotMatch(renderToStaticMarkup(createElement(Avatar, { avatarId: 'pink-cat', name: 'Ali' })), /background-color/)
+})
+
 test('superhero avatars are selectable and each has a distinct rendering', () => {
   const ids = ['hero-star', 'hero-lightning', 'hero-moon', 'hero-nature']
   const renderings = ids.map((id) => {
