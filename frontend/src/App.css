@@ -122,11 +122,12 @@ input::placeholder { color: #5f5e66; }
 }
 .private-room-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .private-room-heading h3 { min-width: 0; color: var(--ink); font-size: 19px; font-weight: 650; overflow-wrap: anywhere; }
+.room-card-counts-stack { display: flex; flex: none; align-items: flex-end; flex-direction: column; gap: 3px; }
 .room-card-counts { display: flex; flex: none; align-items: center; gap: 12px; color: #d3d5df; }
 .room-card-counts span { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-.private-room-activity { display: inline-flex; align-items: center; gap: 5px; color: #ffb1b8; white-space: nowrap; }
+.room-card-activity-row { display: flex; align-items: center; justify-content: flex-end; }
+.private-room-activity { display: inline-flex; align-items: center; justify-content: center; width: 23px; height: 20px; color: #ffb1b8; }
 .private-room-activity > span { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; font-size: 17px; }
-.private-room-activity small { color: #fff; font-size: 11px; font-weight: 650; }
 .room-card-counts svg { width: 17px; height: 17px; }
 .private-room-owner { display: grid; justify-items: center; gap: 8px; min-width: 0; }
 .private-room-owner .avatar-art { width: 92px; height: 92px; border: 2px solid var(--lime); border-radius: 50%; box-shadow: 0 0 24px rgba(var(--accent-rgb),.25); }
@@ -1095,7 +1096,6 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .private-room-card[data-room-theme] { border-color: rgba(255,255,255,.66); box-shadow: 0 14px 36px rgba(38,63,78,.2), inset 0 0 0 1px rgba(255,255,255,.16); }
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .room-card-counts,
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .private-room-member span { color: #405466; }
-:root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .private-room-activity small { color: #31483b; }
 :root[data-app-theme="day"] .room-create-form,
 :root[data-app-theme="day"] .room-settings-panel,
 :root[data-app-theme="day"] .room-settings-choice,

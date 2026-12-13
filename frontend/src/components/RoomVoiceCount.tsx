@@ -16,8 +16,7 @@ export function RoomCardCounts({ voiceCount, voiceCapacity, listenerCount, activ
   listenerCount: number
   activity?: ReactNode
 }) {
-  return <div className="room-card-counts">
-    {activity}
+  const counts = <>
     <RoomVoiceCount count={voiceCount} capacity={voiceCapacity} />
     <span title="Dinleyici" aria-label={`${listenerCount} dinleyici`}>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -25,5 +24,12 @@ export function RoomCardCounts({ voiceCount, voiceCapacity, listenerCount, activ
       </svg>
       {listenerCount}
     </span>
+  </>
+
+  if (!activity) return <div className="room-card-counts">{counts}</div>
+
+  return <div className="room-card-counts-stack">
+    <div className="room-card-counts">{counts}</div>
+    <div className="room-card-activity-row">{activity}</div>
   </div>
 }

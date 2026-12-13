@@ -54,6 +54,18 @@ test('room cards show voice and listener counts with icons, without visible labe
   assert.doesNotMatch(markup, />[^<]*(?:seste|dinleyici|kişi içeride)/)
 })
 
+test('room activity icon appears beneath participant counts', () => {
+  const activity = createElement('span', { className: 'private-room-activity', role: 'img', 'aria-label': 'YouTube etkinliği' }, '▶')
+  const markup = renderToStaticMarkup(createElement(RoomCardCounts, {
+    voiceCount: 2, voiceCapacity: 4, listenerCount: 3, activity,
+  }))
+  const countsPosition = markup.indexOf('class="room-card-counts"')
+  const activityPosition = markup.indexOf('class="room-card-activity-row"')
+  assert.ok(countsPosition >= 0)
+  assert.ok(activityPosition > countsPosition)
+  assert.match(markup, /aria-label="YouTube etkinliği"/)
+})
+
 test('room order uses total participants, speakers and founder expiry in that order', () => {
   const rooms = [
     { name: 'empty', voiceCount: 0, listenerCount: 0, ownerExpiresAt: null },

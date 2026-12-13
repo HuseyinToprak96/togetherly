@@ -97,11 +97,10 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
 
 function RoomActivityBadge({ activity }: { activity?: string | null }) {
   const game = GAMES.find((item) => item.id === activity)
-  const label = activity === 'youtube' ? 'YouTube izleniyor' : game ? `${game.name} odada açık` : null
+  const label = activity === 'youtube' ? 'YouTube etkinliği' : game ? `${game.name} etkinliği` : null
   if (!label) return null
-  return <span className="private-room-activity" aria-label={label} title={label}>
+  return <span className="private-room-activity" role="img" aria-label={label}>
     <span aria-hidden="true">{game?.icon ?? '▶'}</span>
-    <small>{game?.name ?? label}</small>
   </span>
 }
 
@@ -109,7 +108,7 @@ function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePr
   return (
     <div className="room-voice-preview">
       {compactCounts
-        ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} activity={<RoomActivityBadge activity={preview.activity} />} />
+        ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} activity={preview.activity ? <RoomActivityBadge activity={preview.activity} /> : null} />
         : <small><RoomVoiceCount count={preview.voiceCount} capacity={preview.voiceCapacity} /><span aria-hidden="true"> seste</span> · {preview.listenerCount} dinleyici <RoomActivityBadge activity={preview.activity} /></small>}
       {preview.voiceMembers.length > 0 && (
         <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
@@ -1370,7 +1369,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     return <article className="private-room-card" key={room.id} data-room-theme={room.themeId ?? undefined} style={roomThemeStyle(room.themeId, roomThemes)}>
                       <div className="private-room-heading">
                         <h3>{room.name}</h3>
-                        <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={<RoomActivityBadge activity={room.activity} />} />
+                        <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
                       </div>
                       {owner && <div className="private-room-owner" aria-label={`Oda kurucusu: ${owner.displayName}`}>
                         <Avatar avatarId={owner.avatarId} name={owner.displayName} />
