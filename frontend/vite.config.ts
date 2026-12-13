@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 const api = process.env.VITE_API_PROXY ?? 'http://localhost:5287'
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     proxy: {
@@ -13,8 +13,7 @@ export default defineConfig({
     },
   },
   build: {
-    // The API serves the built site, so the whole app deploys as a single service.
-    outDir: '../backend/WatchTogether.Api/wwwroot',
+    outDir: mode === 'mobile' ? 'dist' : '../backend/WatchTogether.Api/wwwroot',
     emptyOutDir: true,
   },
-})
+}))

@@ -15,7 +15,8 @@ public static class AvatarCatalog
         "hero-star", "hero-lightning", "hero-moon", "hero-nature",
         "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus",
         "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon",
-        "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny", DefaultId
+        "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny",
+        "dj-woman", "dj-man", DefaultId
     };
 
     public static bool IsValid(string? avatarId) =>

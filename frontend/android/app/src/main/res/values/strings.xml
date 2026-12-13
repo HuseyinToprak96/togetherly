@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">GatherMates</string>
+    <string name="title_activity_main">GatherMates</string>
+    <string name="package_name">com.gathermates.app</string>
+    <string name="custom_url_scheme">com.gathermates.app</string>
+</resources>

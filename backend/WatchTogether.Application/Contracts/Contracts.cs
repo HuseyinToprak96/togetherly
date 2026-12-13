@@ -12,7 +12,8 @@ public record CreateRoomRequest(
     string? ActiveGame = null,
     bool PublicYouTubeEnabled = false,
     Guid? OperationId = null,
-    int? ExpectedPrice = null);
+    int? ExpectedPrice = null,
+    string? PublicCategory = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(
@@ -140,4 +141,5 @@ public interface IRoomService
     Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null);
     Task<bool> RemoveQueueAsync(Guid roomId, Guid itemId);
     Task MarkPlayedAsync(Guid roomId, Guid itemId);
+    Task<IReadOnlyList<QueueItemDto>> RemovePlayedQueueItemsAsync(Guid roomId, Guid? currentItemId);
 }

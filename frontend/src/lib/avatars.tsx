@@ -40,6 +40,8 @@ export const AVATAR_OPTIONS = [
   { id: 'star-owl', name: 'Yıldız Baykuş', background: '#c7b6e9', fur: '#62517d', accent: '#ffd76d', shape: 'featured' },
   { id: 'cosmic-whale', name: 'Kozmik Balina', background: '#9dc8f6', fur: '#547bb9', accent: '#d8efff', shape: 'featured' },
   { id: 'meadow-bunny', name: 'Çayır Tavşanı', background: '#f3c6a9', fur: '#ba7d67', accent: '#fce4b2', shape: 'featured' },
+  { id: 'dj-woman', name: 'DJ Kadın', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'dj-man', name: 'DJ Erkek', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'default-profile', name: 'Sistem varsayılanı', background: '#e5d8f3', fur: '#534052', accent: '#f5c5a7', shape: 'system' },
 ] as const
 
@@ -75,6 +77,9 @@ export const useAvatarSettings = () => useContext(AvatarSettingsContext)
 
 export const isUploadedAvatarId = (avatarId: string | null | undefined): avatarId is `upload-${string}` =>
   typeof avatarId === 'string' && /^upload-[a-f0-9]{32}$/i.test(avatarId)
+
+export const isPhotoAvatarId = (avatarId: string | null | undefined) =>
+  AVATAR_OPTIONS.some((option) => option.id === avatarId && option.shape === 'photo')
 
 export function avatarIdForDisplay(avatarId: string | null | undefined, name: string): AvatarId {
   if (AVATAR_OPTIONS.some((option) => option.id === avatarId))
@@ -262,6 +267,9 @@ export function Avatar({ avatarId, name, className = '', showRemoved = false }: 
 
   if (customAvatar && !isRemoved)
     return <span className={`avatar-art ${className}`} aria-hidden="true"><img className="avatar-custom-image" src={customAvatar.imageUrl} alt="" /></span>
+
+  if (option.shape === 'photo')
+    return <span className={`avatar-art avatar-photo ${className}`} aria-hidden="true"><img className="avatar-custom-image" src={`/avatars/${option.id}.png`} alt="" /></span>
 
   return (
     <span className={`avatar-art ${className}`} aria-hidden="true">

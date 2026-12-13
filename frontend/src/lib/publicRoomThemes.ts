@@ -1,0 +1,14 @@
+export const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = {
+  Dertleşme: { className: 'topic-support', icon: '☁' },
+  İlişkiler: { className: 'topic-relationships', icon: '♡' },
+  Müzik: { className: 'topic-music', icon: '♫' },
+  Dinleme: { className: 'topic-music', icon: '🎧' },
+  Sohbet: { className: 'topic-default', icon: '☕' },
+}
+
+export function publicRoomTheme(category: string | null | undefined, roomId?: string) {
+  const theme = PUBLIC_ROOM_THEMES[category ?? '']
+  if (roomId?.toLowerCase() === 'c0000000-0000-0000-0000-000000000003' && category === 'Müzik' && theme)
+    return { ...theme, icon: '🎧' }
+  return theme
+}

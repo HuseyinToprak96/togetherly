@@ -115,6 +115,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
 
     private async Task<RoomDto> CreateCoreAsync(CreateRoomRequest request)
     {
+        if (request.PublicCategory is not null && (!request.IsPublic || request.OwnerAccountId is not null))
+            throw new ArgumentException("Kategori yalnızca yönetici public odalarında ayarlanabilir.");
         if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))
             throw new ArgumentException("Koltuk sayısı 2 ile 20 arasında olmalı.");
         if (request.IsPublic && request.IsOneToOne)
@@ -156,6 +158,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             Name = Clean(request.Name, 60, request.IsPublic ? $"{host} odası" : $"{host} Odası"),
             OwnerAccountId = request.OwnerAccountId,
             IsPublic = request.IsPublic,
+            Category = request.PublicCategory,
             IsOneToOne = request.IsOneToOne,
             MicrophoneSeats = request.PublicSeatCount ?? 10,
             SeatsRequired = request.PublicSeatsRequired ?? true,
@@ -932,6 +935,16 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             }
             return room;
         });
+    }
+
+    public async Task<IReadOnlyList<QueueItemDto>> RemovePlayedQueueItemsAsync(Guid roomId, Guid? currentItemId)
+    {
+        var room = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), current =>
+        {
+            current.Queue.RemoveAll(item => item.Played && item.Id != currentItemId);
+            return current;
+        });
+        return room.Queue.OrderBy(item => item.Position).ToArray();
     }
 
     private static string RoomPath(Guid id) => $"rooms/{id:N}";

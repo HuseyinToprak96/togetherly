@@ -287,13 +287,16 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const voiceCount = counts?.voiceCount
   const minimizedListenerCount = counts?.listenerCount
   const minimizedThemeId = previewTheme ? previewTheme.id : state?.themeId ?? null
+  const minimizedGame = state?.activeGame ?? null
+  const minimizedYouTube = state?.canUseYouTube ?? false
   useEffect(() => {
     if (roomName === undefined || voiceCount === undefined || minimizedListenerCount === undefined) return
     onRoomSummaryChange({
       name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount,
+      activeGame: minimizedGame, canUseYouTube: minimizedYouTube,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
     })
-  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, minimizedThemeId, roomThemes, onRoomSummaryChange])
+  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, minimizedGame, minimizedYouTube, minimizedThemeId, roomThemes, onRoomSummaryChange])
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
@@ -323,6 +326,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     roomChatRef.current?.closeForMinimize()
     onMinimize({
       name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount,
+      activeGame: state.activeGame, canUseYouTube: state.canUseYouTube,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
     })
   }

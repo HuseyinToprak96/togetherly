@@ -32,7 +32,7 @@ public sealed class AdminPublicRoomsController(
             .OrderBy(room => room.Name)
             .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
                 presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired,
-                room.ActiveGame, room.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(room.Id), LiveRoom.IsListenerOnlyRoom(room.Id)))
+                room.ActiveGame, room.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(room.Id), LiveRoom.IsListenerOnlyRoom(room.Id), room.Category))
             .ToArray());
     }
 
@@ -43,6 +43,8 @@ public sealed class AdminPublicRoomsController(
         var name = request.Name?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
+        if (!IsCategoryValid(request.Category))
+            return BadRequest(new { detail = "Geçerli bir oda kategorisi seç." });
         if (request.SeatCount is null or < 2 or > 20)
             return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
         if (request.Activity is not ("chat" or "game" or "youtube"))
@@ -61,9 +63,39 @@ public sealed class AdminPublicRoomsController(
         var canUseYouTube = request.Activity == "youtube";
         var room = await rooms.CreateAsync(new CreateRoomRequest(name, "Yönetim", IsPublic: true,
             PublicSeatCount: request.SeatCount, PublicSeatsRequired: request.SeatsRequired,
-            ActiveGame: activeGame, PublicYouTubeEnabled: canUseYouTube));
+            ActiveGame: activeGame, PublicYouTubeEnabled: canUseYouTube, PublicCategory: request.Category));
         return Ok(new AdminPublicRoom(room.Id, room.Name, room.JoinCode, false, 0,
-            room.MicrophoneSeats, 0, room.SeatsRequired, room.ActiveGame, room.CanUseYouTube));
+            room.MicrophoneSeats, 0, room.SeatsRequired, room.ActiveGame, room.CanUseYouTube, Category: room.Category));
+    }
+
+    [HttpPut("{roomId:guid}/details")]
+    public async Task<IActionResult> SetDetails(Guid roomId, SetAdminPublicRoomDetailsRequest request, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        var name = request.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
+            return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
+
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        try
+        {
+            var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+            if (record is null || !record.IsPublic || record.OwnerAccountId is not null || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
+            if (!IsCategoryValid(request.Category) && request.Category != record.Category)
+                return BadRequest(new { detail = "Geçerli bir oda kategorisi seç." });
+            await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
+            {
+                if (!current.IsPublic || current.OwnerAccountId is not null || current.IsClosed != record.IsClosed || (current.IsClosed && !current.ClosedByAdmin))
+                    throw new InvalidOperationException("Oda durumu değişti; tekrar dene.");
+                current.Name = name;
+                current.Category = request.Category;
+                return current;
+            }, cancellationToken);
+            if (name != record.Name)
+                await hub.Clients.Group($"room:{roomId}").SendAsync("roomNameChanged", name, cancellationToken);
+            return NoContent();
+        }
+        finally { presence.AdminRoomChange.Release(); }
     }
 
     [HttpPut("{roomId:guid}/microphone-mode")]
@@ -277,13 +309,17 @@ public sealed class AdminPublicRoomsController(
     private bool IsAdmin() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
         moderation.IsAdmin(accountId);
+
+    private static bool IsCategoryValid(string? category) =>
+        category is null or "Dertleşme" or "İlişkiler" or "Müzik" or "Dinleme" or "Sohbet";
 }
 
 public sealed record CreateAdminPublicRoomRequest(
-    string? Name, int? SeatCount, bool? SeatsRequired = null, string? Activity = "chat", string? Game = null);
+    string? Name, int? SeatCount, bool? SeatsRequired = null, string? Activity = "chat", string? Game = null, string? Category = null);
+public sealed record SetAdminPublicRoomDetailsRequest(string? Name, string? Category);
 public sealed record SetMicrophoneModeRequest(bool? SeatsRequired);
 public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
 public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
 public sealed record AdminPublicRoom(
     Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats,
-    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false, bool ListenerOnly = false);
+    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false, bool ListenerOnly = false, string? Category = null);

@@ -51,10 +51,10 @@ import {
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { RoomLockIcon } from './RoomLockIcon'
-import { RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
-import { GAMES } from '../lib/games'
+import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
+import { publicRoomTheme } from '../lib/publicRoomThemes'
 
 type Props = {
   initialCode: string | null
@@ -69,13 +69,6 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
-const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = {
-  Dertleşme: { className: 'topic-support', icon: '☁' },
-  İlişkiler: { className: 'topic-relationships', icon: '♡' },
-  Müzik: { className: 'topic-music', icon: '♫' },
-  Sohbet: { className: 'topic-default', icon: '☕' },
-}
-
 function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
@@ -93,15 +86,6 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
-}
-
-function RoomActivityBadge({ activity }: { activity?: string | null }) {
-  const game = GAMES.find((item) => item.id === activity)
-  const label = activity === 'youtube' ? 'YouTube etkinliği' : game ? `${game.name} etkinliği` : null
-  if (!label) return null
-  return <span className="private-room-activity" role="img" aria-label={label}>
-    <span aria-hidden="true">{game?.icon ?? '▶'}</span>
-  </span>
 }
 
 function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePreview; compactCounts?: boolean }) {
@@ -1207,9 +1191,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             ) : (
               <div className="public-room-list">
                 {sortRooms(publicRooms).map((room) => (
-                  <article className={`public-room ${PUBLIC_ROOM_THEMES[room.category ?? '']?.className ?? 'topic-default'}`} key={room.id}>
+                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`} key={room.id}>
                     <div className="public-room-icon" aria-hidden="true">
-                      {PUBLIC_ROOM_THEMES[room.category ?? '']?.icon ?? '☻'}
+                      {publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
                     </div>
                     <div className="public-room-info">
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>

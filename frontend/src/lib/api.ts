@@ -133,7 +133,7 @@ export type ModerationBan = { accountId: string; displayName: string; reason: st
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
-export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean; listenerOnly?: boolean }
+export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean; listenerOnly?: boolean; category?: string | null }
 export type PublicRoomBotOverview = { enabled: boolean; count: number; bots: { id: string; displayName: string; avatarId: string }[] }
 export type PrivateBotRoomSettings = { enabled: boolean; maxRooms: number; minIntervalMinutes: number; maxIntervalMinutes: number; minDurationMinutes: number; maxDurationMinutes: number }
 export type PrivateBotRoom = { id: string; name: string; joinCode: string; openedAt: number; closesAt: number; speakers: string[]; listeners: string[] }
@@ -441,8 +441,10 @@ export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
 export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })
-export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequired: boolean, activity: 'chat' | 'game' | 'youtube', game?: string) =>
-  request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired, activity, game }) })
+export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequired: boolean, activity: 'chat' | 'game' | 'youtube', game?: string, category?: string | null) =>
+  request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired, activity, game, category }) })
+export const setAdminPublicRoomDetails = (id: string, name: string, category: string | null) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/details`, { method: 'PUT', body: JSON.stringify({ name, category }) })
 export const setAdminPublicRoomMicrophoneMode = (id: string, seatsRequired: boolean) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/microphone-mode`, { method: 'PUT', body: JSON.stringify({ seatsRequired }) })
 export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>

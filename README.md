@@ -18,7 +18,7 @@ Koltuklu odalarda hangi koltuğa basılırsa basılsın ilk uygun boş koltuğa 
 
 Yönetim panelindeki **Oda özellikleri** bölümünden oda ayarlarındaki kilit ve ekran paylaşımı simgeleri ayrı ayrı gösterilir veya gizlenir. Oda kilidi varsayılan olarak görünür, ekran paylaşımı gizlidir. Simgeleri gizlemek mevcut kilitleri açmaz veya devam eden paylaşımları durdurmaz.
 
-Şarkı Dinle odasında koltuk ve mikrofon yoktur; herkes dinleyicidir. Şarkılar doğrudan oynatılmaz, sıraya eklenir ve bitince sıra otomatik ilerler. Yalnızca çalan şarkıyı sıraya ekleyen hesap sonraki şarkıya geçebilir; çalan şarkı sıradan kaldırılamaz. Bu özellikten önce eklenmiş, hesap bilgisi bulunmayan şarkılar yalnızca otomatik ilerler. Oda boşta iken sıraya eklenen ilk şarkı otomatik başlar. Otomatik ilerleme, odadaki en az bir katılımcının oynatıcısının şarkının bittiğini bildirmesine bağlıdır.
+Şarkı Dinle odasında koltuk ve mikrofon yoktur; herkes dinleyicidir. Şarkılar doğrudan oynatılmaz, sıraya eklenir ve bitince sıra otomatik ilerler. Biten veya geçilen şarkı sıradan çıkarılır; eski çalınmış kayıtlar odaya girişte temizlenir. Yalnızca çalan şarkıyı sıraya ekleyen hesap sonraki şarkıya geçebilir; çalan şarkı sıradan kaldırılamaz. Bu özellikten önce eklenmiş, hesap bilgisi bulunmayan şarkılar yalnızca otomatik ilerler. Oda boşta iken sıraya eklenen ilk şarkı otomatik başlar. Otomatik ilerleme, odadaki en az bir katılımcının oynatıcısının şarkının bittiğini bildirmesine bağlıdır.
 
 Özel oda sahibi veya moderatör Oda ayarları → Oda teması bölümünde on beş hazır tasarımı önizleyip uygulayabilir; tema oda içinde ve oda kartında görünür. Yönetici, Yönetim paneli → Oda temaları bölümünden temaları kaldırabilir, yeni PNG/JPEG/WebP görseli yükleyebilir (en fazla 256 KB ve 1024×1024 piksel), her temanın fiyatını ve görünüm sırasını belirleyebilir veya tema seçimini kapatabilir. Fiyatlar varsayılan olarak sıfırdır; ücretli tema oda için bir kez satın alınır ve altın kapalıyken seçim ücretsizdir. Seçim kapatılınca mevcut temalar korunur; kaldırılan temayı kullanan odalar varsayılan görünüme döner.
 
@@ -26,7 +26,11 @@ Tema seçicisindeki **Odayı tam önizle** düğmesi seçili temayı odanın ger
 
 Özel odada **Oda ayarları** penceresinden oda sahibi veya moderatör YouTube'u açabilir. İki kişilik özel odada Tavla, Eşini Bul ve Tabu; çok oyunculu özel odada Tabu seçilebilir. Tabu'da dinleyiciler de takım seçerek ses kullanım kurallarıyla koltuk kapasitesinden bağımsız oyun dairesine katılabilir. İki kişilik özel odada iki oyuncuyla; diğer odalarda en az dört ve eşit takımlarla başlanabilir. İki kişilik odada oyuncular sırayla yasaklı sözcükler olmadan kelimeyi birbirine anlatır; diğer odalarda iki takım yasaklı sözcüklere dikkat ederek oynar. Tur 60 saniyedir; sonraki turdan önce beş saniye geri sayılır. Kurucu veya moderatör süreyi durdurup devam ettirebilir. YouTube ve oyun aynı anda açık olmaz. Mikrofon ve kamera kontrolleri ekranın altında sabit kalır.
 
-Oda listelerinde yalnızca sesteki kişilerin avatarları ve adları görünür; dinleyiciler yalnızca sayıya dahil edilir. Ses alanındaki kişi ve dinleyici sayıları ayrı gösterilir. Özel oda kartlarında seçili oyun simgesi ve adı, YouTube oynatılıyorsa video etiketi görünür. Konuşmacı şeridindeki kişiler ekrana sığmıyorsa şerit otomatik olarak iki yöne kayar; şeride dokunup/sürükleyerek veya durdur düğmesiyle otomatik kaydırma durdurulabilir. İkili oda önizlemeleri yalnızca odaya erişim izni olanlara gösterilir.
+Tabu çemberi katılımcı sayısına göre genişler; dar ekranlarda oyuncuları görmek için çember yatay kaydırılabilir. Sırası gelen oyuncu çemberde vurgulanır; tur aralarında sıradaki oyuncu gösterilir.
+
+Oda listelerinde yalnızca sesteki kişilerin avatarları ve adları görünür; dinleyiciler yalnızca sayıya dahil edilir. Ses alanındaki kişi ve dinleyici sayıları ayrı gösterilir. Odada oyun veya YouTube etkinliği varsa ilgili simge sayaçların altında gösterilir. Konuşmacı şeridindeki kişiler ekrana sığmıyorsa şerit yavaşça iki yöne otomatik kayar; kullanıcı dokunup/sürüklerken durur ve etkileşim bitince kendiliğinden devam eder. İkili oda önizlemeleri yalnızca odaya erişim izni olanlara gösterilir.
+
+Küçültülen oda penceresi solundaki tutamaçla dikey olarak taşınabilir; klavyede tutamaç üzerindeyken yukarı ve aşağı okları da kullanılabilir. Pencerede etkin oyun ve YouTube açıksa ilgili simgeler görünür.
 
 Arkadaşlık isteği veya özel oda daveti geldiğinde uygulama açıkken anlık bildirim penceresi gösterilir. Tek arkadaşlı oda davetinde odaya katılmadan önce kabul gerekir. Arkadaşlıktan çıkarıldığında o kişiyle paylaşılan tek kişilik özel odalar da silinir. Bildirimler düğmesinden bekleyen istekleri yanıtlayabilir; arkadaş listendeki kişilerle bire bir mesajlaşabilirsin. Mesajlar sekmesinde sohbetler son mesaja göre sıralanır ve son mesajın göndereni gösterilir. Yeni mesajlar ayrı bir üst popup'ta görünür, 5 saniyede kapanır; popup'a tıklayarak konuşmayı açabilirsin. Bildirimler panelinden cihaz bildirimlerine izin verirsen, site başka bir sekmede veya arka plandayken yeni mesajın göndereni ve kısa önizlemesi cihaz bildirimi olarak gösterilir; açık site sekmesi varken bildirime tıklamak konuşmayı açar. Sekme sonradan kapatılmışsa bildirim tıklandığında ana sayfa açılır. Bu özellik HTTPS, desteklenen tarayıcı, açık site sekmesi ve aktif bağlantı gerektirir; tarayıcı kapalıyken veya bağlantı kesikken gelen mesajlar için bildirim garantisi yoktur. Bildirim izni alan adına özeldir ve işletim sistemi ayarlarına da bağlıdır.
 
@@ -60,8 +64,9 @@ Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temay
 - **Tabu** — public odalarda admin panelinden oyun olarak seçilebilir; iki veya çok oyunculu özel odalarda Oda ayarları → Oyunlar bölümünden açılır. İki kişilik özel odada hedef kelimeyi yalnızca anlatan görür; oyuncular yasaklı kelime veya zil olmadan sırayla birbirine anlatır. Her doğru cevap anlatana puan kazandırır. Diğer odalarda dinleyiciler de takım seçip oyun dairesine katılabilir; seçimlerde takımların oyuncu sayıları arasındaki fark en fazla bir olur. Ayrılmalar farkı büyütürse sonraki seçimler farkı azaltmalıdır. Yeni oyuncular devam eden oyuna katılabilir, oyun bitene kadar takım değiştiremez. Kurucu veya moderatör profilden oyuncuyu oyundan çıkarabilir; kurucunun çıkardığı kişi, kurucu profilden yeniden izin verene kadar katılamaz. İpucu veren hedef ve yasaklı kelimeleri söylemeden takımına anlatır, rakip takım yasaklı kelime söylenince zile basabilir. Tur 60 saniyedir; turlar arasında beş saniyelik geri sayım vardır ve kurucu veya moderatör süreyi durdurabilir. Oyuncu ayrıldığında oyun kalanlarla sürer; bir takım boşsa oyuncu gelene kadar süre bekler. Oyun durumu sunucu belleğinde, kurucu tarafından konan katılım engelleri ise kalıcı olarak tutulur.
 - **Tabu kart yönetimi** — yöneticiler Yönetim paneli → Oyunlar → Tabu kartları bölümünden hedef kelime ve beş yasaklı kelime içeren kartları ekleyebilir, düzenleyebilir veya silebilir. Değişiklikler kalıcıdır ve yeni başlayan oyunlara uygulanır; en az bir kart kalmalıdır.
 - **Avatar yönetimi** — yöneticiler Yönetim paneli → Avatarlar bölümünden avatarları kalıcı olarak kaldırabilir. Kaldırılan avatarlar tekrar seçime açılamaz; bunları kullanan hesaplar kaldırılamayan sistem varsayılanına döner.
+- **DJ avatarları** — profil avatarları arasındaki iki DJ görseli ücretsiz seçilebilir; ses koltuklarında daha büyük gösterilir.
 - **Oyun görünürlüğü** — yöneticiler Yönetim paneli → Oyunlar bölümünde oyunları gizleyip gösterebilir. İkili Element Parkuru varsayılan olarak gizlidir; gizlenen oyunlar yeni seçimlerde engellenir, sürmekte olan oyunlar devam eder.
-- **Public oda yönetimi** — Bi Kahve ve Bi Mola varsayılan sohbet odalarıdır. Yöneticiler Yönetim paneli → Public odalar bölümünden odayı önizleyip onaylayarak Sohbet, YouTube veya oyun odası oluşturabilir; ses modunu ve koltuk sayısını (2–20) ayarlayabilir ve odaları kapatıp yeniden açabilir. Tabu odaları en az dört koltuk gerektirir. Varsayılan olarak 10 ses koltuğu vardır; koltuk almayanlar dinleyici olarak sohbet edebilir. Yönetici herkesin konuşabileceği modu da seçebilir. Koltuklu moda geçildiğinde kullanıcılar tekrar koltuk alana kadar mikrofonları kapatılır. Dolu koltukların sayısının altına inilemez. Oda kapatıldığında içindeki kullanıcılar çıkarılır.
+- **Public oda yönetimi** — Bi Kahve ve Bi Mola varsayılan sohbet odalarıdır. Yöneticiler Yönetim paneli → Public odalar bölümünden odayı önizleyip onaylayarak Sohbet, YouTube veya oyun odası oluşturabilir; mevcut odaların adını ve kategorisini değiştirebilir. Kategori, oda kartının sembolünü ve görünümünü belirler. Ses modu ve koltuk sayısı (2–20) ayarlanabilir, odalar kapatılıp yeniden açılabilir. Tabu odaları en az dört koltuk gerektirir. Varsayılan olarak 10 ses koltuğu vardır; koltuk almayanlar dinleyici olarak sohbet edebilir. Yönetici herkesin konuşabileceği modu da seçebilir. Koltuklu moda geçildiğinde kullanıcılar tekrar koltuk alana kadar mikrofonları kapatılır. Dolu koltukların sayısının altına inilemez. Oda kapatıldığında içindeki kullanıcılar çıkarılır.
 
 ## Altın cüzdanı ve ödemeler
 
@@ -113,6 +118,27 @@ npm run dev
 Yerel frontend geliştirme sunucusunda temalar `?theme=winter`, `?theme=autumn`, `?theme=spring` veya `?theme=summer` ile de önizlenebilir. Bu seçenek yayınlanan sürümde etkin değildir.
 
 `npm run build` çıktısı `backend/WatchTogether.Api/wwwroot` klasörüne yazılır; böylece API tek başına tüm siteyi sunar (`http://localhost:5287`).
+
+### Android ve iOS
+
+Mobil uygulamalar mevcut React arayüzünü Capacitor ile kullanır. Node.js 24 veya üzeri gerekir. Mobil derlemede `frontend/.env.mobile` içindeki `VITE_API_URL` kullanılır; API adresi değişirse bu dosyayı güncelle.
+
+```powershell
+cd frontend
+npm install
+npm run cap:sync
+npx cap open android
+```
+
+Android projesi Android Studio'da açılır; buradan emülatörde çalıştırabilir veya imzalı paket oluşturabilirsin. iOS projesi için macOS ve Xcode gerekir:
+
+```powershell
+npx cap open ios
+```
+
+`npm run cap:sync`, mobil web dosyalarını üretip Android/iOS projelerine eşitler. Mikrofon ve kamera izinleri işletim sistemi tarafından sorulur. Arka plan push bildirimleri için henüz APNs/FCM sunucu entegrasyonu yoktur. Windows ortamında iOS uygulaması derlenemez; projeyi macOS üzerinde Xcode ile derle.
+
+Uygulama ikonlarını ve açılış ekranlarını `frontend/assets/logo.svg` kaynağından yenilemek için `npm run assets:generate` komutunu kullan.
 
 ## Ücretsiz yayına alma (Render)
 

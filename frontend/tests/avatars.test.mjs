@@ -52,6 +52,24 @@ test('uploaded avatars keep their id and render from the public image endpoint',
   assert.match(markup, /avatar-custom-image/)
 })
 
+test('DJ portraits are free selectable avatars with local artwork and respect removal', async () => {
+  const groups = groupAvatars('fox', {}, {}, [])
+  for (const id of ['dj-woman', 'dj-man']) {
+    assert.ok(groups.free.some((option) => option.id === id))
+    assert.equal(avatarIdForDisplay(id, 'Ali'), id)
+    const markup = renderToStaticMarkup(createElement(Avatar, { avatarId: id, name: 'Ali' }))
+    assert.match(markup, new RegExp(`/avatars/${id}\\.png`))
+    assert.match(markup, /avatar-photo/)
+    assert.ok((await readFile(new URL(`../public/avatars/${id}.png`, import.meta.url))).length > 0)
+    const removed = renderToStaticMarkup(createElement(
+      AvatarSettingsContext.Provider,
+      { value: { removed: { [id]: true }, customAvatars: [], error: null } },
+      createElement(Avatar, { avatarId: id, name: 'Ali' }),
+    ))
+    assert.doesNotMatch(removed, /avatar-photo/)
+  }
+})
+
 test('new avatar renders independently when shown more than once', () => {
   const markup = renderToStaticMarkup(createElement(Fragment, null,
     createElement(Avatar, { avatarId: 'pink-cat', name: 'A' }),

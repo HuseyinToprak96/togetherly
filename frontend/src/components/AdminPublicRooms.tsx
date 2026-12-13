@@ -1,9 +1,25 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, setAdminPublicRoomClosed, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/avatars'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
 import { AdminPrivateBotRooms } from './AdminPrivateBotRooms'
+import { PUBLIC_ROOM_THEMES, publicRoomTheme } from '../lib/publicRoomThemes'
+
+function CategoryPicker({ value, onChange, disabled, roomId }: { value: string; onChange: (value: string) => void; disabled: boolean; roomId?: string }) {
+  const categories = ['', ...Object.keys(PUBLIC_ROOM_THEMES)]
+  if (value && !categories.includes(value)) categories.push(value)
+  return <fieldset className="admin-room-categories" disabled={disabled}>
+    <legend>Kategori ve sembol</legend>
+    <div className="admin-room-category-options">
+      {categories.map((category) => <label key={category} className={`admin-room-category-option${value === category ? ' selected' : ''}`}>
+        <input type="radio" name="category" value={category} checked={value === category} onChange={() => onChange(category)} />
+        <span aria-hidden="true">{publicRoomTheme(category, roomId)?.icon ?? '☻'}</span>
+        <span>{category || 'Topluluk'}</span>
+      </label>)}
+    </div>
+  </fieldset>
+}
 
 function PublicRoomBotSettings() {
   const [settings, setSettings] = useState<PublicRoomBotOverview | null>(null)
@@ -79,6 +95,7 @@ function PublicRoomBotSettings() {
 export function AdminPublicRooms() {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
   const [name, setName] = useState('')
+  const [category, setCategory] = useState('')
   const [seatCount, setSeatCount] = useState(10)
   const [seatsRequired, setSeatsRequired] = useState(true)
   const [activity, setActivity] = useState<'chat' | 'game' | 'youtube'>('chat')
@@ -86,6 +103,7 @@ export function AdminPublicRooms() {
   const [gameVisibility, setGameVisibility] = useState<Record<string, boolean> | null>(null)
   const [preview, setPreview] = useState(false)
   const [seatDrafts, setSeatDrafts] = useState<Record<string, number>>({})
+  const [editing, setEditing] = useState<{ id: string; name: string; category: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -127,9 +145,10 @@ export function AdminPublicRooms() {
     setError(null)
     setMessage(null)
     try {
-      const room = await createAdminPublicRoom(name.trim(), seatCount, seatsRequired, activity, activity === 'game' ? game : undefined)
+      const room = await createAdminPublicRoom(name.trim(), seatCount, seatsRequired, activity, activity === 'game' ? game : undefined, category || null)
       setRooms((current) => [...(current ?? []), room].sort((a, b) => a.name.localeCompare(b.name, 'tr')))
       setName('')
+      setCategory('')
       setSeatCount(10)
       setSeatsRequired(true)
       setActivity('chat')
@@ -138,6 +157,29 @@ export function AdminPublicRooms() {
       setMessage('Public oda oluşturuldu.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Public oda oluşturulamadı.')
+    } finally { setBusy(null) }
+  }
+
+  const saveDetails = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!editing) return
+    const trimmedName = editing.name.trim()
+    if (!trimmedName || trimmedName.length > 60) {
+      setError('Oda adı 1 ile 60 karakter arasında olmalı.')
+      return
+    }
+    setBusy(editing.id)
+    setError(null)
+    setMessage(null)
+    try {
+      await setAdminPublicRoomDetails(editing.id, trimmedName, editing.category || null)
+      setRooms((current) => current?.map((room) => room.id === editing.id
+        ? { ...room, name: trimmedName, category: editing.category || null } : room)
+        .sort((a, b) => a.name.localeCompare(b.name, 'tr')) ?? null)
+      setEditing(null)
+      setMessage('Oda bilgileri güncellendi.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Oda bilgileri güncellenemedi.')
     } finally { setBusy(null) }
   }
 
@@ -187,14 +229,15 @@ export function AdminPublicRooms() {
   }
 
   return (
-    <section className="admin-section">
+    <section className="admin-section admin-public-rooms">
       <h2>Public odalar</h2>
-      <p className="account-empty">Eklediğin odalar kapatılana kadar açık kalır. Kapattığın odaları yeniden açabilirsin.</p>
-      <PublicRoomBotSettings />
-      <AdminPrivateBotRooms />
+      <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
+      <div className="admin-public-room-create">
+      <h3>Yeni public oda</h3>
       {!preview ? (
         <form className="account-form" onSubmit={showPreview}>
           <label>Public oda adı<input maxLength={60} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Yeni oda adı" /></label>
+          <CategoryPicker value={category} onChange={setCategory} disabled={busy !== null} />
           <label>Oda türü<select value={activity} onChange={(event) => {
             const selected = event.target.value as typeof activity
             setActivity(selected)
@@ -217,6 +260,10 @@ export function AdminPublicRooms() {
       ) : (
         <div className="admin-room-preview">
           <p className="eyebrow">ODA ÖNİZLEMESİ · HENÜZ OLUŞTURULMADI</p>
+          <div className={`public-room admin-category-preview ${PUBLIC_ROOM_THEMES[category]?.className ?? 'topic-default'}`}>
+            <span className="public-room-icon" aria-hidden="true">{PUBLIC_ROOM_THEMES[category]?.icon ?? '☻'}</span>
+            <div className="public-room-info"><small className="public-room-category">{category || 'Topluluk'}</small><strong>{name.trim()}</strong></div>
+          </div>
           <h3>{name.trim()}</h3>
           <p className="account-empty">Odada olanlar: Henüz katılımcı yok.</p>
           {seatsRequired ? <><RoomSeats seatCount={seatCount} members={[]} /><p className="account-empty">Koltuk almayanlar dinleyici olarak katılır ve sohbete yazabilir.</p></> : <p className="account-empty">Odaya giren herkes mikrofonunu açabilir.</p>}
@@ -231,20 +278,39 @@ export function AdminPublicRooms() {
           </div>
         </div>
       )}
-      {message && <p className="social-message">{message}</p>}
-      {error && <p className="form-error">{error}</p>}
+      </div>
+      <div className="admin-public-room-list-heading">
+        <div><h3>Mevcut odalar</h3><p className="account-empty">Kapalı odaları düzenleyebilir veya yeniden açabilirsin.</p></div>
+        {rooms && <button type="button" className="ghost-button" disabled={busy !== null || editing !== null} onClick={() => void load()}>Listeyi yenile</button>}
+      </div>
+      {message && <p className="social-message" role="status">{message}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
       {!rooms ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Odalar yükleniyor…</p>
       ) : (
         <>
-          <button type="button" className="ghost-button" disabled={busy !== null} onClick={() => void load()}>Listeyi yenile</button>
           {rooms.length === 0 && <p className="account-empty">Henüz public oda yok.</p>}
           {rooms.map((room) => (
-            <article className="admin-item" key={room.id}>
-              <div className="owned-room-info">
-                <strong>{room.name}</strong>
+            <article className="admin-public-room-item" key={room.id}>
+              <div className="admin-public-room-top">
+              <div className={`public-room admin-public-room-identity ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}>
+                <span className="public-room-icon" aria-hidden="true">{publicRoomTheme(room.category, room.id)?.icon ?? '☻'}</span>
+                <div className="public-room-info"><small className="public-room-category">{room.category ?? 'Topluluk'}</small><strong>{room.name}</strong></div>
+              </div>
+              <div className="owned-room-info admin-public-room-meta">
                 <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
               </div>
+              </div>
+              {editing?.id === room.id ? <form className="account-form admin-public-room-edit" onSubmit={(event) => void saveDetails(event)}>
+                <label>Oda adı<input maxLength={60} required value={editing.name} disabled={busy !== null} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
+                <CategoryPicker value={editing.category} roomId={room.id} disabled={busy !== null} onChange={(value) => setEditing({ ...editing, category: value })} />
+                <div className="admin-item-actions">
+                  <button className="primary-button" disabled={busy !== null}>{busy === room.id ? 'Kaydediliyor…' : 'Bilgileri kaydet'}</button>
+                  <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => setEditing(null)}>Vazgeç</button>
+                </div>
+              </form> : <button type="button" className="secondary-button" disabled={busy !== null || editing !== null}
+                onClick={() => { setError(null); setMessage(null); setEditing({ id: room.id, name: room.name, category: room.category ?? '' }) }}>Bilgileri düzenle</button>}
+              <div className="admin-public-room-controls">
               {!room.listenerOnly && <label className="admin-seat-input">Ses modu
                 <select value={room.seatsRequired ? 'seats' : 'everyone'} disabled={busy !== null}
                   onChange={(event) => void changeMicrophoneMode(room, event.target.value === 'seats')}>
@@ -263,10 +329,16 @@ export function AdminPublicRooms() {
                 onClick={() => void toggle(room)} aria-label={`${room.name} ${room.isClosed ? 'yeniden aç' : 'kapat'}`}>
                 {busy === room.id ? 'Kaydediliyor…' : room.isClosed ? 'Yeniden aç' : 'Kapat'}
               </button>
+              </div>
             </article>
           ))}
         </>
       )}
+      <details className="admin-public-room-bots">
+        <summary>Bot ayarları</summary>
+        <PublicRoomBotSettings />
+        <AdminPrivateBotRooms />
+      </details>
     </section>
   )
 }

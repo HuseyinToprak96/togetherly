@@ -6,15 +6,22 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "build:mobile": "tsc -b && vite build --mode mobile",
+    "cap:sync": "npm run build:mobile && cap sync",
+    "assets:generate": "npx --yes @capacitor/assets@4.0.0 generate --android --ios --assetPath assets --iconBackgroundColor #101114 --iconBackgroundColorDark #101114 --splashBackgroundColor #101114 --splashBackgroundColorDark #101114",
+    "lint": "oxlint src vite.config.ts capacitor.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
     "@microsoft/signalr": "^11.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.2.0",
     "@types/node": "^24.19.2",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",

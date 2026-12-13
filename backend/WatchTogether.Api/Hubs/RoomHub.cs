@@ -128,6 +128,21 @@ public sealed class RoomHub(
             room = await rooms.GetByCodeAsync(code ?? "", accountId)
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             if (room.IsLocked) throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
+            if (live.ListenerOnly)
+            {
+                await live.QueueChange.WaitAsync(Context.ConnectionAborted);
+                try
+                {
+                    var queue = await rooms.GetQueueAsync(live.Id);
+                    if (queue.Any(item => item.Played && item.Id != live.Playback.ItemId))
+                    {
+                        queue = await rooms.RemovePlayedQueueItemsAsync(live.Id, live.Playback.ItemId);
+                        await Clients.Group(Group(live.Id)).SendAsync("queue", queue);
+                    }
+                    room = room with { Queue = queue };
+                }
+                finally { live.QueueChange.Release(); }
+            }
             if (!replacingSameRoom && accountId is { } moderatorId &&
                 room.OwnerAccountId != moderatorId && (room.CanInvite || room.CanKick))
             {
@@ -1909,12 +1924,15 @@ public sealed class RoomHub(
 
     private async Task AdvanceAsync(LiveRoom live, Guid currentItemId, bool markPlayed)
     {
-        if (markPlayed) await rooms.MarkPlayedAsync(live.Id, currentItemId);
+        if (markPlayed && !live.ListenerOnly) await rooms.MarkPlayedAsync(live.Id, currentItemId);
         var queue = await rooms.GetQueueAsync(live.Id);
         var current = queue.FirstOrDefault(x => x.Id == currentItemId);
         var next = current is null
             ? queue.FirstOrDefault(x => !x.Played)
             : queue.FirstOrDefault(x => x.Position > current.Position && (!live.ListenerOnly || !x.Played));
+        if (markPlayed && live.ListenerOnly && current is not null &&
+            !await rooms.RemoveQueueAsync(live.Id, currentItemId))
+            throw new HubException("Çalan şarkı sıradan çıkarılamadı; tekrar dene.");
         lock (live.Sync)
         {
             if (live.Playback.ItemId != currentItemId) return;

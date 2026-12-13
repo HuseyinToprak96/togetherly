@@ -5,10 +5,16 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
+const gamesSource = await readFile(new URL('../src/lib/games.ts', import.meta.url), 'utf8')
+const gamesCompiled = ts.transpileModule(gamesSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const gamesModule = `data:text/javascript;base64,${Buffer.from(gamesCompiled).toString('base64')}`
 const source = await readFile(new URL('../src/components/RoomVoiceCount.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText.replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from '../lib/games'", `from '${gamesModule}'`)
 const voiceModule = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 const { RoomVoiceCount, RoomCardCounts } = await import(voiceModule)
 const membersSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
@@ -22,11 +28,18 @@ const sortingCompiled = ts.transpileModule(sortingSource, {
 }).outputText
 const { sortRooms } = await import(`data:text/javascript;base64,${Buffer.from(sortingCompiled).toString('base64')}`)
 const barSource = await readFile(new URL('../src/components/MinimizedRoomBar.tsx', import.meta.url), 'utf8')
+const positionSource = await readFile(new URL('../src/lib/minimizedRoomPosition.ts', import.meta.url), 'utf8')
+const positionCompiled = ts.transpileModule(positionSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const positionModule = `data:text/javascript;base64,${Buffer.from(positionCompiled).toString('base64')}`
 const barCompiled = ts.transpileModule(barSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from 'data:text/javascript,export function Avatar(props){return props.name}'`)
+  .replace("from '../lib/minimizedRoomPosition'", `from '${positionModule}'`)
   .replace("from './RoomVoiceCount'", `from '${voiceModule}'`)
 const { MinimizedRoomBar } = await import(`data:text/javascript;base64,${Buffer.from(barCompiled).toString('base64')}`)
 
@@ -103,4 +116,18 @@ test('minimized room displays the name, own avatar, live counts and unread messa
   assert.match(markup, /aria-label="2\/4 seste"/)
   assert.match(markup, /aria-label="3 dinleyici"/)
   assert.match(markup, /aria-label="5 okunmamış mesaj"/)
+})
+
+test('minimized room shows active game and enabled YouTube icons only when present', () => {
+  const summary = { name: 'Oda', displayName: 'Ben', voiceCount: 1, voiceCapacity: null, listenerCount: 0 }
+  const render = (activity) => renderToStaticMarkup(createElement(MinimizedRoomBar, {
+    summary: { ...summary, ...activity }, unreadCount: 0, onRestore() {},
+  }))
+  const game = render({ activeGame: 'taboo', canUseYouTube: false })
+  assert.match(game, /aria-label="Tabu etkinliği"/)
+  assert.doesNotMatch(game, /YouTube etkinliği/)
+  const youtube = render({ activeGame: null, canUseYouTube: true })
+  assert.match(youtube, /aria-label="YouTube etkinliği"/)
+  const none = render({ activeGame: null, canUseYouTube: false })
+  assert.doesNotMatch(none, /class="private-room-activity"/)
 })

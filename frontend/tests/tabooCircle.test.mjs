@@ -6,6 +6,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/TabooGame.tsx', import.meta.url), 'utf8')
+const layoutSource = await readFile(new URL('../src/lib/tabooCircleLayout.ts', import.meta.url), 'utf8')
+const layoutCompiled = ts.transpileModule(layoutSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const layoutModule = `data:text/javascript;base64,${Buffer.from(layoutCompiled).toString('base64')}`
+const { tabooCircleLayout } = await import(layoutModule)
 const avatarStub = 'data:text/javascript,export function Avatar(){return null}'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -13,6 +19,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
+  .replace("from '../lib/tabooCircleLayout'", `from '${layoutModule}'`)
 const { TabooGame } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const noop = async () => {}
@@ -42,4 +49,53 @@ test('a founder-blocked listener cannot select a team', () => {
   assert.match(markup, /Kurucu izin verene kadar oyuna katılamazsın/)
   assert.match(markup, /<button[^>]*disabled[^>]*>Takım A/)
   assert.match(markup, /<button[^>]*disabled[^>]*>Takım B/)
+})
+
+test('only the current player is highlighted during a turn and its transition', () => {
+  const players = [
+    { connectionId: 'me', displayName: 'Ben', team: 0 },
+    { connectionId: 'other', displayName: 'Diğer', team: 1 },
+  ]
+  const state = {
+    players, scores: [0, 0], currentTeam: 1, currentClueGiver: 'other', currentClueGiverName: 'Diğer',
+    turnEndsAt: Date.now() + 60_000, transitionEndsAt: null, pausedAt: null,
+    finished: false, waitingForPlayers: false, forbiddenWords: [],
+  }
+  const active = render({ state })
+  assert.match(active, /class="taboo-circle-player team-b clue-giver"[^>]*>[\s\S]*?Diğer[\s\S]*?aria-label="Sırası gelen oyuncu">Sıra onda/)
+  assert.equal((active.match(/clue-giver/g) ?? []).length, 1)
+
+  const transition = render({ state: { ...state, transitionEndsAt: Date.now() + 5_000 } })
+  assert.match(transition, /aria-label="Sıradaki oyuncu">Sıradaki/)
+  assert.equal((transition.match(/clue-giver/g) ?? []).length, 1)
+
+  const finished = render({ state: { ...state, finished: true, result: 'Oyun bitti' } })
+  assert.doesNotMatch(finished, /clue-giver|taboo-turn-label/)
+})
+
+test('one to twenty players have distinct, evenly spaced positions without overlapping cards', () => {
+  for (let count = 1; count <= 20; count++) {
+    const { size, positions } = tabooCircleLayout(count)
+    assert.equal(positions.length, count)
+    const radius = Math.hypot(positions[0].x, positions[0].y)
+    for (const [i, position] of positions.entries()) {
+      assert.ok(Math.abs(Math.hypot(position.x, position.y) - radius) < 1e-8)
+      assert.ok(Math.abs(position.x) + 45 <= size / 2)
+      assert.ok(Math.abs(position.y) + 62 <= size / 2)
+      for (const other of positions.slice(i + 1)) {
+        assert.ok(Math.abs(position.x - other.x) >= 98 || Math.abs(position.y - other.y) >= 132,
+          `${count} players: cards ${i} and ${positions.indexOf(other)} overlap`)
+      }
+    }
+  }
+})
+
+test('twenty selected players are rendered inside the circle with individual positions', () => {
+  const selections = Array.from({ length: 20 }, (_, i) => ({
+    connectionId: `p${i}`, displayName: `Oyuncu ${i + 1}`, avatarId: null, team: i % 2,
+  }))
+  const markup = render({ selections })
+  assert.match(markup, /aria-label="20 oyuncu daire şeklinde"/)
+  assert.equal((markup.match(/class="taboo-circle-player /g) ?? []).length, 20)
+  assert.equal(new Set([...markup.matchAll(/--player-x:([^;]+);--player-y:([^"]+)/g)].map((match) => match[0])).size, 20)
 })

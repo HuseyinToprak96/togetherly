@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Avatar } from '../lib/avatars'
+import { tabooCircleLayout } from '../lib/tabooCircleLayout'
 import type { Member, TabooPlayer, TabooState } from '../lib/types'
 
 type Props = {
@@ -54,6 +55,7 @@ export function TabooGame({
   }
 
   const players = state && !state.finished ? state.players : selections
+  const layout = tabooCircleLayout(players.length)
 
   return (
     <section className="taboo-game" aria-label="Tabu oyunu">
@@ -67,9 +69,9 @@ export function TabooGame({
         </div>
       </header>
 
-      <div className="taboo-circle-scroll">
-      <div className={`taboo-circle${state ? ' playing' : ''}${players.length > 7 ? ' crowded' : ''}`}
-        style={players.length > 7 ? { '--circle-size': `${Math.max(600, players.length * 34)}px` } as CSSProperties : undefined}
+      <div className="taboo-circle-scroll" role="region" aria-label="Oyuncu çemberi, gerekirse yatay kaydırılabilir" tabIndex={0}>
+      <div className={`taboo-circle${state ? ' playing' : ''}`}
+        style={{ '--circle-size': `${layout.size}px`, '--circle-padding': `${layout.padding}px`, '--card-width': `${layout.cardWidth}px`, '--card-height': `${layout.cardHeight}px` } as CSSProperties}
         aria-label={`${players.length} oyuncu daire şeklinde`}>
         <div className="taboo-circle-center">
           {state ? (
@@ -82,13 +84,11 @@ export function TabooGame({
             <><strong>{players.length} oyuncu</strong><span>takım seçti</span></>
           )}
         </div>
-        </div>
         {players.map((player, index) => {
-          const angle = (360 / Math.max(players.length, 1)) * index
-          const isGiver = state?.currentClueGiver === player.connectionId
+          const isGiver = !!state && !state.finished && state.currentClueGiver === player.connectionId
           const member = members.find((item) => item.connectionId === player.connectionId)
           const voiceRemaining = member?.expiresAt == null ? null : Math.max(0, Math.ceil((member.expiresAt - (now + serverOffset)) / 1000))
-          const style = { '--player-angle': `${angle}deg`, '--player-count': players.length } as CSSProperties
+          const style = { '--player-x': `${layout.positions[index].x}px`, '--player-y': `${layout.positions[index].y}px` } as CSSProperties
           return (
             <div className={`taboo-circle-player team-${player.team === 0 ? 'a' : 'b'}${isGiver ? ' clue-giver' : ''}${player.connectionId === me ? ' is-me' : ''}`}
               key={player.connectionId} style={style}>
@@ -96,12 +96,15 @@ export function TabooGame({
                 <Avatar avatarId={player.avatarId} name={player.displayName} className="taboo-avatar" />
                 <strong>{player.displayName}{player.connectionId === me ? ' (sen)' : ''}</strong>
               </button>
-              <small>{isGiver ? 'İpucu veriyor' : isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}</small>
+              {isGiver
+                ? <small className="taboo-turn-label" aria-label={state?.transitionEndsAt != null ? 'Sıradaki oyuncu' : 'Sırası gelen oyuncu'}>{state?.transitionEndsAt != null ? 'Sıradaki' : 'Sıra onda'}</small>
+                : <small>{isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}</small>}
               <small aria-label={member?.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member?.mic ? '🎙️ Açık' : '🔇 Kapalı'}</small>
               {voiceRemaining !== null && <small className="room-person-expiry" aria-label={`Koltuk süresi ${voiceRemaining} saniye`}>⏱ {Math.floor(voiceRemaining / 60)}:{String(voiceRemaining % 60).padStart(2, '0')}</small>}
             </div>
           )
         })}
+      </div>
       </div>
 
       {(!state || state.finished || !myPlayer) && (

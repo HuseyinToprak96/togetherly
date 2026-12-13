@@ -65,7 +65,8 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
-var botDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()), GoogleCredential.FromAccessToken("test"), config);
+var botHandler = new FakeFirebase();
+var botDatabase = new FirebaseRealtimeDatabase(new HttpClient(botHandler), GoogleCredential.FromAccessToken("test"), config);
 var botRooms = new RoomService(botDatabase, Array.Empty<IMediaProvider>());
 var botPresence = new RoomPresence();
 var botHubContext = new TestHubContext();
@@ -247,10 +248,16 @@ using (var botServices = new ServiceCollection()
         "a departed participant does not send a pending room reply");
     roomWithBots.Bots = savedBots;
     await realJoin.LeaveRoom();
+    var musicRoom = (await botRooms.GetByCodeAsync("PUB003"))!;
+    var oldPlayedSong = (await botRooms.AddQueueAsync(musicRoom.Id, new("https://example.com/old", null, null, "Human")))!;
+    await botRooms.MarkPlayedAsync(musicRoom.Id, oldPlayedSong.Id);
     var musicSnapshot = await realJoin.JoinRoom("PUB003", "Human");
     Check(musicSnapshot.ListenerOnly && musicSnapshot.Members.Single().ExpiresAt is null &&
           botPresence.GetVoicePreview(musicSnapshot.RoomId) is { VoiceCount: 0 },
         "music room joins as a listener without starting voice time");
+    Check(!musicSnapshot.Queue.Any(item => item.Id == oldPlayedSong.Id) &&
+          !(await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Any(item => item.Id == oldPlayedSong.Id),
+        "joining the music room removes previously played queue entries from storage and snapshot");
     var botRoomsAdmin = new AdminPublicRoomsController(botRooms, botDatabase, moderation, botPresence, botHubContext, games);
     As(botRoomsAdmin, admin);
     Check(await botRoomsAdmin.SetMicrophoneMode(musicSnapshot.RoomId, new(false), default) is ConflictObjectResult &&
@@ -288,18 +295,28 @@ using (var botServices = new ServiceCollection()
     Check(await botRoomsController.AddQueue(musicSnapshot.RoomId, new("https://example.com", null, null, "Human")) is { Result: ConflictObjectResult } &&
           await botRoomsController.RemoveQueue(musicSnapshot.RoomId, firstSong.Id) is ConflictObjectResult,
         "music queue changes cannot bypass live playback through the REST endpoints");
+    botHandler.FailNextPutPath = $"rooms/{musicSnapshot.RoomId:N}";
+    try { await realJoin.Next(firstSong.Id); throw new Exception("music playback advanced despite a queue storage failure"); }
+    catch (HttpRequestException) { }
+    Check(musicLive.Playback.ItemId == firstSong.Id &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Any(item => item.Id == firstSong.Id),
+        "a failed queue removal leaves the current song playing and available for retry");
     await realJoin.Next(firstSong.Id);
     Check(musicLive.Playback.ItemId == secondSong.Id &&
-          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Single(item => item.Id == firstSong.Id).Played,
-        "the account that added the current song can skip it");
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([secondSong.Id, thirdSong.Id]) &&
+          botHubContext.Proxy.Arguments.Last(item => item.Method == "queue").Args[0] is IReadOnlyList<QueueItemDto> skippedQueue &&
+          skippedQueue.Select(item => item.Id).SequenceEqual([secondSong.Id, thirdSong.Id]),
+        "the account that added the current song can skip it and remove it from the stored and broadcast queue");
     try { await realJoin.Next(secondSong.Id); throw new Exception("another account's song could be skipped"); }
     catch (HubException) { }
     await Task.WhenAll(realJoin.TrackEnded(secondSong.Id), otherMusicHub.TrackEnded(secondSong.Id));
-    Check(musicLive.Playback.ItemId == thirdSong.Id,
-        "duplicate end notifications advance the music queue only once");
+    Check(musicLive.Playback.ItemId == thirdSong.Id &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([thirdSong.Id]),
+        "duplicate end notifications remove the finished song and advance the music queue only once");
     await realJoin.TrackEnded(thirdSong.Id);
-    Check(musicLive.Playback.ItemId is null && !musicLive.Playback.Playing,
-        "music playback becomes idle after the last queued song");
+    Check(musicLive.Playback.ItemId is null && !musicLive.Playback.Playing &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0,
+        "music playback becomes idle and the queue is empty after the last song");
     var legacySong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://example.com/legacy", null, null, "Human"));
     var fourthSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=ddddddddddd");
     Check(musicLive.Playback.ItemId == legacySong!.Id, "the oldest unplayed song starts when the music queue is idle");
@@ -310,6 +327,13 @@ using (var botServices = new ServiceCollection()
         "legacy songs advance automatically without granting skip permission by display name");
     musicLive.Members.Remove("other-music-listener");
     botPresence.Untrack("other-music-listener");
+    await realJoin.LeaveRoom();
+    var ordinaryRoom = (AdminPublicRoom)((OkObjectResult)await botRoomsAdmin.Create(new("Ordinary YouTube", 4, true, "youtube"))).Value!;
+    await realJoin.JoinRoom(ordinaryRoom.JoinCode, "Human");
+    var ordinarySong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=eeeeeeeeeee");
+    await realJoin.TrackEnded(ordinarySong.Id);
+    Check((await botRooms.GetQueueAsync(ordinaryRoom.Id)).Single(item => item.Id == ordinarySong.Id).Played,
+        "other YouTube rooms continue keeping played queue entries");
     await realJoin.LeaveRoom();
     var botCallRegistry = new PrivateCallRegistry();
     botCallRegistry.Connect(humanAccount, "bot-call-human");
@@ -778,13 +802,40 @@ try
 catch (HubException) { Console.WriteLine("PASS hidden game cannot be selected"); }
 
 As(roomsController, other);
+Check(AvatarCatalog.IsSelectable("dj-woman") && AvatarCatalog.IsSelectable("dj-man") &&
+      !AvatarCatalog.IsPaid("dj-woman") && !AvatarCatalog.IsPaid("dj-man"),
+    "DJ portraits are valid free avatars");
 Check(await roomsController.Create(new("Forbidden", 10)) is ForbidResult, "non-admin cannot create public rooms");
 Check(await roomsController.SetMicrophoneMode(Guid.NewGuid(), new(false), default) is ForbidResult,
     "non-admin cannot change microphone mode");
+Check(await roomsController.SetDetails(Guid.NewGuid(), new("Forbidden", "Müzik"), default) is ForbidResult,
+    "non-admin cannot edit public room details");
 As(roomsController, admin);
 Check(await roomsController.Create(new("Test room", 1)) is BadRequestObjectResult, "invalid seat count rejected");
-var openMicRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Open microphone", 10, false))).Value!;
+Check(await roomsController.Create(new("Invalid category", 10, Category: "Invalid")) is BadRequestObjectResult,
+    "admin cannot create a room with an unknown category");
+var openMicRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Open microphone", 10, false, Category: "Müzik"))).Value!;
 Check(!(await rooms.GetByCodeAsync(openMicRoom.JoinCode))!.SeatsRequired, "open microphone mode is stored on creation");
+Check(openMicRoom.Category == "Müzik" &&
+      (await rooms.GetPublicRoomsAsync()).Single(room => room.Id == openMicRoom.Id).Category == "Müzik",
+    "chosen category is stored and shown on the public room card");
+Check(await roomsController.SetDetails(openMicRoom.Id, new("  Renamed microphone  ", "İlişkiler"), default) is NoContentResult &&
+      (await rooms.GetByCodeAsync(openMicRoom.JoinCode)) is { Name: "Renamed microphone", Category: "İlişkiler", SeatsRequired: false } &&
+      (await rooms.GetPublicRoomsAsync()).Single(room => room.Id == openMicRoom.Id).Category == "İlişkiler" &&
+      hub.Proxy.Events.Contains("roomNameChanged"),
+    "admin can update the name and category without changing room settings and notify members");
+Check(await roomsController.SetDetails(openMicRoom.Id, new(" ", "Müzik"), default) is BadRequestObjectResult &&
+      await roomsController.SetDetails(openMicRoom.Id, new("Valid", "Invalid"), default) is BadRequestObjectResult &&
+      (await rooms.GetByCodeAsync(openMicRoom.JoinCode))!.Name == "Renamed microphone",
+    "invalid room details are rejected without modifying the room");
+var privateDetailsRoom = await rooms.CreateAsync(new CreateRoomRequest("Private details", "Host"));
+Check(await roomsController.SetDetails(privateDetailsRoom.Id, new("Changed", null), default) is NotFoundResult,
+    "admin public room editing cannot modify private rooms");
+Check(await roomsController.SetClosed(openMicRoom.Id, new(true), default) is NoContentResult &&
+      await roomsController.SetDetails(openMicRoom.Id, new("Closed room", null), default) is NoContentResult &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{openMicRoom.Id:N}")) is { Name: "Closed room", Category: null, IsClosed: true } &&
+      await roomsController.SetClosed(openMicRoom.Id, new(false), default) is NoContentResult,
+    "admin can edit and reopen a closed public room");
 var created = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Test room", 3))).Value!;
 var stored = await database.GetAsync<FirebaseRoomRecord>($"rooms/{created.Id:N}");
 Check(stored is { IsPublic: true, OwnerAccountId: null, MicrophoneSeats: 3 } && await rooms.GetByCodeAsync(created.JoinCode) is not null,
