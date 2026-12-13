@@ -1033,6 +1033,10 @@ select:focus { outline: 1px solid #6f7450; }
 .private-room-seat-item .room-seat-avatar-wrap.with-video { display: grid; width: 100%; max-width: none; height: auto; aspect-ratio: 4 / 3; place-items: center; overflow: hidden; border-radius: 0; background: #202127; }
 .private-room-seat-item .room-seat-avatar { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
 .private-room-seat-item .room-seat-avatar svg { width: 100%; height: auto; aspect-ratio: 1; }
+.private-room-people .room-person-avatar,
+.private-room-seat-item .room-seat-avatar { position: relative; }
+.private-room-people .room-person-avatar img,
+.private-room-seat-item .room-seat-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
 .private-room-seat-item .room-seat-avatar-wrap.with-video video { display: block; object-fit: cover; }
 .private-room-seat-item .room-seat-mic-indicator { right: 8px; bottom: 8px; }
 .private-room-seat-item .room-seat-person strong { width: 100%; padding: 10px 6px; }
