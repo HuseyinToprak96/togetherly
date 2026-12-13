@@ -1179,6 +1179,7 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .room-theme-preview-banner { color: #24313d; background: rgba(235,231,223,.96); }
 :root[data-app-theme="day"] .room-theme-preview-banner small { color: #596c7c; }
 :root[data-app-theme="day"] .room-theme-accordion > summary { color: var(--ink); }
+:root[data-app-theme="day"] .direct-message:not(.own) { border-color: rgba(var(--accent-rgb),.3); background: linear-gradient(135deg, rgba(var(--accent-rgb),.2), rgba(140,153,196,.24)); }
 :root[data-app-theme="day"] .room-settings-choice:hover:not(:disabled),
 :root[data-app-theme="day"] .profile-icon-button,
 :root[data-app-theme="day"] .gold-package,
