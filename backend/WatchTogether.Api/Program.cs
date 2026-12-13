@@ -97,6 +97,7 @@ builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
 builder.Services.AddScoped<GameVisibilityService>();
 builder.Services.AddScoped<AvatarVisibilityService>();
+builder.Services.AddSingleton<RoomThemeService>();
 builder.Services.AddScoped<TabooCardService>();
 builder.Services.AddSingleton<RoomPresence>();
 builder.Services.AddSingleton<PrivateCallRegistry>();

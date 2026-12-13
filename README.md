@@ -18,7 +18,11 @@ Koltuklu odalarda hangi koltuğa basılırsa basılsın ilk uygun boş koltuğa 
 
 Yönetim panelindeki **Oda özellikleri** bölümünden oda ayarlarındaki kilit ve ekran paylaşımı simgeleri ayrı ayrı gösterilir veya gizlenir. Oda kilidi varsayılan olarak görünür, ekran paylaşımı gizlidir. Simgeleri gizlemek mevcut kilitleri açmaz veya devam eden paylaşımları durdurmaz.
 
-Şarkı Dinle odasında koltuk ve mikrofon yoktur; herkes dinleyicidir.
+Şarkı Dinle odasında koltuk ve mikrofon yoktur; herkes dinleyicidir. Şarkılar doğrudan oynatılmaz, sıraya eklenir ve bitince sıra otomatik ilerler. Yalnızca çalan şarkıyı sıraya ekleyen hesap sonraki şarkıya geçebilir; çalan şarkı sıradan kaldırılamaz. Bu özellikten önce eklenmiş, hesap bilgisi bulunmayan şarkılar yalnızca otomatik ilerler. Oda boşta iken sıraya eklenen ilk şarkı otomatik başlar. Otomatik ilerleme, odadaki en az bir katılımcının oynatıcısının şarkının bittiğini bildirmesine bağlıdır.
+
+Özel oda sahibi veya moderatör Oda ayarları → Oda teması bölümünde on beş hazır tasarımı önizleyip uygulayabilir; tema oda içinde ve oda kartında görünür. Yönetici, Yönetim paneli → Oda temaları bölümünden temaları kaldırabilir, yeni PNG/JPEG/WebP görseli yükleyebilir (en fazla 256 KB ve 1024×1024 piksel), her temanın fiyatını ve görünüm sırasını belirleyebilir veya tema seçimini kapatabilir. Fiyatlar varsayılan olarak sıfırdır; ücretli tema oda için bir kez satın alınır ve altın kapalıyken seçim ücretsizdir. Seçim kapatılınca mevcut temalar korunur; kaldırılan temayı kullanan odalar varsayılan görünüme döner.
+
+Tema seçicisindeki **Odayı tam önizle** düğmesi seçili temayı odanın gerçek görünümünde yalnızca sana gösterir. Ayarlara dönüp temayı uygulayana kadar değişiklik kaydedilmez; **Vazgeç** önceki görünüme döner.
 
 Özel odada **Oda ayarları** penceresinden oda sahibi veya moderatör YouTube'u açabilir. İki kişilik özel odada Tavla, Eşini Bul ve Tabu; çok oyunculu özel odada Tabu seçilebilir. Tabu'da dinleyiciler de takım seçerek ses kullanım kurallarıyla koltuk kapasitesinden bağımsız oyun dairesine katılabilir. İki kişilik özel odada iki oyuncuyla; diğer odalarda en az dört ve eşit takımlarla başlanabilir. İki kişilik odada oyuncular sırayla yasaklı sözcükler olmadan kelimeyi birbirine anlatır; diğer odalarda iki takım yasaklı sözcüklere dikkat ederek oynar. Tur 60 saniyedir; sonraki turdan önce beş saniye geri sayılır. Kurucu veya moderatör süreyi durdurup devam ettirebilir. YouTube ve oyun aynı anda açık olmaz. Mikrofon ve kamera kontrolleri ekranın altında sabit kalır.
 

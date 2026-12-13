@@ -10,6 +10,8 @@ import { MemoryMatch } from './MemoryMatch'
 import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
+import { RoomThemePicker } from './RoomThemePicker'
+import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { RoomSeats } from './RoomSeats'
 import { RoomLockIcon } from './RoomLockIcon'
 import { ScreenShareControl, ScreenSharePanel } from './ScreenShare'
@@ -35,6 +37,7 @@ type Props = {
 
 export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
+  const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
@@ -74,6 +77,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
   const [roomNameDraft, setRoomNameDraft] = useState(name)
   const [roomNameBusy, setRoomNameBusy] = useState(false)
   const [blockedAccounts, setBlockedAccounts] = useState<RoomBlockedAccount[] | null>(null)
@@ -287,7 +291,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, onRoomSummaryChange])
   const inviteUrl = `${location.origin}/?oda=${code}`
 
-  const { addToQueue, playYouTubeNow, next, clearCountdown } = room
+  const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
@@ -402,7 +406,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     window.setTimeout(() => setCopied(false), 2000)
   }
 
-  const handleEnded = useCallback((itemId: string) => void next(itemId), [next])
+  const handleEnded = useCallback((itemId: string) => void trackEnded(itemId), [trackEnded])
 
   const openInvites = async () => {
     setShowInvitePanel((open) => !open)
@@ -618,7 +622,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   }
 
   return (
-    <main className="app-shell" ref={setRoomElement}>
+    <main className="app-shell" ref={setRoomElement} style={privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">◒</span>
@@ -676,6 +680,13 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           </button>
         </div>
       </header>
+      {previewTheme && !showRoomSettings && (
+        <div className="room-theme-preview-banner" role="status">
+          <span><strong>Oda teması önizlemesi</strong><small>Yalnızca sen görüyorsun; henüz kaydedilmedi.</small></span>
+          <button type="button" className="secondary-button" onClick={() => setShowRoomSettings(true)}>Ayarlara dön</button>
+          <button type="button" className="ghost-button" onClick={() => setPreviewTheme(null)}>Vazgeç</button>
+        </div>
+      )}
       {showRoomSettings && (
         <dialog
           ref={settingsDialogRef}
@@ -736,6 +747,13 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 </button>
               </div>
             </form>
+          )}
+          {privateRoom && canModerate && (
+            roomThemesError ? <p className="form-error" role="alert">Temalar yüklenemedi: {roomThemesError} <button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></p>
+              : roomThemes ? <RoomThemePicker key={state.themeId ?? 'default'} roomId={state.roomId} currentId={state.themeId ?? null}
+                initialId={previewTheme ? previewTheme.id : state.themeId ?? null} catalog={roomThemes} connected={status === 'online'}
+                onPreview={(id) => setPreviewTheme({ id })} onShowRoom={() => setShowRoomSettings(false)} onApplied={() => setPreviewTheme(null)} />
+                : <p className="room-settings-description">Temalar yükleniyor…</p>
           )}
           {privateRoom && canManageRoom && (
             <button className="room-settings-choice" disabled={activityBusy || status !== 'online'} onClick={() => void toggleYouTube()}>
@@ -1024,6 +1042,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 onLocalChange={room.updatePlayback}
                 onEnded={handleEnded}
                 onCountdown={room.startCountdown}
+                queueOnly={state.listenerOnly}
               />
               {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
             </div>
@@ -1033,9 +1052,9 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                   <p className="eyebrow">ŞİMDİ OYNATILIYOR</p>
                   <h2>{current.title}</h2>
                 </div>
-                <button className="ghost-button" onClick={() => next(current.id)}>
+                {(!state.listenerOnly || (me?.accountId != null && current.addedByAccountId === me.accountId)) && <button className="ghost-button" onClick={() => next(current.id)}>
                   Sonraki ⏭
-                </button>
+                </button>}
               </div>
             )}
 
@@ -1044,6 +1063,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 onAdd={async (url) => await addToQueue(url)}
                 onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
                 onClose={() => setShowYouTubeSearch(false)}
+                queueOnly={state.listenerOnly}
               />
             ) : (
               <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
@@ -1056,7 +1076,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 Sıra <span>{state.queue.length}</span>
               </h2>
             </div>
-            <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} />
+            <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} queueOnly={state.listenerOnly} />
           </section>
         )}
       </div>

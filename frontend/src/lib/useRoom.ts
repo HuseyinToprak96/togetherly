@@ -73,6 +73,8 @@ export function useRoom(code: string, displayName: string) {
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
     connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
     connection.on('roomNameChanged', (name: string) => update((r) => ({ ...r, name })))
+    connection.on('roomThemeChanged', (themeId: string | null) => update((r) => ({ ...r, themeId })))
+    connection.on('roomThemeCatalogChanged', () => window.dispatchEvent(new Event('togetherly:room-themes-changed')))
     connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
     connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
     connection.on('roomListenersChanged', (additionalListeners: RoomListener[]) => {
@@ -257,6 +259,7 @@ export function useRoom(code: string, displayName: string) {
       removeFromQueue: (id: string) => invoke('RemoveFromQueue', id).catch(() => undefined),
       playItem: (id: string) => invoke('PlayItem', id).catch(() => undefined),
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
+      trackEnded: (currentItemId: string) => invoke('TrackEnded', currentItemId).catch(() => undefined),
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
       setMedia: async (mic: boolean, cam: boolean) => {
         const connection = connectionRef.current

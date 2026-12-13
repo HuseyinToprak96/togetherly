@@ -40,7 +40,8 @@ public sealed record RoomSnapshot(
     bool IsLocked = false,
     ScreenShareState? ScreenShare = null,
     IReadOnlyList<RoomBot>? AdditionalListeners = null,
-    bool ListenerOnly = false);
+    bool ListenerOnly = false,
+    string? ThemeId = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -268,7 +269,7 @@ public sealed class RoomHub(
                     room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
                     live.TabooGame?.ViewFor(Context.ConnectionId),
-                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly);
+                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly, room.ThemeId);
             }
         }
         finally
@@ -1265,32 +1266,41 @@ public sealed class RoomHub(
     {
         var (live, me) = Current();
         EnsureMediaEnabled(live);
-        var item = await rooms.AddQueueAsync(live.Id, new AddQueueItemRequest(url, null, null, me.DisplayName))
-            ?? throw new HubException("Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
-        await BroadcastQueue(live);
+        await live.QueueChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var item = await rooms.AddQueueAsync(live.Id, new AddQueueItemRequest(url, null, null, me.DisplayName),
+                live.ListenerOnly ? me.AccountId : null)
+                ?? throw new HubException("Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
+            var queue = await rooms.GetQueueAsync(live.Id);
+            await Clients.Group(Group(live.Id)).SendAsync("queue", queue);
 
-        var startNow = false;
-        lock (live.Sync)
-        {
-            if (live.Playback.ItemId is null)
+            var startItem = live.ListenerOnly ? queue.FirstOrDefault(x => !x.Played) : item;
+            var startNow = false;
+            lock (live.Sync)
             {
-                live.Playback = new PlaybackState(item.Id, true, 0, LiveRoom.Now());
-                live.CurrentItem = item;
-                startNow = true;
+                if (live.Playback.ItemId is null && startItem is not null)
+                {
+                    live.Playback = new PlaybackState(startItem.Id, true, 0, LiveRoom.Now());
+                    live.CurrentItem = startItem;
+                    startNow = true;
+                }
             }
+            if (startNow)
+            {
+                await BroadcastCurrentItem(live);
+                await BroadcastPlayback(live);
+            }
+            return item;
         }
-        if (startNow)
-        {
-            await BroadcastCurrentItem(live);
-            await BroadcastPlayback(live);
-        }
-        return item;
+        finally { live.QueueChange.Release(); }
     }
 
     public async Task PlayYouTubeNow(string videoId, string title, string? author)
     {
         var (live, me) = Current();
         EnsureMediaEnabled(live);
+        if (live.ListenerOnly) throw new HubException("Bu odada şarkılar yalnızca sıraya eklenebilir.");
         if (videoId is null || videoId.Length != 11 || !videoId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
             throw new HubException("YouTube videosu geçersiz.");
 
@@ -1320,16 +1330,24 @@ public sealed class RoomHub(
     {
         var (live, _) = Current();
         EnsureMediaEnabled(live);
-        var wasCurrent = live.Playback.ItemId == itemId;
-        if (wasCurrent) await AdvanceAsync(live, itemId, markPlayed: false);
-        await rooms.RemoveQueueAsync(live.Id, itemId);
-        await BroadcastQueue(live);
+        await live.QueueChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var wasCurrent = live.Playback.ItemId == itemId;
+            if (wasCurrent && live.ListenerOnly)
+                throw new HubException("Çalan şarkı sıradan kaldırılamaz.");
+            if (wasCurrent) await AdvanceAsync(live, itemId, markPlayed: false);
+            await rooms.RemoveQueueAsync(live.Id, itemId);
+            await BroadcastQueue(live);
+        }
+        finally { live.QueueChange.Release(); }
     }
 
     public async Task PlayItem(Guid itemId)
     {
         var (live, _) = Current();
         EnsureMediaEnabled(live);
+        if (live.ListenerOnly) throw new HubException("Bu odada şarkılar sırayla oynatılır.");
         var queue = await rooms.GetQueueAsync(live.Id);
         var item = queue.FirstOrDefault(x => x.Id == itemId);
         if (item is null) return;
@@ -1357,11 +1375,31 @@ public sealed class RoomHub(
     /// <summary>Moves to the next queue item. Ignored if another member already advanced past <paramref name="currentItemId"/>.</summary>
     public async Task Next(Guid currentItemId)
     {
+        var (live, me) = Current();
+        EnsureMediaEnabled(live);
+        await TrackEndedCore(live, currentItemId, live.ListenerOnly ? me : null);
+    }
+
+    public async Task TrackEnded(Guid currentItemId)
+    {
         var (live, _) = Current();
         EnsureMediaEnabled(live);
-        if (live.Playback.ItemId != currentItemId) return;
-        await AdvanceAsync(live, currentItemId, markPlayed: true);
-        await BroadcastQueue(live);
+        await TrackEndedCore(live, currentItemId);
+    }
+
+    private async Task TrackEndedCore(LiveRoom live, Guid currentItemId, LiveMember? skipRequester = null)
+    {
+        await live.QueueChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (live.Playback.ItemId != currentItemId) return;
+            if (skipRequester is not null &&
+                (skipRequester.AccountId is null || live.CurrentItem?.AddedByAccountId != skipRequester.AccountId))
+                throw new HubException("Sonraki şarkıya yalnızca çalan şarkıyı sıraya ekleyen kişi geçebilir.");
+            await AdvanceAsync(live, currentItemId, markPlayed: true);
+            await BroadcastQueue(live);
+        }
+        finally { live.QueueChange.Release(); }
     }
 
     public async Task StartCountdown()
@@ -1876,7 +1914,7 @@ public sealed class RoomHub(
         var current = queue.FirstOrDefault(x => x.Id == currentItemId);
         var next = current is null
             ? queue.FirstOrDefault(x => !x.Played)
-            : queue.FirstOrDefault(x => x.Position > current.Position);
+            : queue.FirstOrDefault(x => x.Position > current.Position && (!live.ListenerOnly || !x.Played));
         lock (live.Sync)
         {
             if (live.Playback.ItemId != currentItemId) return;

@@ -378,6 +378,26 @@ input::placeholder { color: #5f5e66; }
 .room-settings-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .room-settings-actions { display: flex; flex: none; gap: 6px; }
 .room-settings-panel h2 { font-size: 17px; }
+.room-theme-picker { display: grid; gap: 12px; margin: 18px 0; }
+.room-theme-preview-banner { position: sticky; top: 68px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid rgba(var(--accent-rgb),.35); background: #191c24f2; }
+.room-theme-preview-banner > span { display: grid; gap: 2px; margin-right: auto; }
+.room-theme-preview-banner strong { font-size: 13px; }
+.room-theme-preview-banner small { color: #c9cbd4; font-size: 11px; }
+.room-theme-picker h3 { font-size: 14px; }
+.room-theme-preview { display: grid; align-content: end; gap: 4px; min-height: 145px; padding: 18px; border: 1px solid rgba(255,255,255,.2); border-radius: 16px; background: linear-gradient(140deg, #1d2032, #181720); background-position: center; background-size: cover; color: #fff; }
+.room-theme-preview > span { color: #e4d7b3; font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.room-theme-preview strong { font-size: 20px; }
+.room-theme-preview small { color: #e3e3ed; }
+.room-theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 9px; }
+.room-theme-option { display: grid; gap: 6px; min-width: 0; padding: 5px; border: 1px solid transparent; border-radius: 10px; color: var(--ink); background: transparent; text-align: left; cursor: pointer; }
+.room-theme-option[aria-pressed="true"] { border-color: var(--lime); background: rgba(var(--accent-rgb),.14); }
+.room-theme-option span:last-child { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.room-theme-swatch { display: block; width: 100%; min-height: 58px; border: 1px solid rgba(255,255,255,.16); border-radius: 8px; background: linear-gradient(140deg, #1d2032, #181720); background-position: center; background-size: cover; }
+.admin-room-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 20px; }
+.admin-room-theme { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; }
+.admin-room-theme .room-theme-swatch { min-height: 90px; }
+.admin-room-theme label { display: grid; gap: 4px; font-size: 12px; }
+.admin-room-theme input { width: 100%; min-width: 0; }
 .room-settings-description { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 .room-settings-name-form { display: grid; gap: 7px; margin-top: 16px; }
 .room-settings-name-form > label { color: var(--muted); font-size: 12px; }

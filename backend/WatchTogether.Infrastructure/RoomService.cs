@@ -862,7 +862,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return room?.Queue.OrderBy(item => item.Position).ToArray() ?? [];
     }
 
-    public async Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request)
+    public async Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null)
     {
         if (!Uri.TryCreate(request.Url?.Trim(), UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
@@ -892,7 +892,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 metadata.Provider.ToString(),
                 position,
                 Clean(request.AddedBy, 30, "Misafir"),
-                false);
+                false,
+                addedByAccountId);
             room.Queue.Add(added);
             return room;
         });
@@ -983,7 +984,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             IsOneToOne: room.IsOneToOne, IsLocked: room.IsLocked,
             VoiceCapacity: room.IsOneToOne ? 2 :
                 room.IsPublic && room.SeatsRequired && !(room.OwnerAccountId is null && room.JoinCode == YouTubePublicRoomCode)
-                    ? room.MicrophoneSeats : null);
+                    ? room.MicrophoneSeats : null, ThemeId: room.ThemeId);
 
     private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
     {
@@ -999,6 +1000,6 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             CanUseYouTube(room),
             room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.ActiveGame,
             isOwner || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
-            room.IsLocked, accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId));
+            room.IsLocked, accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId), room.ThemeId);
     }
 }

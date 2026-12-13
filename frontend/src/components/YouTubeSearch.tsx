@@ -5,9 +5,10 @@ type Props = {
   onAdd: (url: string) => Promise<unknown>
   onPlayNow: (result: YouTubeSearchResult) => Promise<unknown>
   onClose: () => void
+  queueOnly?: boolean
 }
 
-export function YouTubeSearch({ onAdd, onPlayNow, onClose }: Props) {
+export function YouTubeSearch({ onAdd, onPlayNow, onClose, queueOnly = false }: Props) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<YouTubeSearchResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -99,7 +100,7 @@ export function YouTubeSearch({ onAdd, onPlayNow, onClose }: Props) {
                 <small>{result.channelTitle}</small>
               </span>
               <span className="youtube-result-actions">
-                <button
+                {!queueOnly && <button
                   type="button"
                   className="search-play-button"
                   title="Sıraya eklemeden şimdi oynat"
@@ -108,7 +109,7 @@ export function YouTubeSearch({ onAdd, onPlayNow, onClose }: Props) {
                   onClick={() => void playNow(result)}
                 >
                   {playingId === result.videoId ? '…' : '▶ Oynat'}
-                </button>
+                </button>}
                 <button
                   type="button"
                   className="queue-action"

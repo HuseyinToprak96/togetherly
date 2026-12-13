@@ -105,9 +105,17 @@ public sealed class SocialOperationsLifecycleService(
                 foreach (var payment in activityPayments?.Values.SelectMany(group => group.Values) ?? [])
                 {
                     if (payment.CreatedAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 10_000) continue;
+                    var themeGate = RoomActivityPayments.IsTheme(payment.Activity)
+                        ? scope.ServiceProvider.GetRequiredService<RoomThemeService>().ChangeGate : null;
                     await features.ChangeGate.WaitAsync(stoppingToken);
+                    var themeGateAcquired = false;
                     try
                     {
+                        if (themeGate is not null)
+                        {
+                            await themeGate.WaitAsync(stoppingToken);
+                            themeGateAcquired = true;
+                        }
                         var current = await database.GetAsync<RoomActivityPayment>(
                             $"roomActivityPayments/{payment.RoomId:N}/{payment.Activity}", stoppingToken);
                         if (current is not null)
@@ -117,7 +125,11 @@ public sealed class SocialOperationsLifecycleService(
                     {
                         logger.LogError(exception, "Could not reconcile room activity payment for {RoomId}.", payment.RoomId);
                     }
-                    finally { features.ChangeGate.Release(); }
+                    finally
+                    {
+                        if (themeGateAcquired) themeGate!.Release();
+                        features.ChangeGate.Release();
+                    }
                 }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }

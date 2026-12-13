@@ -361,6 +361,8 @@ public sealed class RoomsController(
         var room = await rooms.GetAsync(roomId, accountId);
         if (room is null) return NotFound();
         if (!room.CanUseYouTube) return Forbid();
+        if (room.IsPublic && room.OwnerAccountId is null && LiveRoom.IsListenerOnlyRoom(roomId))
+            return Conflict(new { detail = "Bu odada sırayı değiştirmek için odaya katılmalısın." });
         return await rooms.AddQueueAsync(roomId, request) is { } item ? Ok(item) : NotFound();
     }
 
@@ -368,7 +370,10 @@ public sealed class RoomsController(
     public async Task<IActionResult> RemoveQueue(Guid roomId, Guid itemId)
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        var room = await rooms.GetAsync(roomId, accountId);
+        if (room is null) return NotFound();
+        if (room.IsPublic && room.OwnerAccountId is null && LiveRoom.IsListenerOnlyRoom(roomId))
+            return Conflict(new { detail = "Bu odada sırayı değiştirmek için odaya katılmalısın." });
         return await rooms.RemoveQueueAsync(roomId, itemId) ? NoContent() : NotFound();
     }
 }

@@ -33,6 +33,7 @@ export type QueueItem = {
   provider: string
   position: number
   addedBy: string
+  addedByAccountId?: string | null
   played: boolean
 }
 
@@ -112,6 +113,7 @@ export type RoomSnapshot = {
   microphoneSeats: number
   seatsRequired: boolean
   listenerOnly: boolean
+  themeId?: string | null
   activeGame: GameId | null
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null

@@ -54,6 +54,7 @@ import { RoomLockIcon } from './RoomLockIcon'
 import { RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { GAMES } from '../lib/games'
 import { sortRooms } from '../lib/roomSorting'
+import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 
 type Props = {
   initialCode: string | null
@@ -183,6 +184,7 @@ function CallHistory() {
 }
 
 export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, onRestoreRoom, notificationHostRef }: Props) {
+  const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
   const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
@@ -1213,6 +1215,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <section className="private-rooms-section" id="private-rooms-panel"
               role={oneToOneRooms.length > 0 ? 'tabpanel' : undefined}
               aria-labelledby={oneToOneRooms.length > 0 ? (visiblePrivateRoomSection === 'open' ? 'private-open-tab' : 'private-one-to-one-tab') : undefined}>
+              {roomThemesError && <p className="form-error" role="alert">Oda temaları yüklenemedi: {roomThemesError} <button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></p>}
               {visiblePrivateRooms.length === 0 ? (
                 <p className="account-empty">
                   {visiblePrivateRoomSection === 'oneToOne' ? 'Henüz ikili oda yok.' : 'Henüz açık oda yok.'}
@@ -1223,7 +1226,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     const participants = room.participants ?? []
                     const owner = participants.find((member) => member.isOwner)
                     const others = participants.filter((member) => !member.isOwner)
-                    return <article className="private-room-card" key={room.id}>
+                    return <article className="private-room-card" key={room.id} style={roomThemeStyle(room.themeId, roomThemes)}>
                       <div className="private-room-heading">
                         <h3>{room.name}</h3>
                         <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={<RoomActivityBadge activity={room.activity} />} />

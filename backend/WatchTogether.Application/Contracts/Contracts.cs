@@ -33,7 +33,8 @@ public record RoomDto(
     string? ActiveGame = null,
     bool CanUseCamera = false,
     bool IsLocked = false,
-    bool IsMuted = false);
+    bool IsMuted = false,
+    string? ThemeId = null);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -53,12 +54,13 @@ public record RoomSummaryDto(
     bool IsLocked = false,
     string? Activity = null,
     int? VoiceCapacity = null,
-    long? OwnerExpiresAt = null);
+    long? OwnerExpiresAt = null,
+    string? ThemeId = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers, string? Activity = null, long? OwnerExpiresAt = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
-public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played);
+public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played, Guid? AddedByAccountId = null);
 public record RegisterRequest(string Email, string Password, string DisplayName);
 public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
@@ -135,7 +137,7 @@ public interface IRoomService
     Task SetAdminPublicRoomClosedAsync(Guid roomId, bool expectedClosed, bool closed);
     Task RegisterMemberAsync(Guid roomId, Guid accountId);
     Task<IReadOnlyList<QueueItemDto>> GetQueueAsync(Guid roomId);
-    Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request);
+    Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null);
     Task<bool> RemoveQueueAsync(Guid roomId, Guid itemId);
     Task MarkPlayedAsync(Guid roomId, Guid itemId);
 }

@@ -14,7 +14,10 @@ export type RoomInfo = {
   canKick?: boolean
   isOneToOne?: boolean
   isLocked?: boolean
+  themeId?: string | null
 }
+export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number }
+export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }
 export type RoomVoicePreview = {
   voiceCount: number
   voiceCapacity?: number | null
@@ -203,6 +206,23 @@ export const createRoom = (hostName: string, name?: string, options: RoomCreateO
   })
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
+export const getRoomThemes = () => request<RoomThemeCatalog>('/api/room-themes', { cache: 'no-store' })
+export const getRoomThemePrice = (roomId: string, themeId: string) =>
+  request<{ price: number }>(`/api/rooms/${encodeURIComponent(roomId)}/theme-price/${encodeURIComponent(themeId)}`, { cache: 'no-store' })
+export const selectRoomTheme = (roomId: string, themeId: string | null, expectedPrice: number) =>
+  request<{ themeId: string | null }>(`/api/rooms/${encodeURIComponent(roomId)}/theme`, { method: 'PUT', body: JSON.stringify({ themeId, expectedPrice }) })
+export const setRoomThemesEnabled = (enabled: boolean) =>
+  request<RoomThemeCatalog>('/api/admin/room-themes/enabled', { method: 'PUT', body: JSON.stringify({ enabled }) })
+export const removeRoomTheme = (id: string) =>
+  request<void>(`/api/admin/room-themes/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const setRoomThemeOptions = (id: string, price: number, order: number) =>
+  request<RoomThemeCatalog>(`/api/admin/room-themes/${encodeURIComponent(id)}/settings`, { method: 'PUT', body: JSON.stringify({ price, order }) })
+export const uploadRoomTheme = (name: string, image: File) => {
+  const form = new FormData()
+  form.append('name', name)
+  form.append('image', image)
+  return request<RoomTheme>('/api/admin/room-themes', { method: 'POST', body: form })
+}
 export const getRemovedAvatars = () => request<Record<string, boolean>>('/api/avatars/removed')
 export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catalog', { cache: 'no-store' })
 export const removeAdminAvatar = (avatarId: string) =>

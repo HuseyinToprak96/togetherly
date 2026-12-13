@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
+
+const compile = (source, jsx = false) => ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: jsx ? ts.JsxEmit.ReactJSX : undefined },
+}).outputText
+const dataModule = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+const api = dataModule('export const API_BASE = ""; export async function getRoomThemes() {} export async function getRoomThemePrice() {} export async function selectRoomTheme() {}')
+const themeSource = await readFile(new URL('../src/lib/roomThemes.ts', import.meta.url), 'utf8')
+const themeModule = dataModule(compile(themeSource)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from './api'", `from '${api}'`))
+const { roomThemeStyle } = await import(themeModule)
+const pickerSource = await readFile(new URL('../src/components/RoomThemePicker.tsx', import.meta.url), 'utf8')
+const features = dataModule('export function useSocialFeatures() { return { features: { gold: true } } }')
+const pickerModule = dataModule(compile(pickerSource, true)
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from '../lib/api'", `from '${api}'`)
+  .replace("from '../lib/roomThemes'", `from '${themeModule}'`)
+  .replace("from './SocialFeaturesProvider'", `from '${features}'`))
+const { RoomThemePicker } = await import(pickerModule)
+
+const ids = ['aurora', 'sunset', 'ocean', 'forest', 'cosmos', 'rose', 'golden', 'lavender', 'rain', 'ember', 'midnight', 'mountain', 'sakura', 'artdeco', 'waves']
+const themes = ids.map((id) => ({ id, name: id, uploaded: false, price: 0, order: 0 }))
+
+test('all fifteen built-in themes have distinct backgrounds, including when selection is disabled', () => {
+  const catalog = { enabled: false, themes }
+  const backgrounds = ids.map((id) => roomThemeStyle(id, catalog)?.backgroundImage)
+  assert.equal(new Set(backgrounds).size, 15)
+  assert.ok(backgrounds.every(Boolean))
+  assert.equal(roomThemeStyle('deleted', catalog), undefined)
+})
+
+test('uploaded images use only validated local image paths', () => {
+  const id = `upload-${'a'.repeat(32)}`
+  const catalog = { enabled: true, themes: [{ id, uploaded: true }] }
+  assert.match(roomThemeStyle(id, catalog).backgroundImage, new RegExp(`/api/room-themes/${id}/image`))
+  assert.equal(roomThemeStyle('upload-invalid', { enabled: true, themes: [{ id: 'upload-invalid', uploaded: true }] }), undefined)
+})
+
+test('theme picker shows previews and hides selection when disabled', () => {
+  const props = { roomId: 'room', currentId: 'aurora', initialId: 'aurora', catalog: { enabled: true, themes }, connected: true, onPreview() {}, onShowRoom() {}, onApplied() {} }
+  const markup = renderToStaticMarkup(createElement(RoomThemePicker, props))
+  assert.match(markup, /ÖN İZLEME/)
+  assert.match(markup, /aria-pressed="true"/)
+  assert.match(markup, /Temayı uygula/)
+  assert.match(markup, /Odayı tam önizle/)
+  const disabled = renderToStaticMarkup(createElement(RoomThemePicker, { ...props, catalog: { ...props.catalog, enabled: false } }))
+  assert.match(disabled, /Mevcut tema korunur/)
+  assert.doesNotMatch(disabled, /Temayı uygula/)
+})
+
+test('selecting and reopening a full-room preview does not save the theme', async () => {
+  const hooks = dataModule(`
+    let values = [], index = 0
+    export function reset() { values = []; index = 0 }
+    export function render() { index = 0 }
+    export function useState(initial) {
+      const current = index++
+      if (!(current in values)) values[current] = initial
+      return [values[current], value => { values[current] = value }]
+    }
+  `)
+  const trackedApi = dataModule(`
+    export let saves = 0
+    export async function getRoomThemePrice() { return { price: 0 } }
+    export async function selectRoomTheme() { saves++ }
+  `)
+  const interactivePicker = dataModule(compile(pickerSource, true)
+    .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+    .replace("from 'react'", `from '${hooks}'`)
+    .replace("from '../lib/api'", `from '${trackedApi}'`)
+    .replace("from '../lib/roomThemes'", `from '${themeModule}'`)
+    .replace("from './SocialFeaturesProvider'", `from '${features}'`))
+  const state = await import(hooks)
+  const tracked = await import(trackedApi)
+  const { RoomThemePicker: Picker } = await import(interactivePicker)
+  const previews = []
+  let roomShown = false
+  const props = { roomId: 'room', currentId: 'aurora', initialId: 'aurora', catalog: { enabled: true, themes }, connected: true,
+    onPreview: (id) => previews.push(id), onShowRoom: () => { roomShown = true }, onApplied() {} }
+  const buttons = (node) => {
+    if (!node || typeof node !== 'object') return []
+    return [...(node.type === 'button' ? [node] : []), ...[node.props.children].flat(Infinity).flatMap(buttons)]
+  }
+  const render = () => { state.render(); return buttons(Picker(props)) }
+
+  state.reset()
+  render().find((button) => button.props.children[1]?.props?.children?.[0] === 'midnight').props.onClick()
+  assert.deepEqual(previews, ['midnight'])
+  const updated = render()
+  assert.equal(updated.find((button) => button.props.children[1]?.props?.children?.[0] === 'midnight').props['aria-pressed'], true)
+  updated.find((button) => button.props.children === 'Odayı tam önizle').props.onClick()
+  assert.equal(roomShown, true)
+  assert.deepEqual(previews, ['midnight', 'midnight'])
+  assert.equal(tracked.saves, 0)
+
+  state.reset()
+  props.initialId = 'midnight'
+  assert.equal(render().find((button) => button.props.children[1]?.props?.children?.[0] === 'midnight').props['aria-pressed'], true)
+  render().find((button) => button.props.children[1]?.props?.children?.[0] === 'Varsayılan').props.onClick()
+  assert.equal(previews.at(-1), null)
+  assert.equal(tracked.saves, 0)
+})

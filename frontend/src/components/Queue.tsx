@@ -1,9 +1,9 @@
 ﻿import { detectMedia } from '../lib/media'
 import type { QueueItem } from '../lib/types'
 
-type Props = { queue: QueueItem[]; currentId: string | null; onPlay: (id: string) => void; onRemove: (id: string) => void }
+type Props = { queue: QueueItem[]; currentId: string | null; onPlay: (id: string) => void; onRemove: (id: string) => void; queueOnly?: boolean }
 
-export function Queue({ queue, currentId, onPlay, onRemove }: Props) {
+export function Queue({ queue, currentId, onPlay, onRemove, queueOnly = false }: Props) {
   if (queue.length === 0) return <p className="queue-empty">Sıra boş. Eklediğin bağlantılar burada listelenir ve sırayla oynar.</p>
   return (
     <div className="queue-list">
@@ -23,14 +23,16 @@ export function Queue({ queue, currentId, onPlay, onRemove }: Props) {
                 {item.author ? ` · ${item.author}` : ''} · {item.addedBy} ekledi
               </small>
             </span>
-            {!current && (
+            {!current && !queueOnly && (
               <button className="queue-action" onClick={() => onPlay(item.id)} title="Şimdi oynat">
                 ▶
               </button>
             )}
-            <button className="queue-action" onClick={() => onRemove(item.id)} title="Sıradan kaldır">
-              ✕
-            </button>
+            {(!queueOnly || !current) && (
+              <button className="queue-action" onClick={() => onRemove(item.id)} title="Sıradan kaldır">
+                ✕
+              </button>
+            )}
           </div>
         )
       })}

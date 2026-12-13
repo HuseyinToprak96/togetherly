@@ -11,12 +11,13 @@ type Props = {
   onLocalChange: (playing: boolean, position: number) => void
   onEnded: (itemId: string) => void
   onCountdown: () => void
+  queueOnly?: boolean
 }
 
 const SEEK_TOLERANCE = 1.5
 const DRIFT_TOLERANCE = 2.5
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown }: Props) {
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<PlayerAdapter | null>(null)
   const readyRef = useRef(false)
@@ -152,7 +153,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       <div className="player-empty">
         <div className="empty-icon">▶</div>
         <h3>Henüz bir şey oynatılmıyor</h3>
-        <p>YouTube aramasından bir videoyu hemen oynatabilir ya da sıraya ekleyebilirsin. Oda katılımcılarının ekranında senkron oynatılır.</p>
+        <p>{queueOnly ? 'YouTube aramasından sıraya şarkı ekleyebilirsin. Sıra otomatik oynatılır.' : 'YouTube aramasından bir videoyu hemen oynatabilir ya da sıraya ekleyebilirsin. Oda katılımcılarının ekranında senkron oynatılır.'}</p>
       </div>
     )
   }

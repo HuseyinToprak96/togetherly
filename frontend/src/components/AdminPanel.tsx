@@ -4,6 +4,7 @@ import { AdminMembers } from './AdminMembers'
 import { AdminGames } from './AdminGames'
 import { AdminSocialFeatures } from './AdminSocialFeatures'
 import { AdminAvatars } from './AdminAvatars'
+import { AdminRoomThemes } from './AdminRoomThemes'
 import { AdminPublicRooms } from './AdminPublicRooms'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
@@ -36,7 +37,7 @@ type Props = {
 const sections = [
   ['overview', 'Analizler'], ['members', 'Üyeler'], ['gold', 'Altın tanımla'],
   ['recovery', 'Hesap kurtarma'], ['ban', 'Ban uygula'], ['bans', 'Aktif banlar'],
-  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'], ['themes', 'Mevsim temaları'], ['games', 'Oyunlar'], ['social', 'Sosyal özellikler'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
+  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'], ['themes', 'Mevsim temaları'], ['room-themes', 'Oda temaları'], ['games', 'Oyunlar'], ['social', 'Sosyal özellikler'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
 ] as const
 type Section = typeof sections[number][0]
 const getSection = (): Section => {
@@ -325,6 +326,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
+            {access.isAdmin && section === 'room-themes' && <AdminRoomThemes />}
             {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms />}
             {access.isAdmin && section === 'themes' && (
               <section className="admin-section">

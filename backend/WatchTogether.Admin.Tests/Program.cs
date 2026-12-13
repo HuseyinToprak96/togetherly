@@ -45,7 +45,7 @@ var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation)
 var wallet = new GoldWalletService(database);
 var socialFeatures = new SocialFeatureSettings(database);
 var usage = new RoomUsageService(database, wallet, socialFeatures, moderation);
-var activityPayments = new RoomActivityPayments(database, wallet, socialFeatures);
+var activityPayments = new RoomActivityPayments(database, wallet, socialFeatures, new RoomThemeService(database));
 var creationPayments = new RoomCreationPayments(database, wallet, rooms);
 var privateCalls = new PrivateCallRegistry();
 var callTestPresence = new RoomPresence();
@@ -260,6 +260,56 @@ using (var botServices = new ServiceCollection()
     catch (HubException) { }
     try { await realJoin.SetMedia(true, false); throw new Exception("music room microphone was available"); }
     catch (HubException) { }
+    var musicLive = botPresence.ForRoom(musicSnapshot.RoomId)!;
+    var otherMusicAccount = Guid.NewGuid();
+    var otherMusicHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    {
+        Context = new TestContext("other-music-listener"),
+        Clients = new TestCallerClients(botHubContext.Proxy),
+        Groups = botHubContext.Groups
+    };
+    musicLive.Members["other-music-listener"] = new LiveMember("other-music-listener", "Human", false, false, false, otherMusicAccount);
+    botPresence.Track("other-music-listener", musicSnapshot.RoomId);
+    var firstSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    var secondSong = await otherMusicHub.AddToQueue("https://www.youtube.com/watch?v=bbbbbbbbbbb");
+    var thirdSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=ccccccccccc");
+    Check(musicLive.Playback.ItemId == firstSong.Id && musicLive.Playback.Playing &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Single(item => item.Id == firstSong.Id).AddedByAccountId == humanAccount,
+        "adding to an idle music room starts the first song without interrupting it for later additions");
+    var blockedActions = 0;
+    try { await realJoin.PlayYouTubeNow("ddddddddddd", "Song", null); } catch (HubException) { blockedActions++; }
+    try { await realJoin.PlayItem(secondSong.Id); } catch (HubException) { blockedActions++; }
+    try { await otherMusicHub.Next(firstSong.Id); } catch (HubException) { blockedActions++; }
+    try { await realJoin.RemoveFromQueue(firstSong.Id); } catch (HubException) { blockedActions++; }
+    Check(blockedActions == 4 && musicLive.Playback.ItemId == firstSong.Id &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Any(item => item.Id == firstSong.Id),
+        "music room rejects direct play, skipping another account's song, and removal of the current song");
+    As(botRoomsController, humanAccount);
+    Check(await botRoomsController.AddQueue(musicSnapshot.RoomId, new("https://example.com", null, null, "Human")) is { Result: ConflictObjectResult } &&
+          await botRoomsController.RemoveQueue(musicSnapshot.RoomId, firstSong.Id) is ConflictObjectResult,
+        "music queue changes cannot bypass live playback through the REST endpoints");
+    await realJoin.Next(firstSong.Id);
+    Check(musicLive.Playback.ItemId == secondSong.Id &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Single(item => item.Id == firstSong.Id).Played,
+        "the account that added the current song can skip it");
+    try { await realJoin.Next(secondSong.Id); throw new Exception("another account's song could be skipped"); }
+    catch (HubException) { }
+    await Task.WhenAll(realJoin.TrackEnded(secondSong.Id), otherMusicHub.TrackEnded(secondSong.Id));
+    Check(musicLive.Playback.ItemId == thirdSong.Id,
+        "duplicate end notifications advance the music queue only once");
+    await realJoin.TrackEnded(thirdSong.Id);
+    Check(musicLive.Playback.ItemId is null && !musicLive.Playback.Playing,
+        "music playback becomes idle after the last queued song");
+    var legacySong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://example.com/legacy", null, null, "Human"));
+    var fourthSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=ddddddddddd");
+    Check(musicLive.Playback.ItemId == legacySong!.Id, "the oldest unplayed song starts when the music queue is idle");
+    try { await realJoin.Next(legacySong.Id); throw new Exception("legacy song could be skipped by display name"); }
+    catch (HubException) { }
+    await otherMusicHub.TrackEnded(legacySong.Id);
+    Check(musicLive.Playback.ItemId == fourthSong.Id,
+        "legacy songs advance automatically without granting skip permission by display name");
+    musicLive.Members.Remove("other-music-listener");
+    botPresence.Untrack("other-music-listener");
     await realJoin.LeaveRoom();
     var botCallRegistry = new PrivateCallRegistry();
     botCallRegistry.Connect(humanAccount, "bot-call-human");
@@ -1242,6 +1292,94 @@ catch (KeyNotFoundException)
         "deleted room activity payment is refunded");
 }
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
+
+var themeOwner = Guid.NewGuid();
+var themeOther = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{themeOwner:N}"] = new FirebaseAccountRecord(themeOwner, "", "", "Theme owner", "", 0),
+    [$"accounts/{themeOther:N}"] = new FirebaseAccountRecord(themeOther, "", "", "Other", "", 0),
+    [$"wallets/{themeOwner:N}"] = new FirebaseWalletRecord { Balance = 10 },
+    [$"wallets/{themeOther:N}"] = new FirebaseWalletRecord { Balance = 10 }
+});
+var themedRoom = await rooms.CreateAsync(new CreateRoomRequest("Themes", "Theme owner", themeOwner, IsPublic: true));
+var roomThemes = new RoomThemeService(database);
+var themePayments = new RoomActivityPayments(database, wallet, socialFeatures, roomThemes);
+var themeController = new RoomThemesController(roomThemes, database, moderation, presence, hub, socialFeatures, themePayments, wallet);
+var defaultThemes = await roomThemes.GetAsync();
+Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 15 && defaultThemes.Themes.All(theme => theme.Price == 0),
+    "fifteen room themes are selectable and free by default");
+As(themeController, themeOther);
+Check(await themeController.SetOptions("aurora", new(4, 9), default) is ForbidResult &&
+      await themeController.Select(themedRoom.Id, new("aurora", 0), default) is ForbidResult,
+    "non-admins cannot change theme prices and non-managers cannot select themes");
+As(themeController, admin);
+Check(await themeController.SetOptions("aurora", new(4, 9), default) is OkObjectResult &&
+      await themeController.SetOptions("ocean", new(5, 0), default) is OkObjectResult &&
+      (await roomThemes.GetAsync()).Themes.First().Id == "ocean",
+    "admins can set individual theme prices and display order");
+As(themeController, themeOwner);
+Check(await themeController.Select(themedRoom.Id, new("aurora", 0), default) is ConflictObjectResult &&
+      await wallet.GetBalanceAsync(themeOwner) == 10,
+    "stale theme prices never charge the room owner");
+Check(await themeController.Select(themedRoom.Id, new("aurora", 4), default) is OkObjectResult &&
+      await wallet.GetBalanceAsync(themeOwner) == 6 &&
+      (await rooms.GetGroupRoomsAsync()).Single(room => room.Id == themedRoom.Id).ThemeId == "aurora",
+    "paid theme selection charges once and appears in the room list");
+Check(await themeController.Select(themedRoom.Id, new(null, 0), default) is OkObjectResult &&
+      await themeController.Select(themedRoom.Id, new("aurora", 0), default) is OkObjectResult &&
+      await wallet.GetBalanceAsync(themeOwner) == 6,
+    "a purchased theme can be reselected for free");
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{themedRoom.Id:N}", room =>
+{
+    room.Permissions.Add(new FirebaseRoomPermission(themeOther, true, false));
+    return room;
+});
+As(themeController, themeOther);
+Check(await themeController.Select(themedRoom.Id, new(null, 0), default) is OkObjectResult &&
+      await themeController.Select(themedRoom.Id, new("aurora", 0), default) is OkObjectResult,
+    "moderators can apply a theme already purchased for the room");
+As(themeController, admin);
+await themeController.SetOptions("cosmos", new(9, 2), default);
+await themeController.SetOptions("rain", new(2, 3), default);
+As(themeController, themeOwner);
+Check(await themeController.Select(themedRoom.Id, new("cosmos", 9), default) is ObjectResult { StatusCode: 402 } &&
+      await wallet.GetBalanceAsync(themeOwner) == 6 && (await rooms.GetAsync(themedRoom.Id, themeOwner))!.ThemeId == "aurora",
+    "insufficient gold does not change the theme or balance");
+handler.FailNextPutPath = $"rooms/{themedRoom.Id:N}";
+try { await themeController.Select(themedRoom.Id, new("rain", 2), default); throw new Exception("theme payment write unexpectedly succeeded"); }
+catch (HttpRequestException) { }
+Check(await themePayments.QuoteAsync(themedRoom.Id, "theme-rain", false) == 0 &&
+      await wallet.GetBalanceAsync(themeOwner) == 4 &&
+      await themeController.Select(themedRoom.Id, new("rain", 0), default) is OkObjectResult,
+    "an interrupted theme purchase recovers without a second debit");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
+Check(await themeController.Select(themedRoom.Id, new("ocean", 0), default) is OkObjectResult &&
+      await wallet.GetBalanceAsync(themeOwner) == 4, "themes are free while gold is disabled");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
+As(themeController, admin);
+await themeController.SetEnabled(new(false), default);
+As(themeController, themeOwner);
+Check(await themeController.Select(themedRoom.Id, new(null, 0), default) is ConflictObjectResult &&
+      (await rooms.GetAsync(themedRoom.Id, themeOwner))!.ThemeId == "ocean",
+    "disabling selection preserves existing room themes");
+As(themeController, admin);
+await themeController.SetEnabled(new(true), default);
+var removedThemePayment = new RoomActivityPayment(themedRoom.Id, "theme-cosmos", themeOther, 9, 1);
+await database.TryCreateAsync($"roomActivityPayments/{themedRoom.Id:N}/theme-cosmos", removedThemePayment);
+await themeController.Remove("cosmos", default);
+try { await themePayments.ProcessAsync(removedThemePayment); throw new Exception("removed theme payment succeeded"); }
+catch (RoomActivityUnavailableException) { }
+Check(await wallet.GetBalanceAsync(themeOther) == 10 &&
+      await database.GetAsync<RoomActivityPayment>($"roomActivityPayments/{themedRoom.Id:N}/theme-cosmos") is null,
+    "pending payments for removed themes are refunded");
+var themePng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=");
+var themeFile = new FormFile(new MemoryStream(themePng), 0, themePng.Length, "image", "theme.png");
+var addedTheme = (RoomTheme)((OkObjectResult)await themeController.Add("Görsel tema", themeFile, default)).Value!;
+Check(((FileContentResult)await themeController.Image(addedTheme.Id, default)).FileContents.SequenceEqual(themePng) &&
+      await themeController.Remove(addedTheme.Id, default) is NoContentResult &&
+      await themeController.Image(addedTheme.Id, default) is NotFoundResult,
+    "admins can upload and remove raster theme images");
 
 var friendPresence = new PrivateCallRegistry();
 friendPresence.Connect(previewInvitee, "friend-presence-1");
