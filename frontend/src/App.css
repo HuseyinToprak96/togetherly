@@ -137,8 +137,6 @@ input::placeholder { color: #5f5e66; }
 .private-room-members-wrap.is-auto-scrolling::before, .private-room-members-wrap.is-auto-scrolling::after { position: absolute; z-index: 1; top: 0; bottom: 5px; width: 22px; pointer-events: none; content: ""; }
 .private-room-members-wrap.is-auto-scrolling::before { left: 0; background: linear-gradient(90deg, rgba(17,18,22,.55), transparent); }
 .private-room-members-wrap.is-auto-scrolling::after { right: 0; background: linear-gradient(270deg, rgba(17,18,22,.55), transparent); }
-.private-room-scroll-toggle { position: absolute; right: 0; bottom: -5px; z-index: 2; display: grid; width: 26px; height: 24px; place-items: center; padding: 0; border: 1px solid rgba(255,255,255,.2); border-radius: 7px; color: #fff; background: rgba(15,16,20,.8); font-size: 12px; }
-.private-room-scroll-toggle:hover { background: rgba(48,50,59,.95); }
 .private-room-member { display: grid; flex: 0 0 auto; justify-items: center; gap: 6px; width: 62px; min-width: 0; }
 .private-room-member:first-child { margin-left: auto; }
 .private-room-member:last-child { margin-right: auto; }
@@ -1098,8 +1096,6 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .room-card-counts,
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .private-room-member span { color: #405466; }
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .private-room-activity small { color: #31483b; }
-:root[data-app-theme="day"] .private-room-scroll-toggle { border-color: rgba(48,63,88,.2); color: #344756; background: rgba(228,232,239,.95); }
-:root[data-app-theme="day"] .private-room-scroll-toggle:hover { background: #d7e0e9; }
 :root[data-app-theme="day"] .room-create-form,
 :root[data-app-theme="day"] .room-settings-panel,
 :root[data-app-theme="day"] .room-settings-choice,

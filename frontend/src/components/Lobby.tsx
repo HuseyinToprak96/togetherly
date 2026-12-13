@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
 import {
   AUTH_TOKEN_KEY,
   ApiError,
@@ -130,9 +130,35 @@ function RoomMembersCarousel({ members }: {
 }) {
   const stripRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number } | null>(null)
+  const resumeTimerRef = useRef<number | null>(null)
   const [paused, setPaused] = useState(false)
   const [hasOverflow, setHasOverflow] = useState(false)
   const memberSignature = members.map((member) => member.displayName).join('\u0000')
+
+  const clearResumeTimer = useCallback(() => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current)
+      resumeTimerRef.current = null
+    }
+  }, [])
+
+  const pauseAutoScroll = () => {
+    clearResumeTimer()
+    setPaused(true)
+  }
+
+  const resumeAutoScrollAfterInteraction = () => {
+    clearResumeTimer()
+    resumeTimerRef.current = window.setTimeout(() => {
+      resumeTimerRef.current = null
+      setPaused(false)
+    }, 2200)
+  }
+
+  const pauseAutoScrollTemporarily = () => {
+    pauseAutoScroll()
+    resumeAutoScrollAfterInteraction()
+  }
 
   useEffect(() => {
     const strip = stripRef.current
@@ -141,6 +167,7 @@ function RoomMembersCarousel({ members }: {
       const overflowing = strip.scrollWidth > strip.clientWidth + 1
       setHasOverflow(overflowing)
       if (!overflowing) {
+        clearResumeTimer()
         setPaused(false)
         strip.scrollLeft = 0
       }
@@ -156,7 +183,9 @@ function RoomMembersCarousel({ members }: {
       observer?.disconnect()
       window.removeEventListener('resize', measureOverflow)
     }
-  }, [memberSignature])
+  }, [clearResumeTimer, memberSignature])
+
+  useEffect(() => () => clearResumeTimer(), [clearResumeTimer])
 
   useEffect(() => {
     const strip = stripRef.current
@@ -191,8 +220,6 @@ function RoomMembersCarousel({ members }: {
     return () => window.cancelAnimationFrame(frame)
   }, [hasOverflow, paused])
 
-  const stopAutoScroll = () => setPaused(true)
-
   return (
     <div className={`private-room-members-wrap${hasOverflow ? ' is-auto-scrolling' : ''}`}>
       <div
@@ -202,7 +229,7 @@ function RoomMembersCarousel({ members }: {
         tabIndex={0}
         aria-label="Sesteki kişiler"
         onPointerDown={(event) => {
-          stopAutoScroll()
+          pauseAutoScroll()
           if (event.pointerType !== 'mouse') return
           dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft }
           event.currentTarget.setPointerCapture(event.pointerId)
@@ -212,11 +239,19 @@ function RoomMembersCarousel({ members }: {
             event.currentTarget.scrollLeft = dragRef.current.startScrollLeft - (event.clientX - dragRef.current.startX)
           }
         }}
-        onPointerUp={() => { dragRef.current = null }}
-        onPointerCancel={() => { dragRef.current = null }}
-        onWheel={stopAutoScroll}
+        onPointerUp={() => {
+          dragRef.current = null
+          resumeAutoScrollAfterInteraction()
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null
+          resumeAutoScrollAfterInteraction()
+        }}
+        onWheel={pauseAutoScrollTemporarily}
         onKeyDown={(event) => {
-          if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) stopAutoScroll()
+          if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+            pauseAutoScrollTemporarily()
+          }
         }}
       >
         {members.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
@@ -224,14 +259,6 @@ function RoomMembersCarousel({ members }: {
           <span title={member.displayName}>{member.displayName}</span>
         </div>)}
       </div>
-      {hasOverflow && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (
-        <button type="button" className="private-room-scroll-toggle" aria-pressed={paused}
-          aria-label={paused ? 'Otomatik kaydırmayı başlat' : 'Otomatik kaydırmayı durdur'}
-          title={paused ? 'Otomatik kaydırmayı başlat' : 'Otomatik kaydırmayı durdur'}
-          onClick={() => setPaused((value) => !value)}>
-          <span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>
-        </button>
-      )}
     </div>
   )
 }
