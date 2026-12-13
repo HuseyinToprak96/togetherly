@@ -254,14 +254,8 @@ public sealed class RoomPresence
 
     private static string? GetPrivateRoomActivity(LiveRoom room)
     {
-        if (room.IsPublic && !room.IsGroupRoom || room.Members.Count == 0) return null;
-        if (room.ActiveGame == "backgammon" && room.Backgammon is { } backgammon && backgammon.Snapshot().Winner is null)
-            return room.ActiveGame;
-        if (room.ActiveGame == "memory-match" && room.MemoryMatch is { } memory && !memory.Snapshot().Finished)
-            return room.ActiveGame;
-        if (room.ActiveGame == "taboo" && room.TabooGame is { Finished: false })
-            return room.ActiveGame;
-        if (room.ActiveGame == "element-parkour" && room.Members.Count >= 2)
+        if (room.IsPublic && !room.IsGroupRoom) return null;
+        if (room.ActiveGame is "backgammon" or "memory-match" or "taboo" or "element-parkour")
             return room.ActiveGame;
         return room.CanUseYouTube && room.Playback.Playing && room.Playback.ItemId is not null ? "youtube" : null;
     }

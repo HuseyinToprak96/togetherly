@@ -1,35 +1,28 @@
 import { useState } from 'react'
-import { getRoomThemePrice, selectRoomTheme, type RoomThemeCatalog } from '../lib/api'
+import type { RoomThemeCatalog } from '../lib/api'
 import { roomThemeStyle } from '../lib/roomThemes'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type Props = {
-  roomId: string
   currentId: string | null
   initialId: string | null
   catalog: RoomThemeCatalog
   connected: boolean
   onPreview: (themeId: string | null) => void
   onShowRoom: () => void
-  onApplied: () => void
+  onApply: (themeId: string | null) => Promise<boolean>
 }
 
-export function RoomThemePicker({ roomId, currentId, initialId, catalog, connected, onPreview, onShowRoom, onApplied }: Props) {
+export function RoomThemePicker({ currentId, initialId, catalog, connected, onPreview, onShowRoom, onApply }: Props) {
   const { features } = useSocialFeatures()
   const [selected, setSelected] = useState(initialId)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
   const selectedTheme = catalog.themes.find((theme) => theme.id === selected)
   const save = async () => {
     setBusy(true)
-    setError(null)
     try {
-      const price = selected ? (await getRoomThemePrice(roomId, selected)).price : 0
-      if (price > 0 && !window.confirm(`Bu tema bu oda için bir kez ${price} altın. Devam edilsin mi?`)) return
-      await selectRoomTheme(roomId, selected, price)
-      onApplied()
+      await onApply(selected)
     }
-    catch (e) { setError(e instanceof Error ? e.message : 'Tema kaydedilemedi.') }
     finally { setBusy(false) }
   }
   return (
@@ -54,12 +47,14 @@ export function RoomThemePicker({ roomId, currentId, initialId, catalog, connect
             Odayı tam önizle
           </button>
           <small className="room-settings-description">Ücretli temalar oda için bir kez satın alınır; gerçek ücret uygulamadan önce gösterilir.</small>
-          <button type="button" className="secondary-button" disabled={busy || !connected || selected === currentId || (selected !== null && !selectedTheme)} onClick={() => void save()}>
+          <button type="button" className="secondary-button room-theme-apply-button" disabled={busy || !connected || selected === currentId || (selected !== null && !selectedTheme)} onClick={() => void save()}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M5 4h12l3 3v13H4V4h1Z" /><path d="M8 4v6h8V4M8 20v-6h8v6" />
+            </svg>
             {busy ? 'Kaydediliyor…' : 'Temayı uygula'}
           </button>
         </>
       )}
-      {error && <p className="form-error" role="alert">{error}</p>}
     </section>
   )
 }

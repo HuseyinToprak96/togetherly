@@ -1007,13 +1007,17 @@ privatePreviewLive.Playback = privatePreviewLive.Playback with { Playing = false
 Check(presence.GetVoicePreview(privatePreviewRoom.Id).Activity is null,
     "a selected but paused video is not exposed as playing");
 privatePreviewLive.CanUseYouTube = false;
+foreach (var selectedGame in new[] { "backgammon", "memory-match", "taboo", "element-parkour" })
+{
+    privatePreviewLive.ActiveGame = selectedGame;
+    Check(presence.GetVoicePreview(privatePreviewRoom.Id).Activity == selectedGame,
+        $"selected but unstarted game {selectedGame} is visible on the room card");
+}
 privatePreviewLive.ActiveGame = "memory-match";
-Check(presence.GetVoicePreview(privatePreviewRoom.Id).Activity is null,
-    "a selected but unstarted game is not shown as playing");
 privatePreviewLive.MemoryMatch = new MemoryMatch(previewOwner, previewInvitee, _ => 0);
 ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).Activity == "memory-match",
-    "private room cards identify the active game");
+    "private room cards identify the selected game");
 privatePreviewLive.ActiveGame = null;
 privatePreviewLive.MemoryMatch = null;
 privatePreviewLive.Members.Remove("friend");

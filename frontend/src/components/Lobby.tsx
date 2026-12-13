@@ -97,9 +97,12 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
 
 function RoomActivityBadge({ activity }: { activity?: string | null }) {
   const game = GAMES.find((item) => item.id === activity)
-  const label = activity === 'youtube' ? 'Video izleniyor' : game ? `${game.name} oynanıyor` : null
+  const label = activity === 'youtube' ? 'YouTube izleniyor' : game ? `${game.name} odada açık` : null
   if (!label) return null
-  return <span className="private-room-activity" role="img" aria-label={label} title={label}>{game?.icon ?? '▶'}</span>
+  return <span className="private-room-activity" aria-label={label} title={label}>
+    <span aria-hidden="true">{game?.icon ?? '▶'}</span>
+    <small>{game?.name ?? label}</small>
+  </span>
 }
 
 function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePreview; compactCounts?: boolean }) {
@@ -117,6 +120,117 @@ function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePr
             </span>
           ))}
         </div>
+      )}
+    </div>
+  )
+}
+
+function RoomMembersCarousel({ members }: {
+  members: { displayName: string; avatarId?: string | null }[]
+}) {
+  const stripRef = useRef<HTMLDivElement>(null)
+  const dragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number } | null>(null)
+  const [paused, setPaused] = useState(false)
+  const [hasOverflow, setHasOverflow] = useState(false)
+  const memberSignature = members.map((member) => member.displayName).join('\u0000')
+
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!strip) return
+    const measureOverflow = () => {
+      const overflowing = strip.scrollWidth > strip.clientWidth + 1
+      setHasOverflow(overflowing)
+      if (!overflowing) {
+        setPaused(false)
+        strip.scrollLeft = 0
+      }
+    }
+    measureOverflow()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measureOverflow)
+    observer?.observe(strip)
+    strip.childNodes.forEach((child) => {
+      if (child instanceof HTMLElement) observer?.observe(child)
+    })
+    window.addEventListener('resize', measureOverflow)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measureOverflow)
+    }
+  }, [memberSignature])
+
+  useEffect(() => {
+    const strip = stripRef.current
+    if (!hasOverflow || paused || !strip || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    let frame = 0
+    let lastTime = 0
+    let position = strip.scrollLeft
+    let direction = 1
+    const step = (time: number) => {
+      if (lastTime) {
+        const maxScroll = strip.scrollWidth - strip.clientWidth
+        if (maxScroll > 0) {
+          const next = position + direction * Math.min(time - lastTime, 50) * 0.012
+          if (next >= maxScroll) {
+            position = maxScroll
+            strip.scrollLeft = position
+            direction = -1
+          } else if (next <= 0) {
+            position = 0
+            strip.scrollLeft = position
+            direction = 1
+          } else {
+            position = next
+            strip.scrollLeft = position
+          }
+        }
+      }
+      lastTime = time
+      frame = window.requestAnimationFrame(step)
+    }
+    frame = window.requestAnimationFrame(step)
+    return () => window.cancelAnimationFrame(frame)
+  }, [hasOverflow, paused])
+
+  const stopAutoScroll = () => setPaused(true)
+
+  return (
+    <div className={`private-room-members-wrap${hasOverflow ? ' is-auto-scrolling' : ''}`}>
+      <div
+        ref={stripRef}
+        className="private-room-members"
+        role="region"
+        tabIndex={0}
+        aria-label="Sesteki kişiler"
+        onPointerDown={(event) => {
+          stopAutoScroll()
+          if (event.pointerType !== 'mouse') return
+          dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft }
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }}
+        onPointerMove={(event) => {
+          if (dragRef.current?.pointerId === event.pointerId) {
+            event.currentTarget.scrollLeft = dragRef.current.startScrollLeft - (event.clientX - dragRef.current.startX)
+          }
+        }}
+        onPointerUp={() => { dragRef.current = null }}
+        onPointerCancel={() => { dragRef.current = null }}
+        onWheel={stopAutoScroll}
+        onKeyDown={(event) => {
+          if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) stopAutoScroll()
+        }}
+      >
+        {members.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
+          <Avatar avatarId={member.avatarId} name={member.displayName} />
+          <span title={member.displayName}>{member.displayName}</span>
+        </div>)}
+      </div>
+      {hasOverflow && !window.matchMedia('(prefers-reduced-motion: reduce)').matches && (
+        <button type="button" className="private-room-scroll-toggle" aria-pressed={paused}
+          aria-label={paused ? 'Otomatik kaydırmayı başlat' : 'Otomatik kaydırmayı durdur'}
+          title={paused ? 'Otomatik kaydırmayı başlat' : 'Otomatik kaydırmayı durdur'}
+          onClick={() => setPaused((value) => !value)}>
+          <span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span>
+        </button>
       )}
     </div>
   )
@@ -1226,7 +1340,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     const participants = room.participants ?? []
                     const owner = participants.find((member) => member.isOwner)
                     const others = participants.filter((member) => !member.isOwner)
-                    return <article className="private-room-card" key={room.id} style={roomThemeStyle(room.themeId, roomThemes)}>
+                    return <article className="private-room-card" key={room.id} data-room-theme={room.themeId ?? undefined} style={roomThemeStyle(room.themeId, roomThemes)}>
                       <div className="private-room-heading">
                         <h3>{room.name}</h3>
                         <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={<RoomActivityBadge activity={room.activity} />} />
@@ -1235,12 +1349,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <Avatar avatarId={owner.avatarId} name={owner.displayName} />
                         <strong>{owner.displayName}</strong>
                       </div>}
-                      {others.length > 0 && <div className="private-room-members" role="region" tabIndex={0} aria-label="Sesteki diğer kişiler">
-                        {others.map((member, index) => <div className="private-room-member" key={`${member.displayName}-${index}`}>
-                          <Avatar avatarId={member.avatarId} name={member.displayName} />
-                          <span title={member.displayName}>{member.displayName}</span>
-                        </div>)}
-                      </div>}
+                      {others.length > 0 && <RoomMembersCarousel members={others} />}
                       <div className="private-room-actions">
                         <button className="secondary-button" disabled={room.isLocked || Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => requestRoomJoin(room)}>
                           {room.isLocked ? 'Oda kilitli' : 'Odaya gir'}

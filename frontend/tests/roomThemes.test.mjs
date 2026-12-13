@@ -44,7 +44,7 @@ test('uploaded images use only validated local image paths', () => {
 })
 
 test('theme picker shows previews and hides selection when disabled', () => {
-  const props = { roomId: 'room', currentId: 'aurora', initialId: 'aurora', catalog: { enabled: true, themes }, connected: true, onPreview() {}, onShowRoom() {}, onApplied() {} }
+  const props = { currentId: 'aurora', initialId: 'aurora', catalog: { enabled: true, themes }, connected: true, onPreview() {}, onShowRoom() {}, async onApply() { return true } }
   const markup = renderToStaticMarkup(createElement(RoomThemePicker, props))
   assert.match(markup, /ÖN İZLEME/)
   assert.match(markup, /aria-pressed="true"/)
@@ -81,9 +81,10 @@ test('selecting and reopening a full-room preview does not save the theme', asyn
   const tracked = await import(trackedApi)
   const { RoomThemePicker: Picker } = await import(interactivePicker)
   const previews = []
+  const applied = []
   let roomShown = false
-  const props = { roomId: 'room', currentId: 'aurora', initialId: 'aurora', catalog: { enabled: true, themes }, connected: true,
-    onPreview: (id) => previews.push(id), onShowRoom: () => { roomShown = true }, onApplied() {} }
+  const props = { currentId: 'aurora', initialId: 'aurora', catalog: { enabled: true, themes }, connected: true,
+    onPreview: (id) => previews.push(id), onShowRoom: () => { roomShown = true }, onApply: async (id) => { applied.push(id); return true } }
   const buttons = (node) => {
     if (!node || typeof node !== 'object') return []
     return [...(node.type === 'button' ? [node] : []), ...[node.props.children].flat(Infinity).flatMap(buttons)]
@@ -99,6 +100,8 @@ test('selecting and reopening a full-room preview does not save the theme', asyn
   assert.equal(roomShown, true)
   assert.deepEqual(previews, ['midnight', 'midnight'])
   assert.equal(tracked.saves, 0)
+  await updated.find((button) => Array.isArray(button.props.children) && button.props.children.includes('Temayı uygula')).props.onClick()
+  assert.deepEqual(applied, ['midnight'])
 
   state.reset()
   props.initialId = 'midnight'

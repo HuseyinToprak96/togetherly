@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getOperationTariffs, getRoomBlockedAccounts, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -78,6 +78,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
+  const [themeApplyBusy, setThemeApplyBusy] = useState(false)
   const [roomNameDraft, setRoomNameDraft] = useState(name)
   const [roomNameBusy, setRoomNameBusy] = useState(false)
   const [blockedAccounts, setBlockedAccounts] = useState<RoomBlockedAccount[] | null>(null)
@@ -285,10 +286,14 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const avatarId = me?.avatarId
   const voiceCount = counts?.voiceCount
   const minimizedListenerCount = counts?.listenerCount
+  const minimizedThemeId = previewTheme ? previewTheme.id : state?.themeId ?? null
   useEffect(() => {
     if (roomName === undefined || voiceCount === undefined || minimizedListenerCount === undefined) return
-    onRoomSummaryChange({ name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount })
-  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, onRoomSummaryChange])
+    onRoomSummaryChange({
+      name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount,
+      themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
+    })
+  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, minimizedThemeId, roomThemes, onRoomSummaryChange])
   const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
@@ -316,7 +321,27 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     if (!state || !counts) return
     setShowRoomSettings(false)
     roomChatRef.current?.closeForMinimize()
-    onMinimize({ name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount })
+    onMinimize({
+      name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount,
+      themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
+    })
+  }
+  const applyRoomTheme = async (themeId: string | null) => {
+    if (!state || status !== 'online' || themeApplyBusy) return false
+    setThemeApplyBusy(true)
+    setSocialError(null)
+    try {
+      const price = themeId ? (await getRoomThemePrice(state.roomId, themeId)).price : 0
+      if (price > 0 && !window.confirm(`Bu tema bu oda için bir kez ${price} altın. Devam edilsin mi?`)) return false
+      await selectRoomTheme(state.roomId, themeId, price)
+      setPreviewTheme(null)
+      return true
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Tema kaydedilemedi.')
+      return false
+    } finally {
+      setThemeApplyBusy(false)
+    }
   }
   const extendTime = async () => {
     if (extensionPrice === undefined) return
@@ -683,8 +708,18 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
       {previewTheme && !showRoomSettings && (
         <div className="room-theme-preview-banner" role="status">
           <span><strong>Oda teması önizlemesi</strong><small>Yalnızca sen görüyorsun; henüz kaydedilmedi.</small></span>
-          <button type="button" className="secondary-button" onClick={() => setShowRoomSettings(true)}>Ayarlara dön</button>
-          <button type="button" className="ghost-button" onClick={() => setPreviewTheme(null)}>Vazgeç</button>
+          <button type="button" className="secondary-button" onClick={() => setShowRoomSettings(true)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6" /><path d="M9 12h11" /></svg>
+            Ayarlara dön
+          </button>
+          <button type="button" className="secondary-button" disabled={themeApplyBusy || previewTheme.id === state.themeId} onClick={() => void applyRoomTheme(previewTheme.id)} aria-label="Temayı uygula" title="Temayı uygula">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M5 4h12l3 3v13H4V4h1Z" /><path d="M8 4v6h8V4M8 20v-6h8v6" /></svg>
+            {themeApplyBusy ? 'Kaydediliyor…' : 'Temayı uygula'}
+          </button>
+          <button type="button" className="ghost-button" onClick={() => setPreviewTheme(null)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+            Vazgeç
+          </button>
         </div>
       )}
       {showRoomSettings && (
@@ -749,11 +784,17 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
             </form>
           )}
           {privateRoom && canModerate && (
-            roomThemesError ? <p className="form-error" role="alert">Temalar yüklenemedi: {roomThemesError} <button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></p>
-              : roomThemes ? <RoomThemePicker key={state.themeId ?? 'default'} roomId={state.roomId} currentId={state.themeId ?? null}
-                initialId={previewTheme ? previewTheme.id : state.themeId ?? null} catalog={roomThemes} connected={status === 'online'}
-                onPreview={(id) => setPreviewTheme({ id })} onShowRoom={() => setShowRoomSettings(false)} onApplied={() => setPreviewTheme(null)} />
-                : <p className="room-settings-description">Temalar yükleniyor…</p>
+            <details className="room-theme-accordion">
+              <summary>
+                <span>Temalar</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+              </summary>
+              {roomThemesError ? <p className="form-error" role="alert">Temalar yüklenemedi: {roomThemesError} <button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></p>
+                : roomThemes ? <RoomThemePicker key={state.themeId ?? 'default'} currentId={state.themeId ?? null}
+                  initialId={previewTheme ? previewTheme.id : state.themeId ?? null} catalog={roomThemes} connected={status === 'online'}
+                  onPreview={(id) => setPreviewTheme({ id })} onShowRoom={() => setShowRoomSettings(false)} onApply={applyRoomTheme} />
+                  : <p className="room-settings-description">Temalar yükleniyor…</p>}
+            </details>
           )}
           {privateRoom && canManageRoom && (
             <button className="room-settings-choice" disabled={activityBusy || status !== 'online'} onClick={() => void toggleYouTube()}>

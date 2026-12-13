@@ -14,6 +14,8 @@ import './App.css'
 type Session = { code: string; name: string }
 
 const codeFromUrl = () => new URLSearchParams(location.search).get('oda')
+const appThemeForTime = (date: Date): 'day' | 'night' =>
+  date.getHours() >= 7 && date.getHours() < 19 ? 'day' : 'night'
 const localTheme = import.meta.env.DEV
   ? SEASONS.find((value) => value === new URLSearchParams(location.search).get('theme'))
   : undefined
@@ -35,6 +37,7 @@ function App() {
   const roomTransitionRef = useRef(false)
   const [minimizedRoom, setMinimizedRoom] = useState<MinimizedRoomSummary | null>(null)
   const [season, setSeason] = useState(() => getSeason(new Date()))
+  const [appTheme, setAppTheme] = useState(() => appThemeForTime(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
   const [notificationHost, setNotificationHost] = useState<HTMLDivElement | null>(null)
   const displayedSeason = seasonPreview ?? localTheme ?? season
@@ -90,19 +93,28 @@ function App() {
   }, [displayedSeason])
 
   useLayoutEffect(() => {
+    document.documentElement.dataset.appTheme = appTheme
+    return () => { delete document.documentElement.dataset.appTheme }
+  }, [appTheme])
+
+  useLayoutEffect(() => {
     activeNotificationHostRef.current = activeNotificationHost
     setNotificationHost(notificationHosts.current[activeNotificationHost])
   }, [activeNotificationHost])
 
   useEffect(() => {
-    const updateSeason = () => setSeason(getSeason(new Date()))
-    const timer = window.setInterval(updateSeason, 60_000)
-    window.addEventListener('focus', updateSeason)
-    document.addEventListener('visibilitychange', updateSeason)
+    const updateTimeBasedThemes = () => {
+      const now = new Date()
+      setSeason(getSeason(now))
+      setAppTheme(appThemeForTime(now))
+    }
+    const timer = window.setInterval(updateTimeBasedThemes, 60_000)
+    window.addEventListener('focus', updateTimeBasedThemes)
+    document.addEventListener('visibilitychange', updateTimeBasedThemes)
     return () => {
       window.clearInterval(timer)
-      window.removeEventListener('focus', updateSeason)
-      document.removeEventListener('visibilitychange', updateSeason)
+      window.removeEventListener('focus', updateTimeBasedThemes)
+      document.removeEventListener('visibilitychange', updateTimeBasedThemes)
     }
   }, [])
 

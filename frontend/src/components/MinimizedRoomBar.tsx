@@ -1,4 +1,5 @@
 import type { Ref } from 'react'
+import type { CSSProperties } from 'react'
 import { Avatar } from '../lib/avatars'
 import { RoomCardCounts } from './RoomVoiceCount'
 
@@ -9,6 +10,7 @@ export type MinimizedRoomSummary = {
   voiceCount: number
   voiceCapacity: number | null
   listenerCount: number
+  themeStyle?: CSSProperties
 }
 
 export function MinimizedRoomBar({ summary, unreadCount, onRestore, buttonRef }: {
@@ -17,7 +19,7 @@ export function MinimizedRoomBar({ summary, unreadCount, onRestore, buttonRef }:
   onRestore: () => void
   buttonRef?: Ref<HTMLButtonElement>
 }) {
-  return <aside className="minimized-room-bar" aria-label="Küçültülmüş oda">
+  return <aside className="minimized-room-bar" aria-label="Küçültülmüş oda" style={summary.themeStyle}>
     <Avatar avatarId={summary.avatarId} name={summary.displayName} className="minimized-room-avatar" />
     <div className="minimized-room-info">
       <strong>{summary.name}</strong>
