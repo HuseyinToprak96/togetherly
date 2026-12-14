@@ -56,6 +56,7 @@ test('private seats show the timer inside the occupied card and no leave button'
   assert.match(markup, /room-seat occupied[^]*room-seat-details[^]*2:00[^]*room-seat-empty-content/)
   assert.match(markup, /room-seat-empty-content/)
   assert.doesNotMatch(markup, />Kalk</)
+  assert.doesNotMatch(markup, /İlk uygun boş koltuğa oturursun/)
 })
 
 test('public and private seats render DJ avatars in the same card frame', () => {

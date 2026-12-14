@@ -64,6 +64,7 @@ type Props = {
   unreadMessageSenders: string[]
   unreadMessageError: string | null
   unreadRoomChatCount: number
+  hasMinimizedRoom: boolean
   onRestoreRoom: () => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
@@ -312,7 +313,7 @@ function CallHistory() {
   )
 }
 
-export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, onRestoreRoom, notificationHostRef }: Props) {
+export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef }: Props) {
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
@@ -345,6 +346,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [publicSeatCount, setPublicSeatCount] = useState(10)
   const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const createDialogRef = useRef<HTMLDialogElement>(null)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
   const [ownedRooms, setOwnedRooms] = useState<RoomSummary[]>([])
@@ -455,6 +457,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
   const unreadMessageCount = unreadMessageSenders.length
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
+  useEffect(() => {
+    const dialog = createDialogRef.current
+    if (!dialog) return
+    if (showCreateForm && !dialog.open) dialog.showModal()
+    if (!showCreateForm && dialog.open) dialog.close()
+  }, [showCreateForm, activeTab, roomSection])
+
   useEffect(() => {
     const dialog = avatarDialogRef.current
     if (!dialog) return
@@ -1079,7 +1088,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     <main className="lobby">
       <header className="lobby-topbar">
         <div className="lobby-brand">
-          <span className="brand-mark">◒</span> GatherMates
+          <span className="brand-mark">◒</span> MIMO
         </div>
         <div className="lobby-topbar-actions">
           <div className="notification-host" ref={notificationHostRef} />
@@ -1188,54 +1197,31 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </section>
       )}
 
-      {roomSection === 'public' ? (
-        <>
-          <section className="public-rooms-card">
-            {publicRooms.length === 0 ? (
-              <p className="account-empty">Public odalar yükleniyor…</p>
-            ) : (
-              <div className="public-room-list">
-                {sortRooms(publicRooms).map((room) => (
-                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`} key={room.id}>
-                    <div className="public-room-icon" aria-hidden="true">
-                      {publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
-                    </div>
-                    <div className="public-room-info">
-                      <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
-                      <strong>{room.name}</strong>
-                      <VoicePreview preview={room} compactCounts />
-                    </div>
-                    <button
-                      className="secondary-button public-room-join"
-                      disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
-                      onClick={() => requestRoomJoin(room)}
-                    >
-                      Katıl
-                    </button>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-          {error && <p className="form-error">{error}</p>}
-        </>
-      ) : (
-        <>
-          <section className="room-actions-card" aria-label="Özel oda oluştur">
+          <div className={`room-create-position${hasMinimizedRoom ? ' with-minimized-room' : ''}`}>
             <button
               type="button"
               className="room-create-trigger"
+              aria-label="Oda oluştur"
+              title="Oda oluştur"
+              aria-haspopup="dialog"
+              aria-controls="room-create-dialog"
               aria-expanded={showCreateForm}
               onClick={() => {
-                setShowCreateForm((open) => !open)
+                setShowCreateForm(true)
                 setError(null)
               }}
             >
-              <span className="room-create-plus" aria-hidden="true">+</span>
-              <span>Oda Oluştur</span>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M12 5v14M5 12h14" /></svg>
             </button>
-            {showCreateForm && (
-              <div className="room-create-form">
+          </div>
+            <dialog ref={createDialogRef} id="room-create-dialog" className="room-create-form"
+              aria-labelledby="room-create-title" onCancel={() => setShowCreateForm(false)} onClose={() => setShowCreateForm(false)}>
+                <header className="room-create-heading">
+                  <h2 id="room-create-title">Oda oluştur</h2>
+                  <button type="button" className="ghost-button room-create-close" aria-label="Oda oluşturmayı kapat" onClick={() => setShowCreateForm(false)}>
+                    <ActionIcon name="cancel" />
+                  </button>
+                </header>
                 {account && !account.isGuest && account.usernameUnique ? (
                   <form onSubmit={create} className="room-create-fields room-create-fields-stacked">
                     <label>
@@ -1294,9 +1280,41 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     </button>
                   </div>
                 )}
+                {showCreateForm && error && <p className="form-error" role="alert">{error}</p>}
+            </dialog>
+      {roomSection === 'public' ? (
+        <>
+          <section className="public-rooms-card">
+            {publicRooms.length === 0 ? (
+              <p className="account-empty">Public odalar yükleniyor…</p>
+            ) : (
+              <div className="public-room-list">
+                {sortRooms(publicRooms).map((room) => (
+                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`} key={room.id}>
+                    <button
+                      type="button"
+                      className="public-room-entry"
+                      aria-label={`${room.name} odasına gir`}
+                      disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
+                      onClick={() => requestRoomJoin(room)}
+                    />
+                    <div className="public-room-icon" aria-hidden="true">
+                      {publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
+                    </div>
+                    <div className="public-room-info">
+                      <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
+                      <strong>{room.name}</strong>
+                      <VoicePreview preview={room} compactCounts />
+                    </div>
+                  </article>
+                ))}
               </div>
             )}
           </section>
+          {!showCreateForm && error && <p className="form-error">{error}</p>}
+        </>
+      ) : (
+        <>
           {account && roomInvitations.length > 0 && (
             <section className="account-card">
               <div className="account-room-heading">
@@ -1367,7 +1385,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               {authError && <p className="form-error">{authError}</p>}
             </section>
           )}
-          {error && <p className="form-error">{error}</p>}
+          {!showCreateForm && error && <p className="form-error">{error}</p>}
         </>
       )}
       </div>
@@ -1623,7 +1641,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <label className="gold-checkout-wide">Fatura adresi<input value={buyer.address} maxLength={200} minLength={10} required onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} /></label>
                         <label>Şehir<input value={buyer.city} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, city: e.target.value })} /></label>
                       </div>
-                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran GatherMates’te saklanmaz.</p>
+                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran MIMO’da saklanmaz.</p>
                       <button className="primary-button" disabled={checkoutBusy}>
                         {checkoutBusy ? 'Ödeme sayfası açılıyor…' : 'iyzico ile güvenli öde'}
                       </button>

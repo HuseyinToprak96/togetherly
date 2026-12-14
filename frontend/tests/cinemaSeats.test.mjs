@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
+
+const source = await readFile(new URL('../src/components/CinemaSeats.tsx', import.meta.url), 'utf8')
+const avatar = 'data:text/javascript,export function Avatar(){return null}'
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from '../lib/avatars'", `from '${avatar}'`)
+const { CinemaSeats } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+const members = [
+  { connectionId: 'owner', displayName: 'Deniz' },
+  { connectionId: 'guest', displayName: 'Ege' },
+]
+const props = {
+  members, seats: { owner: 2 }, me: 'owner', seatCount: 20, disabled: false,
+  onSelectSeat: async () => {}, onSelectMember: () => {},
+}
+
+test('cinema renders selectable numbered seats independently of voice seats', () => {
+  const markup = renderToStaticMarkup(createElement(CinemaSeats, props))
+  assert.equal((markup.match(/class="cinema-seat(?: occupied mine)?"/g) ?? []).length, 20)
+  assert.match(markup, /Sinema koltukları <span>1\/20/)
+  assert.match(markup, /3\. koltuk: Deniz, profili aç/)
+  assert.match(markup, /20\. koltuğa otur/)
+  assert.match(markup, /Koltuktan kalk/)
+  assert.doesNotMatch(markup, /Koltuklara rastgele dağıt/)
+})
+
+test('owner can shuffle, and controls are disabled when disconnected', () => {
+  const markup = renderToStaticMarkup(createElement(CinemaSeats, { ...props, disabled: true, onShuffle: async () => {} }))
+  assert.match(markup, /aria-label="Koltuklara rastgele dağıt"[^>]*disabled/)
+  assert.match(markup, /aria-label="1\. koltuğa otur"[^>]*disabled|disabled[^>]*aria-label="1\. koltuğa otur"/)
+  assert.match(markup, /disabled="">Koltuktan kalk/)
+})

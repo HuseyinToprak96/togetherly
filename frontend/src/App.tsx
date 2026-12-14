@@ -258,6 +258,7 @@ function App() {
               unreadMessageSenders={unreadMessageSenders}
               unreadMessageError={unreadMessageError}
               unreadRoomChatCount={roomMinimized ? unreadRoomChatCount : 0}
+              hasMinimizedRoom={Boolean(session && roomMinimized && minimizedRoom)}
               onRestoreRoom={() => setRoomMinimized(false)}
               notificationHostRef={registerLobbyNotificationHost}
             />

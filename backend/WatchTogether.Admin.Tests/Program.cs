@@ -2273,6 +2273,59 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups,
 };
+var playlistQueueOwner = Guid.NewGuid();
+var playlistQueueRoom = await rooms.CreateAsync(new CreateRoomRequest("Playlist test", "Owner", playlistQueueOwner, IsPublic: true));
+Check(await rooms.SetYouTubeEnabledAsync(playlistQueueRoom.Id, playlistQueueOwner, true), "playlist test room enables YouTube");
+var playlistQueueLive = presence.GetOrCreate(playlistQueueRoom.Id, true, true, playlistQueueOwner, false);
+playlistQueueLive.Members["playlist-owner"] = new LiveMember("playlist-owner", "Owner", false, false, true, playlistQueueOwner, IsRoomOwner: true);
+presence.Track("playlist-owner", playlistQueueRoom.Id);
+var playlistHub = ManagedHub("playlist-owner", playlistQueueOwner);
+var playlistId = Guid.NewGuid();
+var playlistTrackId = Guid.NewGuid();
+var playlistRace = await Task.WhenAll(
+    playlistHub.AddPlaylistTrack("https://example.com/song", playlistId, playlistTrackId),
+    playlistHub.AddPlaylistTrack("https://example.com/song", playlistId, playlistTrackId));
+var otherPlaylistTrack = await playlistHub.AddPlaylistTrack("https://example.com/song", Guid.NewGuid(), Guid.NewGuid());
+Check(playlistRace[0].Id == playlistRace[1].Id && otherPlaylistTrack.Id != playlistRace[0].Id &&
+      (await rooms.GetQueueAsync(playlistQueueRoom.Id)).Count == 2,
+    "repeated or concurrent playlist plays reuse tracks while different playlists remain separate");
+await playlistHub.PlayItem(playlistRace[1].Id);
+Check(playlistQueueLive.Playback.ItemId == playlistRace[0].Id, "replaying a playlist starts its existing first track");
+presence.Untrack("playlist-owner");
+playlistQueueLive.Members.Clear();
+var cinemaOwner = Guid.NewGuid();
+var cinemaRoom = presence.GetOrCreate(Guid.NewGuid(), true, true, cinemaOwner, false, 2);
+for (var index = 0; index < 21; index++)
+{
+    var id = $"cinema-{index}";
+    var account = index == 0 ? cinemaOwner : Guid.NewGuid();
+    cinemaRoom.Members[id] = new LiveMember(id, id, false, false, index == 0, account, IsRoomOwner: index == 0,
+        SeatIndex: index == 0 ? 0 : null);
+    presence.Track(id, cinemaRoom.Id);
+}
+var cinemaOwnerHub = ManagedHub("cinema-0", cinemaOwner);
+var cinemaGuestHub = ManagedHub("cinema-1", cinemaRoom.Members["cinema-1"].AccountId);
+try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("guest changed cinema mode"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetCinemaMode(true);
+await cinemaGuestHub.SelectCinemaSeat(7);
+Check(cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"].SeatIndex is null,
+    "cinema seating does not grant a microphone seat");
+try { await cinemaOwnerHub.SelectCinemaSeat(7); throw new Exception("occupied cinema seat selected"); }
+catch (HubException) { }
+try { await cinemaGuestHub.ShuffleCinemaSeats(); throw new Exception("guest shuffled cinema seats"); }
+catch (HubException) { }
+await cinemaOwnerHub.ShuffleCinemaSeats();
+Check(cinemaRoom.CinemaSeats.Count == 20 && cinemaRoom.CinemaSeats.Values.Distinct().Count() == 20 &&
+      cinemaRoom.CinemaSeats.Values.All(seat => seat is >= 0 and < 20) &&
+      cinemaRoom.Members["cinema-0"].SeatIndex == 0,
+    "founder shuffles at most twenty participants without changing voice seats");
+cinemaRoom.CanUseYouTube = false;
+try { await cinemaOwnerHub.ShuffleCinemaSeats(); throw new Exception("cinema shuffle allowed with YouTube off"); }
+catch (HubException) { }
+for (var index = 0; index < 21; index++) presence.Untrack($"cinema-{index}");
+cinemaRoom.Members.Clear();
+cinemaRoom.CinemaSeats.Clear();
 var seatRace = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 2);
 var raceAccountA = Guid.NewGuid();
 var raceAccountB = Guid.NewGuid();

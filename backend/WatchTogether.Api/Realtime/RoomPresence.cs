@@ -40,6 +40,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsPublic { get; } = isPublic;
     public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
+    public bool CinemaMode { get; set; }
     public string? ActiveGame { get; set; }
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
@@ -54,10 +55,12 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public int MicrophoneSeats { get; set; } = microphoneSeats;
     public bool SeatsRequired { get; set; } = seatsRequired;
     public bool OwnerInitialSeatPending { get; set; } = isPublic && ownerAccountId is not null;
+    public int CinemaSeatCount => IsOneToOne ? 2 : 20;
     public object Sync { get; } = new();
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public SemaphoreSlim QueueChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
+    public Dictionary<string, int> CinemaSeats { get; } = new();
     public RoomBot[] Bots { get; set; } = [];
     public RoomBot[] BotSpeakers { get; set; } = [];
     private int _nextGreetingBot;
@@ -326,6 +329,7 @@ public sealed class RoomPresence
             var connections = room.Members.Keys.ToArray();
             foreach (var connection in connections) _connections.TryRemove(connection, out _);
             room.Members.Clear();
+            room.CinemaSeats.Clear();
             room.ScreenShare = null;
             room.TabooGame = null;
             room.TabooSelections.Clear();
@@ -358,6 +362,7 @@ public sealed class RoomPresence
             foreach (var connection in connections)
                 ((ICollection<KeyValuePair<string, Guid>>)_connections).Remove(new(connection, room.Id));
             room.Members.Clear();
+            room.CinemaSeats.Clear();
             room.ScreenShare = null;
             room.GameStateSentAt.Clear();
             room.TabooGame = null;

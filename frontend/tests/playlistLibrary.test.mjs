@@ -55,6 +55,7 @@ function harness(overrides = {}) {
     current: { ...track('current'), author: null }, addCurrentOpen: true,
     onCloseAddCurrent() {}, onClose() {},
     onQueueTrack: async (url) => { queued.push(url); return { id: `queue-${queued.length}` } },
+    onQueuePlaylistTrack: async (url) => { queued.push(url); return { id: `queue-${queued.length}` } },
     onPlayItem: async (id) => { played.push(id) },
     ...overrides,
   }
@@ -111,6 +112,29 @@ test('one-to-one room lists and personal lists can be played from their first qu
   assert.deepEqual(app.played, ['queue-1', 'queue-2'])
 })
 
+test('replaying a playlist reuses returned items and starts the original first track', async () => {
+  const queued = new Map()
+  const calls = []
+  const app = harness({
+    canPlayPlaylists: true,
+    onQueuePlaylistTrack: async (url, playlistId, trackId) => {
+      calls.push([playlistId, trackId])
+      const key = `${playlistId}:${trackId}`
+      if (!queued.has(key)) queued.set(key, { id: `queue-${queued.size + 1}`, url })
+      return queued.get(key)
+    },
+  })
+  app.render()
+  await flush()
+  for (let i = 0; i < 2; i++) {
+    elements(app.render()).find((node) => node.props?.title === "Playlist'i oynat").props.onClick()
+    await flush()
+  }
+  assert.equal(queued.size, 2)
+  assert.deepEqual(calls, [['personal', 'one'], ['personal', 'two'], ['personal', 'one'], ['personal', 'two']])
+  assert.deepEqual(app.played, ['queue-1', 'queue-1'])
+})
+
 test('public room owners can play personal playlists without a room playlist tab', async () => {
   const app = harness({ canPlayPlaylists: true })
   app.render()
@@ -128,7 +152,7 @@ test('a playlist failure reports queued tracks without explicitly starting the p
   let count = 0
   const app = harness({
     canPlayPlaylists: true,
-    onQueueTrack: async () => {
+    onQueuePlaylistTrack: async () => {
       count++
       if (count === 2) throw new Error('Bağlantı kesildi.')
       return { id: 'queue-1' }
@@ -139,6 +163,6 @@ test('a playlist failure reports queued tracks without explicitly starting the p
   elements(app.render()).find((node) => node.props?.title === "Playlist'i oynat").props.onClick()
   await flush()
   const alert = elements(app.render()).find((node) => node.props?.role === 'alert')
-  assert.equal(alert.props.children, 'Bağlantı kesildi. 1 şarkı sıraya eklendi.')
+  assert.equal(alert.props.children, 'Bağlantı kesildi. 1 şarkı işlendi; tekrar deneyebilirsin.')
   assert.deepEqual(app.played, [])
 })

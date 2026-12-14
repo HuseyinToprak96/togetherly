@@ -41,7 +41,10 @@ public sealed record RoomSnapshot(
     ScreenShareState? ScreenShare = null,
     IReadOnlyList<RoomBot>? AdditionalListeners = null,
     bool ListenerOnly = false,
-    string? ThemeId = null);
+    string? ThemeId = null,
+    IReadOnlyDictionary<string, int>? CinemaSeats = null,
+    bool CinemaMode = false,
+    bool CanManageCinema = false);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -284,7 +287,9 @@ public sealed class RoomHub(
                     room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
                     live.TabooGame?.ViewFor(Context.ConnectionId),
-                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly, room.ThemeId);
+                    TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly, room.ThemeId,
+                    new Dictionary<string, int>(live.CinemaSeats), live.CinemaMode,
+                    member.AccountId is { } cinemaAccount && moderation.IsAdmin(cinemaAccount));
             }
         }
         finally
@@ -1277,15 +1282,32 @@ public sealed class RoomHub(
         });
     }
 
-    public async Task<QueueItemDto> AddToQueue(string url)
+    public Task<QueueItemDto> AddToQueue(string url) => AddToQueueCore(url, null, null);
+
+    public Task<QueueItemDto> AddPlaylistTrack(string url, Guid playlistId, Guid playlistTrackId)
+    {
+        if (playlistId == Guid.Empty || playlistTrackId == Guid.Empty)
+            throw new HubException("Playlist bilgisi geçersiz.");
+        return AddToQueueCore(url, playlistId, playlistTrackId);
+    }
+
+    private async Task<QueueItemDto> AddToQueueCore(string url, Guid? playlistId, Guid? playlistTrackId)
     {
         var (live, me) = Current();
         EnsureMediaEnabled(live);
         await live.QueueChange.WaitAsync(Context.ConnectionAborted);
         try
         {
+            if (playlistId is not null)
+            {
+                if (!live.IsOneToOne && (!live.IsGroupRoom || me.AccountId != live.OwnerAccountId))
+                    throw new HubException("Bu odada playlist oynatma yetkin yok.");
+                var existing = (await rooms.GetQueueAsync(live.Id))
+                    .FirstOrDefault(item => item.PlaylistId == playlistId && item.PlaylistTrackId == playlistTrackId);
+                if (existing is not null) return existing;
+            }
             var item = await rooms.AddQueueAsync(live.Id, new AddQueueItemRequest(url, null, null, me.DisplayName),
-                live.ListenerOnly ? me.AccountId : null)
+                live.ListenerOnly ? me.AccountId : null, playlistId, playlistTrackId)
                 ?? throw new HubException("Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
             var queue = await rooms.GetQueueAsync(live.Id);
             await Clients.Group(Group(live.Id)).SendAsync("queue", queue);
@@ -1476,6 +1498,90 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
             if (needsVoiceEntry)
                 await Clients.Group(AccountGroup(me.AccountId!.Value)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(me.AccountId.Value));
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task SetCinemaMode(bool enabled)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
+                    throw new HubException("Önce odaya katılmalısın.");
+                if (!live.CanUseYouTube) throw new HubException("YouTube açık değil.");
+                if (current.AccountId is not { } accountId ||
+                    (!current.IsRoomOwner && !current.CanKick && !moderation.IsAdmin(accountId)))
+                    throw new HubException("Film modunu yalnızca oda yöneticisi değiştirebilir.");
+                live.CinemaMode = enabled;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("cinemaModeChanged", enabled);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task SelectCinemaSeat(int? seatIndex)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            Dictionary<string, int> seats;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                    throw new HubException("Önce odaya katılmalısın.");
+                if (!live.CanUseYouTube || !live.CinemaMode) throw new HubException("Sinema koltukları yalnızca film modunda kullanılabilir.");
+                if (seatIndex is { } index)
+                {
+                    if (index < 0 || index >= live.CinemaSeatCount) throw new HubException("Koltuk bulunamadı.");
+                    if (live.CinemaSeats.Any(seat => seat.Key != me.ConnectionId && seat.Value == index))
+                        throw new HubException("Bu koltuk dolu.");
+                    live.CinemaSeats[me.ConnectionId] = index;
+                }
+                else live.CinemaSeats.Remove(me.ConnectionId);
+                seats = new Dictionary<string, int>(live.CinemaSeats);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task ShuffleCinemaSeats()
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            Dictionary<string, int> seats;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
+                    throw new HubException("Önce odaya katılmalısın.");
+                if (!live.CanUseYouTube || !live.CinemaMode) throw new HubException("Sinema koltukları yalnızca film modunda kullanılabilir.");
+                if (live.OwnerAccountId is null || current.AccountId != live.OwnerAccountId)
+                    throw new HubException("Koltukları yalnızca oda kurucusu dağıtabilir.");
+                var participants = live.Members.Keys.ToArray();
+                for (var i = participants.Length - 1; i > 0; i--)
+                {
+                    var j = RandomNumberGenerator.GetInt32(i + 1);
+                    (participants[i], participants[j]) = (participants[j], participants[i]);
+                }
+                var positions = Enumerable.Range(0, live.CinemaSeatCount).ToArray();
+                for (var i = positions.Length - 1; i > 0; i--)
+                {
+                    var j = RandomNumberGenerator.GetInt32(i + 1);
+                    (positions[i], positions[j]) = (positions[j], positions[i]);
+                }
+                live.CinemaSeats.Clear();
+                for (var i = 0; i < Math.Min(participants.Length, positions.Length); i++)
+                    live.CinemaSeats[participants[i]] = positions[i];
+                seats = new Dictionary<string, int>(live.CinemaSeats);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
         }
         finally { live.ActivityChange.Release(); }
     }
@@ -1898,9 +2004,12 @@ public sealed class RoomHub(
         ChatMessage? notice = null;
         bool tabooChanged;
         bool screenShareEnded;
+        Dictionary<string, int>? cinemaSeats = null;
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            if (live.CinemaSeats.Remove(connectionId))
+                cinemaSeats = new Dictionary<string, int>(live.CinemaSeats);
             screenShareEnded = live.ScreenShare?.ConnectionId == connectionId;
             if (screenShareEnded) live.ScreenShare = null;
             tabooChanged = live.RemoveTabooPlayer(connectionId, LiveRoom.Now());
@@ -1916,6 +2025,7 @@ public sealed class RoomHub(
         }
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
+        if (cinemaSeats is not null) await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
         if (screenShareEnded) await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);

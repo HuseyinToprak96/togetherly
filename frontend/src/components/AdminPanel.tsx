@@ -298,7 +298,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
   return (
     <main className="lobby">
       <header className="lobby-brand">
-        <span className="brand-mark">◒</span> GatherMates · yönetim
+        <span className="brand-mark">◒</span> MIMO · yönetim
         <div className="notification-host" ref={notificationHostRef} />
         <button className="ghost-button admin-close" onClick={onClose}>Siteye dön</button>
       </header>

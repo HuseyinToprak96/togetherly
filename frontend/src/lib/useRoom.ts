@@ -62,6 +62,8 @@ export function useRoom(code: string, displayName: string) {
   useEffect(() => {
     let cancelled = false
     let listenersDuringJoin: RoomListener[] | null = null
+    let cinemaSeatsDuringJoin: Record<string, number> | null = null
+    let cinemaModeDuringJoin: boolean | null = null
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
@@ -80,6 +82,14 @@ export function useRoom(code: string, displayName: string) {
     connection.on('roomListenersChanged', (additionalListeners: RoomListener[]) => {
       listenersDuringJoin = additionalListeners
       update((r) => ({ ...r, additionalListeners }))
+    })
+    connection.on('cinemaSeatsChanged', (cinemaSeats: Record<string, number>) => {
+      cinemaSeatsDuringJoin = cinemaSeats
+      update((r) => ({ ...r, cinemaSeats }))
+    })
+    connection.on('cinemaModeChanged', (cinemaMode: boolean) => {
+      cinemaModeDuringJoin = cinemaMode
+      update((r) => ({ ...r, cinemaMode }))
     })
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
     connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
@@ -150,11 +160,13 @@ export function useRoom(code: string, displayName: string) {
     const join = async () => {
       clearTyping()
       listenersDuringJoin = null
+      cinemaSeatsDuringJoin = null
+      cinemaModeDuringJoin = null
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (cancelled) return
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
-      setRoom({ ...rest, additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners, serverOffset: serverTime - Date.now() })
+      setRoom({ ...rest, additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners, cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats, cinemaMode: cinemaModeDuringJoin ?? snapshot.cinemaMode, serverOffset: serverTime - Date.now() })
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
     }
@@ -232,6 +244,15 @@ export function useRoom(code: string, displayName: string) {
     }
   }, [])
 
+  const invokeCinema = useCallback(async (method: string, ...args: unknown[]) => {
+    if (connectionRef.current?.state !== HubConnectionState.Connected) {
+      const message = 'Oda sunucusuyla bağlantı kurulamadı.'
+      setError(message)
+      throw new Error(message)
+    }
+    await invoke(method, ...args)
+  }, [invoke])
+
   const confirmVoicePrice = useCallback(async () => {
     const { voiceEntry } = await getOperationTariffs()
     if (voiceEntry > 0 && !window.confirm(`Günlük ücretsiz sese çıkış hakkın bittiyse bu işlem ${voiceEntry} altın. Devam edilsin mi?`))
@@ -255,6 +276,7 @@ export function useRoom(code: string, displayName: string) {
         await connection.invoke('SetChatTyping', typing)
       },
       addToQueue: (url: string) => invoke<QueueItem>('AddToQueue', url),
+      addPlaylistTrack: (url: string, playlistId: string, trackId: string) => invoke<QueueItem>('AddPlaylistTrack', url, playlistId, trackId),
       playYouTubeNow: (videoId: string, title: string, author: string) => invoke('PlayYouTubeNow', videoId, title, author),
       playPlaylistItem: async (id: string) => {
         const connection = connectionRef.current
@@ -276,6 +298,9 @@ export function useRoom(code: string, displayName: string) {
         await invoke('SetMedia', mic, cam, price)
       },
       takeSeat: async (index: number) => invoke('TakeSeat', index, await confirmVoicePrice()),
+      selectCinemaSeat: (index: number | null) => invokeCinema('SelectCinemaSeat', index),
+      shuffleCinemaSeats: () => invokeCinema('ShuffleCinemaSeats'),
+      setCinemaMode: (enabled: boolean) => invokeCinema('SetCinemaMode', enabled),
       leaveSeat: () => invoke('LeaveSeat'),
       addSeat: () => invoke('AddSeat'),
       removeSeat: (index: number) => invoke('RemoveSeat', index),
@@ -383,7 +408,7 @@ export function useRoom(code: string, displayName: string) {
       dismissTimeExtensionNotice: () => setTimeExtensionNotice(null),
       clearCountdown: () => setCountdown(null),
     }),
-    [invoke, confirmVoicePrice, confirmActivityPrice],
+    [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
   return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }

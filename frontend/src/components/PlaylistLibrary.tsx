@@ -24,12 +24,13 @@ type Props = {
   onCloseAddCurrent: () => void
   onClose: () => void
   onQueueTrack: (url: string) => Promise<QueueItem>
+  onQueuePlaylistTrack: (url: string, playlistId: string, trackId: string) => Promise<QueueItem>
   onPlayItem: (id: string) => Promise<unknown>
 }
 
 type PlaylistScope = 'room' | 'mine'
 
-export function PlaylistLibrary({ roomId, roomPlaylistsEnabled, canPlayPlaylists, current, addCurrentOpen, onCloseAddCurrent, onClose, onQueueTrack, onPlayItem }: Props) {
+export function PlaylistLibrary({ roomId, roomPlaylistsEnabled, canPlayPlaylists, current, addCurrentOpen, onCloseAddCurrent, onClose, onQueueTrack, onQueuePlaylistTrack, onPlayItem }: Props) {
   const [scope, setScope] = useState<PlaylistScope>(roomPlaylistsEnabled ? 'room' : 'mine')
   const [roomPlaylists, setRoomPlaylists] = useState<Playlist[]>([])
   const [myPlaylists, setMyPlaylists] = useState<Playlist[]>([])
@@ -159,18 +160,18 @@ export function PlaylistLibrary({ roomId, roomPlaylistsEnabled, canPlayPlaylists
     if (busy) return
     setBusy(true)
     setError(null)
-    let queuedCount = 0
+    let processedCount = 0
     try {
       let firstItem: QueueItem | undefined
       for (const track of playlist.tracks) {
-        const item = await onQueueTrack(track.url)
-        queuedCount++
+        const item = await onQueuePlaylistTrack(track.url, playlist.id, track.id)
+        processedCount++
         firstItem ??= item
       }
       if (firstItem) await onPlayItem(firstItem.id)
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : 'Playlist oynatılamadı.'
-      setError(queuedCount > 0 ? `${message} ${queuedCount} şarkı sıraya eklendi.` : message)
+      setError(processedCount > 0 ? `${message} ${processedCount} şarkı işlendi; tekrar deneyebilirsin.` : message)
     } finally {
       setBusy(false)
     }

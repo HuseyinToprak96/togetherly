@@ -13,6 +13,7 @@ import { Queue } from './Queue'
 import { RoomThemePicker } from './RoomThemePicker'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { RoomSeats } from './RoomSeats'
+import { CinemaSeats } from './CinemaSeats'
 import { RoomLockIcon } from './RoomLockIcon'
 import { ScreenShareControl, ScreenSharePanel } from './ScreenShare'
 import { useScreenShare } from '../lib/useScreenShare'
@@ -430,7 +431,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
 
   const share = async () => {
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      await navigator.share({ title: 'GatherMates', text: `${state?.name} odasına katıl`, url: inviteUrl }).catch(() => undefined)
+      await navigator.share({ title: 'MIMO', text: `${state?.name} odasına katıl`, url: inviteUrl }).catch(() => undefined)
       return
     }
     await navigator.clipboard.writeText(inviteUrl).catch(() => undefined)
@@ -497,6 +498,14 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     } finally {
       setActivityBusy(false)
     }
+  }
+
+  const toggleCinemaMode = async () => {
+    if (!state || activityBusy) return
+    setActivityBusy(true)
+    try { await room.setCinemaMode(!state.cinemaMode) }
+    catch (e) { setSocialError(e instanceof Error ? e.message : 'Film modu değiştirilemedi.') }
+    finally { setActivityBusy(false) }
   }
 
   const renameRoom = async (event: FormEvent<HTMLFormElement>) => {
@@ -653,12 +662,14 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     )
   }
 
+  const activeThemeStyle = privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined
+
   return (
-    <main className="app-shell" ref={setRoomElement} style={privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined}>
+    <main className="app-shell" ref={setRoomElement} style={activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">◒</span>
-          <span>GatherMates</span>
+          <span>MIMO</span>
         </div>
         <div className="room-pill">
           <span className={`live-dot ${status}`} />
@@ -933,6 +944,31 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         </section>
       )}
 
+      <div className={`room-main-flow${state.canUseYouTube && state.cinemaMode ? ' film-mode' : ''}`}>
+      {state.canUseYouTube && (
+        <section className="cinema-stage" aria-label={state.cinemaMode ? 'YouTube sineması' : 'YouTube oynatıcı'}>
+          <div className="player-card">
+            <Player
+              item={current}
+              playback={state.playback}
+              serverOffset={state.serverOffset}
+              onLocalChange={room.updatePlayback}
+              onEnded={handleEnded}
+              onCountdown={room.startCountdown}
+              queueOnly={state.listenerOnly}
+            />
+            {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
+          </div>
+          {(state.canManageCinema || canManageRoom) && (
+            <button type="button" className="secondary-button cinema-mode-toggle" disabled={activityBusy || status !== 'online'} onClick={() => void toggleCinemaMode()}>
+              {state.cinemaMode ? 'Şarkı moduna geç' : 'Film moduna geç'}
+            </button>
+          )}
+          {state.cinemaMode && <CinemaSeats members={state.members} seats={state.cinemaSeats} me={state.you} seatCount={state.isOneToOne ? 2 : 20}
+            disabled={status !== 'online'} onSelectSeat={room.selectCinemaSeat} onShuffle={isOwner ? room.shuffleCinemaSeats : undefined}
+            onSelectMember={setSelectedMemberId} />}
+        </section>
+      )}
       <RoomPeopleGrid
         members={state.members}
         me={state.you}
@@ -1086,18 +1122,6 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         )}
         {state.canUseYouTube && (
           <section className="room-activity" aria-label="YouTube">
-            <div className="player-card">
-              <Player
-                item={current}
-                playback={state.playback}
-                serverOffset={state.serverOffset}
-                onLocalChange={room.updatePlayback}
-                onEnded={handleEnded}
-                onCountdown={room.startCountdown}
-                queueOnly={state.listenerOnly}
-              />
-              {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
-            </div>
             {current && (
               <div className="now-row">
                 <div>
@@ -1135,6 +1159,11 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                   if (!item) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
                   return item
                 }}
+                onQueuePlaylistTrack={async (url, playlistId, trackId) => {
+                  const item = await room.addPlaylistTrack(url, playlistId, trackId)
+                  if (!item) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+                  return item
+                }}
                 onPlayItem={room.playPlaylistItem}
               />
             )}
@@ -1168,6 +1197,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
             <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} queueOnly={state.listenerOnly} />
           </section>
         )}
+      </div>
       </div>
     </main>
   )

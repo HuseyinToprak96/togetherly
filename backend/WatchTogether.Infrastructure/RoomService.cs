@@ -865,7 +865,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return room?.Queue.OrderBy(item => item.Position).ToArray() ?? [];
     }
 
-    public async Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null)
+    public async Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null, Guid? playlistId = null, Guid? playlistTrackId = null)
     {
         if (!Uri.TryCreate(request.Url?.Trim(), UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
@@ -896,7 +896,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 position,
                 Clean(request.AddedBy, 30, "Misafir"),
                 false,
-                addedByAccountId);
+                addedByAccountId,
+                playlistId,
+                playlistTrackId);
             room.Queue.Add(added);
             return room;
         });

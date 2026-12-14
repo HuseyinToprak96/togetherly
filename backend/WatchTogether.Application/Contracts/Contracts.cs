@@ -61,7 +61,7 @@ public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers, string? Activity = null, long? OwnerExpiresAt = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
-public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played, Guid? AddedByAccountId = null);
+public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played, Guid? AddedByAccountId = null, Guid? PlaylistId = null, Guid? PlaylistTrackId = null);
 public record PlaylistTrackDto(Guid Id, string Url, string Title, string? Author, string Provider, string AddedBy, long AddedAt);
 public record PlaylistDto(Guid Id, string Name, bool IsRoomPlaylist, string CreatedBy, IReadOnlyList<PlaylistTrackDto> Tracks, long CreatedAt, long UpdatedAt);
 public record CreatePlaylistRequest(string Name);
@@ -142,7 +142,7 @@ public interface IRoomService
     Task SetAdminPublicRoomClosedAsync(Guid roomId, bool expectedClosed, bool closed);
     Task RegisterMemberAsync(Guid roomId, Guid accountId);
     Task<IReadOnlyList<QueueItemDto>> GetQueueAsync(Guid roomId);
-    Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null);
+    Task<QueueItemDto?> AddQueueAsync(Guid roomId, AddQueueItemRequest request, Guid? addedByAccountId = null, Guid? playlistId = null, Guid? playlistTrackId = null);
     Task<bool> RemoveQueueAsync(Guid roomId, Guid itemId);
     Task MarkPlayedAsync(Guid roomId, Guid itemId);
     Task<IReadOnlyList<QueueItemDto>> RemovePlayedQueueItemsAsync(Guid roomId, Guid? currentItemId);
