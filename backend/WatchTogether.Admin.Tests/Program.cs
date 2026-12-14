@@ -32,7 +32,29 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
 {
     ["Firebase:DatabaseUrl"] = "https://example.invalid",
     ["Moderation:AdminAccountIds:0"] = admin.ToString(),
+    ["YouTube:ApiKey"] = "test-key",
 }).Build();
+var durationPolicy = new YouTubeDurationPolicy(new TestYouTubeClients(), config, NullLogger<YouTubeDurationPolicy>.Instance);
+await CheckDurationPolicy();
+
+async Task CheckDurationPolicy()
+{
+    var shortUrl = "https://youtu.be/boundry0001";
+    Check(await durationPolicy.RejectionAsync(shortUrl, default) is null, "exactly seven minutes is allowed");
+    Check(await durationPolicy.RejectionAsync("https://www.youtube.com/watch?v=longlonglng", default) is not null,
+        "seven minutes and one second is rejected");
+    Check(await durationPolicy.RejectionAsync("https://youtube.com/live/livestream1", default) is not null &&
+          await durationPolicy.RejectionAsync("https://youtube.com/watch?v=unknown0001", default) is not null,
+        "live videos and videos with unknown duration are rejected");
+    Check(await durationPolicy.RejectionAsync("https://example.com/song", default) is null,
+        "the YouTube duration limit does not affect other providers");
+    try
+    {
+        await durationPolicy.RejectionAsync("https://youtube.com/watch?v=error000001", default);
+        throw new Exception("YouTube duration API errors must not allow playback");
+    }
+    catch (HubException) { }
+}
 var handler = new FakeFirebase();
 var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
 var rooms = new RoomService(database, Array.Empty<IMediaProvider>());
@@ -126,7 +148,7 @@ using (var botServices = new ServiceCollection()
     {
         [$"accounts/{humanAccount:N}"] = new FirebaseAccountRecord(humanAccount, "", "", "Human", "", start)
     });
-    var realJoin = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    var realJoin = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
     {
         Context = new TestContext("bot-test-human", new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, humanAccount.ToString()),
@@ -269,7 +291,7 @@ using (var botServices = new ServiceCollection()
     catch (HubException) { }
     var musicLive = botPresence.ForRoom(musicSnapshot.RoomId)!;
     var otherMusicAccount = Guid.NewGuid();
-    var otherMusicHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    var otherMusicHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
     {
         Context = new TestContext("other-music-listener"),
         Clients = new TestCallerClients(botHubContext.Proxy),
@@ -277,7 +299,13 @@ using (var botServices = new ServiceCollection()
     };
     musicLive.Members["other-music-listener"] = new LiveMember("other-music-listener", "Human", false, false, false, otherMusicAccount);
     botPresence.Track("other-music-listener", musicSnapshot.RoomId);
+    try { await realJoin.AddToQueue("https://youtube.com/watch?v=longlonglng"); throw new Exception("long music video was accepted"); }
+    catch (HubException exception) when (exception.Message.Contains("7 dakikadan uzun")) { }
+    Check((await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0,
+        "long YouTube videos are rejected before entering the music queue");
     var firstSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    var oldLongSong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://youtube.com/watch?v=longlonglng", null, null, "Human"))
+        ?? throw new Exception("old long video could not be added");
     var secondSong = await otherMusicHub.AddToQueue("https://www.youtube.com/watch?v=bbbbbbbbbbb");
     var thirdSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=ccccccccccc");
     Check(musicLive.Playback.ItemId == firstSong.Id && musicLive.Playback.Playing &&
@@ -303,20 +331,20 @@ using (var botServices = new ServiceCollection()
         "a failed queue removal leaves the current song playing and available for retry");
     await realJoin.Next(firstSong.Id);
     Check(musicLive.Playback.ItemId == secondSong.Id &&
-          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([secondSong.Id, thirdSong.Id]) &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([oldLongSong.Id, secondSong.Id, thirdSong.Id]) &&
           botHubContext.Proxy.Arguments.Last(item => item.Method == "queue").Args[0] is IReadOnlyList<QueueItemDto> skippedQueue &&
-          skippedQueue.Select(item => item.Id).SequenceEqual([secondSong.Id, thirdSong.Id]),
-        "the account that added the current song can skip it and remove it from the stored and broadcast queue");
+          skippedQueue.Select(item => item.Id).SequenceEqual([oldLongSong.Id, secondSong.Id, thirdSong.Id]),
+        "skipping advances past old long videos while retaining them in the queue");
     try { await realJoin.Next(secondSong.Id); throw new Exception("another account's song could be skipped"); }
     catch (HubException) { }
     await Task.WhenAll(realJoin.TrackEnded(secondSong.Id), otherMusicHub.TrackEnded(secondSong.Id));
     Check(musicLive.Playback.ItemId == thirdSong.Id &&
-          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([thirdSong.Id]),
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([oldLongSong.Id, thirdSong.Id]),
         "duplicate end notifications remove the finished song and advance the music queue only once");
     await realJoin.TrackEnded(thirdSong.Id);
     Check(musicLive.Playback.ItemId is null && !musicLive.Playback.Playing &&
-          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0,
-        "music playback becomes idle and the queue is empty after the last song");
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([oldLongSong.Id]),
+        "music playback becomes idle after the last playable song");
     var legacySong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://example.com/legacy", null, null, "Human"));
     var fourthSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=ddddddddddd");
     Check(musicLive.Playback.ItemId == legacySong!.Id, "the oldest unplayed song starts when the music queue is idle");
@@ -325,12 +353,25 @@ using (var botServices = new ServiceCollection()
     await otherMusicHub.TrackEnded(legacySong.Id);
     Check(musicLive.Playback.ItemId == fourthSong.Id,
         "legacy songs advance automatically without granting skip permission by display name");
+    await otherMusicHub.TrackEnded(fourthSong.Id);
+    var unavailableSong = await botRooms.AddQueueAsync(musicSnapshot.RoomId,
+        new("https://youtube.com/watch?v=error000001", null, null, "Human"))
+        ?? throw new Exception("unavailable video could not be added");
+    try { await realJoin.AddToQueue("https://youtube.com/watch?v=boundry0001"); throw new Exception("queue changed when duration API was unavailable"); }
+    catch (HubException exception) when (exception.Message.Contains("doğrulanamıyor")) { }
+    Check(musicLive.Playback.ItemId is null &&
+          (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([oldLongSong.Id, unavailableSong.Id]),
+        "duration API failures do not start old unverified songs or add a new queue entry");
+    await realJoin.RemoveFromQueue(unavailableSong.Id);
+    var boundarySong = await realJoin.AddToQueue("https://youtube.com/watch?v=boundry0001");
+    Check(musicLive.Playback.ItemId == boundarySong.Id,
+        "starting an idle music queue skips old long videos and allows exactly seven minutes");
     musicLive.Members.Remove("other-music-listener");
     botPresence.Untrack("other-music-listener");
     await realJoin.LeaveRoom();
     var ordinaryRoom = (AdminPublicRoom)((OkObjectResult)await botRoomsAdmin.Create(new("Ordinary YouTube", 4, true, "youtube"))).Value!;
     await realJoin.JoinRoom(ordinaryRoom.JoinCode, "Human");
-    var ordinarySong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=eeeeeeeeeee");
+    var ordinarySong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=longlonglng");
     await realJoin.TrackEnded(ordinarySong.Id);
     Check((await botRooms.GetQueueAsync(ordinaryRoom.Id)).Single(item => item.Id == ordinarySong.Id).Played,
         "other YouTube rooms continue keeping played queue entries");
@@ -511,7 +552,7 @@ var giftingRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false)
 giftingRoom.Members["gifting-sender"] = new LiveMember("gifting-sender", "Sender", false, false, false, giftingSender);
 giftingRoom.Members["gifting-recipient"] = new LiveMember("gifting-recipient", "Recipient", false, false, false, giftingRecipient);
 presence.Track("gifting-sender", giftingRoom.Id);
-var giftingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var giftingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("gifting-sender"),
     Clients = new TestCallerClients(hub.Proxy)
@@ -785,7 +826,7 @@ await database.TryCreateAsync($"rooms/{roomId:N}", new FirebaseRoomRecord { Id =
 var live = presence.GetOrCreate(roomId, false, false, admin, true);
 live.Members.Add("player", new LiveMember("player", "Player", false, false, true, admin));
 presence.Track("player", roomId);
-var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("player"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -879,7 +920,7 @@ Check(removedLoser.SeatIndex is null && !removedLoser.Mic && removedLoser.SeatCo
       audienceRoom.SeatCooldowns[seatedLoser] == cooldownNow + 60_000,
     "loser leaves the seat and receives a 60-second cooldown when listeners are present");
 presence.Track("loser", audienceRoom.Id);
-var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("loser"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -901,7 +942,7 @@ publicGameLive.Members["public-player-two"] = new LiveMember("public-player-two"
 publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", "Spectator", false, false, false, spectatorAccount);
 presence.Track("public-player-one", publicGameLive.Id);
 presence.Track("public-spectator", publicGameLive.Id);
-var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("public-spectator"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -918,7 +959,7 @@ try
     throw new Exception("spectator changed the configured public game");
 }
 catch (HubException) { Console.WriteLine("PASS public room game selection is fixed"); }
-var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -1191,7 +1232,7 @@ var privateRoomJoiner = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim("username_unique", "true")
 ], "test"));
 var privateRoomClients = new TestCallerClients(hub.Proxy);
-var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("private-invitee", privateRoomJoiner),
     Clients = privateRoomClients,
@@ -1213,7 +1254,7 @@ Check(privateRoomClients.GroupEvents.Where(e => e.Method == "privateRoomParticip
         .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewOwner)]),
     "invitee arrival is sent to the owner's account group");
 var privateRoomOwnerClients = new TestCallerClients(hub.Proxy);
-var privateRoomOwnerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var privateRoomOwnerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("private-owner", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, previewOwner.ToString()),
@@ -1269,7 +1310,7 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 var persistentRoom = await rooms.CreateAsync(new CreateRoomRequest("Persistent", "Owner",
     persistentOwner, IsOneToOne: true, InvitedFriendAccountId: persistentFriend));
 Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
-RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext(connectionId, new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, accountId.ToString()),
@@ -1849,7 +1890,7 @@ catch (HubException) { }
 Check(!groupHubRegistry.IsInCall(groupPayer), "a room member cannot start a call");
 occupiedRoom.Members.Remove("payer-room");
 await payerHub.Start(paidGroupId, groupSecond);
-var callRoomHub = new RoomHub(rooms, callTestPresence, usage, wallet, moderation, games, tabooCards, avatars, groupHubRegistry, socialFeatures, activityPayments)
+var callRoomHub = new RoomHub(rooms, callTestPresence, usage, wallet, moderation, games, tabooCards, avatars, groupHubRegistry, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("payer-room", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, groupPayer.ToString()), new Claim(ClaimTypes.Name, "Payer"),
@@ -1976,7 +2017,7 @@ var simultaneousHubs = Enumerable.Range(0, 2).Select(index =>
     var id = $"simultaneous-{index}";
     simultaneousRoom.Members[id] = new LiveMember(id, id, false, false, false, Guid.NewGuid(), SeatIndex: index);
     presence.Track(id, simultaneousRoom.Id);
-    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
     {
         Context = new TestContext(id),
         Clients = new TestCallerClients(hub.Proxy)
@@ -2002,7 +2043,7 @@ foreach (var (member, index) in tabooMembers.Select((member, index) => (member, 
 }
 leavingRoom.TabooGame = new TabooGame(tabooMembers, LiveRoom.Now(), teams: leavingRoom.TabooSelections);
 presence.Track(tabooMembers[0].ConnectionId, leavingRoom.Id);
-var leavingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var leavingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext(tabooMembers[0].ConnectionId),
     Clients = new TestCallerClients(hub.Proxy)
@@ -2027,12 +2068,12 @@ Check(TabooGame.CanStart(twoPlayerPrivate, TabooGame.EligiblePlayers(twoPlayerPr
     "two-player private rooms can start Taboo");
 presence.Track("private-one", twoPlayerPrivate.Id);
 presence.Track("private-two", twoPlayerPrivate.Id);
-var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("private-one"),
     Clients = new TestCallerClients(hub.Proxy),
 };
-var secondTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var secondTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("private-two"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2106,7 +2147,7 @@ circleRoom.Members["circle-other"] = new LiveMember("circle-other", "Other", fal
 RoomHub CircleHub(string id)
 {
     presence.Track(id, circleRoom.Id);
-    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
     {
         Context = new TestContext(id),
         Clients = new TestCallerClients(hub.Proxy),
@@ -2146,7 +2187,7 @@ Check(circleRoom.TabooBlockedAccounts.Contains(circleListener) &&
       (await rooms.GetTabooBlockedAccountsAsync(circleRoom.Id)).Contains(circleListener),
     "founder removal persists the block until the founder allows rejoining");
 var restartedPresence = new RoomPresence();
-var restartedListener = new RoomHub(rooms, restartedPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var restartedListener = new RoomHub(rooms, restartedPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("restarted-listener", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, circleListener.ToString()), new Claim("username_unique", "true")
@@ -2210,7 +2251,7 @@ var paidCircleRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, fal
 paidCircleRoom.ActiveGame = "taboo";
 paidCircleRoom.Members["paid-circle"] = new LiveMember("paid-circle", "Paid", false, false, false, paidCircleAccount);
 presence.Track("paid-circle", paidCircleRoom.Id);
-var paidCircleHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var paidCircleHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("paid-circle"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2232,7 +2273,7 @@ timeNoticeRoom.Members["time-sender"] = new LiveMember("time-sender", "Uzatıcı
 timeNoticeRoom.Members["time-target"] = new LiveMember("time-target", "Hedef", false, false, false, Guid.NewGuid(), SeatIndex: 0, ExpiresAt: LiveRoom.Now() + 30_000);
 presence.Track("time-sender", timeNoticeRoom.Id);
 var timeNoticeClients = new TestCallerClients(hub.Proxy);
-var timeNoticeHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var timeNoticeHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("time-sender"),
     Clients = timeNoticeClients,
@@ -2265,7 +2306,7 @@ groupCapacityCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsContro
 Check(groupCapacityCards.Single(room => room.Id == managedRoom.Id) is { VoiceCount: 2, VoiceCapacity: 10 },
     "group room cards show occupied seats and capacity");
 groupCapacityLive.Members.Clear();
-RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext(connectionId, accountId is { } id
         ? new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim("username_unique", "true")], "test"))
@@ -2734,7 +2775,7 @@ var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.Name, "Joining"),
     new Claim("username_unique", "true")
 ], "test"));
-var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("joining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2744,7 +2785,7 @@ var joinedOpen = await joiningHub.JoinRoom(openMicRoom.JoinCode, "Joining");
 Check(joinedOpen.Members.Single().ExpiresAt is not null && (await usage.GetTodayUsageAsync(joiningAccount)).PublicRoomJoins == 1,
     "entering a seatless room starts voice time and consumes one allowance");
 await joiningHub.OnDisconnectedAsync(null);
-var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("rejoining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2756,7 +2797,7 @@ Check(rejoinedOpen.Members.Single().ExpiresAt == joinedOpen.Members.Single().Exp
     "reconnecting restores the active voice timer without another charge");
 var limitedAccount = Guid.NewGuid();
 for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedAccount);
-var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("limited", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, limitedAccount.ToString()), new Claim("username_unique", "true")
@@ -2768,7 +2809,7 @@ var limitedSnapshot = await limitedHub.JoinRoom(openMicRoom.JoinCode, "Limited")
 Check(limitedSnapshot.VoiceEntryError is not null &&
       limitedSnapshot.Members.Single(member => member.ConnectionId == "limited").ExpiresAt is null,
     "a user without remaining voice allowance can still join as a listener");
-var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("anonymous"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2776,7 +2817,7 @@ var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games
 };
 try { await anonymousHub.JoinRoom(openMicRoom.JoinCode, "Anonymous"); throw new Exception("anonymous joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS admin rooms also require membership"); }
-var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("legacy-guest", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
@@ -2794,7 +2835,7 @@ var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatur
 Check((await guestJoinController.Join(openMicRoom.JoinCode, new JoinRoomRequest("Anonymous"))).Result is UnauthorizedObjectResult,
     "REST room entry also requires membership");
 var listenerAccount = Guid.NewGuid();
-var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("listener", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -2808,7 +2849,7 @@ Check(listenerSnapshot.Members.Single().ExpiresAt is null && (await usage.GetTod
 await listenerHub.TakeSeat(0);
 var seatedExpiry = presence.ForConnection("listener")!.Members["listener"].ExpiresAt;
 await listenerHub.OnDisconnectedAsync(null);
-var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext("listener-rejoin", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -2829,7 +2870,7 @@ publicLive.Members.Add("visitor2", new LiveMember("visitor2", "Second", false, f
 presence.Track("visitor2", created.Id);
 publicLive.Members.Add("visitor3", new LiveMember("visitor3", "Third", false, false, false, Guid.NewGuid()));
 presence.Track("visitor3", created.Id);
-RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments)
+RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
     Context = new TestContext(id),
     Clients = new TestCallerClients(hub.Proxy),
@@ -3494,6 +3535,27 @@ Check(recoveryWallet?.Balance == 8 &&
       recoveryWallet.SocialPayments[refundCall.ToString("N")].State == "refunded" &&
       recoveryWallet.SocialPayments[completedCall.ToString("N")].State == "completed",
     "recovery refunds unanswered calls and completes answered call payments");
+
+sealed class TestYouTubeClients : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => new(new TestYouTubeHandler());
+}
+
+sealed class TestYouTubeHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var id = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query)["id"].ToString();
+        if (id == "error000001") return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        var duration = id switch { "longlonglng" => "PT7M1S", "unknown0001" => "", _ => "PT7M" };
+        var live = id == "livestream1" ? "live" : "none";
+        var json = JsonSerializer.Serialize(new
+        {
+            items = new[] { new { snippet = new { liveBroadcastContent = live }, contentDetails = new { duration } } }
+        });
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
+    }
+}
 
 sealed class PaymentRecoveryTestLogger(Guid first, Guid second) : ILogger<SocialOperationsLifecycleService>
 {

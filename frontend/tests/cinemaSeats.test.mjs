@@ -13,6 +13,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from '${avatar}'`)
+  .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(props){globalThis.cinemaVideos?.push(props);return null}'")
 const { CinemaSeats } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const members = [
@@ -39,4 +40,15 @@ test('owner can shuffle, and controls are disabled when disconnected', () => {
   assert.match(markup, /aria-label="Koltuklara rastgele dağıt"[^>]*disabled/)
   assert.match(markup, /aria-label="1\. koltuğa otur"[^>]*disabled|disabled[^>]*aria-label="1\. koltuğa otur"/)
   assert.match(markup, /disabled="">Koltuktan kalk/)
+})
+
+test('cinema seats keep the participant camera visible when the other card is hidden', () => {
+  const stream = { getVideoTracks: () => [{ getSettings: () => ({ facingMode: 'user' }) }] }
+  globalThis.cinemaVideos = []
+  const markup = renderToStaticMarkup(createElement(CinemaSeats, {
+    ...props, members: [{ ...members[0], cam: true, mic: true }], localStream: stream,
+  }))
+  assert.equal(globalThis.cinemaVideos[0].stream, stream)
+  assert.match(markup, /cinema-seat-video self/)
+  delete globalThis.cinemaVideos
 })

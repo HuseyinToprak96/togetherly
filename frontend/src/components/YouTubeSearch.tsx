@@ -69,6 +69,7 @@ export function YouTubeSearch({ onAdd, onPlayNow, onClose, queueOnly = false }: 
           <button type="button" className="youtube-search-close" onClick={onClose}>Kapat ×</button>
         )}
       </div>
+      {queueOnly && <p>En fazla 7 dakikalık YouTube videoları eklenebilir; canlı yayınlar eklenemez.</p>}
       <form className="youtube-search-form" onSubmit={search}>
         <span className="youtube-search-icon" aria-hidden="true">▶</span>
         <input

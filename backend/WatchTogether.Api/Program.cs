@@ -25,6 +25,7 @@ builder.Services.AddAuthentication("Session")
 builder.Services.AddAuthorization();
 builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 256 * 1024);
 builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8));
+builder.Services.AddSingleton<YouTubeDurationPolicy>();
 builder.Services.AddHttpClient<IyzicoCheckoutClient>();
 builder.Services.AddRateLimiter(options =>
 {

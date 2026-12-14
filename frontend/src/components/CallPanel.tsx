@@ -259,6 +259,7 @@ export function RoomPeopleGrid({
   onSendGift,
   sendingGiftTo,
   visibleMembers,
+  cinemaSeats,
   guests,
   additionalGuests,
   guestsOpen,
@@ -308,6 +309,7 @@ export function RoomPeopleGrid({
   onSendGift: (connectionId: string, gift: GiftTariff, displayName: string) => void
   sendingGiftTo: string | null
   visibleMembers?: Member[]
+  cinemaSeats?: Record<string, number>
   guests?: Member[]
   additionalGuests?: RoomListener[]
   guestsOpen?: boolean
@@ -395,9 +397,11 @@ export function RoomPeopleGrid({
       </div>
   )
 
+  const displayedMembers = (visibleMembers ?? members).filter((member) => cinemaSeats?.[member.connectionId] == null)
+
   return (
     <section className={`room-people-section${videoStreams ? ' private-room-people' : ''}`} aria-label={visibleMembers ? 'Konuşanlar' : 'Odada olan kişiler'}>
-      {(visibleMembers === undefined || visibleMembers.length > 0) && cards(visibleMembers ?? members)}
+      {displayedMembers.length > 0 && cards(displayedMembers)}
       {guestsOpen && (
         <div className="room-guests-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseGuests?.() }}>
           <section ref={guestsDialogRef} tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>

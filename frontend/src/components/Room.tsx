@@ -966,7 +966,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           )}
           {state.cinemaMode && <CinemaSeats members={state.members} seats={state.cinemaSeats} me={state.you} seatCount={state.isOneToOne ? 2 : 20}
             disabled={status !== 'online'} onSelectSeat={room.selectCinemaSeat} onShuffle={isOwner ? room.shuffleCinemaSeats : undefined}
-            onSelectMember={setSelectedMemberId} />}
+            onSelectMember={setSelectedMemberId} videoStreams={privateRoom ? call.streams : undefined}
+            localStream={privateRoom && call.cam ? call.localStream : null} speakingMembers={call.speakingMembers} />}
         </section>
       )}
       <RoomPeopleGrid
@@ -1025,6 +1026,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         visibleMembers={tabooActive
           ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
+        cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         guests={state.listenerOnly ? state.members : state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null && !member.inTabooVoice)
           : state.isPublic && state.additionalListeners.length > 0 ? state.members.filter((member) => member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset) : state.members}
         additionalGuests={state.additionalListeners}
@@ -1048,6 +1050,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           videoStreams={isGroupRoom ? call.streams : undefined}
           localStream={isGroupRoom && call.cam ? call.localStream : null}
           speakingMembers={call.speakingMembers}
+          cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         />
       )}
 

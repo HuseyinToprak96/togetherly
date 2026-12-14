@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Avatar } from '../lib/avatars'
 import type { Member } from '../lib/types'
+import { MediaElement } from './CallPanel'
 
 type Props = {
   members: Member[]
@@ -11,9 +12,12 @@ type Props = {
   onSelectSeat: (index: number | null) => Promise<void | undefined>
   onShuffle?: () => Promise<void | undefined>
   onSelectMember: (connectionId: string) => void
+  videoStreams?: Record<string, MediaStream>
+  localStream?: MediaStream | null
+  speakingMembers?: string[]
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, disabled, onSelectSeat, onShuffle, onSelectMember }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, disabled, onSelectSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [] }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -41,12 +45,19 @@ export function CinemaSeats({ members, seats, me, seatCount, disabled, onSelectS
       <div className="cinema-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = occupied.find((member) => seats[member.connectionId] === index)
+          const videoStream = occupant?.cam ? (occupant.connectionId === me ? localStream : videoStreams?.[occupant.connectionId]) : null
+          const isMirrored = occupant?.connectionId === me && videoStream?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment'
           return (
-            <button type="button" className={`cinema-seat${occupant ? ' occupied' : ''}${occupant?.connectionId === me ? ' mine' : ''}`}
+            <button type="button" className={`cinema-seat${occupant ? ' occupied' : ''}${occupant?.connectionId === me ? ' mine' : ''}${occupant && speakingMembers.includes(occupant.connectionId) ? ' speaking' : ''}`}
               key={index} disabled={disabled || busy} title={occupant ? occupant.displayName : `${index + 1}. koltuğa otur`}
               aria-label={occupant ? `${index + 1}. koltuk: ${occupant.displayName}, profili aç` : `${index + 1}. koltuğa otur`}
               onClick={() => occupant ? onSelectMember(occupant.connectionId) : void run(() => onSelectSeat(index))}>
-              {occupant ? <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="cinema-seat-avatar" fillFrame /> : <span aria-hidden="true">＋</span>}
+              {occupant ? (
+                videoStream?.getVideoTracks().length
+                  ? <span className={`cinema-seat-avatar cinema-seat-video${isMirrored ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
+                  : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="cinema-seat-avatar" fillFrame />
+              ) : <span aria-hidden="true">＋</span>}
+              {occupant && !occupant.mic && <span className="cinema-seat-mic" role="img" aria-label="Mikrofon kapalı">🔇</span>}
               <small>{occupant ? occupant.displayName : index + 1}</small>
             </button>
           )

@@ -60,7 +60,8 @@ public sealed class RoomHub(
     AvatarVisibilityService avatars,
     PrivateCallRegistry calls,
     SocialFeatureSettings socialFeatures,
-    RoomActivityPayments activityPayments) : Hub
+    RoomActivityPayments activityPayments,
+    YouTubeDurationPolicy youTubeDurationPolicy) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
 
@@ -1298,6 +1299,9 @@ public sealed class RoomHub(
         await live.QueueChange.WaitAsync(Context.ConnectionAborted);
         try
         {
+            if (live.ListenerOnly &&
+                await youTubeDurationPolicy.RejectionAsync(url, Context.ConnectionAborted) is { } rejection)
+                throw new HubException(rejection);
             if (playlistId is not null)
             {
                 if (!live.IsOneToOne && (!live.IsGroupRoom || me.AccountId != live.OwnerAccountId))
@@ -1306,13 +1310,16 @@ public sealed class RoomHub(
                     .FirstOrDefault(item => item.PlaylistId == playlistId && item.PlaylistTrackId == playlistTrackId);
                 if (existing is not null) return existing;
             }
+            var existingQueue = live.ListenerOnly && live.Playback.ItemId is null
+                ? await rooms.GetQueueAsync(live.Id) : null;
+            var existingStart = existingQueue is null ? null : await FirstPlayableMusicItemAsync(existingQueue.Where(x => !x.Played));
             var item = await rooms.AddQueueAsync(live.Id, new AddQueueItemRequest(url, null, null, me.DisplayName),
                 live.ListenerOnly ? me.AccountId : null, playlistId, playlistTrackId)
                 ?? throw new HubException("Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
             var queue = await rooms.GetQueueAsync(live.Id);
             await Clients.Group(Group(live.Id)).SendAsync("queue", queue);
 
-            var startItem = live.ListenerOnly ? queue.FirstOrDefault(x => !x.Played) : item;
+            var startItem = live.ListenerOnly ? existingStart ?? item : item;
             var startNow = false;
             lock (live.Sync)
             {
@@ -2037,9 +2044,12 @@ public sealed class RoomHub(
         if (markPlayed && !live.ListenerOnly) await rooms.MarkPlayedAsync(live.Id, currentItemId);
         var queue = await rooms.GetQueueAsync(live.Id);
         var current = queue.FirstOrDefault(x => x.Id == currentItemId);
-        var next = current is null
-            ? queue.FirstOrDefault(x => !x.Played)
-            : queue.FirstOrDefault(x => x.Position > current.Position && (!live.ListenerOnly || !x.Played));
+        var candidates = current is null
+            ? queue.Where(x => !x.Played)
+            : queue.Where(x => x.Position > current.Position && (!live.ListenerOnly || !x.Played));
+        var next = live.ListenerOnly
+            ? await FirstPlayableMusicItemAsync(candidates)
+            : candidates.FirstOrDefault();
         if (markPlayed && live.ListenerOnly && current is not null &&
             !await rooms.RemoveQueueAsync(live.Id, currentItemId))
             throw new HubException("Çalan şarkı sıradan çıkarılamadı; tekrar dene.");
@@ -2051,6 +2061,14 @@ public sealed class RoomHub(
         }
         await BroadcastCurrentItem(live);
         await BroadcastPlayback(live);
+    }
+
+    private async Task<QueueItemDto?> FirstPlayableMusicItemAsync(IEnumerable<QueueItemDto> candidates)
+    {
+        foreach (var item in candidates)
+            if (await youTubeDurationPolicy.RejectionAsync(item.Url, Context.ConnectionAborted) is null)
+                return item;
+        return null;
     }
 
     private async Task BroadcastQueue(LiveRoom live) =>

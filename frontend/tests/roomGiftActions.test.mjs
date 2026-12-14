@@ -75,6 +75,20 @@ test('public and private seats render DJ avatars in the same card frame', () => 
   }
 })
 
+test('cinema-seated members do not appear in voice cards but keep their occupied voice seat', () => {
+  const props = {
+    seatCount: 2, members: [{ ...me, seatIndex: 0 }, { ...other, seatIndex: 1 }],
+    me: 'me', privateRoom: true, onTakeSeat: noop,
+  }
+  const markup = renderToStaticMarkup(createElement(RoomSeats, { ...props, cinemaSeats: { me: 0 } }))
+  assert.match(markup, /Koltuklar <span>2\/2/)
+  assert.match(markup, /Film koltuğunda/)
+  assert.doesNotMatch(markup, /Ben, mikrofon kapalı/)
+  assert.match(markup, /Diğer, mikrofon kapalı/)
+  assert.doesNotMatch(markup, /Otur<\/button>/)
+  assert.match(renderToStaticMarkup(createElement(RoomSeats, props)), /Ben, mikrofon kapalı/)
+})
+
 function render(overrides = {}) {
   return renderToStaticMarkup(createElement(RoomPeopleGrid, {
     members: [me, other], me: 'me', selectedMemberId: 'other', onSelectMember: noop,
@@ -99,6 +113,13 @@ test('room participant cards remain visible without the heading and guidance', (
   assert.match(markup, /Diğer, mikrofon kapalı/)
   assert.doesNotMatch(markup, /<h2>Odada olanlar|Diğer seçenekleri görmek için bir kişiye tıkla/)
   assert.doesNotMatch(render({ visibleMembers: [other] }), /<h2>Konuşanlar/)
+})
+
+test('cinema-seated members are hidden only from the ordinary participant cards', () => {
+  const markup = render({ cinemaSeats: { me: 0 }, selectedMemberId: null })
+  assert.doesNotMatch(markup, /Ben, sen, mikrofon kapalı/)
+  assert.match(markup, /Diğer, mikrofon kapalı/)
+  assert.match(render({ selectedMemberId: null }), /Ben, sen, mikrofon kapalı/)
 })
 
 test('listener bots use ordinary participant cards and profile actions', () => {
