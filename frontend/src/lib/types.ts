@@ -110,6 +110,7 @@ export type RoomSnapshot = {
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean
+  isPairVisible: boolean
   screenShare: ScreenShare | null
   microphoneSeats: number
   seatsRequired: boolean

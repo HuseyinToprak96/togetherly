@@ -228,6 +228,7 @@ export function RoomPeopleGrid({
   me,
   canKick,
   isOwner,
+  isOneToOne = false,
   onKick,
   onMoveToListener,
   tabooPlayerIds,
@@ -281,6 +282,7 @@ export function RoomPeopleGrid({
   me: string
   canKick: boolean
   isOwner: boolean
+  isOneToOne?: boolean
   onKick: (connectionId: string) => void
   onMoveToListener?: (connectionId: string) => void
   tabooPlayerIds?: string[]
@@ -441,7 +443,7 @@ export function RoomPeopleGrid({
                 <p className="eyebrow">KULLANICI PROFİLİ</p>
                 <h2 id="room-person-sheet-name">{selectedMember.displayName}{selectedMember.connectionId === me ? ' (sen)' : ''}</h2>
                 <small>
-                  {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? 'Moderatör' : 'Odada'}
+                  {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
                 </small>
                 {videoStreams !== undefined && selectedRemainingSeconds !== null && (
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
@@ -463,16 +465,16 @@ export function RoomPeopleGrid({
                   const canShowFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && friendsLoaded
                   const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
-                  const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
-                  const canChangeCamera = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
-                  const canChangeMicrophone = isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
+                  const canChangeModerator = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
+                  const canChangeCamera = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
+                  const canChangeMicrophone = !isOneToOne && isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
                   const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
                   const canRemoveFromTaboo = (isOwner || canKick) && !isMe && !sameAccount && !selectedMember.isRoomOwner &&
                     tabooPlayerIds?.includes(selectedMember.connectionId) && onRemoveTabooPlayer
-                  const canAllowTaboo = isOwner && selectedMember.accountId && tabooBlockedAccounts?.includes(selectedMember.accountId) && onAllowTabooPlayer
-                  const canMuteMember = canModerate && onSetMuted && !isMe && !sameAccount && selectedMember.accountId &&
+                  const canAllowTaboo = (isOwner || isOneToOne && canKick) && selectedMember.accountId && tabooBlockedAccounts?.includes(selectedMember.accountId) && onAllowTabooPlayer
+                  const canMuteMember = !isOneToOne && canModerate && onSetMuted && !isMe && !sameAccount && selectedMember.accountId &&
                     !selectedMember.isRoomOwner && (isOwner || !selectedMember.canInvite && !selectedMember.canKick)
                   const remainingSeconds = selectedMember.expiresAt != null
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))

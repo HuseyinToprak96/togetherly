@@ -7,7 +7,7 @@ public sealed record MemoryMatchSnapshot(
 
 public sealed class MemoryMatch
 {
-    private const int PairCount = 18;
+    private const int PairCount = 10;
     private readonly Guid[] _players;
     private readonly int[] _cards;
     private readonly bool[] _matched = new bool[PairCount * 2];

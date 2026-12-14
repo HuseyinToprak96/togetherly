@@ -117,6 +117,27 @@ public sealed class RoomsController(
         return Ok(result);
     }
 
+    [HttpGet("visible-pairs")]
+    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> VisiblePairs() =>
+        Ok((await rooms.GetVisiblePairRoomsAsync())
+            .Select(room => WithVoicePreview(room, includeParticipants: true)).ToArray());
+
+    [Authorize]
+    [HttpPut("{roomId:guid}/pair-visibility")]
+    public async Task<IActionResult> SetPairVisibility(Guid roomId, SetPairVisibilityRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
+        var live = presence.ForRoom(roomId);
+        if (live is not null) await live.ActivityChange.WaitAsync(HttpContext.RequestAborted);
+        try
+        {
+            if (!await rooms.SetPairVisibilityAsync(roomId, accountId, request.Visible)) return Forbid();
+            await hub.Clients.Group($"room:{roomId}").SendAsync("roomVisibilityChanged", request.Visible);
+            return NoContent();
+        }
+        finally { if (live is not null) live.ActivityChange.Release(); }
+    }
+
     private RoomSummaryDto WithVoicePreview(RoomSummaryDto room, bool includeParticipants = false)
     {
         var (preview, participants) = includeParticipants
@@ -189,7 +210,7 @@ public sealed class RoomsController(
         try
         {
             var room = await rooms.GetAsync(roomId, accountId);
-            if (room is null || room.OwnerAccountId != accountId) return Forbid();
+            if (room is null || room.OwnerAccountId != accountId && !(room.IsOneToOne && room.CanKick)) return Forbid();
             live = presence.ForRoom(roomId);
             if (live is not null)
             {
@@ -278,7 +299,9 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return await rooms.UnblockAccountAsync(roomId, accountId, targetId) ? NoContent() : NotFound();
+        if (!await rooms.UnblockAccountAsync(roomId, accountId, targetId)) return NotFound();
+        await hub.Clients.Group($"room:{roomId}").SendAsync("roomSettingChanged", "Odadan çıkarılan bir kişinin engeli kaldırıldı.");
+        return NoContent();
     }
 
     [Authorize]

@@ -101,6 +101,16 @@ function render(overrides = {}) {
   }))
 }
 
+test('pair participants cannot revoke each other’s media or management permissions', () => {
+  const markup = render({
+    isOwner: true, isOneToOne: true, canKick: true, canModerate: true, microphoneLocked: true,
+    members: [me, { ...other, canKick: true, canUseCamera: true }],
+    onToggleCameraPermission: noop, onToggleMicrophonePermission: noop, onSetMuted: noop,
+  })
+  assert.match(markup, /Oda yöneticisi/)
+  assert.doesNotMatch(markup, /Moderatör yetkisini kaldır|Kamera iznini kaldır|Mikrofon kilit izni|Sustur/)
+})
+
 test('gift action stays visible while gifts and balance are loading or unavailable', () => {
   assert.match(render(), /aria-label="Hediye gönder"/)
   assert.match(render(), />Hediye gönder<\/span>/)

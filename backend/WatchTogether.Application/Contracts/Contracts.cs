@@ -13,7 +13,8 @@ public record CreateRoomRequest(
     bool PublicYouTubeEnabled = false,
     Guid? OperationId = null,
     int? ExpectedPrice = null,
-    string? PublicCategory = null);
+    string? PublicCategory = null,
+    string? RoomIcon = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(
@@ -35,7 +36,8 @@ public record RoomDto(
     bool CanUseCamera = false,
     bool IsLocked = false,
     bool IsMuted = false,
-    string? ThemeId = null);
+    string? ThemeId = null,
+    bool IsPairVisible = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -57,7 +59,10 @@ public record RoomSummaryDto(
     int? VoiceCapacity = null,
     long? OwnerExpiresAt = null,
     string? ThemeId = null,
-    string? CurrentTrackTitle = null);
+    string? CurrentTrackTitle = null,
+    string? RoomIcon = null,
+    bool IsPairVisible = false,
+    bool CanEnter = true);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
@@ -108,6 +113,7 @@ public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool Can
 public record RoomBlockedAccountDto(Guid AccountId, string DisplayName, string? AvatarId);
 public record SetRoomCameraPermissionRequest(Guid AccountId, bool Allowed);
 public record RenameRoomRequest(string? Name);
+public record SetPairVisibilityRequest(bool Visible);
 public sealed class PublicRoomLimitException() : Exception("Aynı anda yalnızca bir herkese açık oda oluşturabilirsin.") { }
 
 public interface IRoomService
@@ -121,6 +127,7 @@ public interface IRoomService
     Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();
     Task<IReadOnlyList<RoomSummaryDto>> GetGroupRoomsAsync(Guid? accountId = null);
+    Task<IReadOnlyList<RoomSummaryDto>> GetVisiblePairRoomsAsync();
     Task<IReadOnlyList<RoomSummaryDto>> GetOwnedRoomsAsync(Guid accountId);
     Task<bool> DeleteOwnedAsync(Guid accountId, Guid roomId);
     Task<bool> CloseOwnedPublicRoomAsync(Guid accountId, Guid roomId);
@@ -137,6 +144,7 @@ public interface IRoomService
     Task<IReadOnlyList<Guid>> GetTabooBlockedAccountsAsync(Guid roomId);
     Task<bool> SetTabooBlockedAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId, bool blocked);
     Task<bool> SetPrivateRoomLockAsync(Guid roomId, Guid actorAccountId, bool locked);
+    Task<bool> SetPairVisibilityAsync(Guid roomId, Guid ownerAccountId, bool visible);
     Task<bool> SetPrivateRoomMuteAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId, bool muted);
     Task RevokeModeratorAsync(Guid roomId, Guid accountId);
     Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count);

@@ -16,10 +16,10 @@ void Reject(Action action, string message)
 }
 
 var game = NewGame();
-Check(game.Snapshot().Cards.Length == 36 && game.Snapshot().Cards.All(card => card.Value is null), "all 36 cards start hidden");
+Check(game.Snapshot().Cards.Length == 20 && game.Snapshot().Cards.All(card => card.Value is null), "all 20 cards start hidden");
 Reject(() => game.Flip(second, 0), "opponent cannot play out of turn");
 Reject(() => game.Flip(first, -1), "invalid index rejected");
-Reject(() => game.Flip(first, 36), "index outside the 6-by-6 board rejected");
+Reject(() => game.Flip(first, 20), "index outside the 4-by-5 board rejected");
 game.Flip(first, 0);
 Check(game.Snapshot().Cards.Count(card => card.Value is not null) == 1, "only selected card is revealed");
 Reject(() => game.Flip(first, 0), "same card cannot be selected twice");
@@ -48,36 +48,36 @@ snapshot.Cards[0] = new MemoryCard(null, false);
 Check(game.Snapshot().Players[1] == second && game.Snapshot().Scores[1] == 1 && game.Snapshot().Cards[0].Matched,
     "snapshot cannot mutate game state");
 
-for (var index = 2; index < 36; index += 2)
+for (var index = 2; index < 20; index += 2)
 {
     game.Flip(second, index);
     game.Flip(second, index + 1);
     if (index == 14) Check(!game.Snapshot().Finished, "game continues after eight pairs");
 }
-Check(game.Snapshot().Finished && game.Snapshot().Winner == 1 && game.Snapshot().Scores[1] == 18,
+Check(game.Snapshot().Finished && game.Snapshot().Winner == 1 && game.Snapshot().Scores[1] == 10,
     "all pairs complete the game and declare the winner");
 Reject(() => game.Flip(second, 2), "finished game rejects further moves");
 
 game = NewGame();
-for (var index = 0; index < 18; index += 2)
+for (var index = 0; index < 10; index += 2)
 {
     game.Flip(first, index);
     game.Flip(first, index + 1);
 }
-game.Flip(first, 18);
-game.Flip(first, 20);
+game.Flip(first, 10);
+game.Flip(first, 12);
 game.HideMismatch();
-for (var index = 18; index < 36; index += 2)
+for (var index = 10; index < 20; index += 2)
 {
     game.Flip(second, index);
     game.Flip(second, index + 1);
 }
-Check(game.Snapshot().Finished && game.Snapshot().Winner is null && game.Snapshot().Scores.SequenceEqual([9, 9]),
+Check(game.Snapshot().Finished && game.Snapshot().Winner is null && game.Snapshot().Scores.SequenceEqual([5, 5]),
     "equal scores end in a draw");
 
 game = new MemoryMatch(first, second, _ => 0);
 var observed = new List<int>();
-for (var index = 0; index < 36; index += 2)
+for (var index = 0; index < 20; index += 2)
 {
     var player = game.Snapshot().Turn == 0 ? first : second;
     game.Flip(player, index);
@@ -87,6 +87,6 @@ for (var index = 0; index < 36; index += 2)
     observed.Add(cards[index + 1].Value!.Value);
     if (mismatch) game.HideMismatch();
 }
-Check(observed.GroupBy(value => value).Count(group => group.Count() == 2) == 18 &&
-      !observed.SequenceEqual(Enumerable.Range(0, 18).SelectMany(value => new[] { value, value })),
-    "shuffle preserves 18 pairs and changes their order");
+Check(observed.GroupBy(value => value).Count(group => group.Count() == 2) == 10 &&
+      !observed.SequenceEqual(Enumerable.Range(0, 10).SelectMany(value => new[] { value, value })),
+    "shuffle preserves 10 pairs and changes their order");

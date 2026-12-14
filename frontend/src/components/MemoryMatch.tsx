@@ -99,7 +99,7 @@ export function MemoryMatch({ game, members, myAccountId, isPublic = false, conn
           )}
         </>
       )}
-      <p className="memory-rules">36 kartta 18 çift var. Sırayla iki kart açın. Eşleşen çift bir puandır ve aynı oyuncu devam eder; eşleşmezse kartlar kapanır ve sıra değişir. En çok çifti bulan kazanır.</p>
+      <p className="memory-rules">20 kartta 10 çift var. Sırayla iki kart açın. Eşleşen çift bir puandır ve aynı oyuncu devam eder; eşleşmezse kartlar kapanır ve sıra değişir. En çok çifti bulan kazanır.</p>
       <p className="memory-scroll-hint">Küçük ekranlarda kartları görmek için yana kaydırın.</p>
     </section>
   )

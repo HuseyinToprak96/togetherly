@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -47,9 +47,10 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const isGroupRoom = Boolean(state?.isPublic && state.ownerAccountId)
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const hasCinemaSeat = Boolean(state?.canUseYouTube && state.cinemaMode && state.cinemaSeats[state.you] != null)
-  const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !me?.canUseMicrophone)
-  const allowCamera = Boolean((!state?.cameraLocked || me?.isRoomOwner) && ((privateRoom && me?.canUseCamera) || (state?.isPublic && !isGroupRoom && hasCinemaSeat)))
-  const allowMicrophone = Boolean(state && !state.listenerOnly && (!state.microphoneLocked || me?.isRoomOwner || me?.canUseMicrophone) && !me?.isMuted && !me?.seatBlocked && (state.isOneToOne || me?.accountId) &&
+  const pairManager = Boolean(state?.isOneToOne && me?.canKick)
+  const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !pairManager && !me?.canUseMicrophone)
+  const allowCamera = Boolean((!state?.cameraLocked || me?.isRoomOwner || pairManager) && ((privateRoom && me?.canUseCamera) || (state?.isPublic && !isGroupRoom && hasCinemaSeat)))
+  const allowMicrophone = Boolean(state && !state.listenerOnly && (!state.microphoneLocked || me?.isRoomOwner || pairManager || me?.canUseMicrophone) && !me?.isMuted && !me?.seatBlocked && (state.isOneToOne || me?.accountId) &&
     (!state.isPublic || !state.seatsRequired || me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice)))
   const voicePosition = state?.isPublic && state.seatsRequired
     ? Boolean(me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice))
@@ -83,6 +84,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const [showPlaylistLibrary, setShowPlaylistLibrary] = useState(false)
   const [playlistAddOpen, setPlaylistAddOpen] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [showGames, setShowGames] = useState(false)
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
   const [themeApplyBusy, setThemeApplyBusy] = useState(false)
   const [roomNameDraft, setRoomNameDraft] = useState(name)
@@ -94,8 +96,10 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const [microphoneLockBusy, setMicrophoneLockBusy] = useState(false)
   const [cameraLockBusy, setCameraLockBusy] = useState(false)
   const [roomLockBusy, setRoomLockBusy] = useState(false)
+  const [pairVisibilityBusy, setPairVisibilityBusy] = useState(false)
   const [mutingMemberId, setMutingMemberId] = useState<string | null>(null)
   const settingsDialogRef = useRef<HTMLDialogElement>(null)
+  const gamesDialogRef = useRef<HTMLDialogElement>(null)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
   const [friends, setFriends] = useState<Friend[]>([])
   const [friendIds, setFriendIds] = useState<string[]>([])
@@ -181,9 +185,13 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     if (showRoomSettings) settingsDialogRef.current?.showModal()
   }, [showRoomSettings])
 
+  useLayoutEffect(() => {
+    if (showGames) gamesDialogRef.current?.showModal()
+  }, [showGames])
+
   useEffect(() => {
-    if (showRoomSettings && privateRoom) void refreshGameVisibility()
-  }, [showRoomSettings, privateRoom, refreshGameVisibility])
+    if (showGames && privateRoom) void refreshGameVisibility()
+  }, [showGames, privateRoom, refreshGameVisibility])
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -398,6 +406,15 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     finally { setRoomLockBusy(false) }
   }
 
+  const togglePairVisibility = async () => {
+    if (!state || pairVisibilityBusy) return
+    setPairVisibilityBusy(true)
+    setSocialError(null)
+    try { await setPairVisibility(state.roomId, !state.isPairVisible) }
+    catch (error) { setSocialError(error instanceof Error ? error.message : 'Oda görünürlüğü değiştirilemedi.') }
+    finally { setPairVisibilityBusy(false) }
+  }
+
   const setMemberMuted = async (connectionId: string, muted: boolean) => {
     setMutingMemberId(connectionId)
     setSocialError(null)
@@ -566,7 +583,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
 
   const selectGame = async (game: GameId | null) => {
     if (!state || activityBusy) return
-    setShowRoomSettings(false)
+    setShowGames(false)
     if (state.activeGame === game) return
     setActivityBusy(true)
     setSocialError(null)
@@ -697,9 +714,11 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   }
 
   const activeThemeStyle = privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined
+  const settingNotice = room.settingNotice && <div className="room-setting-toast" role="status">{room.settingNotice.message}</div>
 
   return (
     <main className="app-shell" ref={setRoomElement} style={activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
+      {!showRoomSettings && !showGames && settingNotice}
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">◒</span>
@@ -735,6 +754,16 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
             </button>
           ) : null}
+          {privateRoom && (
+            <button type="button" className="ghost-button room-toolbar-icon"
+              aria-label="Oyunlar" title="Oyunlar" aria-expanded={showGames}
+              aria-haspopup="dialog" aria-controls="room-games-panel" onClick={() => setShowGames(true)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M7.5 8h9c2.2 0 3.6 1.4 4.1 3.5l.8 3.7c.5 2.2-1.6 3.6-3.3 2.3L15.5 16h-7l-2.6 1.5c-1.7 1.3-3.8-.1-3.3-2.3l.8-3.7C3.9 9.4 5.3 8 7.5 8Z" />
+                <path d="M7 11v4m-2-2h4m7-.8h.01M18 14h.01" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="ghost-button room-toolbar-icon"
@@ -791,6 +820,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               setShowRoomSettings(false)
           }}
         >
+          {settingNotice}
           <header className="room-settings-heading">
             <div>
               <p className="eyebrow">ODA AYARLARI</p>
@@ -835,6 +865,15 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               </div>
             </form>
           )}
+          {state.isOneToOne && isOwner && (
+            <button type="button" className="room-settings-choice" disabled={pairVisibilityBusy || status !== 'online'}
+              aria-pressed={state.isPairVisible} onClick={() => void togglePairVisibility()}>
+              <span className="room-choice-icon" aria-hidden="true">👁️</span>
+              <span><strong>Oda görünürlüğü</strong><small>{state.isPairVisible
+                ? 'Herkes görebilir; yalnızca iki üye katılabilir'
+                : 'Yalnızca iki üye görebilir · herkese göstermek için seç'}</small></span>
+            </button>
+          )}
           {privateRoom && canModerate && (
             <details className="room-theme-accordion">
               <summary>
@@ -854,7 +893,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               <span><strong>YouTube</strong><small>{state.canUseYouTube ? 'Açık · kapatmak için seç' : 'Birlikte video izle'}</small></span>
             </button>
           )}
-          {isOwner && (
+          {(isOwner || pairManager) && (
             <section className="room-settings-games" aria-labelledby="room-media-settings-title">
               <h3 id="room-media-settings-title">Medya ayarları</h3>
               <p className="room-settings-description">Kişi kartlarından kamera izni verebilir, mikrofon kilitliyken konuşmacılara ayrı ayrı mikrofon izni tanıyabilirsin. Kilidi yeniden açtığında bu izinler sıfırlanır.</p>
@@ -866,7 +905,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 <span className="room-choice-icon media-microphone-icon" aria-hidden="true">{state.microphoneLocked ? '🔇' : '🎙️'}</span>
                 <span>
                   <strong>Mikrofon kilidi</strong>
-                  <small>{state.microphoneLocked ? 'Kurucu ve izin verdikleri açabilir · yeniden kilitleyince izinler sıfırlanır' : 'Mikrofonları kilitle; kilitliyken kişilere ayrı ayrı izin verebilirsin'}</small>
+                  <small>{state.isOneToOne ? 'İki oda yöneticisi de kilitten etkilenmez' : state.microphoneLocked ? 'Kurucu ve izin verdikleri açabilir · yeniden kilitleyince izinler sıfırlanır' : 'Mikrofonları kilitle; kilitliyken kişilere ayrı ayrı izin verebilirsin'}</small>
                 </span>
               </button>
               <button type="button" className="room-settings-choice room-media-lock-choice"
@@ -877,51 +916,66 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 <span className="room-choice-icon media-camera-icon" aria-hidden="true">{state.cameraLocked ? '🔒' : '📹'}</span>
                 <span>
                   <strong>Kamera kilidi</strong>
-                  <small>{state.cameraLocked ? 'Kurucunun kamerası açık kalır; diğer kameralar kapalıdır' : 'Kurucunun kamerası etkilenmeden diğer kameraları kilitle'}</small>
+                  <small>{state.isOneToOne ? 'İki oda yöneticisi de kilitten etkilenmez' : state.cameraLocked ? 'Kurucunun kamerası açık kalır; diğer kameralar kapalıdır' : 'Kurucunun kamerası etkilenmeden diğer kameraları kilitle'}</small>
                 </span>
               </button>
             </section>
           )}
-          {privateRoom && (
-            <section className="room-settings-games" aria-labelledby="room-games-title">
-              <h3 id="room-games-title">Oyunlar</h3>
-              {room.gameVisibilityError ? (
-                <div>
-                  <p className="form-error">{room.gameVisibilityError}</p>
-                  <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
-                </div>
-              ) : !room.gameVisibility ? (
-                <p className="room-settings-description">Oyunlar yükleniyor…</p>
-              ) : GAMES.filter((game) => game.id === 'taboo' || state.isOneToOne).every((game) => !room.gameVisibility?.[game.id]) ? (
-                <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
-              ) : GAMES.filter((game) => (game.id === 'taboo' || state.isOneToOne) && room.gameVisibility?.[game.id]).map((game) => (
-                <button
-                  key={game.id}
-                  className="room-settings-choice"
-                  disabled={activityBusy || status !== 'online' || (state.canUseYouTube && !canManageRoom)}
-                  onClick={() => void selectGame(game.id)}
-                >
-                  <span className="room-choice-icon game-choice-icon" aria-hidden="true">{game.icon}</span>
-                  <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
-                </button>
-              ))}
-              {state.canUseYouTube && !canManageRoom && (
-                <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
-              )}
-              {isOwner && state.isPublic && (
-                <section className="room-settings-games" aria-label="Odadan çıkarılan kişiler">
-                  <button className="secondary-button" disabled={blockedBusy} onClick={() => blockedAccounts ? setBlockedAccounts(null) : void loadBlockedAccounts()}>
-                    {blockedAccounts ? 'Çıkarılanları gizle' : 'Çıkarılan kişileri göster'}
-                  </button>
-                  {blockedError && <p className="form-error">{blockedError}</p>}
-                  {blockedAccounts && (blockedAccounts.length === 0
-                    ? <p>Odadan çıkarılan kimse yok.</p>
-                    : blockedAccounts.map((account) => (
-                      <p key={account.accountId}>{account.displayName} <button className="secondary-button" disabled={blockedBusy} onClick={() => void unblockAccount(account.accountId)}>Engeli kaldır</button></p>
-                    )))}
-                </section>
-              )}
+          {privateRoom && isOwner && state.isPublic && (
+            <section className="room-settings-games" aria-label="Odadan çıkarılan kişiler">
+              <button className="secondary-button" disabled={blockedBusy} onClick={() => blockedAccounts ? setBlockedAccounts(null) : void loadBlockedAccounts()}>
+                {blockedAccounts ? 'Çıkarılanları gizle' : 'Çıkarılan kişileri göster'}
+              </button>
+              {blockedError && <p className="form-error">{blockedError}</p>}
+              {blockedAccounts && (blockedAccounts.length === 0
+                ? <p>Odadan çıkarılan kimse yok.</p>
+                : blockedAccounts.map((account) => (
+                  <p key={account.accountId}>{account.displayName} <button className="secondary-button" disabled={blockedBusy} onClick={() => void unblockAccount(account.accountId)}>Engeli kaldır</button></p>
+                )))}
             </section>
+          )}
+        </dialog>
+      )}
+      {showGames && privateRoom && (
+        <dialog ref={gamesDialogRef} className="room-settings-panel" id="room-games-panel" aria-labelledby="room-games-title"
+          onClose={() => setShowGames(false)}
+          onClick={(event) => {
+            if (event.target !== event.currentTarget) return
+            const bounds = event.currentTarget.getBoundingClientRect()
+            if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)
+              setShowGames(false)
+          }}>
+          {settingNotice}
+          <header className="room-settings-heading">
+            <h2 id="room-games-title">Oyunlar</h2>
+            <button type="button" className="ghost-button room-toolbar-icon" onClick={() => setShowGames(false)} aria-label="Oyunları kapat" title="Kapat" autoFocus>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 5l14 14M19 5 5 19" />
+              </svg>
+            </button>
+          </header>
+          {room.gameVisibilityError ? (
+            <div>
+              <p className="form-error" role="alert">{room.gameVisibilityError}</p>
+              <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
+            </div>
+          ) : !room.gameVisibility ? (
+            <p className="room-settings-description">Oyunlar yükleniyor…</p>
+          ) : GAMES.filter((game) => game.id === 'taboo' || state.isOneToOne).every((game) => !room.gameVisibility?.[game.id]) ? (
+            <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
+          ) : GAMES.filter((game) => (game.id === 'taboo' || state.isOneToOne) && room.gameVisibility?.[game.id]).map((game) => (
+            <button
+              key={game.id}
+              className="room-settings-choice"
+              disabled={activityBusy || status !== 'online' || (state.canUseYouTube && !canManageRoom)}
+              onClick={() => void selectGame(game.id)}
+            >
+              <span className="room-choice-icon game-choice-icon" aria-hidden="true">{game.icon}</span>
+              <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
+            </button>
+          ))}
+          {state.canUseYouTube && !canManageRoom && (
+            <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
           )}
         </dialog>
       )}
@@ -1031,7 +1085,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
             onSelectSeat={room.selectCinemaSeat}
             onAddSeat={canManageSeats && state.ownerAccountId ? room.addCinemaSeat : undefined}
             onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeCinemaSeat : undefined}
-            onShuffle={isOwner ? room.shuffleCinemaSeats : undefined}
+            onShuffle={isOwner || pairManager ? room.shuffleCinemaSeats : undefined}
             onSelectMember={setSelectedMemberId} videoStreams={call.streams}
             localStream={call.cam ? call.localStream : null} speakingMembers={call.speakingMembers} />}
         </section>
@@ -1041,6 +1095,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         me={state.you}
         canKick={state.canKick}
         isOwner={isOwner}
+        isOneToOne={state.isOneToOne}
         onKick={(connectionId) => void kickMember(connectionId)}
         onMoveToListener={state.isPublic && state.seatsRequired ? (connectionId) => {
           void room.moveToListener(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kişi dinleyiciye indirilemedi.'))

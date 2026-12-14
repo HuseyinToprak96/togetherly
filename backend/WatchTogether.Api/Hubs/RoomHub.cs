@@ -47,7 +47,8 @@ public sealed record RoomSnapshot(
     bool CinemaMode = false,
     bool CanManageCinema = false,
     bool MicrophoneLocked = false,
-    bool CameraLocked = false);
+    bool CameraLocked = false,
+    bool IsPairVisible = false);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -150,7 +151,7 @@ public sealed class RoomHub(
                 }
                 finally { live.QueueChange.Release(); }
             }
-            if (!replacingSameRoom && accountId is { } moderatorId &&
+            if (!room.IsOneToOne && !replacingSameRoom && accountId is { } moderatorId &&
                 room.OwnerAccountId != moderatorId && (room.CanInvite || room.CanKick))
             {
                 await rooms.RevokeModeratorAsync(room.Id, moderatorId);
@@ -296,7 +297,7 @@ public sealed class RoomHub(
                     TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly, room.ThemeId,
                     new Dictionary<string, int>(live.CinemaSeats), live.CinemaSeatCount, live.CinemaMode,
                     member.AccountId is { } cinemaAccount && moderation.IsAdmin(cinemaAccount),
-                    live.MicrophoneLocked, live.CameraLocked);
+                    live.MicrophoneLocked, live.CameraLocked, room.IsPairVisible);
             }
         }
         finally
@@ -674,8 +675,9 @@ public sealed class RoomHub(
             Guid targetAccountId;
             lock (live.Sync)
             {
-                if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var actor) || !actor.IsRoomOwner)
-                    throw new HubException("Yalnızca kurucu oyuna katılım izni verebilir.");
+                if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var actor) ||
+                    !actor.IsRoomOwner && !(live.IsOneToOne && actor.CanKick))
+                    throw new HubException("Oyuna katılım izni verme yetkin yok.");
                 ownerAccountId = actor.AccountId ?? throw new HubException("Kurucunun hesabı bulunamadı.");
                 if (!live.Members.TryGetValue(targetConnectionId, out var target) ||
                     target.AccountId is not { } accountId || !live.TabooBlockedAccounts.Contains(accountId))
@@ -1148,7 +1150,7 @@ public sealed class RoomHub(
 
     private async Task RevokeDepartingModeratorAsync(LiveRoom live, LiveMember member)
     {
-        if (member.AccountId is { } accountId && !member.IsRoomOwner && (member.CanInvite || member.CanKick))
+        if (!live.IsOneToOne && member.AccountId is { } accountId && !member.IsRoomOwner && (member.CanInvite || member.CanKick))
             await rooms.RevokeModeratorAsync(live.Id, accountId);
     }
 
@@ -1188,7 +1190,7 @@ public sealed class RoomHub(
             Guid targetId;
             lock (live.Sync)
             {
-                if (live.IsClosed || live.OwnerAccountId is null ||
+                if (live.IsClosed || live.IsOneToOne || live.OwnerAccountId is null ||
                     !live.Members.TryGetValue(me.ConnectionId, out var actor) ||
                     actor.AccountId is not { } accountId || (!actor.IsRoomOwner && !actor.CanInvite && !actor.CanKick))
                     throw new HubException("Kişileri yalnızca kurucu veya moderatör susturabilir.");
@@ -1485,7 +1487,7 @@ public sealed class RoomHub(
                     throw new HubException("Önce odaya katılmalısın.");
                 var now = LiveRoom.Now();
                 var hasCinemaSeat = live.CanUseYouTube && live.CinemaMode && live.CinemaSeats.ContainsKey(current.ConnectionId);
-                if (cam && live.CameraLocked && !current.IsRoomOwner)
+                if (cam && live.CameraLocked && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
                     throw new HubException("Kameralar oda kurucusu tarafından kilitlendi.");
                 if (cam && live.IsPublic && !live.IsGroupRoom && !hasCinemaSeat)
                     throw new HubException("Kamera public odalarda yalnızca sinema koltuğundayken açılabilir.");
@@ -1495,7 +1497,7 @@ public sealed class RoomHub(
                     throw new HubException("Mikrofonun oda yöneticisi tarafından susturuldu.");
                 if (mic && current.SeatBlocked)
                     throw new HubException("Ses süren dolduğu için tekrar katılamazsın.");
-                if (mic && live.MicrophoneLocked && !current.IsRoomOwner && !current.CanUseMicrophone)
+                if (mic && live.MicrophoneLocked && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick) && !current.CanUseMicrophone)
                     throw new HubException("Mikrofonlar oda kurucusu tarafından kilitlendi.");
                 if (live.UsesVoiceSeats && mic && !live.IsInVoice(current, now) && !hasCinemaSeat)
                     throw new HubException("Mikrofon açmak için ses veya sinema koltuğuna ya da Tabu dairesine katılmalısın.");
@@ -1675,14 +1677,14 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
-                if (current.AccountId != live.OwnerAccountId || !current.IsRoomOwner)
+                if (!current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
                     throw new HubException("Mikrofon kilidini yalnızca oda kurucusu değiştirebilir.");
                 if (live.MicrophoneLocked == locked) return;
                 live.MicrophoneLocked = locked;
                 if (locked)
                     live.MicrophoneLockExceptions.Clear();
                 mutedMembers = locked
-                    ? live.Members.Values.Where(member => !member.IsRoomOwner && (member.Mic || member.CanUseMicrophone))
+                    ? live.Members.Values.Where(member => !member.IsRoomOwner && !(live.IsOneToOne && member.CanKick) && (member.Mic || member.CanUseMicrophone))
                         .Select(member => member with { Mic = false, CanUseMicrophone = false }).ToArray()
                     : [];
                 foreach (var member in mutedMembers)
@@ -1706,7 +1708,7 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
-                if (!current.IsRoomOwner || current.AccountId != live.OwnerAccountId)
+                if (live.IsOneToOne || !current.IsRoomOwner || current.AccountId != live.OwnerAccountId)
                     throw new HubException("Mikrofon iznini yalnızca oda kurucusu değiştirebilir.");
                 if (!live.MicrophoneLocked)
                     throw new HubException("Kişiye özel mikrofon izni yalnızca mikrofon kilitliyken verilebilir.");
@@ -1745,12 +1747,12 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
-                if (current.AccountId != live.OwnerAccountId || !current.IsRoomOwner)
+                if (!current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
                     throw new HubException("Kamera kilidini yalnızca oda kurucusu değiştirebilir.");
                 if (live.CameraLocked == locked) return;
                 live.CameraLocked = locked;
                 disabledCameras = locked
-                    ? live.Members.Values.Where(member => member.Cam && !member.IsRoomOwner)
+                    ? live.Members.Values.Where(member => member.Cam && !member.IsRoomOwner && !(live.IsOneToOne && member.CanKick))
                         .Select(member => member with { Cam = false }).ToArray()
                     : [];
                 foreach (var member in disabledCameras)
@@ -1900,7 +1902,7 @@ public sealed class RoomHub(
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
                 if (!live.CanUseYouTube || !live.CinemaMode) throw new HubException("Sinema koltukları yalnızca film modunda kullanılabilir.");
-                if (live.OwnerAccountId is null || current.AccountId != live.OwnerAccountId)
+                if (live.OwnerAccountId is null || current.AccountId != live.OwnerAccountId && !(live.IsOneToOne && current.CanKick))
                     throw new HubException("Koltukları yalnızca oda kurucusu dağıtabilir.");
                 var speakers = live.Members.Values.Where(member => member.Mic)
                     .Select(member => member.ConnectionId).ToArray();
@@ -2376,9 +2378,9 @@ public sealed class RoomHub(
                 throw new HubException("Kamera açmak için oda kurucusunun izni gerekli.");
             if (current.IsMuted && sendingAudio)
                 throw new HubException("Mikrofonun oda yöneticisi tarafından susturuldu.");
-            if (live.MicrophoneLocked && sendingAudio && !current.IsRoomOwner && !current.CanUseMicrophone)
+            if (live.MicrophoneLocked && sendingAudio && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick) && !current.CanUseMicrophone)
                 throw new HubException("Mikrofonlar oda kurucusu tarafından kilitlendi.");
-            if (live.CameraLocked && sendingVideo && !current.IsRoomOwner)
+            if (live.CameraLocked && sendingVideo && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
                 throw new HubException("Kameralar oda kurucusu tarafından kilitlendi.");
             if (live.HasVoiceLimit && sendingAudio &&
                 (!live.IsInVoice(current, LiveRoom.Now()) || current.ExpiresAt is null))

@@ -1,4 +1,5 @@
 ﻿import type { GameId, GameVisibility } from './games'
+import type { RoomIconId } from './roomIcons'
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
@@ -37,10 +38,14 @@ export type RoomSummary = RoomInfo & RoomVoicePreview & {
   ownerDisplayName?: string | null
   ownerAvatarId?: string | null
   participants?: { displayName: string; avatarId?: string | null; isOwner: boolean }[] | null
+  roomIcon?: RoomIconId | null
+  isPairVisible?: boolean
+  canEnter?: boolean
 }
 export type RoomCreateOptions = {
   isPublic?: boolean
   isOneToOne?: boolean
+  roomIcon?: RoomIconId
   invitedFriendAccountId?: string
   publicSeatCount?: number
   publicSeatsRequired?: boolean
@@ -275,6 +280,7 @@ export const startGoldCheckout = (details: {
 export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
 export const getPublicRooms = () => request<RoomSummary[]>('/api/rooms/public')
 export const getGroupRooms = () => request<RoomSummary[]>('/api/rooms/groups')
+export const getVisiblePairRooms = () => request<RoomSummary[]>('/api/rooms/visible-pairs', { cache: 'no-store' })
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
 export const getNotifications = () =>
   request<{ seenIds: string[]; arrivals: RoomArrivalNotification[] }>('/api/notifications', { cache: 'no-store' })
@@ -442,6 +448,11 @@ export const renameRoom = (roomId: string, name: string) =>
   request<{ name: string }>(`/api/rooms/${encodeURIComponent(roomId)}/name`, {
     method: 'PUT',
     body: JSON.stringify({ name }),
+  })
+export const setPairVisibility = (roomId: string, visible: boolean) =>
+  request<void>(`/api/rooms/${encodeURIComponent(roomId)}/pair-visibility`, {
+    method: 'PUT',
+    body: JSON.stringify({ visible }),
   })
 export const setRoomPermissions = (roomId: string, accountId: string, canInvite: boolean, canKick: boolean) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/permissions`, {

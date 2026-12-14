@@ -200,7 +200,8 @@ public sealed class RoomThemesController(
 
     private static bool CanManage(FirebaseRoomRecord room, Guid accountId) =>
         !room.IsClosed && room.OwnerAccountId is not null && !room.KickedAccountIds.Contains(accountId) &&
-        (room.OwnerAccountId == accountId || room.Permissions.Any(p => p.AccountId == accountId && (p.CanInvite || p.CanKick)));
+        (room.OwnerAccountId == accountId || room.IsAcceptedPairParticipant(accountId) ||
+         !room.IsOneToOne && room.Permissions.Any(p => p.AccountId == accountId && (p.CanInvite || p.CanKick)));
 }
 
 public sealed record ThemeEnabledRequest(bool Enabled);

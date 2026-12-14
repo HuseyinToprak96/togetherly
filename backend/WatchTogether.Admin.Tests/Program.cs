@@ -1337,7 +1337,24 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"friendships/{persistentFriend:N}/{persistentOwner:N}"] = true
 });
 var persistentRoom = await rooms.CreateAsync(new CreateRoomRequest("Persistent", "Owner",
-    persistentOwner, IsOneToOne: true, InvitedFriendAccountId: persistentFriend));
+    persistentOwner, IsOneToOne: true, InvitedFriendAccountId: persistentFriend, RoomIcon: "couple"));
+Check((await rooms.GetOwnedRoomsAsync(persistentOwner)).Single(room => room.Id == persistentRoom.Id).RoomIcon == "couple",
+    "two-person room icon persists in its card summary");
+try
+{
+    await rooms.CreateAsync(new CreateRoomRequest("Invalid icon", "Owner",
+        persistentOwner, IsOneToOne: true, InvitedFriendAccountId: persistentFriend, RoomIcon: "invalid"));
+    throw new Exception("invalid two-person room icon accepted");
+}
+catch (ArgumentException) { }
+try
+{
+    await rooms.CreateAsync(new CreateRoomRequest("Invalid icon", "Owner", persistentOwner, RoomIcon: "couple"));
+    throw new Exception("room icon accepted for a non-two-person room");
+}
+catch (ArgumentException) { }
+Check(!await rooms.CanKickAsync(persistentRoom.Id, persistentFriend),
+    "invited pair participant has no management rights before accepting");
 Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
 RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
 {
@@ -1352,12 +1369,56 @@ var persistentOwnerHub = PrivateLeaveHub("persistent-owner", persistentOwner);
 var persistentFriendHub = PrivateLeaveHub("persistent-friend", persistentFriend);
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
-try { await persistentFriendHub.StartScreenShare(); throw new Exception("non-moderator started screen sharing"); }
+Check(!(await rooms.GetVisiblePairRoomsAsync()).Any(room => room.Id == persistentRoom.Id),
+    "pair rooms are hidden by default");
+CreationAs(persistentFriend);
+Check(await creationController.SetPairVisibility(persistentRoom.Id, new(true)) is ForbidResult,
+    "only the founder can change pair room visibility");
+CreationAs(persistentOwner);
+Check(await creationController.SetPairVisibility(persistentRoom.Id, new(true)) is NoContentResult,
+    "founder can show a pair room to everyone");
+var visiblePair = (await rooms.GetVisiblePairRoomsAsync()).Single(room => room.Id == persistentRoom.Id);
+Check(visiblePair.IsPairVisible && !visiblePair.CanEnter && visiblePair.JoinCode == "" &&
+      await rooms.GetAsync(persistentRoom.Id, previewOutsider) is null &&
+      await rooms.GetByCodeAsync(persistentRoom.JoinCode, previewOutsider) is null &&
+      await rooms.JoinAsync(persistentRoom.JoinCode, new JoinRoomRequest("Outsider"), previewOutsider) is null,
+    "visible pair room does not expose its code or allow outsiders to enter");
+Check(await creationController.SetPairVisibility(persistentRoom.Id, new(false)) is NoContentResult &&
+      !(await rooms.GetVisiblePairRoomsAsync()).Any(room => room.Id == persistentRoom.Id),
+    "founder can hide the pair room again");
+var friendRoom = await rooms.GetAsync(persistentRoom.Id, persistentFriend);
+Check(friendRoom is { CanKick: true, CanUseCamera: true } &&
+      await rooms.RenameAsync(persistentRoom.Id, persistentFriend, "Shared room") &&
+      !await rooms.RenameAsync(persistentRoom.Id, previewOutsider, "Unauthorized") &&
+      !await rooms.DeleteOwnedAsync(persistentFriend, persistentRoom.Id),
+    "accepted pair participant can manage but cannot delete the room, and outsiders cannot manage it");
+try { await persistentFriendHub.KickMember("persistent-owner"); throw new Exception("friend removed the founder"); }
 catch (HubException) { }
+var friendScreen = await persistentFriendHub.StartScreenShare();
+await persistentFriendHub.StopScreenShare(friendScreen.ShareId);
 var twoPersonScreen = await persistentOwnerHub.StartScreenShare();
 await persistentOwnerHub.StopScreenShare(twoPersonScreen.ShareId);
 Check(presence.ForRoom(persistentRoom.Id)!.ScreenShare is null,
-    "founder can start and stop screen sharing in a two-person room");
+    "both pair participants can start and stop screen sharing");
+await persistentFriendHub.SetMedia(true, true);
+await persistentOwnerHub.SetMedia(true, true);
+await persistentFriendHub.SetMicrophoneLocked(true);
+await persistentFriendHub.SetCameraLocked(true);
+var friendAfterLock = presence.ForRoom(persistentRoom.Id)!.Members["persistent-friend"];
+var ownerAfterLock = presence.ForRoom(persistentRoom.Id)!.Members["persistent-owner"];
+Check(friendAfterLock.Mic && friendAfterLock.Cam &&
+      ownerAfterLock.Mic && ownerAfterLock.Cam &&
+      !await rooms.SetPrivateRoomMuteAsync(persistentRoom.Id, persistentOwner, persistentFriend, true) &&
+      !await rooms.SetCameraPermissionAsync(persistentRoom.Id, persistentOwner, persistentFriend, false),
+    "both pair managers retain microphone and camera access under media locks");
+await persistentFriendHub.SetMedia(false, false);
+await persistentFriendHub.SetMedia(true, true);
+await persistentFriendHub.SetMicrophoneLocked(false);
+await persistentFriendHub.SetCameraLocked(false);
+await persistentFriendHub.SetMedia(false, false);
+await persistentOwnerHub.SetMedia(false, false);
+await persistentFriendHub.SetRoomLocked(true);
+await persistentFriendHub.SetRoomLocked(false);
 var privateClosures = hub.Proxy.Events.Count(name => name == "roomClosed");
 await persistentOwnerHub.LeaveRoom();
 Check(presence.ForConnection("persistent-owner") is null &&
@@ -1391,7 +1452,7 @@ Check(await persistentOwnerHub.GetActivityPrice("youtube") == 3, "private YouTub
 try { await persistentOwnerHub.SetYouTubeEnabledWithPrice(true, 2); throw new Exception("stale YouTube price accepted"); }
 catch (HubException) { Check(await wallet.GetBalanceAsync(persistentOwner) == 10, "stale activity price does not charge"); }
 await persistentOwnerHub.SetYouTubeEnabledWithPrice(true, 3);
-await persistentOwnerHub.SetYouTubeEnabledWithPrice(false, 0);
+await persistentFriendHub.SetYouTubeEnabledWithPrice(false, 0);
 await persistentOwnerHub.SetYouTubeEnabledWithPrice(true, 0);
 Check(await wallet.GetBalanceAsync(persistentOwner) == 7 &&
       await persistentFriendHub.GetActivityPrice("youtube") == 0,
@@ -1427,9 +1488,9 @@ Check((await rooms.GetOwnedRoomsAsync(persistentOwner)).Single(room => room.Id =
     "an empty two-person room retains its lock in the room list");
 try { await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner"); throw new Exception("founder entered empty locked room"); }
 catch (HubException) { }
-CreationAs(persistentOwner);
+CreationAs(persistentFriend);
 Check(await creationController.Unlock(persistentRoom.Id) is NoContentResult,
-    "founder can unlock an empty two-person room");
+    "either participant can unlock an empty two-person room");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
 await persistentFriendHub.LeaveRoom();
 var deletedActivityRoom = Guid.NewGuid();
@@ -1460,6 +1521,9 @@ var themeController = new RoomThemesController(roomThemes, database, moderation,
 var defaultThemes = await roomThemes.GetAsync();
 Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 15 && defaultThemes.Themes.All(theme => theme.Price == 0),
     "fifteen room themes are selectable and free by default");
+As(themeController, persistentFriend);
+Check(await themeController.Select(persistentRoom.Id, new("aurora", 0), default) is OkObjectResult,
+    "accepted pair participant can select the room theme");
 As(themeController, themeOther);
 Check(await themeController.SetOptions("aurora", new(4, 9), default) is ForbidResult &&
       await themeController.Select(themedRoom.Id, new("aurora", 0), default) is ForbidResult,

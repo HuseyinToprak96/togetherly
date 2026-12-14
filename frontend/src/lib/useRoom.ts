@@ -31,6 +31,8 @@ export function useRoom(code: string, displayName: string) {
   const [roomExpired, setRoomExpired] = useState(false)
   const [voiceExpiryVersion, setVoiceExpiryVersion] = useState(0)
   const [timeExtensionNotice, setTimeExtensionNotice] = useState<{ by: string } | null>(null)
+  const [settingNotices, setSettingNotices] = useState<{ message: string }[]>([])
+  const settingNotice = settingNotices[0]
   const [unreadChatCount, updateUnreadChatCount] = useReducer(roomChatUnreadReducer, 0)
   const chatOpen = useRef(false)
   const connectionRef = useRef<HubConnection | null>(null)
@@ -76,9 +78,21 @@ export function useRoom(code: string, displayName: string) {
     connectionRef.current = connection
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
+    const announceSetting = (message: string) => setSettingNotices((notices) => [...notices, { message }])
+    connection.on('roomSettingChanged', (message: string) => announceSetting(message))
     connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
-    connection.on('roomNameChanged', (name: string) => update((r) => ({ ...r, name })))
-    connection.on('roomThemeChanged', (themeId: string | null) => update((r) => ({ ...r, themeId })))
+    connection.on('roomNameChanged', (name: string) => {
+      update((r) => ({ ...r, name }))
+      announceSetting(`Oda adı ${name} olarak değiştirildi.`)
+    })
+    connection.on('roomThemeChanged', (themeId: string | null) => {
+      update((r) => ({ ...r, themeId }))
+      announceSetting('Oda teması değiştirildi.')
+    })
+    connection.on('roomVisibilityChanged', (isPairVisible: boolean) => {
+      update((r) => ({ ...r, isPairVisible }))
+      announceSetting(isPairVisible ? 'İkili oda herkesin görmesine açıldı.' : 'İkili oda herkesin görmesine kapatıldı.')
+    })
     connection.on('roomThemeCatalogChanged', () => window.dispatchEvent(new Event('togetherly:room-themes-changed')))
     connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
     connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
@@ -93,18 +107,22 @@ export function useRoom(code: string, displayName: string) {
     connection.on('cinemaSeatCountChanged', (cinemaSeatCount: number) => {
       cinemaSeatCountDuringJoin = cinemaSeatCount
       update((r) => ({ ...r, cinemaSeatCount }))
+      announceSetting('Sinema koltukları değiştirildi.')
     })
     connection.on('cinemaModeChanged', (cinemaMode: boolean) => {
       cinemaModeDuringJoin = cinemaMode
       update((r) => ({ ...r, cinemaMode }))
+      announceSetting(cinemaMode ? 'Film modu açıldı.' : 'Film modu kapatıldı.')
     })
     connection.on('microphoneLockChanged', (microphoneLocked: boolean) => {
       microphoneLockDuringJoin = microphoneLocked
       update((r) => ({ ...r, microphoneLocked }))
+      announceSetting(microphoneLocked ? 'Mikrofonlar kilitlendi.' : 'Mikrofon kilidi açıldı.')
     })
     connection.on('cameraLockChanged', (cameraLocked: boolean) => {
       cameraLockDuringJoin = cameraLocked
       update((r) => ({ ...r, cameraLocked }))
+      announceSetting(cameraLocked ? 'Kameralar kilitlendi.' : 'Kamera kilidi açıldı.')
     })
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
     connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
@@ -125,6 +143,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('screenShareChanged', (screenShare: ScreenShare | null) => {
       screenShareRef.current = screenShare
       update((r) => ({ ...r, screenShare }))
+      announceSetting(screenShare ? 'Ekran paylaşımı başlatıldı.' : 'Ekran paylaşımı sona erdi.')
     })
     connection.on('gamePlayer', (player: GamePlayerState) => gamePlayerHandlers.current.forEach((handler) => handler(player)))
     connection.on('roomDeleted', () => setRoomDeleted(true))
@@ -156,10 +175,16 @@ export function useRoom(code: string, displayName: string) {
         const me = members.find((member) => member.connectionId === r.you)
         return { ...r, members, canInvite: me?.canInvite ?? r.canInvite, canKick: me?.canKick ?? r.canKick }
       })
+      announceSetting('Oda yönetici yetkileri değiştirildi.')
     })
-    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch'>) =>
-      update((r) => ({ ...r, ...activity })))
-    connection.on('roomLockChanged', (isLocked: boolean) => update((r) => ({ ...r, isLocked })))
+    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch'>) => {
+      update((r) => ({ ...r, ...activity }))
+      announceSetting(activity.canUseYouTube ? 'YouTube açıldı.' : activity.activeGame ? 'Oda oyunu değiştirildi.' : 'Oda etkinliği kapatıldı.')
+    })
+    connection.on('roomLockChanged', (isLocked: boolean) => {
+      update((r) => ({ ...r, isLocked }))
+      announceSetting(isLocked ? 'Oda kilitlendi.' : 'Oda kilidi açıldı.')
+    })
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
@@ -168,7 +193,10 @@ export function useRoom(code: string, displayName: string) {
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
-    connection.on('seatCountChanged', (microphoneSeats: number) => update((r) => ({ ...r, microphoneSeats })))
+    connection.on('seatCountChanged', (microphoneSeats: number) => {
+      update((r) => ({ ...r, microphoneSeats }))
+      announceSetting('Ses koltukları değiştirildi.')
+    })
     connection.on('microphoneModeChanged', (seatsRequired: boolean, members: Member[]) =>
       update((r) => ({ ...r, seatsRequired, members })))
 
@@ -254,6 +282,12 @@ export function useRoom(code: string, displayName: string) {
     const timer = window.setTimeout(() => setTimeExtensionNotice(null), 5000)
     return () => window.clearTimeout(timer)
   }, [timeExtensionNotice])
+
+  useEffect(() => {
+    if (!settingNotice) return
+    const timer = window.setTimeout(() => setSettingNotices((notices) => notices.slice(1)), 3000)
+    return () => window.clearTimeout(timer)
+  }, [settingNotice])
 
   const setChatOpen = useCallback((open: boolean) => {
     chatOpen.current = open
@@ -450,7 +484,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

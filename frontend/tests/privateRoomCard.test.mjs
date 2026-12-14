@@ -6,14 +6,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/PrivateRoomCard.tsx', import.meta.url), 'utf8')
-const avatar = 'data:text/javascript,export function Avatar(props){globalThis.cardAvatar=props;return null}'
+const avatar = 'data:text/javascript,export function Avatar(props){globalThis.cardAvatar=props;globalThis.cardAvatars?.push(props);return null}'
 const lock = 'data:text/javascript,export function RoomLockIcon(){return null}'
 const counts = 'data:text/javascript,export function RoomActivityBadge(){return null};export function RoomCardCounts(){return null}'
+const icons = 'data:text/javascript,export const ROOM_ICONS=[{id:"couple",label:"Sevgili",icon:"❤️"}]'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from '${avatar}'`)
+  .replace("from '../lib/roomIcons'", `from '${icons}'`)
   .replace("from './RoomLockIcon'", `from '${lock}'`)
   .replace("from './RoomVoiceCount'", `from '${counts}'`)
 const { PrivateRoomCard } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
@@ -65,4 +68,53 @@ test('a room without a present founder does not display a fabricated profile', (
   }))
   assert.doesNotMatch(markup, /Deniz|private-room-owner/)
   assert.match(markup, /private-room-portrait"><svg/)
+})
+
+test('one-to-one cards place the two present participants on opposite sides', () => {
+  globalThis.cardAvatars = []
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, {
+    room: { ...room, isOneToOne: true, isOwner: true, roomIcon: 'couple', participants: [
+      { displayName: 'Ege', avatarId: 'guest-avatar', isOwner: false },
+      { displayName: 'Deniz', avatarId: 'owner-avatar', isOwner: true },
+    ] },
+    canJoin: true, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
+  }))
+  assert.deepEqual(globalThis.cardAvatars.map((avatar) => avatar.avatarId), ['owner-avatar', 'guest-avatar'])
+  assert.match(markup, /private-room-swipe/)
+  assert.match(markup, /silmek için sola kaydır veya Delete tuşuna bas/)
+  assert.doesNotMatch(markup, /Odayı sil/)
+  assert.match(markup, /private-room-card one-to-one/)
+  assert.equal((markup.match(/class="private-room-portrait"/g) ?? []).length, 2)
+  assert.match(markup, /Deniz<\/span>.*Ege<\/span>.*Sevgili odası.*private-room-pair-counts/)
+  delete globalThis.cardAvatars
+})
+
+test('one-to-one cards show an empty portrait for an absent participant and do not expose swipe to guests', () => {
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, {
+    room: { ...room, isOneToOne: true, isOwner: false },
+    canJoin: true, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
+  }))
+  assert.doesNotMatch(markup, /private-room-swipe|Odayı sil/)
+  assert.match(markup, /private-room-portrait"><svg/)
+})
+
+test('the second participant can unlock a locked pair room but cannot delete it', () => {
+  const props = {
+    room: { ...room, isOneToOne: true, isOwner: false, isLocked: true },
+    canJoin: false, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
+  }
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, props))
+  assert.match(markup, /Odanın kilidini aç/)
+  assert.doesNotMatch(markup, /private-room-swipe|Odayı sil/)
+})
+
+test('publicly visible pair cards are view-only, including when locked', () => {
+  const props = {
+    room: { ...room, isOneToOne: true, isOwner: false, isLocked: true, canEnter: false },
+    canJoin: false, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
+  }
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, props))
+  assert.match(markup, /Yalnızca görüntülenebilir/)
+  assert.doesNotMatch(markup, /Odanın kilidini aç|private-room-swipe|Odayı sil/)
+  assert.equal(elements(PrivateRoomCard(props)).find((node) => node.props?.className === 'private-room-entry').props.disabled, true)
 })

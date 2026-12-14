@@ -21,6 +21,7 @@ import {
   getOperationTariffs,
   getOwnedAvatars,
   getPublicRooms,
+  getVisiblePairRooms,
   getRoom,
   getRoomInvitations,
   getWallet,
@@ -55,6 +56,7 @@ import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCo
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { publicRoomTheme } from '../lib/publicRoomThemes'
+import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 
 type Props = {
   initialCode: string | null
@@ -349,6 +351,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [editingUsername, setEditingUsername] = useState(false)
   const [roomName, setRoomName] = useState('')
   const [createType, setCreateType] = useState<'open' | 'oneToOne'>('open')
+  const [roomIcon, setRoomIcon] = useState<RoomIconId>('friends')
   const [publicSeatCount, setPublicSeatCount] = useState(10)
   const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
@@ -356,6 +359,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
   const [ownedRooms, setOwnedRooms] = useState<RoomSummary[]>([])
+  const [visiblePairRooms, setVisiblePairRooms] = useState<RoomSummary[]>([])
   const [roomAction, setRoomAction] = useState<string | null>(null)
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([])
   const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
@@ -457,7 +461,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
   const openPrivateRooms = sortRooms([...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)])
-  const oneToOneRooms = accountId ? sortRooms(ownedRooms.filter((room) => room.isOneToOne)) : []
+  const ownPairs = ownedRooms.filter((room) => room.isOneToOne)
+  const ownPairIds = new Set(ownPairs.map((room) => room.id))
+  const oneToOneRooms = sortRooms([...ownPairs, ...visiblePairRooms.filter((room) => !ownPairIds.has(room.id))])
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
@@ -619,6 +625,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   }, [])
 
   useEffect(() => {
+    let cancelled = false
+    let timer = 0
+    const refresh = () => {
+      getVisiblePairRooms()
+        .then((rooms) => { if (!cancelled) setVisiblePairRooms(rooms) })
+        .catch((error: unknown) => { if (!cancelled) setError(error instanceof Error ? error.message : 'İkili odalar alınamadı.') })
+        .finally(() => { if (!cancelled) timer = window.setTimeout(refresh, 10000) })
+    }
+    void refresh()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [])
+
+  useEffect(() => {
     if (!accountId) return
     let cancelled = false
     let timer = 0
@@ -752,7 +771,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       if (confirmedFrom === false) return
       const options = createType === 'open'
         ? { isPublic: true, publicSeatCount, publicSeatsRequired: true }
-        : { isOneToOne: true, invitedFriendAccountId: selectedFriendId }
+        : { isOneToOne: true, invitedFriendAccountId: selectedFriendId, roomIcon }
       if (!account) throw new Error('Oda oluşturmak için giriş yap.')
       const hostName = account.displayName
       const cleanName = roomName.trim() || undefined
@@ -1024,12 +1043,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
-  const removeRoom = async (room: RoomSummary) => {
+  const removeRoom = async (room: RoomSummary, beforeRemove?: () => Promise<void>) => {
     if (!window.confirm(`“${room.name}” odası ve oda sırası silinsin mi?`)) return
     setRoomAction(room.id)
     setAuthError(null)
     try {
       await deleteMyRoom(room.id)
+      if (beforeRemove) await beforeRemove()
       setOwnedRooms((rooms) => rooms.filter((item) => item.id !== room.id))
     } catch (e) {
       setAuthError(e instanceof Error ? e.message : 'Oda silinemedi.')
@@ -1238,13 +1258,25 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       </select>
                     </label>
                     {createType === 'oneToOne' && (
-                      <label>
-                        Davet edilecek arkadaş
-                        <select value={selectedFriendId} onChange={(event) => setSelectedFriendId(event.target.value)} required>
-                          <option value="">Arkadaş seç</option>
-                          {friends.map((friend) => <option key={friend.id} value={friend.id}>{friend.displayName}</option>)}
-                        </select>
-                      </label>
+                      <>
+                        <label>
+                          Davet edilecek arkadaş
+                          <select value={selectedFriendId} onChange={(event) => setSelectedFriendId(event.target.value)} required>
+                            <option value="">Arkadaş seç</option>
+                            {friends.map((friend) => <option key={friend.id} value={friend.id}>{friend.displayName}</option>)}
+                          </select>
+                        </label>
+                        <fieldset className="room-icon-options">
+                          <legend>Oda ikonu</legend>
+                          {ROOM_ICONS.map((icon) => (
+                            <label key={icon.id}>
+                              <input type="radio" name="room-icon" value={icon.id} checked={roomIcon === icon.id}
+                                onChange={() => setRoomIcon(icon.id)} />
+                              <span><span aria-hidden="true">{icon.icon}</span> {icon.label}</span>
+                            </label>
+                          ))}
+                        </fieldset>
+                      </>
                     )}
                     {createType === 'open' && (
                       <label>
@@ -1378,12 +1410,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   {visiblePrivateRooms.map((room) => {
                     const participants = room.participants ?? []
                     const others = participants.filter((member) => !member.isOwner)
-                    const canJoin = !room.isLocked && (!account || account.usernameUnique) && roomAction === null && !accountLoading && !busy
+                    const canJoin = room.canEnter !== false && !room.isLocked && (!account || account.usernameUnique) && roomAction === null && !accountLoading && !busy
                     const join = () => requestRoomJoin(room)
                     return <PrivateRoomCard key={room.id} room={room} canJoin={canJoin} roomAction={roomAction}
                       style={roomThemeStyle(room.themeId, roomThemes)} onJoin={join}
-                      onUnlock={() => void unlockRoom(room)} onRemove={() => void removeRoom(room)}>
-                      {others.length > 0 && <RoomMembersCarousel members={others} onJoin={canJoin ? join : undefined} />}
+                      onUnlock={() => void unlockRoom(room)} onRemove={(beforeRemove) => void removeRoom(room, beforeRemove)}>
+                      {!room.isOneToOne && others.length > 0 && <RoomMembersCarousel members={others} onJoin={canJoin ? join : undefined} />}
                     </PrivateRoomCard>
                   })}
                 </div>

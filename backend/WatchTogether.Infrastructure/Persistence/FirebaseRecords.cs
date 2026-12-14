@@ -59,6 +59,8 @@ public sealed class FirebaseRoomRecord
     public bool IsPublic { get; set; }
     public string? Category { get; set; }
     public bool IsOneToOne { get; set; }
+    public string? RoomIcon { get; set; }
+    public bool IsPairVisible { get; set; }
     public bool IsClosed { get; set; }
     public bool IsLocked { get; set; }
     public bool ClosedByAdmin { get; set; }
@@ -80,6 +82,12 @@ public sealed class FirebaseRoomRecord
     public List<FirebaseRoomPermission> Permissions { get; set; } = [];
     public List<RoomMemberDto> Members { get; set; } = [];
     public List<QueueItemDto> Queue { get; set; } = [];
+
+    public bool IsAcceptedPairParticipant(Guid accountId) =>
+        !IsClosed && !IsPublic && IsOneToOne && OwnerAccountId is not null &&
+        !KickedAccountIds.Contains(accountId) &&
+        (OwnerAccountId == accountId ||
+         InvitedAccountIds.Contains(accountId) && AcceptedAccountIds.Contains(accountId));
 }
 
 public sealed class FirebasePlaylistRecord

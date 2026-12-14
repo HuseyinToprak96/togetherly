@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
+
+const source = await readFile(new URL('../src/components/MemoryMatch.tsx', import.meta.url), 'utf8')
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+const { MemoryMatch } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+test('a 20-card game renders all cards and the correct pair count', () => {
+  const game = {
+    players: ['one', 'two'], cards: Array.from({ length: 20 }, () => ({ value: null, matched: false })),
+    scores: [0, 0], turn: 0, waiting: false, finished: false, winner: null,
+  }
+  const markup = renderToStaticMarkup(createElement(MemoryMatch, {
+    game, members: [{ accountId: 'one', displayName: 'Bir' }, { accountId: 'two', displayName: 'İki' }],
+    myAccountId: 'one', connected: true, onStart() {}, onFlip() {},
+  }))
+  assert.equal((markup.match(/class="memory-card/g) ?? []).length, 20)
+  assert.match(markup, /20\. kart, kapalı/)
+  assert.match(markup, /20 kartta 10 çift var/)
+})
