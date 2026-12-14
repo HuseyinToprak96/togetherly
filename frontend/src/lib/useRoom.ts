@@ -63,6 +63,7 @@ export function useRoom(code: string, displayName: string) {
     let cancelled = false
     let listenersDuringJoin: RoomListener[] | null = null
     let cinemaSeatsDuringJoin: Record<string, number> | null = null
+    let cinemaSeatCountDuringJoin: number | null = null
     let cinemaModeDuringJoin: boolean | null = null
     let microphoneLockDuringJoin: boolean | null = null
     let cameraLockDuringJoin: boolean | null = null
@@ -88,6 +89,10 @@ export function useRoom(code: string, displayName: string) {
     connection.on('cinemaSeatsChanged', (cinemaSeats: Record<string, number>) => {
       cinemaSeatsDuringJoin = cinemaSeats
       update((r) => ({ ...r, cinemaSeats }))
+    })
+    connection.on('cinemaSeatCountChanged', (cinemaSeatCount: number) => {
+      cinemaSeatCountDuringJoin = cinemaSeatCount
+      update((r) => ({ ...r, cinemaSeatCount }))
     })
     connection.on('cinemaModeChanged', (cinemaMode: boolean) => {
       cinemaModeDuringJoin = cinemaMode
@@ -171,6 +176,7 @@ export function useRoom(code: string, displayName: string) {
       clearTyping()
       listenersDuringJoin = null
       cinemaSeatsDuringJoin = null
+      cinemaSeatCountDuringJoin = null
       cinemaModeDuringJoin = null
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
@@ -182,6 +188,7 @@ export function useRoom(code: string, displayName: string) {
         ...rest,
         additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners,
         cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats,
+        cinemaSeatCount: cinemaSeatCountDuringJoin ?? snapshot.cinemaSeatCount,
         cinemaMode: cinemaModeDuringJoin ?? snapshot.cinemaMode,
         microphoneLocked: microphoneLockDuringJoin ?? snapshot.microphoneLocked,
         cameraLocked: cameraLockDuringJoin ?? snapshot.cameraLocked,
@@ -318,8 +325,17 @@ export function useRoom(code: string, displayName: string) {
         await invoke('SetMedia', mic, cam, price)
       },
       takeSeat: async (index: number) => invoke('TakeSeat', index, await confirmVoicePrice()),
-      selectCinemaSeat: (index: number | null) => invokeCinema('SelectCinemaSeat', index),
+      selectCinemaSeat: async (index: number | null) => {
+        const current = roomRef.current
+        const me = current?.members.find((member) => member.connectionId === current.you)
+        const needsVoice = index !== null && current?.isPublic && current.seatsRequired && !current.listenerOnly &&
+          (me?.expiresAt == null || me.expiresAt <= Date.now() + current.serverOffset)
+        const price = needsVoice ? await confirmVoicePrice() : null
+        await invokeCinema('SelectCinemaSeat', index, price)
+      },
       shuffleCinemaSeats: () => invokeCinema('ShuffleCinemaSeats'),
+      addCinemaSeat: () => invokeCinema('AddCinemaSeat'),
+      removeCinemaSeat: (index: number) => invokeCinema('RemoveCinemaSeat', index),
       setCinemaMode: (enabled: boolean) => invokeCinema('SetCinemaMode', enabled),
       setMicrophoneLocked: (locked: boolean) => invoke('SetMicrophoneLocked', locked),
       setMicrophonePermission: (accountId: string, allowed: boolean) => invoke('SetMicrophonePermission', accountId, allowed),

@@ -21,7 +21,7 @@ import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
-import { roomPresenceCounts } from '../lib/roomMembers'
+import { hasActiveCinemaSeat, roomPresenceCounts } from '../lib/roomMembers'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 
@@ -282,15 +282,16 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = state?.activeGame === 'taboo'
+  const serverNow = state ? clockNow + state.serverOffset : clockNow
   const listenerCount = state?.isPublic && (state.listenerOnly || state.seatsRequired || state.additionalListeners.length > 0)
     ? state.members.filter((member) => state.listenerOnly || (state.seatsRequired
-      ? member.seatIndex == null && !member.inTabooVoice
+      ? member.seatIndex == null && !member.inTabooVoice && !hasActiveCinemaSeat(state, member, serverNow)
       : member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset)).length + state.additionalListeners.length
     : null
   const listenerMemberIds = state ? [
     ...state.members.filter((member) => {
       if (state.listenerOnly) return true
-      if (member.mic || member.inTabooVoice || state.canUseYouTube && state.cinemaMode && state.cinemaSeats[member.connectionId] != null)
+      if (member.mic || member.inTabooVoice || hasActiveCinemaSeat(state, member, serverNow))
         return false
       if (state.isOneToOne) return false
       if (state.isPublic && state.seatsRequired) return member.seatIndex == null
@@ -1025,8 +1026,12 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               {state.cinemaMode ? 'Şarkı moduna geç' : 'Film moduna geç'}
             </button>
           )}
-          {state.cinemaMode && <CinemaSeats members={state.members} seats={state.cinemaSeats} me={state.you} seatCount={state.isOneToOne ? 2 : 20}
-            currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} onSelectSeat={room.selectCinemaSeat} onShuffle={isOwner ? room.shuffleCinemaSeats : undefined}
+          {state.cinemaMode && <CinemaSeats members={state.members} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}
+            currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} founderCannotLeave={isOwner}
+            onSelectSeat={room.selectCinemaSeat}
+            onAddSeat={canManageSeats && state.ownerAccountId ? room.addCinemaSeat : undefined}
+            onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeCinemaSeat : undefined}
+            onShuffle={isOwner ? room.shuffleCinemaSeats : undefined}
             onSelectMember={setSelectedMemberId} videoStreams={call.streams}
             localStream={call.cam ? call.localStream : null} speakingMembers={call.speakingMembers} />}
         </section>
@@ -1093,7 +1098,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
-        guests={state.listenerOnly ? state.members : state.isPublic && state.seatsRequired ? state.members.filter((member) => member.seatIndex == null && !member.inTabooVoice)
+        guests={state.listenerOnly ? state.members : state.isPublic && state.seatsRequired ? state.members.filter((member) =>
+          member.seatIndex == null && !member.inTabooVoice && !hasActiveCinemaSeat(state, member, serverNow))
           : state.isPublic && state.additionalListeners.length > 0 ? state.members.filter((member) => member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset) : state.members}
         additionalGuests={state.additionalListeners}
         guestsOpen={showGuests}

@@ -43,6 +43,7 @@ public sealed record RoomSnapshot(
     bool ListenerOnly = false,
     string? ThemeId = null,
     IReadOnlyDictionary<string, int>? CinemaSeats = null,
+    int CinemaSeatCount = 20,
     bool CinemaMode = false,
     bool CanManageCinema = false,
     bool MicrophoneLocked = false,
@@ -293,7 +294,7 @@ public sealed class RoomHub(
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
                     live.TabooGame?.ViewFor(Context.ConnectionId),
                     TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly, room.ThemeId,
-                    new Dictionary<string, int>(live.CinemaSeats), live.CinemaMode,
+                    new Dictionary<string, int>(live.CinemaSeats), live.CinemaSeatCount, live.CinemaMode,
                     member.AccountId is { } cinemaAccount && moderation.IsAdmin(cinemaAccount),
                     live.MicrophoneLocked, live.CameraLocked);
             }
@@ -324,6 +325,9 @@ public sealed class RoomHub(
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
+            if (!enabled && live.CinemaMode)
+                await SetCinemaMode(false);
+
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
             try
             {
@@ -1759,33 +1763,129 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task SelectCinemaSeat(int? seatIndex)
+    public async Task SelectCinemaSeat(int? seatIndex, int? expectedVoicePrice = null)
     {
         var (live, me) = Current();
-        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
-            Dictionary<string, int> seats;
-            lock (live.Sync)
+            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
             {
-                if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
-                    throw new HubException("Önce odaya katılmalısın.");
-                if (!live.CanUseYouTube || !live.CinemaMode) throw new HubException("Sinema koltukları yalnızca film modunda kullanılabilir.");
-                if (seatIndex is { } index)
+                Dictionary<string, int> seats = [];
+                LiveMember? updatedMember = null;
+                Guid? ownerAccountIdToClose = null;
+                Guid? voiceAccountId = null;
+                var needsVoiceEntry = false;
+                var tabooChanged = false;
+                lock (live.Sync)
                 {
-                    if (index < 0 || index >= live.CinemaSeatCount) throw new HubException("Koltuk bulunamadı.");
-                    if (ReservedCinemaSeatIndexes(live, LiveRoom.Now()).Contains(index))
-                        throw new HubException("Bu koltuk, odaya geri dönecek bir katılımcı için ayrıldı.");
-                    if (live.CinemaSeats.Any(seat => seat.Key != me.ConnectionId && seat.Value == index))
-                        throw new HubException("Bu koltuk dolu.");
-                    live.CinemaSeats[me.ConnectionId] = index;
+                    if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
+                        throw new HubException("Önce odaya katılmalısın.");
+                    if (!live.CanUseYouTube || !live.CinemaMode) throw new HubException("Sinema koltukları yalnızca film modunda kullanılabilir.");
+                    if (seatIndex is { } index)
+                    {
+                        if (index < 0 || index >= live.CinemaSeatCount) throw new HubException("Koltuk bulunamadı.");
+                        if (ReservedCinemaSeatIndexes(live, LiveRoom.Now()).Contains(index))
+                            throw new HubException("Bu koltuk, odaya geri dönecek bir katılımcı için ayrıldı.");
+                        if (live.CinemaSeats.Any(seat => seat.Key != me.ConnectionId && seat.Value == index))
+                            throw new HubException("Bu koltuk dolu.");
+                        if (live.UsesVoiceSeats && !live.ListenerOnly)
+                        {
+                            if (current.SeatBlocked)
+                                throw new HubException("Ses süren dolduğu için tekrar koltuğa oturamazsın.");
+                            var now = LiveRoom.Now();
+                            if (current.ExpiresAt is null || current.ExpiresAt <= now)
+                            {
+                                if (current.AccountId is not { } accountId)
+                                    throw new HubException("Sese çıkmak için hesap veya misafir profili oluşturmalısın.");
+                                if (live.SeatCooldowns.TryGetValue(accountId, out var cooldownUntil))
+                                {
+                                    if (cooldownUntil > now)
+                                        throw new HubException($"Tekrar koltuğa oturmak için {Math.Ceiling((cooldownUntil - now) / 1000d):0} saniye beklemelisin.");
+                                }
+                                needsVoiceEntry = true;
+                                voiceAccountId = accountId;
+                            }
+                        }
+                    }
+                    else if (live.CinemaSeats.ContainsKey(me.ConnectionId))
+                    {
+                        if (current.IsRoomOwner && current.AccountId is { } ownerAccountId)
+                        {
+                            if (live.IsGroupRoom)
+                                ownerAccountIdToClose = ownerAccountId;
+                            else
+                                throw new HubException("Kurucu sinema koltuğundan kalkamaz; boş bir koltuğa geçebilir.");
+                        }
+                        else
+                        {
+                            live.CinemaSeats.Remove(me.ConnectionId);
+                            if (live.UsesVoiceSeats)
+                            {
+                                updatedMember = current with
+                                {
+                                    SeatIndex = null,
+                                    Mic = false,
+                                    ExpiresAt = null,
+                                    InTabooVoice = false
+                                };
+                                live.Members[me.ConnectionId] = updatedMember;
+                                tabooChanged = live.RemoveTabooPlayer(me.ConnectionId, LiveRoom.Now());
+                            }
+                        }
+                    }
+                    if (seatIndex is null)
+                        seats = new Dictionary<string, int>(live.CinemaSeats);
                 }
-                else live.CinemaSeats.Remove(me.ConnectionId);
-                seats = new Dictionary<string, int>(live.CinemaSeats);
+
+                if (ownerAccountIdToClose is { } closingOwner)
+                {
+                    await CloseOwnedRoomLockedAsync(live, closingOwner);
+                    return;
+                }
+
+                if (needsVoiceEntry)
+                {
+                    try { await usage.RecordVoiceJoinAsync(voiceAccountId!.Value, expectedVoicePrice); }
+                    catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
+                }
+
+                if (seatIndex is { } selectedIndex)
+                {
+                    lock (live.Sync)
+                    {
+                        if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
+                            throw new HubException("Önce odaya katılmalısın.");
+                        if (ReservedCinemaSeatIndexes(live, LiveRoom.Now()).Contains(selectedIndex))
+                            throw new HubException("Bu koltuk, odaya geri dönecek bir katılımcı için ayrıldı.");
+                        if (live.CinemaSeats.Any(seat => seat.Key != me.ConnectionId && seat.Value == selectedIndex))
+                            throw new HubException("Bu koltuk dolu.");
+                        live.CinemaSeats[me.ConnectionId] = selectedIndex;
+                        if (needsVoiceEntry)
+                        {
+                            updatedMember = current with
+                            {
+                                ExpiresAt = live.NewVoiceExpiry(current, LiveRoom.Now()),
+                                SeatCooldownUntil = null
+                            };
+                            live.Members[me.ConnectionId] = updatedMember;
+                            live.SeatCooldowns.Remove(voiceAccountId!.Value);
+                        }
+                        seats = new Dictionary<string, int>(live.CinemaSeats);
+                    }
+                }
+
+                if (updatedMember is not null)
+                    await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updatedMember);
+                if (needsVoiceEntry)
+                    await Clients.Group(AccountGroup(voiceAccountId!.Value)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(voiceAccountId.Value));
+                await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
+                if (tabooChanged) await BroadcastTaboo(live);
             }
-            await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
+            finally { live.ActivityChange.Release(); }
         }
-        finally { live.ActivityChange.Release(); }
+        finally { socialFeatures.ChangeGate.Release(); }
     }
 
     public async Task ShuffleCinemaSeats()
@@ -1829,6 +1929,98 @@ public sealed class RoomHub(
                 seats = new Dictionary<string, int>(live.CinemaSeats);
             }
             await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public Task AddCinemaSeat() => ChangeCinemaSeats(null);
+    public Task RemoveCinemaSeat(int seatIndex) => ChangeCinemaSeats(seatIndex);
+
+    private async Task ChangeCinemaSeats(int? removedIndex)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (me.AccountId is not { } accountId || !live.IsGroupRoom)
+                throw new HubException("Sinema koltuklarını değiştirme yetkin yok.");
+
+            Dictionary<string, int> seats;
+            LiveMember? removedMember = null;
+            var tabooChanged = false;
+            int count;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.CanUseYouTube || !live.CinemaMode ||
+                    !live.Members.TryGetValue(me.ConnectionId, out var current))
+                    throw new HubException("Sinema koltukları kullanılamıyor.");
+                if (!current.IsRoomOwner && !current.CanKick && !current.CanInvite && !moderation.IsAdmin(accountId))
+                    throw new HubException("Sinema koltuklarını değiştirme yetkin yok.");
+
+                if (removedIndex is { } index)
+                {
+                    if (index < 0 || index >= live.CinemaSeatCount)
+                        throw new HubException("Koltuk bulunamadı.");
+                    if (live.CinemaSeats.Any(seat => seat.Value == index &&
+                            live.Members.TryGetValue(seat.Key, out var occupant) && occupant.IsRoomOwner) ||
+                        live.DisconnectedOwner?.SeatIndex == index)
+                        throw new HubException("Kurucunun koltuğu silinemez.");
+                    count = live.CinemaSeatCount - 1;
+                }
+                else
+                {
+                    count = live.CinemaSeatCount + 1;
+                }
+
+                if (count is < 1 or > 20)
+                    throw new HubException("Sinema koltuk sayısı 1 ile 20 arasında olmalı.");
+
+                if (removedIndex is { } removedSeat)
+                {
+                    foreach (var (connectionId, seat) in live.CinemaSeats.ToArray())
+                    {
+                        if (seat == removedSeat)
+                        {
+                            live.CinemaSeats.Remove(connectionId);
+                            if (live.Members.TryGetValue(connectionId, out var occupant))
+                            {
+                                removedMember = occupant with
+                                {
+                                    SeatIndex = null,
+                                    Mic = false,
+                                    ExpiresAt = null,
+                                    InTabooVoice = false
+                                };
+                                live.Members[connectionId] = removedMember;
+                                tabooChanged |= live.RemoveTabooPlayer(connectionId, LiveRoom.Now());
+                            }
+                        }
+                        else if (seat > removedSeat)
+                        {
+                            live.CinemaSeats[connectionId] = seat - 1;
+                        }
+                    }
+
+                    foreach (var (id, saved) in live.DisconnectedVoice.ToArray())
+                    {
+                        if (saved.SeatIndex == removedSeat)
+                            live.DisconnectedVoice.Remove(id);
+                        else if (saved.SeatIndex > removedSeat)
+                            live.DisconnectedVoice[id] = (saved.ExpiresAt, saved.ReconnectUntil, saved.SeatIndex - 1, saved.InTabooVoice);
+                    }
+                    if (live.DisconnectedOwner is { SeatIndex: { } ownerSeat } owner && ownerSeat > removedSeat)
+                        live.DisconnectedOwner = owner with { SeatIndex = ownerSeat - 1 };
+                }
+
+                live.CinemaSeatCount = count;
+                seats = new Dictionary<string, int>(live.CinemaSeats);
+            }
+
+            if (removedMember is not null)
+                await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", removedMember);
+            await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
+            await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatCountChanged", count);
+            if (tabooChanged) await BroadcastTaboo(live);
         }
         finally { live.ActivityChange.Release(); }
     }

@@ -58,7 +58,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public int MicrophoneSeats { get; set; } = microphoneSeats;
     public bool SeatsRequired { get; set; } = seatsRequired;
     public bool OwnerInitialSeatPending { get; set; } = isPublic && ownerAccountId is not null;
-    public int CinemaSeatCount => IsOneToOne ? 2 : 20;
+    public int CinemaSeatCount { get; set; } = isOneToOne ? 2 : 20;
     public object Sync { get; } = new();
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public SemaphoreSlim QueueChange { get; } = new(1, 1);

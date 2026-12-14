@@ -2386,8 +2386,9 @@ await cinemaOwnerHub.SetCinemaMode(true);
 Check(cinemaRoom.CinemaSeats["cinema-0"] == 0 && cinemaRoom.Members["cinema-0"].SeatIndex == 0,
     "entering cinema mode mirrors occupied microphone seats without moving the member");
 await cinemaGuestHub.SelectCinemaSeat(7);
-Check(cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"].SeatIndex is null,
-    "cinema seating does not grant a microphone seat");
+Check(cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"] is { SeatIndex: null, ExpiresAt: not null } &&
+      cinemaRoom.IsInVoice(cinemaRoom.Members["cinema-1"], LiveRoom.Now()),
+    "cinema seating starts a timed voice session without occupying a microphone seat");
 await cinemaListenerHub.SelectCinemaSeat(9);
 await cinemaGuestHub.SetMedia(false, true);
 using (var cinemaVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
@@ -2413,6 +2414,20 @@ Check(cinemaRoom.CinemaSeats.Count == 3 &&
       cinemaRoom.CinemaSeats["cinema-2"] == 9 &&
       cinemaRoom.Members["cinema-0"].SeatIndex == 0,
     "founder shuffles only speakers and preserves listeners' manually selected seats");
+Check(cinemaRoom.CinemaSeatCount == 20, "cinema mode starts with twenty seats");
+try { await cinemaGuestHub.RemoveCinemaSeat(19); throw new Exception("guest closed a cinema seat"); }
+catch (HubException) { }
+try { await cinemaOwnerHub.RemoveCinemaSeat(0); throw new Exception("founder seat was closed"); }
+catch (HubException) { }
+await cinemaOwnerHub.RemoveCinemaSeat(19);
+Check(cinemaRoom.CinemaSeatCount == 19, "room owner can close an empty cinema seat");
+await cinemaOwnerHub.AddCinemaSeat();
+Check(cinemaRoom.CinemaSeatCount == 20, "room owner can reopen a cinema seat");
+cinemaRoom.Members["cinema-3"] = cinemaRoom.Members["cinema-3"] with { CanInvite = true };
+await cinemaUnseatedHub.RemoveCinemaSeat(19);
+Check(cinemaRoom.CinemaSeatCount == 19, "moderator can close a cinema seat");
+await cinemaUnseatedHub.AddCinemaSeat();
+Check(cinemaRoom.CinemaSeatCount == 20, "moderator can reopen a cinema seat");
 try { await cinemaGuestHub.SetMicrophoneLocked(true); throw new Exception("guest changed microphone lock"); }
 catch (HubException) { }
 await cinemaOwnerHub.SetMicrophoneLocked(true);
@@ -2467,11 +2482,11 @@ Check(!cinemaRoom.CameraLocked && !cinemaRoom.Members["cinema-1"].Cam && cinemaR
     "unlocking cameras permits later use without reopening them or muting microphones");
 await cinemaGuestHub.SetMedia(true, true);
 await cinemaGuestHub.SetMedia(false, false);
-await cinemaOwnerHub.SetCinemaMode(false);
-Check(!cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats.Count == 0 && cinemaRoom.MicrophoneSeats == 3 &&
+await cinemaOwnerHub.SetYouTubeEnabled(false);
+Check(!cinemaRoom.CanUseYouTube && !cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats.Count == 0 && cinemaRoom.MicrophoneSeats == 3 &&
       cinemaRoom.Members["cinema-0"].SeatIndex == 0 && cinemaRoom.Members["cinema-1"].SeatIndex == 1 &&
       cinemaRoom.Members["cinema-2"].SeatIndex == 2,
-    "leaving cinema mode moves cinema occupants into voice seats and sizes capacity to the occupied seats");
+    "disabling YouTube exits cinema mode, moves cinema occupants into voice seats, and sizes capacity to occupied seats");
 await cinemaGuestHub.SetMedia(true, false);
 Check(cinemaRoom.Members["cinema-1"].Mic, "a cinema occupant can speak after moving to a voice seat");
 await cinemaGuestHub.SetMedia(false, false);

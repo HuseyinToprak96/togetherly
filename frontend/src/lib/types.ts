@@ -115,6 +115,7 @@ export type RoomSnapshot = {
   seatsRequired: boolean
   listenerOnly: boolean
   cinemaSeats: Record<string, number>
+  cinemaSeatCount: number
   cinemaMode: boolean
   canManageCinema: boolean
   microphoneLocked: boolean

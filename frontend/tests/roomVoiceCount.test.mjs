@@ -118,6 +118,15 @@ test('cinema-seat participants with an active voice session count as speakers', 
   assert.deepEqual(roomPresenceCounts({ ...room, cinemaMode: false }, 99), { voiceCount: 0, listenerCount: 2 })
 })
 
+test('cinema-seat participants without an active voice session remain listeners', () => {
+  const room = {
+    members: [{ connectionId: 'cinema-listener', expiresAt: null }],
+    additionalListeners: [], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true,
+    activeGame: null, canUseYouTube: true, cinemaMode: true, cinemaSeats: { 'cinema-listener': 4 },
+  }
+  assert.deepEqual(roomPresenceCounts(room, 99), { voiceCount: 0, listenerCount: 1 })
+})
+
 test('minimized room displays the name, own avatar, live counts and unread messages', () => {
   const markup = renderToStaticMarkup(createElement(MinimizedRoomBar, {
     summary: { name: 'Sohbet odası', displayName: 'Ben', avatarId: 'cat', voiceCount: 2, voiceCapacity: 4, listenerCount: 3 },
