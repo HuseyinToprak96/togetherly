@@ -740,7 +740,7 @@ select:focus { outline: 1px solid #6f7450; }
 .cinema-seat-item { position: relative; min-width: 0; }
 .cinema-seat-item .seat-manage-remove { position: absolute; top: 5px; right: 5px; z-index: 2; display: inline-grid; width: 24px; height: 24px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 17px; line-height: 1; }
 .cinema-seat-item.managed .cinema-seat-mic { right: 32px; }
-.cinema-seat { position: relative; display: grid; min-width: 0; aspect-ratio: 1; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: var(--panel); }
+.cinema-seat { position: relative; display: grid; width: 100%; min-width: 0; aspect-ratio: 1; place-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: var(--panel); }
 .cinema-seat > span:not(.cinema-seat-avatar) { font-size: 22px; }
 .cinema-seat.occupied { border-color: rgba(var(--accent-rgb),.45); }
 .cinema-seat.speaking { box-shadow: inset 0 0 0 2px #16a34a; }
