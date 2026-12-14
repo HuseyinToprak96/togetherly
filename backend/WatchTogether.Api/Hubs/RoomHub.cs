@@ -1610,8 +1610,8 @@ public sealed class RoomHub(
                     cinemaSeats = new Dictionary<string, int>();
                 }
             }
-            if (persistMicrophoneSeatCount && microphoneSeatCount is { } seatCount && seatCountActor is { } actorAccountId &&
-                !await rooms.SetSeatCountAsync(live.Id, actorAccountId, seatCount))
+            if (persistMicrophoneSeatCount && microphoneSeatCount is { } seatCountToPersist && seatCountActor is { } actorAccountId &&
+                !await rooms.SetSeatCountAsync(live.Id, actorAccountId, seatCountToPersist))
                 throw new HubException("Ses koltuğu sayısı değiştirilemedi.");
 
             if (!enabled)
@@ -1620,9 +1620,9 @@ public sealed class RoomHub(
                 {
                     foreach (var member in returnedToVoiceSeats)
                         live.Members[member.ConnectionId] = member;
-                    if (microphoneSeatCount is { } seatCount)
+                    if (microphoneSeatCount is { } seatCountToApply)
                     {
-                        live.MicrophoneSeats = seatCount;
+                        live.MicrophoneSeats = seatCountToApply;
                         if (returnedToVoiceSeats.Any(member => member.IsRoomOwner))
                             live.OwnerInitialSeatPending = false;
                     }
