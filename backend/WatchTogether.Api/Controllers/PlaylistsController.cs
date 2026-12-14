@@ -56,7 +56,7 @@ public sealed class PlaylistsController(
     public async Task<ActionResult<IReadOnlyList<PlaylistDto>>> GetRoom(Guid roomId)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        if (!await CanAccessRoomPlaylistAsync(roomId, accountId)) return NotFound();
         var records = await database.GetAsync<Dictionary<string, FirebasePlaylistRecord>>(RoomPath(roomId));
         return Ok(ToDtos(records, true));
     }
@@ -65,7 +65,7 @@ public sealed class PlaylistsController(
     public async Task<ActionResult<PlaylistDto>> CreateRoom(Guid roomId, CreatePlaylistRequest request)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        if (!await CanAccessRoomPlaylistAsync(roomId, accountId)) return NotFound();
         return await CreateAsync(RoomPath(roomId), request, true);
     }
 
@@ -73,7 +73,7 @@ public sealed class PlaylistsController(
     public async Task<IActionResult> DeleteRoom(Guid roomId, Guid playlistId)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        if (!await CanAccessRoomPlaylistAsync(roomId, accountId)) return NotFound();
         return await DeleteAsync(RoomPlaylistPath(roomId, playlistId));
     }
 
@@ -81,7 +81,7 @@ public sealed class PlaylistsController(
     public async Task<ActionResult<PlaylistDto>> AddTrackToRoom(Guid roomId, Guid playlistId, AddPlaylistTrackRequest request)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        if (!await CanAccessRoomPlaylistAsync(roomId, accountId)) return NotFound();
         return await AddTrackAsync(RoomPlaylistPath(roomId, playlistId), request, true);
     }
 
@@ -89,7 +89,7 @@ public sealed class PlaylistsController(
     public async Task<ActionResult<PlaylistDto>> RemoveTrackFromRoom(Guid roomId, Guid playlistId, Guid trackId)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        if (await rooms.GetAsync(roomId, accountId) is null) return NotFound();
+        if (!await CanAccessRoomPlaylistAsync(roomId, accountId)) return NotFound();
         return await RemoveTrackAsync(RoomPlaylistPath(roomId, playlistId), trackId, true);
     }
 
@@ -195,6 +195,9 @@ public sealed class PlaylistsController(
 
     private bool TryGetAccountId(out Guid accountId) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out accountId);
+
+    private async Task<bool> CanAccessRoomPlaylistAsync(Guid roomId, Guid accountId) =>
+        await rooms.GetAsync(roomId, accountId) is { IsPublic: false, IsOneToOne: true };
 
     private static string UserPath(Guid accountId) => $"userPlaylists/{accountId:N}";
     private static string UserPlaylistPath(Guid accountId, Guid playlistId) => $"{UserPath(accountId)}/{playlistId:N}";

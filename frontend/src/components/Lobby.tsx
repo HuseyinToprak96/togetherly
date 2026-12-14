@@ -50,7 +50,7 @@ import {
 } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
-import { RoomLockIcon } from './RoomLockIcon'
+import { PrivateRoomCard } from './PrivateRoomCard'
 import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
@@ -108,11 +108,13 @@ function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePr
   )
 }
 
-function RoomMembersCarousel({ members }: {
+function RoomMembersCarousel({ members, onJoin }: {
   members: { displayName: string; avatarId?: string | null }[]
+  onJoin?: () => void
 }) {
   const stripRef = useRef<HTMLDivElement>(null)
   const dragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number } | null>(null)
+  const draggedRef = useRef(false)
   const resumeTimerRef = useRef<number | null>(null)
   const [paused, setPaused] = useState(false)
   const [hasOverflow, setHasOverflow] = useState(false)
@@ -213,12 +215,14 @@ function RoomMembersCarousel({ members }: {
         aria-label="Sesteki kişiler"
         onPointerDown={(event) => {
           pauseAutoScroll()
+          draggedRef.current = false
           if (event.pointerType !== 'mouse') return
           dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: event.currentTarget.scrollLeft }
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
         onPointerMove={(event) => {
           if (dragRef.current?.pointerId === event.pointerId) {
+            if (Math.abs(event.clientX - dragRef.current.startX) > 5) draggedRef.current = true
             event.currentTarget.scrollLeft = dragRef.current.startScrollLeft - (event.clientX - dragRef.current.startX)
           }
         }}
@@ -231,6 +235,7 @@ function RoomMembersCarousel({ members }: {
           resumeAutoScrollAfterInteraction()
         }}
         onWheel={pauseAutoScrollTemporarily}
+        onClick={() => { if (!draggedRef.current) onJoin?.() }}
         onKeyDown={(event) => {
           if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
             pauseAutoScrollTemporarily()
@@ -1348,42 +1353,14 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 <div className="private-room-list">
                   {visiblePrivateRooms.map((room) => {
                     const participants = room.participants ?? []
-                    const owner = participants.find((member) => member.isOwner)
                     const others = participants.filter((member) => !member.isOwner)
-                    return <article className="private-room-card" key={room.id} data-room-theme={room.themeId ?? undefined} style={roomThemeStyle(room.themeId, roomThemes)}>
-                      <div className="private-room-heading">
-                        <h3>{room.name}</h3>
-                        <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
-                      </div>
-                      {owner && <div className="private-room-owner" aria-label={`Oda kurucusu: ${owner.displayName}`}>
-                        <Avatar avatarId={owner.avatarId} name={owner.displayName} />
-                        <strong>{owner.displayName}</strong>
-                      </div>}
-                      {others.length > 0 && <RoomMembersCarousel members={others} />}
-                      <div className="private-room-actions">
-                        <button className="secondary-button" disabled={room.isLocked || Boolean(account && !account.usernameUnique) || roomAction !== null || accountLoading || busy} onClick={() => requestRoomJoin(room)}>
-                          {room.isLocked ? 'Oda kilitli' : 'Odaya gir'}
-                        </button>
-                        {room.isLocked && room.isOwner && (
-                          <button type="button" className="ghost-button room-toolbar-icon" disabled={roomAction !== null}
-                            aria-label={`${room.name} odasının kilidini aç`} title="Odanın kilidini aç"
-                            onClick={() => void unlockRoom(room)}>
-                            <RoomLockIcon locked />
-                          </button>
-                        )}
-                        {room.isOwner && (
-                          <button
-                            className="delete-room-button"
-                            disabled={roomAction !== null}
-                            aria-label={`${room.name} odasını sil`}
-                            title="Odayı sil"
-                            onClick={() => void removeRoom(room)}
-                          >
-                            {roomAction === room.id ? '…' : 'Sil'}
-                          </button>
-                        )}
-                      </div>
-                    </article>
+                    const canJoin = !room.isLocked && (!account || account.usernameUnique) && roomAction === null && !accountLoading && !busy
+                    const join = () => requestRoomJoin(room)
+                    return <PrivateRoomCard key={room.id} room={room} canJoin={canJoin} roomAction={roomAction}
+                      style={roomThemeStyle(room.themeId, roomThemes)} onJoin={join}
+                      onUnlock={() => void unlockRoom(room)} onRemove={() => void removeRoom(room)}>
+                      {others.length > 0 && <RoomMembersCarousel members={others} onJoin={canJoin ? join : undefined} />}
+                    </PrivateRoomCard>
                   })}
                 </div>
               )}

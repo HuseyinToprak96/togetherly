@@ -256,6 +256,11 @@ export function useRoom(code: string, displayName: string) {
       },
       addToQueue: (url: string) => invoke<QueueItem>('AddToQueue', url),
       playYouTubeNow: (videoId: string, title: string, author: string) => invoke('PlayYouTubeNow', videoId, title, author),
+      playPlaylistItem: async (id: string) => {
+        const connection = connectionRef.current
+        if (!connection || connection.state !== HubConnectionState.Connected) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await invoke('PlayItem', id)
+      },
       removeFromQueue: (id: string) => invoke('RemoveFromQueue', id).catch(() => undefined),
       playItem: (id: string) => invoke('PlayItem', id).catch(() => undefined),
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),

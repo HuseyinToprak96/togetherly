@@ -22,7 +22,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
 const { CallPanel, RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const seatsSource = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
-const seatAvatarStub = 'data:text/javascript,export function Avatar(props){globalThis.seatAvatarFillFrame=props.fillFrame;return null};export function isPhotoAvatarId(){return false}'
+const seatAvatarStub = 'data:text/javascript,export function Avatar(props){globalThis.seatAvatars?.push(props);return null};export function isPhotoAvatarId(){return false}'
 const seatsCompiled = ts.transpileModule(seatsSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -52,19 +52,26 @@ test('private seats show the timer inside the occupied card and no leave button'
   const markup = renderToStaticMarkup(createElement(RoomSeats, {
     seatCount: 2, members: [{ ...me, seatIndex: 0, expiresAt: 120000 }], me: 'me', privateRoom: true, onTakeSeat: noop, currentTime: 0,
   }))
-  assert.equal((markup.match(/class="private-room-seat-item"/g) ?? []).length, 2)
+  assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, 2)
   assert.match(markup, /room-seat occupied[^]*room-seat-details[^]*2:00[^]*room-seat-empty-content/)
   assert.match(markup, /room-seat-empty-content/)
   assert.doesNotMatch(markup, />Kalk</)
 })
 
-test('public seat avatars fill their card frame', () => {
-  globalThis.seatAvatarFillFrame = false
-  renderToStaticMarkup(createElement(RoomSeats, {
-    seatCount: 1, members: [{ ...me, seatIndex: 0 }], me: 'me',
-  }))
-  assert.equal(globalThis.seatAvatarFillFrame, true)
-  delete globalThis.seatAvatarFillFrame
+test('public and private seats render DJ avatars in the same card frame', () => {
+  for (const privateRoom of [false, true]) {
+    globalThis.seatAvatars = []
+    const markup = renderToStaticMarkup(createElement(RoomSeats, {
+      seatCount: 2,
+      members: [{ ...me, seatIndex: 0, avatarId: 'dj-woman' }, { ...other, seatIndex: 1, avatarId: 'dj-man' }],
+      me: 'me', privateRoom,
+    }))
+    assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, 2)
+    assert.deepEqual(globalThis.seatAvatars.map(({ avatarId, fillFrame }) => ({ avatarId, fillFrame })), [
+      { avatarId: 'dj-woman', fillFrame: true }, { avatarId: 'dj-man', fillFrame: true },
+    ])
+    delete globalThis.seatAvatars
+  }
 })
 
 function render(overrides = {}) {

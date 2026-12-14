@@ -1154,6 +1154,32 @@ Check(pendingPreviews.Single(invite => invite.RoomId == privatePreviewRoom.Id).V
 Check(await rooms.GetOtherPrivateParticipantAsync(privatePreviewRoom.Id, previewOwner) is null,
     "pending invitee does not receive a room arrival notification");
 Check(await rooms.AcceptInvitationAsync(privatePreviewRoom.Id, previewInvitee), "private preview invitation accepted");
+var playlistsController = new PlaylistsController(database, rooms);
+As(playlistsController, previewInvitee);
+var createdRoomPlaylist = (PlaylistDto)((OkObjectResult)(await playlistsController.CreateRoom(privatePreviewRoom.Id, new CreatePlaylistRequest("Ortak"))).Result!).Value!;
+Check((await playlistsController.AddTrackToRoom(privatePreviewRoom.Id, createdRoomPlaylist.Id,
+        new AddPlaylistTrackRequest("https://www.youtube.com/watch?v=abcdefghijk", "Şarkı", null, "YouTube"))).Result is OkObjectResult,
+    "both participants can add tracks to a one-to-one room playlist");
+As(playlistsController, previewOwner);
+var sharedPlaylists = (IReadOnlyList<PlaylistDto>)((OkObjectResult)(await playlistsController.GetRoom(privatePreviewRoom.Id)).Result!).Value!;
+Check(sharedPlaylists.Single().Tracks.Count == 1, "the owner can see the other participant's room playlist changes");
+As(playlistsController, previewOutsider);
+Check((await playlistsController.GetRoom(privatePreviewRoom.Id)).Result is NotFoundResult,
+    "an outsider cannot access a one-to-one room playlist");
+As(playlistsController, previewOwner);
+Check((await playlistsController.GetRoom(gameRoom.Id)).Result is NotFoundResult &&
+      (await playlistsController.CreateRoom(gameRoom.Id, new CreatePlaylistRequest("Public"))).Result is NotFoundResult &&
+      await playlistsController.DeleteRoom(gameRoom.Id, Guid.NewGuid()) is NotFoundResult &&
+      (await playlistsController.AddTrackToRoom(gameRoom.Id, Guid.NewGuid(),
+          new AddPlaylistTrackRequest("https://www.youtube.com/watch?v=abcdefghijk", "Şarkı", null, "YouTube"))).Result is NotFoundResult &&
+      (await playlistsController.RemoveTrackFromRoom(gameRoom.Id, Guid.NewGuid(), Guid.NewGuid())).Result is NotFoundResult,
+    "public rooms cannot access or change room playlists");
+var playlistGroupOwner = Guid.NewGuid();
+var playlistGroup = await rooms.CreateAsync(new CreateRoomRequest("Group", "Owner", playlistGroupOwner, IsPublic: true));
+As(playlistsController, playlistGroupOwner);
+Check((await playlistsController.GetRoom(playlistGroup.Id)).Result is NotFoundResult &&
+      (await playlistsController.CreateRoom(playlistGroup.Id, new CreatePlaylistRequest("Group"))).Result is NotFoundResult,
+    "group room founders cannot access or create room playlists");
 Check(await rooms.GetOtherPrivateParticipantAsync(privatePreviewRoom.Id, previewOutsider) is null,
     "an unauthorized account cannot obtain the private room participant");
 var acceptedPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;

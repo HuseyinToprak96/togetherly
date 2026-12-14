@@ -1124,11 +1124,18 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
             {showPlaylistLibrary && (
               <PlaylistLibrary
                 roomId={state.roomId}
+                roomPlaylistsEnabled={!state.isPublic && state.isOneToOne}
+                canPlayPlaylists={state.isOneToOne || (state.isPublic && state.ownerAccountId != null && me?.accountId === state.ownerAccountId)}
                 current={current}
                 addCurrentOpen={playlistAddOpen}
                 onCloseAddCurrent={() => setPlaylistAddOpen(false)}
                 onClose={() => { setShowPlaylistLibrary(false); setPlaylistAddOpen(false) }}
-                onQueueTrack={addToQueue}
+                onQueueTrack={async (url) => {
+                  const item = await addToQueue(url)
+                  if (!item) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+                  return item
+                }}
+                onPlayItem={room.playPlaylistItem}
               />
             )}
 

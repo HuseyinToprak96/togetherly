@@ -73,7 +73,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
               </div>
             </div>
           )
-          return privateRoom ? <div className="private-room-seat-item" key={index}>{seat}</div> : seat
+          return <div className="room-seat-item" key={index}>{seat}</div>
         })}
       </div>
     </section>

@@ -17,17 +17,20 @@ import type { QueueItem } from '../lib/types'
 
 type Props = {
   roomId: string
+  roomPlaylistsEnabled: boolean
+  canPlayPlaylists: boolean
   current: QueueItem | null
   addCurrentOpen: boolean
   onCloseAddCurrent: () => void
   onClose: () => void
-  onQueueTrack: (url: string) => Promise<unknown>
+  onQueueTrack: (url: string) => Promise<QueueItem>
+  onPlayItem: (id: string) => Promise<unknown>
 }
 
 type PlaylistScope = 'room' | 'mine'
 
-export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCurrent, onClose, onQueueTrack }: Props) {
-  const [scope, setScope] = useState<PlaylistScope>('room')
+export function PlaylistLibrary({ roomId, roomPlaylistsEnabled, canPlayPlaylists, current, addCurrentOpen, onCloseAddCurrent, onClose, onQueueTrack, onPlayItem }: Props) {
+  const [scope, setScope] = useState<PlaylistScope>(roomPlaylistsEnabled ? 'room' : 'mine')
   const [roomPlaylists, setRoomPlaylists] = useState<Playlist[]>([])
   const [myPlaylists, setMyPlaylists] = useState<Playlist[]>([])
   const [newName, setNewName] = useState('')
@@ -41,7 +44,10 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
     let active = true
     const loadPlaylists = async () => {
       try {
-        const [personal, shared] = await Promise.all([getMyPlaylists(), getRoomPlaylists(roomId)])
+        const [personal, shared] = await Promise.all([
+          getMyPlaylists(),
+          roomPlaylistsEnabled ? getRoomPlaylists(roomId) : Promise.resolve([]),
+        ])
         if (!active) return
         setMyPlaylists(personal)
         setRoomPlaylists(shared)
@@ -53,7 +59,7 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
     }
     void loadPlaylists()
     return () => { active = false }
-  }, [roomId])
+  }, [roomId, roomPlaylistsEnabled])
 
   const replacePlaylist = (updated: Playlist) => {
     const update = (items: Playlist[]) => items.map((playlist) => playlist.id === updated.id ? updated : playlist)
@@ -153,10 +159,18 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
     if (busy) return
     setBusy(true)
     setError(null)
+    let queuedCount = 0
     try {
-      for (const track of playlist.tracks) await onQueueTrack(track.url)
+      let firstItem: QueueItem | undefined
+      for (const track of playlist.tracks) {
+        const item = await onQueueTrack(track.url)
+        queuedCount++
+        firstItem ??= item
+      }
+      if (firstItem) await onPlayItem(firstItem.id)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Playlist sıraya eklenemedi.')
+      const message = reason instanceof Error ? reason.message : 'Playlist oynatılamadı.'
+      setError(queuedCount > 0 ? `${message} ${queuedCount} şarkı sıraya eklendi.` : message)
     } finally {
       setBusy(false)
     }
@@ -176,9 +190,9 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
       </header>
       <div className="playlist-library-toolbar">
         <div className="playlist-scope-tabs" role="tablist" aria-label="Playlist türü">
-          <button type="button" role="tab" aria-selected={scope === 'room'} className={scope === 'room' ? 'active' : ''} disabled={busy} onClick={() => setScope('room')}>
+          {roomPlaylistsEnabled && <button type="button" role="tab" aria-selected={scope === 'room'} className={scope === 'room' ? 'active' : ''} disabled={busy} onClick={() => setScope('room')}>
             Bu oda
-          </button>
+          </button>}
           <button type="button" role="tab" aria-selected={scope === 'mine'} className={scope === 'mine' ? 'active' : ''} disabled={busy} onClick={() => setScope('mine')}>
             Kişisel
           </button>
@@ -194,6 +208,7 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
           <button className="secondary-button" type="submit" disabled={busy || !newName.trim()}>Oluştur</button>
         </form>
       </div>
+      {!canPlayPlaylists && <p className="playlist-empty">Bu odada playlist oynatma yetkin yok.</p>}
       {error && <p className="form-error playlist-error" role="alert">{error}</p>}
       {loading ? <p className="playlist-empty" role="status">Playlistler yükleniyor…</p>
         : playlists.length === 0 ? <p className="playlist-empty">Henüz playlist yok. Bir tane oluştur.</p>
@@ -219,8 +234,8 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
                             <span aria-hidden="true">＋</span>
                           </button>
                         )}
-                        {playlist.tracks.length > 0 && (
-                          <button type="button" className="playlist-icon-button" title="Playlist'i sıraya ekle" aria-label={`${playlist.name} playlist'ini sıraya ekle`} disabled={busy} onClick={() => void queuePlaylist(playlist)}>
+                        {canPlayPlaylists && playlist.tracks.length > 0 && (
+                          <button type="button" className="playlist-icon-button" title="Playlist'i oynat" aria-label={`${playlist.name} playlist'ini oynat`} disabled={busy} onClick={() => void queuePlaylist(playlist)}>
                             <span aria-hidden="true">▶</span>
                           </button>
                         )}
@@ -239,7 +254,7 @@ export function PlaylistLibrary({ roomId, current, addCurrentOpen, onCloseAddCur
                                 <strong title={track.title}>{track.title}</strong>
                                 <small>{track.provider}{track.author ? ` · ${track.author}` : ''}</small>
                               </span>
-                              <button type="button" className="playlist-icon-button" title="Şarkıyı sıraya ekle" aria-label={`${track.title} şarkısını sıraya ekle`} disabled={busy} onClick={() => void queueTrack(track.url)}>＋</button>
+                              {canPlayPlaylists && <button type="button" className="playlist-icon-button" title="Şarkıyı sıraya ekle" aria-label={`${track.title} şarkısını sıraya ekle`} disabled={busy} onClick={() => void queueTrack(track.url)}>＋</button>}
                               <button type="button" className="playlist-icon-button remove-playlist" title="Şarkıyı playlist'ten kaldır" aria-label={`${track.title} şarkısını playlist'ten kaldır`} disabled={busy} onClick={() => void removeTrack(playlist, track)}>×</button>
                             </li>
                           ))}
