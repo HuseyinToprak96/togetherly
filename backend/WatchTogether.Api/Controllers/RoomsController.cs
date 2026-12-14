@@ -129,6 +129,7 @@ public sealed class RoomsController(
             ListenerCount = preview.ListenerCount,
             VoiceMembers = preview.VoiceMembers,
             Activity = preview.Activity,
+            CurrentTrackTitle = preview.CurrentTrackTitle,
             OwnerExpiresAt = preview.OwnerExpiresAt,
             Participants = participants,
             OwnerDisplayName = null,

@@ -27,6 +27,7 @@ export type RoomVoicePreview = {
   listenerCount: number
   voiceMembers: { displayName: string; avatarId?: string | null }[]
   activity?: string | null
+  currentTrackTitle?: string | null
 }
 export type RoomSummary = RoomInfo & RoomVoicePreview & {
   createdAt: string

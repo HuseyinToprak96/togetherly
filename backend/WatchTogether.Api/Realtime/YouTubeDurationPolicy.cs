@@ -10,16 +10,25 @@ public sealed class YouTubeDurationPolicy(
     IConfiguration configuration,
     ILogger<YouTubeDurationPolicy> logger)
 {
-    public async Task<string?> RejectionAsync(string url, CancellationToken cancellationToken)
+    public async Task<string?> RejectionAsync(string url, CancellationToken cancellationToken) =>
+        (await CheckAsync(url, cancellationToken)).Rejection;
+
+    public async Task<TimeSpan?> GetAllowedDurationAsync(string url, CancellationToken cancellationToken)
+    {
+        var result = await CheckAsync(url, cancellationToken);
+        return result.Rejection is null ? result.Duration : null;
+    }
+
+    private async Task<(TimeSpan? Duration, string? Rejection)> CheckAsync(string url, CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            return "Geçerli bir bağlantı yapıştır (https://... ile başlamalı).";
+            return (null, "Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
 
         var host = uri.Host;
         var shortUrl = HostIs(host, "youtu.be");
         if (!shortUrl && !HostIs(host, "youtube.com") && !HostIs(host, "youtube-nocookie.com"))
-            return null;
+            return (null, null);
 
         string? videoId;
         if (shortUrl) videoId = uri.AbsolutePath.TrimStart('/').Split('/')[0];
@@ -35,7 +44,7 @@ public sealed class YouTubeDurationPolicy(
         }
         if (videoId is null || videoId.Length != 11 ||
             !videoId.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-'))
-            return "Geçerli bir YouTube videosu seç.";
+            return (null, "Geçerli bir YouTube videosu seç.");
 
         var apiKey = configuration["YouTube:ApiKey"];
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -61,7 +70,7 @@ public sealed class YouTubeDurationPolicy(
             if (root.ValueKind != JsonValueKind.Object ||
                 !root.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array ||
                 items.GetArrayLength() != 1)
-                return "Video bulunamadı veya süresi doğrulanamadı.";
+                return (null, "Video bulunamadı veya süresi doğrulanamadı.");
             var item = items[0];
             if (item.ValueKind != JsonValueKind.Object ||
                 !item.TryGetProperty("snippet", out var snippet) || snippet.ValueKind != JsonValueKind.Object ||
@@ -71,24 +80,24 @@ public sealed class YouTubeDurationPolicy(
                 !item.TryGetProperty("contentDetails", out var details) || details.ValueKind != JsonValueKind.Object ||
                 !details.TryGetProperty("duration", out var durationValue) ||
                 durationValue.ValueKind != JsonValueKind.String)
-                return "Canlı yayınlar ve süresi doğrulanamayan videolar eklenemez.";
+                return (null, "Canlı yayınlar ve süresi doğrulanamayan videolar eklenemez.");
 
             try
             {
                 var duration = XmlConvert.ToTimeSpan(durationValue.GetString()!);
-                return duration <= TimeSpan.Zero
-                    ? "Video süresi doğrulanamadı."
-                    : duration > TimeSpan.FromMinutes(7)
-                        ? "Şarkı Dinle odasında 7 dakikadan uzun YouTube videoları oynatılamaz."
-                        : null;
+                if (duration <= TimeSpan.Zero)
+                    return (null, "Video süresi doğrulanamadı.");
+                return duration > TimeSpan.FromMinutes(7)
+                    ? (duration, "Şarkı Dinle odasında 7 dakikadan uzun YouTube videoları oynatılamaz.")
+                    : (duration, null);
             }
             catch (FormatException)
             {
-                return "Video süresi doğrulanamadı.";
+                return (null, "Video süresi doğrulanamadı.");
             }
             catch (OverflowException)
             {
-                return "Video süresi doğrulanamadı.";
+                return (null, "Video süresi doğrulanamadı.");
             }
         }
         catch (HttpRequestException exception)

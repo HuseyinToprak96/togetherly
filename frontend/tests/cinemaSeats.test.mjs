@@ -21,7 +21,7 @@ const members = [
   { connectionId: 'guest', displayName: 'Ege' },
 ]
 const props = {
-  members, seats: { owner: 2 }, me: 'owner', seatCount: 20, disabled: false,
+  members, seats: { owner: 2 }, me: 'owner', seatCount: 20, currentTime: 0, disabled: false,
   onSelectSeat: async () => {}, onSelectMember: () => {},
 }
 
@@ -51,4 +51,11 @@ test('cinema seats keep the participant camera visible when the other card is hi
   assert.equal(globalThis.cinemaVideos[0].stream, stream)
   assert.match(markup, /cinema-seat-video self/)
   delete globalThis.cinemaVideos
+})
+
+test('cinema seats show the participant remaining time', () => {
+  const markup = renderToStaticMarkup(createElement(CinemaSeats, {
+    ...props, members: [{ ...members[0], expiresAt: 120000 }],
+  }))
+  assert.match(markup, /cinema-seat-expiry[^]*Koltuk süresi 120 saniye[^]*2:00/)
 })

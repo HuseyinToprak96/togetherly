@@ -41,6 +41,8 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
     public bool CinemaMode { get; set; }
+    public bool MicrophoneLocked { get; set; }
+    public bool CameraLocked { get; set; }
     public string? ActiveGame { get; set; }
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
@@ -84,7 +86,8 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsInVoice(LiveMember member, long now) =>
         !ListenerOnly && (IsOneToOne ||
         (UsesVoiceSeats
-            ? (member.SeatIndex is not null || member.InTabooVoice && ActiveGame == "taboo") &&
+            ? (member.SeatIndex is not null || member.InTabooVoice && ActiveGame == "taboo" ||
+               CanUseYouTube && CinemaMode && CinemaSeats.ContainsKey(member.ConnectionId) && member.ExpiresAt is not null) &&
               (member.ExpiresAt is null || member.ExpiresAt > now)
             : member.ExpiresAt is { } expiry && expiry > now));
 
@@ -252,7 +255,8 @@ public sealed class RoomPresence
         return new(voice.Length + room.BotSpeakers.Length, room.Members.Count - voice.Length + room.Bots.Length,
             voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId))
                 .Concat(room.BotSpeakers.Select(bot => new RoomVoiceMemberDto(bot.DisplayName, bot.AvatarId))).ToArray(),
-            GetPrivateRoomActivity(room), ownerExpiry > now ? ownerExpiry : null);
+            GetPrivateRoomActivity(room), ownerExpiry > now ? ownerExpiry : null,
+            room.ListenerOnly && room.Playback.Playing ? room.CurrentItem?.Title : null);
     }
 
     private static string? GetPrivateRoomActivity(LiveRoom room)
@@ -443,6 +447,7 @@ public sealed class RoomPresence
                         SeatBlocked = true
                     };
                     room.Members[member.ConnectionId] = expiredOwnerMember;
+                    room.CinemaSeats.Remove(member.ConnectionId);
                     room.OwnerTimeExpired = true;
                     room.DisconnectedOwner = expiredOwnerMember;
                     room.OwnerReconnectUntil = now + 30_000L;
@@ -452,6 +457,7 @@ public sealed class RoomPresence
                 }
                 var updated = member with { Mic = false, SeatIndex = null, ExpiresAt = null, InTabooVoice = false };
                 room.Members[member.ConnectionId] = updated;
+                room.CinemaSeats.Remove(member.ConnectionId);
                 room.RemoveTabooPlayer(member.ConnectionId, now);
                 expiredMembers.Add(updated);
             }

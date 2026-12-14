@@ -115,6 +115,7 @@ export function CallPanel({
   chatControl,
   embedVideos,
   leaveSeat,
+  listenerMemberIds,
 }: {
   call: Call
   members: Member[]
@@ -126,6 +127,7 @@ export function CallPanel({
   chatControl?: ReactNode
   embedVideos?: boolean
   leaveSeat?: { disabled: boolean; onClick: () => Promise<void | undefined> }
+  listenerMemberIds?: string[]
 }) {
   const [leavingSeat, setLeavingSeat] = useState(false)
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
@@ -204,9 +206,9 @@ export function CallPanel({
             return (
               <div className={`video-tile ${m.connectionId === me && call.cameraFacing === 'user' ? 'self' : ''}`} key={m.connectionId}>
                 <MediaElement stream={stream} kind="video" />
-                <span className="tile-name">
-                  {m.mic ? '🎙️' : '🔇'} {m.connectionId === me ? 'Sen' : m.displayName}
-                </span>
+                  <span className="tile-name">
+                    {!listenerMemberIds?.includes(m.connectionId) && (m.mic ? '🎙️' : '🔇')} {m.connectionId === me ? 'Sen' : m.displayName}
+                  </span>
               </div>
             )
           })}
@@ -230,7 +232,8 @@ export function RoomPeopleGrid({
   tabooBlockedAccounts,
   onRemoveTabooPlayer,
   onAllowTabooPlayer,
-  showMicrophoneStatus,
+  showMicrophoneStatus = true,
+  listenerMemberIds,
   canModerate,
   onSetMuted,
   mutingMemberId,
@@ -281,6 +284,7 @@ export function RoomPeopleGrid({
   onRemoveTabooPlayer?: (connectionId: string, displayName: string) => void
   onAllowTabooPlayer?: (connectionId: string) => void
   showMicrophoneStatus?: boolean
+  listenerMemberIds?: string[]
   canModerate?: boolean
   onSetMuted?: (connectionId: string, muted: boolean) => void
   mutingMemberId?: string | null
@@ -350,6 +354,7 @@ export function RoomPeopleGrid({
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
           const privateRoom = videoStreams !== undefined
+          const showMemberMicrophoneStatus = showMicrophoneStatus && !listenerMemberIds?.includes(member.connectionId)
           const videoStream = member.cam ? (isMe ? localStream : videoStreams?.[member.connectionId]) : null
           const remainingSeconds = member.expiresAt != null
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
@@ -362,7 +367,7 @@ export function RoomPeopleGrid({
                 className="room-person-trigger"
                 aria-haspopup="dialog"
                 aria-expanded={selected}
-                aria-label={`${privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
+                aria-label={`${privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}${showMemberMicrophoneStatus ? `, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}` : ''}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
                 onClick={() => {
                   onSelectMember(selected ? null : member.connectionId)
                   onCloseGuests?.()
@@ -374,7 +379,7 @@ export function RoomPeopleGrid({
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
-                    {showMicrophoneStatus && !member.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇</span>}
+                    {showMemberMicrophoneStatus && !member.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇</span>}
                   </span>
                 ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">
@@ -386,8 +391,11 @@ export function RoomPeopleGrid({
                     <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>
                   )}
                 </span>
-                {!privateRoom && <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ')}>
-                  {!member.mic && <i title="Mikrofon kapalı">🔇</i>}
+                {!privateRoom && (showMemberMicrophoneStatus || member.cam) && <span className="room-person-status" aria-label={[
+                  ...(showMemberMicrophoneStatus ? [member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'] : []),
+                  ...(member.cam ? ['Kamera açık'] : []),
+                ].join(', ')}>
+                  {showMemberMicrophoneStatus && !member.mic && <i title="Mikrofon kapalı">🔇</i>}
                   {member.cam && <i title="Kamera açık">📹</i>}
                 </span>}
               </button>

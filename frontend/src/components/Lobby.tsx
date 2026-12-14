@@ -95,6 +95,12 @@ function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePr
       {compactCounts
         ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} activity={preview.activity ? <RoomActivityBadge activity={preview.activity} /> : null} />
         : <small><RoomVoiceCount count={preview.voiceCount} capacity={preview.voiceCapacity} /><span aria-hidden="true"> seste</span> · {preview.listenerCount} dinleyici <RoomActivityBadge activity={preview.activity} /></small>}
+      {preview.currentTrackTitle && <div className="room-now-playing" title={preview.currentTrackTitle} aria-label={`Şimdi çalıyor: ${preview.currentTrackTitle}`}>
+        <span className="room-now-playing-label" aria-hidden="true">Şimdi çalıyor</span>
+        <span className="room-now-playing-window" aria-hidden="true">
+          <span className="room-now-playing-track"><span>{preview.currentTrackTitle}</span><span>{preview.currentTrackTitle}</span></span>
+        </span>
+      </div>}
       {preview.voiceMembers.length > 0 && (
         <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
           {preview.voiceMembers.map((member, index) => (

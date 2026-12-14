@@ -115,6 +115,16 @@ test('room participant cards remain visible without the heading and guidance', (
   assert.doesNotMatch(render({ visibleMembers: [other] }), /<h2>Konuşanlar/)
 })
 
+test('listeners do not show a closed microphone status', () => {
+  const markup = render({
+    listenerMemberIds: ['other'],
+    members: [me, { ...other, cam: true }],
+  })
+  assert.match(markup, /Ben, sen, mikrofon kapalı/)
+  assert.doesNotMatch(markup, /Diğer, mikrofon kapalı/)
+  assert.match(markup, /Diğer[^]*kamera açık/)
+})
+
 test('cinema-seated members are hidden only from the ordinary participant cards', () => {
   const markup = render({ cinemaSeats: { me: 0 }, selectedMemberId: null })
   assert.doesNotMatch(markup, /Ben, sen, mikrofon kapalı/)

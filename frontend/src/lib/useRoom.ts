@@ -64,6 +64,8 @@ export function useRoom(code: string, displayName: string) {
     let listenersDuringJoin: RoomListener[] | null = null
     let cinemaSeatsDuringJoin: Record<string, number> | null = null
     let cinemaModeDuringJoin: boolean | null = null
+    let microphoneLockDuringJoin: boolean | null = null
+    let cameraLockDuringJoin: boolean | null = null
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
@@ -90,6 +92,14 @@ export function useRoom(code: string, displayName: string) {
     connection.on('cinemaModeChanged', (cinemaMode: boolean) => {
       cinemaModeDuringJoin = cinemaMode
       update((r) => ({ ...r, cinemaMode }))
+    })
+    connection.on('microphoneLockChanged', (microphoneLocked: boolean) => {
+      microphoneLockDuringJoin = microphoneLocked
+      update((r) => ({ ...r, microphoneLocked }))
+    })
+    connection.on('cameraLockChanged', (cameraLocked: boolean) => {
+      cameraLockDuringJoin = cameraLocked
+      update((r) => ({ ...r, cameraLocked }))
     })
     connection.on('queue', (queue: QueueItem[]) => update((r) => ({ ...r, queue })))
     connection.on('currentItem', (currentItem: QueueItem | null) => update((r) => ({ ...r, currentItem })))
@@ -162,11 +172,21 @@ export function useRoom(code: string, displayName: string) {
       listenersDuringJoin = null
       cinemaSeatsDuringJoin = null
       cinemaModeDuringJoin = null
+      microphoneLockDuringJoin = null
+      cameraLockDuringJoin = null
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (cancelled) return
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
-      setRoom({ ...rest, additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners, cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats, cinemaMode: cinemaModeDuringJoin ?? snapshot.cinemaMode, serverOffset: serverTime - Date.now() })
+      setRoom({
+        ...rest,
+        additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners,
+        cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats,
+        cinemaMode: cinemaModeDuringJoin ?? snapshot.cinemaMode,
+        microphoneLocked: microphoneLockDuringJoin ?? snapshot.microphoneLocked,
+        cameraLocked: cameraLockDuringJoin ?? snapshot.cameraLocked,
+        serverOffset: serverTime - Date.now(),
+      })
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
     }
@@ -301,6 +321,8 @@ export function useRoom(code: string, displayName: string) {
       selectCinemaSeat: (index: number | null) => invokeCinema('SelectCinemaSeat', index),
       shuffleCinemaSeats: () => invokeCinema('ShuffleCinemaSeats'),
       setCinemaMode: (enabled: boolean) => invokeCinema('SetCinemaMode', enabled),
+      setMicrophoneLocked: (locked: boolean) => invoke('SetMicrophoneLocked', locked),
+      setCameraLocked: (locked: boolean) => invoke('SetCameraLocked', locked),
       leaveSeat: () => invoke('LeaveSeat'),
       addSeat: () => invoke('AddSeat'),
       removeSeat: (index: number) => invoke('RemoveSeat', index),

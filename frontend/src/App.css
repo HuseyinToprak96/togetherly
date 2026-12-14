@@ -97,6 +97,13 @@ input::placeholder { color: #5f5e66; }
 .public-room .room-voice-members { position: relative; z-index: 2; }
 .room-voice-preview { display: grid; gap: 5px; width: 100%; min-width: 0; max-width: 100%; }
 .room-voice-preview small { color: var(--muted); font-size: 11px; }
+.room-now-playing { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; overflow: hidden; color: var(--room-accent, var(--lime)); font-size: 11px; }
+.room-now-playing-label { flex: 0 0 auto; font-weight: 700; }
+.room-now-playing-window { flex: 1; min-width: 0; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.room-now-playing-track { display: flex; width: max-content; animation: room-now-playing-scroll 16s linear infinite; }
+.room-now-playing-track > span { flex: 0 0 auto; padding-right: 28px; white-space: nowrap; }
+@keyframes room-now-playing-scroll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .room-now-playing-track { animation: none; } }
 .room-voice-count { display: inline-flex; align-items: center; gap: 4px; }
 .room-voice-count svg { width: 15px; height: 15px; }
 .room-voice-members, .private-room-members { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -ms-overflow-style: none; }
@@ -471,6 +478,7 @@ input::placeholder { color: #5f5e66; }
 .room-settings-choice strong { font-size: 13px; }
 .room-settings-choice small { color: var(--muted); font-size: 11px; }
 .room-choice-icon { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 10px; font-size: 17px; }
+.media-microphone-icon, .media-camera-icon { color: var(--lime); background: rgba(var(--accent-rgb),.1); }
 .youtube-choice-icon { color: #fff; background: #d93025; }
 .game-choice-icon { background: linear-gradient(135deg, #713522, #244c70); font-size: 15px; }
 .room-settings-games { margin-top: 20px; }
@@ -738,6 +746,7 @@ select:focus { outline: 1px solid #6f7450; }
 .cinema-seat-video.self video { transform: scaleX(-1); }
 .cinema-seat > span.cinema-seat-mic { position: absolute; top: 3px; right: 3px; z-index: 1; padding: 2px; border-radius: 4px; background: rgba(0,0,0,.7); font-size: 11px; }
 .cinema-seat small { position: absolute; right: 3px; bottom: 3px; left: 3px; overflow: hidden; padding: 2px 3px; border-radius: 4px; color: #fff; background: rgba(0,0,0,.7); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.cinema-seat .cinema-seat-expiry { top: 6px; right: auto; bottom: auto; left: 6px; z-index: 1; width: auto; padding: 3px 5px; font-size: 10px; }
 .cinema-seat:focus-visible, .cinema-shuffle:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .room-call-dock { position: fixed; z-index: 30; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 120px); padding: 8px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background: rgba(25,26,31,.97); box-shadow: 0 8px 28px rgba(0,0,0,.5); }
 .room-call-dock .call-hint { margin: 0; }

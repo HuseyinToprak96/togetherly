@@ -304,6 +304,10 @@ using (var botServices = new ServiceCollection()
     Check((await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0,
         "long YouTube videos are rejected before entering the music queue");
     var firstSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    var musicRoomCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
+        .Single(item => item.Id == musicSnapshot.RoomId);
+    Check(musicRoomCard.CurrentTrackTitle == firstSong.Title,
+        "the music room card exposes the currently playing track title");
     var oldLongSong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://youtube.com/watch?v=longlonglng", null, null, "Human"))
         ?? throw new Exception("old long video could not be added");
     var secondSong = await otherMusicHub.AddToQueue("https://www.youtube.com/watch?v=bbbbbbbbbbb");
@@ -366,9 +370,34 @@ using (var botServices = new ServiceCollection()
     var boundarySong = await realJoin.AddToQueue("https://youtube.com/watch?v=boundry0001");
     Check(musicLive.Playback.ItemId == boundarySong.Id,
         "starting an idle music queue skips old long videos and allows exactly seven minutes");
+    var afterEmptySong = await otherMusicHub.AddToQueue("https://youtube.com/watch?v=nextsong001");
     musicLive.Members.Remove("other-music-listener");
     botPresence.Untrack("other-music-listener");
     await realJoin.LeaveRoom();
+    using (var emptyMusicServices = new ServiceCollection()
+        .AddSingleton<IRoomService>(botRooms)
+        .BuildServiceProvider())
+    {
+        var emptyMusicLifecycle = new RoomLifecycleService(botPresence,
+            emptyMusicServices.GetRequiredService<IServiceScopeFactory>(), botHubContext,
+            NullLogger<RoomLifecycleService>.Instance, durationPolicy);
+        musicLive.Playback = new PlaybackState(boundarySong.Id, false, 1, LiveRoom.Now());
+        await emptyMusicLifecycle.ProcessEmptyMusicRoomsAsync(default);
+        Check(musicLive.Playback is { Playing: true, Position: 1 } && musicLive.Playback.ItemId == boundarySong.Id,
+            "an empty music room resumes its current track for server-side queue timing");
+
+        musicLive.Playback = new PlaybackState(boundarySong.Id, true, 420, LiveRoom.Now());
+        await emptyMusicLifecycle.ProcessEmptyMusicRoomsAsync(default);
+        Check(musicLive.Playback.ItemId == afterEmptySong.Id &&
+              !(await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Any(item => item.Id == boundarySong.Id),
+            "an empty room removes the finished track and starts the next eligible queue item");
+
+        musicLive.Playback = new PlaybackState(afterEmptySong.Id, true, 420, LiveRoom.Now());
+        await emptyMusicLifecycle.ProcessEmptyMusicRoomsAsync(default);
+        Check(musicLive.Playback.ItemId is null &&
+              !(await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Any(item => item.Id == afterEmptySong.Id),
+            "an empty room removes the final track when its duration elapses");
+    }
     var ordinaryRoom = (AdminPublicRoom)((OkObjectResult)await botRoomsAdmin.Create(new("Ordinary YouTube", 4, true, "youtube"))).Value!;
     await realJoin.JoinRoom(ordinaryRoom.JoinCode, "Human");
     var ordinarySong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=longlonglng");
@@ -2346,27 +2375,145 @@ for (var index = 0; index < 21; index++)
 }
 var cinemaOwnerHub = ManagedHub("cinema-0", cinemaOwner);
 var cinemaGuestHub = ManagedHub("cinema-1", cinemaRoom.Members["cinema-1"].AccountId);
+var cinemaListenerHub = ManagedHub("cinema-2", cinemaRoom.Members["cinema-2"].AccountId);
+var cinemaUnseatedHub = ManagedHub("cinema-3", cinemaRoom.Members["cinema-3"].AccountId);
 try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("guest changed cinema mode"); }
 catch (HubException) { }
 await cinemaOwnerHub.SetCinemaMode(true);
+Check(cinemaRoom.CinemaSeats["cinema-0"] == 0 && cinemaRoom.Members["cinema-0"].SeatIndex == 0,
+    "entering cinema mode mirrors occupied microphone seats without moving the member");
 await cinemaGuestHub.SelectCinemaSeat(7);
 Check(cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"].SeatIndex is null,
     "cinema seating does not grant a microphone seat");
+await cinemaListenerHub.SelectCinemaSeat(9);
+await cinemaGuestHub.SetMedia(false, true);
+using (var cinemaVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
+    await cinemaGuestHub.Signal("cinema-0", cinemaVideo.RootElement);
+Check(cinemaRoom.Members["cinema-1"].Cam, "a cinema-seat listener can open and signal a camera in a public room");
+try { await cinemaUnseatedHub.SetMedia(false, true); throw new Exception("unseated listener opened a camera"); }
+catch (HubException) { }
+await cinemaGuestHub.SetMedia(false, false);
+await cinemaGuestHub.SetMedia(true, false);
+await cinemaOwnerHub.SetMedia(true, false);
+Check(cinemaRoom.Members["cinema-1"] is { Mic: true, SeatIndex: null, ExpiresAt: not null } &&
+      cinemaRoom.IsInVoice(cinemaRoom.Members["cinema-1"], LiveRoom.Now()),
+    "cinema-seat microphone access starts a timed voice session without occupying a microphone seat");
 try { await cinemaOwnerHub.SelectCinemaSeat(7); throw new Exception("occupied cinema seat selected"); }
 catch (HubException) { }
 try { await cinemaGuestHub.ShuffleCinemaSeats(); throw new Exception("guest shuffled cinema seats"); }
 catch (HubException) { }
 await cinemaOwnerHub.ShuffleCinemaSeats();
-Check(cinemaRoom.CinemaSeats.Count == 20 && cinemaRoom.CinemaSeats.Values.Distinct().Count() == 20 &&
+Check(cinemaRoom.CinemaSeats.Count == 3 &&
+      cinemaRoom.CinemaSeats.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(new[] { "cinema-0", "cinema-1", "cinema-2" }) &&
+      cinemaRoom.CinemaSeats.Values.Distinct().Count() == 3 &&
       cinemaRoom.CinemaSeats.Values.All(seat => seat is >= 0 and < 20) &&
+      cinemaRoom.CinemaSeats["cinema-2"] == 9 &&
       cinemaRoom.Members["cinema-0"].SeatIndex == 0,
-    "founder shuffles at most twenty participants without changing voice seats");
+    "founder shuffles only speakers and preserves listeners' manually selected seats");
+try { await cinemaGuestHub.SetMicrophoneLocked(true); throw new Exception("guest changed microphone lock"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetMicrophoneLocked(true);
+Check(cinemaRoom.MicrophoneLocked && !cinemaRoom.Members["cinema-0"].Mic && !cinemaRoom.Members["cinema-1"].Mic,
+    "microphone lock closes every active microphone");
+try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("microphone lock allowed a microphone"); }
+catch (HubException) { }
+await cinemaGuestHub.SetMedia(false, true);
+using (var lockedCinemaVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
+    await cinemaGuestHub.Signal("cinema-0", lockedCinemaVideo.RootElement);
+await cinemaGuestHub.SetMedia(false, false);
+await cinemaOwnerHub.SetMicrophoneLocked(false);
+Check(!cinemaRoom.MicrophoneLocked && !cinemaRoom.Members["cinema-1"].Mic,
+    "unlocking microphones permits later use without automatically reopening them");
+await cinemaGuestHub.SetMedia(true, true);
+await cinemaOwnerHub.SetMedia(false, true);
+try { await cinemaGuestHub.SetCameraLocked(true); throw new Exception("guest changed camera lock"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetCameraLocked(true);
+Check(cinemaRoom.CameraLocked && !cinemaRoom.Members["cinema-0"].Cam &&
+      !cinemaRoom.Members["cinema-1"].Cam && cinemaRoom.Members["cinema-1"].Mic,
+    "camera lock closes all cameras without changing microphone state");
+try { await cinemaGuestHub.SetMedia(false, true); throw new Exception("cinema camera lock allowed a camera"); }
+catch (HubException) { }
+using (var blockedCinemaVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
+{
+    try { await cinemaGuestHub.Signal("cinema-0", blockedCinemaVideo.RootElement); throw new Exception("camera lock allowed video signaling"); }
+    catch (HubException) { }
+}
+await cinemaOwnerHub.SetCameraLocked(false);
+Check(!cinemaRoom.CameraLocked && !cinemaRoom.Members["cinema-1"].Cam && cinemaRoom.Members["cinema-1"].Mic,
+    "unlocking cameras permits later use without reopening them or muting microphones");
+await cinemaGuestHub.SetMedia(true, true);
+await cinemaGuestHub.SetMedia(false, false);
+await cinemaOwnerHub.SetCinemaMode(false);
+try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("cinema seat allowed a microphone outside cinema mode"); }
+catch (HubException) { }
+try { await cinemaGuestHub.SetMedia(false, true); throw new Exception("cinema seat allowed a camera outside cinema mode"); }
+catch (HubException) { }
 cinemaRoom.CanUseYouTube = false;
 try { await cinemaOwnerHub.ShuffleCinemaSeats(); throw new Exception("cinema shuffle allowed with YouTube off"); }
 catch (HubException) { }
 for (var index = 0; index < 21; index++) presence.Untrack($"cinema-{index}");
 cinemaRoom.Members.Clear();
 cinemaRoom.CinemaSeats.Clear();
+var privateMediaOwner = Guid.NewGuid();
+var privateMediaGuest = Guid.NewGuid();
+var privateMediaRoom = presence.GetOrCreate(Guid.NewGuid(), false, false, privateMediaOwner, true);
+privateMediaRoom.Members["media-owner"] = new LiveMember("media-owner", "Owner", false, false, true, privateMediaOwner,
+    IsRoomOwner: true, CanUseCamera: true);
+privateMediaRoom.Members["media-guest"] = new LiveMember("media-guest", "Guest", false, false, false, privateMediaGuest,
+    CanUseCamera: true);
+presence.Track("media-owner", privateMediaRoom.Id);
+presence.Track("media-guest", privateMediaRoom.Id);
+var privateMediaOwnerHub = ManagedHub("media-owner", privateMediaOwner);
+var privateMediaGuestHub = ManagedHub("media-guest", privateMediaGuest);
+await privateMediaGuestHub.SetMedia(true, true);
+await privateMediaOwnerHub.SetMicrophoneLocked(true);
+Check(privateMediaRoom.MicrophoneLocked && !privateMediaRoom.Members["media-guest"].Mic &&
+      privateMediaRoom.Members["media-guest"].Cam,
+    "microphone lock is available outside YouTube and cinema mode");
+try { await privateMediaGuestHub.SetMedia(true, false); throw new Exception("room microphone lock allowed a microphone"); }
+catch (HubException) { }
+using (var blockedRoomAudio = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"}}"""))
+{
+    try { await privateMediaGuestHub.Signal("media-owner", blockedRoomAudio.RootElement); throw new Exception("room microphone lock allowed audio signaling"); }
+    catch (HubException) { }
+}
+await privateMediaOwnerHub.SetMicrophoneLocked(false);
+await privateMediaGuestHub.SetMedia(false, true);
+await privateMediaOwnerHub.SetCameraLocked(true);
+Check(privateMediaRoom.CameraLocked && !privateMediaRoom.Members["media-guest"].Cam,
+    "camera lock is available outside YouTube and cinema mode");
+try { await privateMediaGuestHub.SetMedia(false, true); throw new Exception("room camera lock allowed a camera"); }
+catch (HubException) { }
+using (var blockedRoomVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
+{
+    try { await privateMediaGuestHub.Signal("media-owner", blockedRoomVideo.RootElement); throw new Exception("room camera lock allowed video signaling"); }
+    catch (HubException) { }
+}
+await privateMediaOwnerHub.SetCameraLocked(false);
+Check(!privateMediaRoom.Members["media-guest"].Cam,
+    "unlocking a room camera lock does not automatically reopen cameras");
+presence.Untrack("media-owner");
+presence.Untrack("media-guest");
+privateMediaRoom.Members.Clear();
+var expiringCinemaRoom = presence.GetOrCreate(Guid.NewGuid(), true, true, null, false);
+expiringCinemaRoom.CinemaMode = true;
+var expiringCinemaAccount = Guid.NewGuid();
+expiringCinemaRoom.Members["expired-cinema-member"] = new LiveMember(
+    "expired-cinema-member", "Expired", true, false, false, expiringCinemaAccount, ExpiresAt: LiveRoom.Now() - 1);
+expiringCinemaRoom.CinemaSeats["expired-cinema-member"] = 2;
+presence.Track("expired-cinema-member", expiringCinemaRoom.Id);
+var expiredCinemaHub = ManagedHub("expired-cinema-member", expiringCinemaAccount);
+var expiredCinemaMembers = presence.ExpireDueMembers(expiringCinemaRoom, LiveRoom.Now());
+Check(expiredCinemaMembers.Count == 1 && !expiringCinemaRoom.CinemaSeats.ContainsKey("expired-cinema-member") &&
+      expiringCinemaRoom.Members["expired-cinema-member"] is { Mic: false, ExpiresAt: null, SeatIndex: null },
+    "expired cinema voice time removes the member from the cinema seat and returns them to listening");
+await expiredCinemaHub.SelectCinemaSeat(2);
+Check(expiringCinemaRoom.CinemaSeats["expired-cinema-member"] == 2,
+    "a listener can click an empty cinema seat to return after their voice time expires");
+presence.Untrack("expired-cinema-member");
+expiringCinemaRoom.Members.Clear();
+expiringCinemaRoom.CinemaSeats.Clear();
 var seatRace = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 2);
 var raceAccountA = Guid.NewGuid();
 var raceAccountB = Guid.NewGuid();

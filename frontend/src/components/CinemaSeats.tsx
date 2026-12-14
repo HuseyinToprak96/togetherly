@@ -8,6 +8,7 @@ type Props = {
   seats: Record<string, number>
   me: string
   seatCount: number
+  currentTime: number
   disabled: boolean
   onSelectSeat: (index: number | null) => Promise<void | undefined>
   onShuffle?: () => Promise<void | undefined>
@@ -17,7 +18,7 @@ type Props = {
   speakingMembers?: string[]
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, disabled, onSelectSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [] }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, onSelectSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [] }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -45,6 +46,9 @@ export function CinemaSeats({ members, seats, me, seatCount, disabled, onSelectS
       <div className="cinema-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = occupied.find((member) => seats[member.connectionId] === index)
+          const remainingSeconds = occupant?.expiresAt != null
+            ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000))
+            : null
           const videoStream = occupant?.cam ? (occupant.connectionId === me ? localStream : videoStreams?.[occupant.connectionId]) : null
           const isMirrored = occupant?.connectionId === me && videoStream?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment'
           return (
@@ -57,6 +61,9 @@ export function CinemaSeats({ members, seats, me, seatCount, disabled, onSelectS
                   ? <span className={`cinema-seat-avatar cinema-seat-video${isMirrored ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                   : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="cinema-seat-avatar" fillFrame />
               ) : <span aria-hidden="true">＋</span>}
+              {remainingSeconds !== null && <small className="cinema-seat-expiry" aria-label={`Koltuk süresi ${remainingSeconds} saniye`}>
+                ⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}
+              </small>}
               {occupant && !occupant.mic && <span className="cinema-seat-mic" role="img" aria-label="Mikrofon kapalı">🔇</span>}
               <small>{occupant ? occupant.displayName : index + 1}</small>
             </button>

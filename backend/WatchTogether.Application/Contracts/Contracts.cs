@@ -56,10 +56,12 @@ public record RoomSummaryDto(
     string? Activity = null,
     int? VoiceCapacity = null,
     long? OwnerExpiresAt = null,
-    string? ThemeId = null);
+    string? ThemeId = null,
+    string? CurrentTrackTitle = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
-public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers, string? Activity = null, long? OwnerExpiresAt = null);
+public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
+    string? Activity = null, long? OwnerExpiresAt = null, string? CurrentTrackTitle = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played, Guid? AddedByAccountId = null, Guid? PlaylistId = null, Guid? PlaylistTrackId = null);
 public record PlaylistTrackDto(Guid Id, string Url, string Title, string? Author, string Provider, string AddedBy, long AddedAt);
