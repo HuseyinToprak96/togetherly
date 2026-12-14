@@ -10,6 +10,7 @@ export type Member = {
   canInvite?: boolean
   canKick?: boolean
   canUseCamera?: boolean
+  canUseMicrophone?: boolean
   isRoomOwner?: boolean
   isGuest?: boolean
   friendCode?: string | null

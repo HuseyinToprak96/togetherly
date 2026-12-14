@@ -36,12 +36,14 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'report' | 'remove' | 'mute' | 'unmute' }) {
+function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'report' | 'remove' | 'mute' | 'unmute' }) {
   const paths = {
     gift: <><path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18M7 4l2 5 3-5 3 5 2-5M9 9l3 11 3-11" /></>,
     moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
     camera: <><path d="M14 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" /><path d="m16 10 5-3v10l-5-3" /></>,
     'camera-off': <><path d="M10 5h4a2 2 0 0 1 2 2v3l5-3v10l-3-1.8M16 17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7c0-.6.3-1.2.7-1.6M2 2l20 20" /></>,
+    microphone: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
+    'microphone-off': <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.7 3M12 18v4M8 22h8M3 3l18 18" /></>,
     report: <><path d="M5 21V4" /><path d="M5 5c5-4 9 4 14 0v11c-5 4-9-4-14 0" /></>,
     remove: <><path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" /></>,
     mute: <><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.7 3M12 18v4M8 22h8M3 3l18 18" /></>,
@@ -239,6 +241,8 @@ export function RoomPeopleGrid({
   mutingMemberId,
   onToggleModerator,
   onToggleCameraPermission,
+  microphoneLocked,
+  onToggleMicrophonePermission,
   onAddFriend,
   friendRequestsEnabled,
   friendIds,
@@ -290,6 +294,8 @@ export function RoomPeopleGrid({
   mutingMemberId?: string | null
   onToggleModerator: (accountId: string, enabled: boolean) => void
   onToggleCameraPermission?: (accountId: string, enabled: boolean) => void
+  microphoneLocked?: boolean
+  onToggleMicrophonePermission?: (accountId: string, enabled: boolean) => void
   onAddFriend: (accountId: string) => void
   friendRequestsEnabled: boolean
   friendIds: string[]
@@ -459,6 +465,7 @@ export function RoomPeopleGrid({
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
                   const canChangeModerator = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canChangeCamera = isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
+                  const canChangeMicrophone = isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
                   const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
@@ -472,7 +479,7 @@ export function RoomPeopleGrid({
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canShowFriend || canSendGift || canChangeModerator || canChangeCamera || canReportMember || canRemoveMember || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowFriend || canSendGift || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
@@ -573,6 +580,18 @@ export function RoomPeopleGrid({
                           onClick={() => { if (selectedMember.accountId) onToggleCameraPermission(selectedMember.accountId, !selectedMember.canUseCamera) }}
                         >
                           <MemberActionIcon name={selectedMember.canUseCamera ? 'camera' : 'camera-off'} />
+                        </button>
+                      )}
+                      {canChangeMicrophone && selectedMember.accountId && (
+                        <button
+                          type="button"
+                          className="member-action icon-only action-microphone"
+                          aria-label={selectedMember.canUseMicrophone ? 'Mikrofon kilit iznini kaldır' : 'Mikrofon kilit izni ver'}
+                          aria-pressed={selectedMember.canUseMicrophone === true}
+                          title={selectedMember.canUseMicrophone ? 'Mikrofon kilit iznini kaldır' : 'Mikrofon kilit izni ver'}
+                          onClick={() => { if (selectedMember.accountId) onToggleMicrophonePermission(selectedMember.accountId, !selectedMember.canUseMicrophone) }}
+                        >
+                          <MemberActionIcon name={selectedMember.canUseMicrophone ? 'microphone' : 'microphone-off'} />
                         </button>
                       )}
                       {canMuteMember && (

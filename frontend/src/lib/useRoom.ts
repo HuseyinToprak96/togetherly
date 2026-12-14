@@ -322,6 +322,7 @@ export function useRoom(code: string, displayName: string) {
       shuffleCinemaSeats: () => invokeCinema('ShuffleCinemaSeats'),
       setCinemaMode: (enabled: boolean) => invokeCinema('SetCinemaMode', enabled),
       setMicrophoneLocked: (locked: boolean) => invoke('SetMicrophoneLocked', locked),
+      setMicrophonePermission: (accountId: string, allowed: boolean) => invoke('SetMicrophonePermission', accountId, allowed),
       setCameraLocked: (locked: boolean) => invoke('SetCameraLocked', locked),
       leaveSeat: () => invoke('LeaveSeat'),
       addSeat: () => invoke('AddSeat'),

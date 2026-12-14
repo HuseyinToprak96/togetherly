@@ -47,8 +47,9 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const isGroupRoom = Boolean(state?.isPublic && state.ownerAccountId)
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const hasCinemaSeat = Boolean(state?.canUseYouTube && state.cinemaMode && state.cinemaSeats[state.you] != null)
-  const allowCamera = Boolean(!state?.cameraLocked && ((privateRoom && me?.canUseCamera) || (state?.isPublic && !isGroupRoom && hasCinemaSeat)))
-  const allowMicrophone = Boolean(state && !state.listenerOnly && !state.microphoneLocked && !me?.isMuted && !me?.seatBlocked && (state.isOneToOne || me?.accountId) &&
+  const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !me?.canUseMicrophone)
+  const allowCamera = Boolean((!state?.cameraLocked || me?.isRoomOwner) && ((privateRoom && me?.canUseCamera) || (state?.isPublic && !isGroupRoom && hasCinemaSeat)))
+  const allowMicrophone = Boolean(state && !state.listenerOnly && (!state.microphoneLocked || me?.isRoomOwner || me?.canUseMicrophone) && !me?.isMuted && !me?.seatBlocked && (state.isOneToOne || me?.accountId) &&
     (!state.isPublic || !state.seatsRequired || me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice)))
   const voicePosition = state?.isPublic && state.seatsRequired
     ? Boolean(me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice))
@@ -855,7 +856,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           {isOwner && (
             <section className="room-settings-games" aria-labelledby="room-media-settings-title">
               <h3 id="room-media-settings-title">Medya ayarları</h3>
-              <p className="room-settings-description">Konuşmacıların kişi kartından kamera iznini ayrı ayrı verebilirsin.</p>
+              <p className="room-settings-description">Kişi kartlarından kamera izni verebilir, mikrofon kilitliyken konuşmacılara ayrı ayrı mikrofon izni tanıyabilirsin. Kilidi yeniden açtığında bu izinler sıfırlanır.</p>
               <button type="button" className="room-settings-choice room-media-lock-choice"
                 disabled={microphoneLockBusy || status !== 'online'}
                 aria-pressed={state.microphoneLocked}
@@ -864,7 +865,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 <span className="room-choice-icon media-microphone-icon" aria-hidden="true">{state.microphoneLocked ? '🔇' : '🎙️'}</span>
                 <span>
                   <strong>Mikrofon kilidi</strong>
-                  <small>{state.microphoneLocked ? 'Mikrofonlar kapalı ve açılamaz' : 'Mikrofonları kapat ve yeniden açılmasını engelle'}</small>
+                  <small>{state.microphoneLocked ? 'Kurucu ve izin verdikleri açabilir · yeniden kilitleyince izinler sıfırlanır' : 'Mikrofonları kilitle; kilitliyken kişilere ayrı ayrı izin verebilirsin'}</small>
                 </span>
               </button>
               <button type="button" className="room-settings-choice room-media-lock-choice"
@@ -875,7 +876,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                 <span className="room-choice-icon media-camera-icon" aria-hidden="true">{state.cameraLocked ? '🔒' : '📹'}</span>
                 <span>
                   <strong>Kamera kilidi</strong>
-                  <small>{state.cameraLocked ? 'Kameralar kapalı ve açılamaz' : 'Kameraları kapat ve yeniden açılmasını engelle'}</small>
+                  <small>{state.cameraLocked ? 'Kurucunun kamerası açık kalır; diğer kameralar kapalıdır' : 'Kurucunun kamerası etkilenmeden diğer kameraları kilitle'}</small>
                 </span>
               </button>
             </section>
@@ -1059,6 +1060,10 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         onToggleCameraPermission={(accountId, enabled) => {
           void setRoomCameraPermission(state.roomId, accountId, enabled).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Kamera izni değiştirilemedi.'))
         }}
+        microphoneLocked={state.microphoneLocked}
+        onToggleMicrophonePermission={(accountId, enabled) => {
+          void room.setMicrophonePermission(accountId, enabled).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Mikrofon izni değiştirilemedi.'))
+        }}
         videoStreams={privateRoom ? call.streams : undefined}
         localStream={privateRoom && call.cam ? call.localStream : null}
         speakingMembers={call.speakingMembers}
@@ -1096,7 +1101,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
       />
-      {state.isPublic && state.seatsRequired && !state.listenerOnly && !tabooActive && (
+      {state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && !tabooActive && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={state.members}
@@ -1119,7 +1124,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}
           embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && state.canUseYouTube && state.cinemaMode}
           listenerMemberIds={listenerMemberIds}
-          timeExtension={timeExtension} microphoneHint={state.microphoneLocked ? 'Mikrofonlar oda kurucusu tarafından kilitlendi.' : state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
+          timeExtension={timeExtension} microphoneHint={microphoneLockedForMe ? 'Mikrofonlar oda kurucusu tarafından kilitlendi.' : state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
           leaveSeat={state.isPublic && state.seatsRequired && !state.listenerOnly && me?.seatIndex != null && !(isGroupRoom && isOwner) && (!tabooActive || !isOwner)
             ? { disabled: status !== 'online' || call.micBusy, onClick: room.leaveSeat }
             : undefined}

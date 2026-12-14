@@ -705,6 +705,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-actions .action-gift svg { width: 18px; height: 18px; flex: none; }
 .room-person-actions .action-moderator { color: #b7a5ff; border-color: rgba(183,165,255,.35); background: rgba(183,165,255,.1); }
 .room-person-actions .action-camera { color: #80d5f1; border-color: rgba(128,213,241,.35); background: rgba(128,213,241,.1); }
+.room-person-actions .action-microphone { color: #8de2b5; border-color: rgba(141,226,181,.35); background: rgba(141,226,181,.1); }
 .room-person-actions .action-report { color: #ffba77; border-color: rgba(255,186,119,.35); background: rgba(255,186,119,.1); }
 .room-person-actions .action-remove { color: #ff9a9a; border-color: rgba(255,107,107,.35); background: rgba(255,107,107,.1); }
 .room-person-no-actions { width: 100%; margin: 0; color: var(--dim); font-size: 11px; text-align: center; }

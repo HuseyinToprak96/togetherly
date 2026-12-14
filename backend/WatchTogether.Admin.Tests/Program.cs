@@ -2364,13 +2364,16 @@ Check(playlistQueueLive.Playback.ItemId == playlistRace[0].Id, "replaying a play
 presence.Untrack("playlist-owner");
 playlistQueueLive.Members.Clear();
 var cinemaOwner = Guid.NewGuid();
-var cinemaRoom = presence.GetOrCreate(Guid.NewGuid(), true, true, cinemaOwner, false, 2);
+var cinemaRoomRecord = await rooms.CreateAsync(new CreateRoomRequest(
+    "Cinema test", "Owner", OwnerAccountId: cinemaOwner, IsPublic: true, PublicSeatCount: 2));
+Check(await rooms.SetYouTubeEnabledAsync(cinemaRoomRecord.Id, cinemaOwner, true), "cinema test room enables YouTube");
+var cinemaRoom = presence.GetOrCreate(cinemaRoomRecord.Id, true, true, cinemaOwner, false, 2);
 for (var index = 0; index < 21; index++)
 {
     var id = $"cinema-{index}";
     var account = index == 0 ? cinemaOwner : Guid.NewGuid();
     cinemaRoom.Members[id] = new LiveMember(id, id, false, false, index == 0, account, IsRoomOwner: index == 0,
-        SeatIndex: index == 0 ? 0 : null);
+        SeatIndex: index == 0 ? 0 : null, CanUseCamera: index < 2);
     presence.Track(id, cinemaRoom.Id);
 }
 var cinemaOwnerHub = ManagedHub("cinema-0", cinemaOwner);
@@ -2413,10 +2416,27 @@ Check(cinemaRoom.CinemaSeats.Count == 3 &&
 try { await cinemaGuestHub.SetMicrophoneLocked(true); throw new Exception("guest changed microphone lock"); }
 catch (HubException) { }
 await cinemaOwnerHub.SetMicrophoneLocked(true);
-Check(cinemaRoom.MicrophoneLocked && !cinemaRoom.Members["cinema-0"].Mic && !cinemaRoom.Members["cinema-1"].Mic,
-    "microphone lock closes every active microphone");
+Check(cinemaRoom.MicrophoneLocked && cinemaRoom.Members["cinema-0"].Mic && !cinemaRoom.Members["cinema-1"].Mic,
+    "microphone lock leaves the founder's microphone active and closes other microphones");
 try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("microphone lock allowed a microphone"); }
 catch (HubException) { }
+var cinemaGuestAccount = cinemaRoom.Members["cinema-1"].AccountId!.Value;
+await cinemaOwnerHub.SetMicrophonePermission(cinemaGuestAccount, true);
+await cinemaGuestHub.SetMedia(true, false);
+Check(cinemaRoom.Members["cinema-1"] is { Mic: true, CanUseMicrophone: true },
+    "the founder can grant an individual microphone exception while the lock is active");
+using (var allowedLockedAudio = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"}}"""))
+    await cinemaGuestHub.Signal("cinema-0", allowedLockedAudio.RootElement);
+await cinemaOwnerHub.SetMicrophoneLocked(false);
+await cinemaGuestHub.SetMedia(false, false);
+await cinemaOwnerHub.SetMicrophoneLocked(true);
+Check(!cinemaRoom.Members["cinema-1"].Mic && !cinemaRoom.Members["cinema-1"].CanUseMicrophone,
+    "relocking closes granted microphones and clears individual exceptions");
+try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("relocking retained a microphone exception"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetMicrophonePermission(cinemaGuestAccount, true);
+await cinemaGuestHub.SetMedia(true, false);
+await cinemaGuestHub.SetMedia(false, false);
 await cinemaGuestHub.SetMedia(false, true);
 using (var lockedCinemaVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
     await cinemaGuestHub.Signal("cinema-0", lockedCinemaVideo.RootElement);
@@ -2429,9 +2449,12 @@ await cinemaOwnerHub.SetMedia(false, true);
 try { await cinemaGuestHub.SetCameraLocked(true); throw new Exception("guest changed camera lock"); }
 catch (HubException) { }
 await cinemaOwnerHub.SetCameraLocked(true);
-Check(cinemaRoom.CameraLocked && !cinemaRoom.Members["cinema-0"].Cam &&
+Check(cinemaRoom.CameraLocked && cinemaRoom.Members["cinema-0"].Cam &&
       !cinemaRoom.Members["cinema-1"].Cam && cinemaRoom.Members["cinema-1"].Mic,
-    "camera lock closes all cameras without changing microphone state");
+    "camera lock leaves the founder's camera active while closing other cameras without changing microphones");
+await cinemaOwnerHub.SetMedia(false, true);
+using (var allowedFounderVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
+    await cinemaOwnerHub.Signal("cinema-1", allowedFounderVideo.RootElement);
 try { await cinemaGuestHub.SetMedia(false, true); throw new Exception("cinema camera lock allowed a camera"); }
 catch (HubException) { }
 using (var blockedCinemaVideo = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=sendonly\r\n"}}"""))
@@ -2445,9 +2468,16 @@ Check(!cinemaRoom.CameraLocked && !cinemaRoom.Members["cinema-1"].Cam && cinemaR
 await cinemaGuestHub.SetMedia(true, true);
 await cinemaGuestHub.SetMedia(false, false);
 await cinemaOwnerHub.SetCinemaMode(false);
-try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("cinema seat allowed a microphone outside cinema mode"); }
+Check(!cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats.Count == 0 && cinemaRoom.MicrophoneSeats == 3 &&
+      cinemaRoom.Members["cinema-0"].SeatIndex == 0 && cinemaRoom.Members["cinema-1"].SeatIndex == 1 &&
+      cinemaRoom.Members["cinema-2"].SeatIndex == 2,
+    "leaving cinema mode moves cinema occupants into voice seats and sizes capacity to the occupied seats");
+await cinemaGuestHub.SetMedia(true, false);
+Check(cinemaRoom.Members["cinema-1"].Mic, "a cinema occupant can speak after moving to a voice seat");
+await cinemaGuestHub.SetMedia(false, false);
+try { await cinemaUnseatedHub.SetMedia(true, false); throw new Exception("unseated listener opened a microphone outside cinema mode"); }
 catch (HubException) { }
-try { await cinemaGuestHub.SetMedia(false, true); throw new Exception("cinema seat allowed a camera outside cinema mode"); }
+try { await cinemaUnseatedHub.SetMedia(false, true); throw new Exception("unseated listener opened a camera outside cinema mode"); }
 catch (HubException) { }
 cinemaRoom.CanUseYouTube = false;
 try { await cinemaOwnerHub.ShuffleCinemaSeats(); throw new Exception("cinema shuffle allowed with YouTube off"); }

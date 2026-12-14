@@ -97,13 +97,25 @@ test('room order uses total participants, speakers and founder expiry in that or
 test('minimized room counts follow seats, expiry and listener-only rooms', () => {
   const room = {
     members: [{ seatIndex: 0 }, { seatIndex: 1, expiresAt: 100 }, { seatIndex: null }, { inTabooVoice: true }],
-    additionalListeners: [{}, {}], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true, activeGame: 'taboo',
+    additionalListeners: [{}, {}], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true,
+    activeGame: 'taboo', canUseYouTube: false, cinemaMode: false, cinemaSeats: {},
   }
   assert.deepEqual(roomPresenceCounts(room, 99), { voiceCount: 3, listenerCount: 3 })
   assert.deepEqual(roomPresenceCounts(room, 100), { voiceCount: 2, listenerCount: 4 })
   assert.deepEqual(roomPresenceCounts({ ...room, listenerOnly: true }, 100), { voiceCount: 0, listenerCount: 6 })
   assert.deepEqual(roomPresenceCounts({ ...room, isOneToOne: true }, 100), { voiceCount: 4, listenerCount: 2 })
   assert.deepEqual(roomPresenceCounts({ ...room, isPublic: false, isOneToOne: false }, 99), { voiceCount: 1, listenerCount: 5 })
+})
+
+test('cinema-seat participants with an active voice session count as speakers', () => {
+  const room = {
+    members: [{ connectionId: 'cinema-speaker', expiresAt: 100 }, { connectionId: 'listener', expiresAt: null }],
+    additionalListeners: [], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true,
+    activeGame: null, canUseYouTube: true, cinemaMode: true, cinemaSeats: { 'cinema-speaker': 4 },
+  }
+  assert.deepEqual(roomPresenceCounts(room, 99), { voiceCount: 1, listenerCount: 1 })
+  assert.deepEqual(roomPresenceCounts(room, 100), { voiceCount: 0, listenerCount: 2 })
+  assert.deepEqual(roomPresenceCounts({ ...room, cinemaMode: false }, 99), { voiceCount: 0, listenerCount: 2 })
 })
 
 test('minimized room displays the name, own avatar, live counts and unread messages', () => {

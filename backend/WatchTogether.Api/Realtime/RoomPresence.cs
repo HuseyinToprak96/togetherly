@@ -25,7 +25,8 @@ public sealed record LiveMember(
     bool CanUseCamera = false,
     bool SeatBlocked = false,
     bool InTabooVoice = false,
-    bool IsMuted = false);
+    bool IsMuted = false,
+    bool CanUseMicrophone = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
@@ -63,6 +64,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public SemaphoreSlim QueueChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
     public Dictionary<string, int> CinemaSeats { get; } = new();
+    public HashSet<Guid> MicrophoneLockExceptions { get; } = new();
     public RoomBot[] Bots { get; set; } = [];
     public RoomBot[] BotSpeakers { get; set; } = [];
     private int _nextGreetingBot;
