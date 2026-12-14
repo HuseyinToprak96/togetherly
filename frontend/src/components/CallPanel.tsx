@@ -114,6 +114,7 @@ export function CallPanel({
   microphoneHint,
   chatControl,
   embedVideos,
+  leaveSeat,
 }: {
   call: Call
   members: Member[]
@@ -124,9 +125,18 @@ export function CallPanel({
   microphoneHint?: string
   chatControl?: ReactNode
   embedVideos?: boolean
+  leaveSeat?: { disabled: boolean; onClick: () => Promise<void | undefined> }
 }) {
+  const [leavingSeat, setLeavingSeat] = useState(false)
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
   const inCall = members.filter((m) => m.mic || m.cam).length
+  const handleLeaveSeat = async () => {
+    if (!leaveSeat || leavingSeat) return
+    setLeavingSeat(true)
+    try { await leaveSeat.onClick() }
+    catch { /* The room hook displays the server's error. */ }
+    finally { setLeavingSeat(false) }
+  }
   return (
     <div className="call-panel">
       <div className="room-call-dock" aria-label="Ses ve görüntü kontrolleri">
@@ -178,6 +188,12 @@ export function CallPanel({
           <p className="form-error small" onClick={call.clearError}>
             {call.error}
           </p>
+        )}
+        {leaveSeat && (
+          <button type="button" className="call-button icon-call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
+            disabled={leaveSeat.disabled || leavingSeat} aria-label="Ses alanından ayrıl" title="Ses alanından ayrıl">
+            <MemberActionIcon name="remove" />
+          </button>
         )}
       </div>
       <CameraPreviewDialog call={call} />
@@ -251,6 +267,7 @@ export function RoomPeopleGrid({
   onSelectMember,
   videoStreams,
   localStream,
+  speakingMembers = [],
 }: {
   members: Member[]
   me: string
@@ -299,6 +316,7 @@ export function RoomPeopleGrid({
   onSelectMember: (connectionId: string | null) => void
   videoStreams?: Record<string, MediaStream>
   localStream?: MediaStream | null
+  speakingMembers?: string[]
 }) {
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
@@ -336,7 +354,7 @@ export function RoomPeopleGrid({
             : null
 
           return (
-            <article className="room-person-card" key={member.connectionId}>
+            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}`} key={member.connectionId}>
               <button
                 type="button"
                 className="room-person-trigger"
@@ -354,11 +372,11 @@ export function RoomPeopleGrid({
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
+                    {showMicrophoneStatus && !member.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇</span>}
                   </span>
                 ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">
                   <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
-                  {showMicrophoneStatus && <small aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member.mic ? '🎙️ Mikrofon açık' : '🔇 Mikrofon kapalı'}</small>}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
                   </small>}
@@ -366,10 +384,9 @@ export function RoomPeopleGrid({
                     <small className="room-person-expiry">⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</small>
                   )}
                 </span>
-                {!privateRoom && <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : '', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ') || 'Medya kapalı'}>
-                  {member.mic && <i title="Mikrofon açık">🎙️</i>}
+                {!privateRoom && <span className="room-person-status" aria-label={[member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı', member.cam ? 'Kamera açık' : ''].filter(Boolean).join(', ')}>
+                  {!member.mic && <i title="Mikrofon kapalı">🔇</i>}
                   {member.cam && <i title="Kamera açık">📹</i>}
-                  {!member.mic && !member.cam && <i aria-hidden="true">•••</i>}
                 </span>}
               </button>
             </article>

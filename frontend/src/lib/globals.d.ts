@@ -4,6 +4,8 @@ declare global {
   interface YTPlayer {
     playVideo(): void
     pauseVideo(): void
+    loadVideoById(videoId: string, startSeconds?: number): void
+    cueVideoById(videoId: string, startSeconds?: number): void
     seekTo(seconds: number, allowSeekAhead?: boolean): void
     getCurrentTime(): number
     getPlayerState(): number

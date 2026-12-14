@@ -37,6 +37,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   const [busy, setBusy] = useState({ mic: false, cam: false })
   const [error, setError] = useState<string | null>(null)
   const [streams, setStreams] = useState<Record<string, MediaStream>>({})
+  const [speakingMembers, setSpeakingMembers] = useState<string[]>([])
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [previewStream, setPreviewStream] = useState<MediaStream | null>(null)
@@ -168,6 +169,61 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     for (const id of [...peers.current.keys()]) if (!ids.has(id)) closePeer(id)
     if (local.current.getTracks().length > 0) for (const m of members) if (m.connectionId !== me) getPeer(m.connectionId)
   }, [members, me, closePeer, getPeer])
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const Context = window.AudioContext
+    if (!Context) return
+    const context = new Context()
+    const monitors = members.flatMap((member) => {
+      if (!member.mic || member.isMuted) return []
+      const stream = member.connectionId === me ? localStream : streams[member.connectionId]
+      const tracks = stream?.getAudioTracks().filter((track) => track.readyState === 'live' && track.enabled) ?? []
+      if (tracks.length === 0) return []
+      const source = context.createMediaStreamSource(new MediaStream(tracks))
+      const analyser = context.createAnalyser()
+      const silentOutput = context.createGain()
+      analyser.fftSize = 512
+      analyser.smoothingTimeConstant = 0.2
+      silentOutput.gain.value = 0
+      source.connect(analyser)
+      analyser.connect(silentOutput)
+      silentOutput.connect(context.destination)
+      return [{
+        connectionId: member.connectionId,
+        source,
+        analyser,
+        silentOutput,
+        samples: new Float32Array(analyser.fftSize),
+        lastVoiceAt: Number.NEGATIVE_INFINITY,
+      }]
+    })
+    void context.resume().catch((reason: unknown) => console.warn('Speaking detection audio context could not resume.', reason))
+    const timer = window.setInterval(() => {
+      const now = performance.now()
+      const active: string[] = []
+      for (const monitor of monitors) {
+        monitor.analyser.getFloatTimeDomainData(monitor.samples)
+        const sum = monitor.samples.reduce((total, sample) => total + sample * sample, 0)
+        const rms = Math.sqrt(sum / monitor.samples.length)
+        if (rms > 0.04) monitor.lastVoiceAt = now
+        if (now - monitor.lastVoiceAt < 280) active.push(monitor.connectionId)
+      }
+      setSpeakingMembers((current) =>
+        current.length === active.length && current.every((connectionId, index) => connectionId === active[index])
+          ? current : active)
+    }, 100)
+
+    return () => {
+      window.clearInterval(timer)
+      for (const monitor of monitors) {
+        monitor.source.disconnect()
+        monitor.analyser.disconnect()
+        monitor.silentOutput.disconnect()
+      }
+      void context.close().catch((reason: unknown) => console.warn('Speaking detection audio context could not close.', reason))
+    }
+  }, [members, me, streams, localStream])
 
   // A reconnect gives us a new connection id; start over with fresh peers.
   useEffect(() => {
@@ -438,6 +494,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     error,
     localStream,
     streams,
+    speakingMembers,
     previewOpen,
     previewStream,
     cameraFacing,

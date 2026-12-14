@@ -17,6 +17,7 @@ export interface PlayerAdapter {
   play(): void
   pause(): void
   seek(seconds: number): void
+  loadVideo?(videoId: string, startSeconds: number, play: boolean): void
   time(): number
   paused(): boolean
   destroy(): void
@@ -96,10 +97,19 @@ function youtube(media: MediaInfo, host: HTMLElement, ev: PlayerEvents): PlayerA
   const el = child(host)
   let player: YTPlayer | null = null
   let destroyed = false
+  const initialVideoId = media.id!
+  let requestedVideoId = initialVideoId
+  let requestedStartSeconds = 0
+  let shouldPlayRequestedVideo = false
+  const loadRequestedVideo = () => {
+    if (!player) return
+    if (shouldPlayRequestedVideo) player.loadVideoById(requestedVideoId, requestedStartSeconds)
+    else player.cueVideoById(requestedVideoId, requestedStartSeconds)
+  }
   void loadYouTube().then((YT) => {
     if (destroyed) return
     const instance = new YT.Player(el, {
-      videoId: media.id!,
+      videoId: initialVideoId,
       width: '100%',
       height: '100%',
       playerVars: { rel: 0, playsinline: 1, modestbranding: 1 },
@@ -109,6 +119,7 @@ function youtube(media: MediaInfo, host: HTMLElement, ev: PlayerEvents): PlayerA
           const iframe = instance.getIframe()
           iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen'
           iframe.referrerPolicy = 'strict-origin-when-cross-origin'
+          if (requestedVideoId !== initialVideoId) loadRequestedVideo()
           ev.ready()
         },
         onStateChange: ({ data }) => {
@@ -128,6 +139,13 @@ function youtube(media: MediaInfo, host: HTMLElement, ev: PlayerEvents): PlayerA
     play: () => player?.playVideo(),
     pause: () => player?.pauseVideo(),
     seek: (t) => player?.seekTo(t, true),
+    loadVideo: (videoId, startSeconds, play) => {
+      if (videoId === requestedVideoId) return
+      requestedVideoId = videoId
+      requestedStartSeconds = Math.max(0, startSeconds)
+      shouldPlayRequestedVideo = play
+      loadRequestedVideo()
+    },
     time: () => player?.getCurrentTime() ?? 0,
     paused: () => {
       const state = player?.getPlayerState()

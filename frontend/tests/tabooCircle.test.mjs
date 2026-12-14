@@ -37,10 +37,10 @@ function render(overrides = {}) {
   }))
 }
 
-test('Taboo circle shows each player’s microphone state and remaining voice time', () => {
+test('Taboo circle shows only closed microphone icons and remaining voice time', () => {
   const markup = render()
-  assert.match(markup, /aria-label="Mikrofon açık"/)
-  assert.match(markup, /aria-label="Mikrofon kapalı"/)
+  assert.match(markup, /class="microphone-closed" aria-label="Mikrofon kapalı">🔇/)
+  assert.doesNotMatch(markup, />🎙️/)
   assert.match(markup, /aria-label="Koltuk süresi (119|120) saniye"/)
 })
 

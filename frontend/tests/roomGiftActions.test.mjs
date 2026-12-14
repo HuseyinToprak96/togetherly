@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
-const avatarStub = 'data:text/javascript,export function Avatar(){return null}'
+const avatarStub = 'data:text/javascript,export function Avatar(){return null};export function isPhotoAvatarId(){return false}'
 const memberSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
 const memberCompiled = ts.transpileModule(memberSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -20,11 +20,53 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
-const { RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { CallPanel, RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const seatsSource = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
+const seatAvatarStub = 'data:text/javascript,export function Avatar(props){globalThis.seatAvatarFillFrame=props.fillFrame;return null};export function isPhotoAvatarId(){return false}'
+const seatsCompiled = ts.transpileModule(seatsSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from '../lib/avatars'", `from '${seatAvatarStub}'`)
+  .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
+  .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null}'")
+const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
 
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
 const other = { connectionId: 'other', displayName: 'Diğer', accountId: 'two', mic: false, cam: false, isHost: false }
 const noop = () => {}
+
+test('leave-seat control appears at the end of the dock only when available', () => {
+  const props = {
+    call: { cam: false, mic: true, streams: {}, previewOpen: false },
+    members: [{ ...me, mic: true }], me: 'me', allowCamera: false, allowMicrophone: true,
+  }
+  assert.doesNotMatch(renderToStaticMarkup(createElement(CallPanel, props)), /leave-seat-button/)
+  const markup = renderToStaticMarkup(createElement(CallPanel, { ...props, leaveSeat: { disabled: true, onClick: noop } }))
+  assert.match(markup, /call-hint[^]*leave-seat-button[^>]*disabled=""[^>]*aria-label="Ses alanından ayrıl"[^>]*><svg/)
+  assert.doesNotMatch(markup, />Kalk</)
+})
+
+test('private seats show the timer inside the occupied card and no leave button', () => {
+  const markup = renderToStaticMarkup(createElement(RoomSeats, {
+    seatCount: 2, members: [{ ...me, seatIndex: 0, expiresAt: 120000 }], me: 'me', privateRoom: true, onTakeSeat: noop, currentTime: 0,
+  }))
+  assert.equal((markup.match(/class="private-room-seat-item"/g) ?? []).length, 2)
+  assert.match(markup, /room-seat occupied[^]*room-seat-details[^]*2:00[^]*room-seat-empty-content/)
+  assert.match(markup, /room-seat-empty-content/)
+  assert.doesNotMatch(markup, />Kalk</)
+})
+
+test('public seat avatars fill their card frame', () => {
+  globalThis.seatAvatarFillFrame = false
+  renderToStaticMarkup(createElement(RoomSeats, {
+    seatCount: 1, members: [{ ...me, seatIndex: 0 }], me: 'me',
+  }))
+  assert.equal(globalThis.seatAvatarFillFrame, true)
+  delete globalThis.seatAvatarFillFrame
+})
+
 function render(overrides = {}) {
   return renderToStaticMarkup(createElement(RoomPeopleGrid, {
     members: [me, other], me: 'me', selectedMemberId: 'other', onSelectMember: noop,
@@ -78,10 +120,11 @@ test('gift action is hidden for disabled gold, own profile and guest recipients'
   assert.doesNotMatch(render({ members: [me, { ...other, isGuest: true }] }), /aria-label="Hediye gönder"/)
 })
 
-test('two-person room cards show each microphone state', () => {
-  const markup = render({ showMicrophoneStatus: true, videoStreams: {}, members: [me, { ...other, mic: true }] })
-  assert.match(markup, /Mikrofon kapalı/)
-  assert.match(markup, /Mikrofon açık/)
+test('two-person room cards show only the closed microphone icon', () => {
+  const markup = render({ showMicrophoneStatus: true, videoStreams: {}, speakingMembers: ['other'], members: [me, { ...other, mic: true }] })
+  assert.match(markup, /class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇/)
+  assert.match(markup, /class="room-person-card speaking"/)
+  assert.doesNotMatch(markup, />🎙️/)
 })
 
 test('Taboo moderation actions are shown only for eligible profiles and managers', () => {

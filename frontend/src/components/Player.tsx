@@ -25,17 +25,19 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   /** False while the player is still moving towards the state we just applied (its events are echoes, not user actions). */
   const settled = useRef(true)
   const lastSample = useRef<{ t: number; at: number; paused: boolean } | null>(null)
-  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded })
-  const [needsClick, setNeedsClick] = useState(false)
-  const [playerError, setPlayerError] = useState<string | null>(null)
-  const playerErrorRef = useRef(playerError)
+  const [needsClickForItem, setNeedsClickForItem] = useState<string | null>(null)
+  const [playerError, setPlayerError] = useState<{ itemId: string; message: string } | null>(null)
+  const playerErrorRef = useRef<string | null>(null)
   const extensionAvailable = useExtensionAvailable()
   const itemUrl = item?.url
+  const itemId = item?.id
   const media = useMemo(() => (itemUrl ? detectMedia(itemUrl) : null), [itemUrl])
+  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId })
+  const playerItemId = media?.kind === 'youtube' ? null : itemId
 
   useEffect(() => {
-    latest.current = { playback, serverOffset, onLocalChange, onEnded }
-    playerErrorRef.current = playerError
+    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId }
+    playerErrorRef.current = playerError && playerError.itemId === itemId ? playerError.message : null
   })
 
   const expected = () => {
@@ -71,12 +73,10 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     latest.current.onLocalChange(playing, time)
   }
 
-  const itemId = item?.id
   useEffect(() => {
     const host = hostRef.current
     if (!media || !host || !itemId) return
     readyRef.current = false
-    setNeedsClick(false)
     setPlayerError(null)
     const adapter = createAdapter(media, host, {
       ready: () => {
@@ -86,11 +86,15 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       },
       play: () => {
         setPlayerError(null)
+        setNeedsClickForItem(null)
         reportLocal()
       },
       pause: reportLocal,
       seek: reportLocal,
-      ended: () => latest.current.onEnded(itemId),
+      ended: () => {
+        const currentItemId = latest.current.itemId
+        if (currentItemId) latest.current.onEnded(currentItemId)
+      },
       error: (code) => {
         const messages: Record<number, string> = {
           [-1]: 'YouTube oynatıcısı yüklenemedi. Bağlantını kontrol et veya videoyu YouTube’da aç.',
@@ -101,10 +105,16 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
           150: 'Video sahibi bu videonun başka sitelerde oynatılmasına izin vermiyor.',
           153: 'YouTube oynatıcı bu sayfayı doğrulayamadı. Sayfayı yenileyip tekrar dene.',
         }
-        setPlayerError(messages[code] ?? `YouTube oynatma hatası (${code}).`)
-        setNeedsClick(false)
+        const currentItemId = latest.current.itemId
+        if (currentItemId) {
+          setPlayerError({ itemId: currentItemId, message: messages[code] ?? `YouTube oynatma hatası (${code}).` })
+        }
+        setNeedsClickForItem(null)
       },
-      autoplayBlocked: () => setNeedsClick(true),
+      autoplayBlocked: () => {
+        const currentItemId = latest.current.itemId
+        if (currentItemId) setNeedsClickForItem(currentItemId)
+      },
     })
     adapterRef.current = adapter
     return () => {
@@ -113,7 +123,16 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       readyRef.current = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [media, itemId])
+  }, [media?.kind, playerItemId])
+
+  useEffect(() => {
+    if (!media || !itemId) return
+    if (media.kind === 'youtube' && media.id) {
+      adapterRef.current?.loadVideo?.(media.id, expected(), latest.current.playback.playing)
+      applyRoomState()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itemId, media?.id])
 
   useEffect(() => {
     if (playback.source !== 'local') applyRoomState()
@@ -142,7 +161,8 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
         suppressUntil.current = now + 1500
         adapter.seek(expected())
       }
-      setNeedsClick(!playerErrorRef.current && p.playing && paused && media?.kind !== 'external')
+      const needsClick = !playerErrorRef.current && p.playing && paused && media?.kind !== 'external'
+      setNeedsClickForItem(needsClick ? latest.current.itemId ?? null : null)
     }, 1000)
     return () => window.clearInterval(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,13 +179,15 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   }
 
   const isExternal = media.kind === 'external'
+  const needsClick = Boolean(itemId && needsClickForItem === itemId)
+  const currentPlayerError = playerError && playerError.itemId === itemId ? playerError.message : null
   return (
     <div className={`player-stage ${media.kind} ${media.audioOnly ? 'audio' : ''}`}>
       <div ref={hostRef} className="player-host" />
-      {playerError && (
+      {currentPlayerError && (
         <div className="player-error">
           <strong>Bu video burada oynatılamadı</strong>
-          <p>{playerError}</p>
+          <p>{currentPlayerError}</p>
           <a className="primary-button" href={item.url} target="_blank" rel="noopener noreferrer">
             YouTube'da aç ↗
           </a>
@@ -203,12 +225,16 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
             className="sync-play"
             onClick={() => {
               applyRoomState()
-              setNeedsClick(false)
+              setNeedsClickForItem(null)
               if (media.kind === 'youtube') {
+                const attemptedItemId = itemId
                 window.setTimeout(() => {
-                  if (adapterRef.current?.paused()) {
-                    setPlayerError('Oynatıcı başlamadı. Video gömülü oynatmayı engelliyor olabilir veya tarayıcı bu videoyu desteklemiyor.')
-                    setNeedsClick(false)
+                  if (attemptedItemId && latest.current.itemId === attemptedItemId && adapterRef.current?.paused()) {
+                    setPlayerError({
+                      itemId: attemptedItemId,
+                      message: 'Oynatıcı başlamadı. Video gömülü oynatmayı engelliyor olabilir veya tarayıcı bu videoyu desteklemiyor.',
+                    })
+                    setNeedsClickForItem(null)
                   }
                 }, 4000)
               }

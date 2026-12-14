@@ -13,6 +13,7 @@ type Props = {
   blocked: boolean
   connected: boolean
   canManage: boolean
+  speakingMembers?: string[]
   onStart: () => Promise<void | undefined>
   onSelectTeam: (team: number) => Promise<void | undefined>
   onLeaveTaboo: () => Promise<void | undefined>
@@ -28,6 +29,7 @@ type Props = {
 
 export function TabooGame({
   state, members, selections, me, serverOffset, isOneToOne, blocked, connected, canManage,
+  speakingMembers = [],
   onStart, onSelectTeam, onLeaveTaboo, onSelectMember, onCorrect, onSkip, onBuzz, onEndTurn, onEndGame, onSetPaused,
   onClose,
 }: Props) {
@@ -90,7 +92,7 @@ export function TabooGame({
           const voiceRemaining = member?.expiresAt == null ? null : Math.max(0, Math.ceil((member.expiresAt - (now + serverOffset)) / 1000))
           const style = { '--player-x': `${layout.positions[index].x}px`, '--player-y': `${layout.positions[index].y}px` } as CSSProperties
           return (
-            <div className={`taboo-circle-player team-${player.team === 0 ? 'a' : 'b'}${isGiver ? ' clue-giver' : ''}${player.connectionId === me ? ' is-me' : ''}`}
+            <div className={`taboo-circle-player team-${player.team === 0 ? 'a' : 'b'}${isGiver ? ' clue-giver' : ''}${player.connectionId === me ? ' is-me' : ''}${speakingMembers.includes(player.connectionId) ? ' speaking' : ''}`}
               key={player.connectionId} style={style}>
               <button type="button" className="taboo-player-trigger" onClick={() => onSelectMember(player.connectionId)} aria-label={`${player.displayName} profilini aç`}>
                 <Avatar avatarId={player.avatarId} name={player.displayName} className="taboo-avatar" />
@@ -99,7 +101,7 @@ export function TabooGame({
               {isGiver
                 ? <small className="taboo-turn-label" aria-label={state?.transitionEndsAt != null ? 'Sıradaki oyuncu' : 'Sırası gelen oyuncu'}>{state?.transitionEndsAt != null ? 'Sıradaki' : 'Sıra onda'}</small>
                 : <small>{isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}</small>}
-              <small aria-label={member?.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member?.mic ? '🎙️ Açık' : '🔇 Kapalı'}</small>
+              {!member?.mic && <small className="microphone-closed" aria-label="Mikrofon kapalı">🔇</small>}
               {voiceRemaining !== null && <small className="room-person-expiry" aria-label={`Koltuk süresi ${voiceRemaining} saniye`}>⏱ {Math.floor(voiceRemaining / 60)}:{String(voiceRemaining % 60).padStart(2, '0')}</small>}
             </div>
           )

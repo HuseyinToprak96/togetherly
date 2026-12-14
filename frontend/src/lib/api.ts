@@ -18,6 +18,9 @@ export type RoomInfo = {
 }
 export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number }
 export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }
+export type PlaylistTrack = { id: string; url: string; title: string; author: string | null; provider: string; addedBy: string; addedAt: number }
+export type Playlist = { id: string; name: string; isRoomPlaylist: boolean; createdBy: string; tracks: PlaylistTrack[]; createdAt: number; updatedAt: number }
+export type PlaylistTrackInput = { url: string; title: string; author?: string | null; provider?: string | null }
 export type RoomVoicePreview = {
   voiceCount: number
   voiceCapacity?: number | null
@@ -204,6 +207,26 @@ export const createRoom = (hostName: string, name?: string, options: RoomCreateO
     method: 'POST',
     body: JSON.stringify({ hostName, name: name || null, ...options }),
   })
+
+export const getMyPlaylists = () => request<Playlist[]>('/api/playlists/mine', { cache: 'no-store' })
+export const createMyPlaylist = (name: string) =>
+  request<Playlist>('/api/playlists/mine', { method: 'POST', body: JSON.stringify({ name }) })
+export const deleteMyPlaylist = (playlistId: string) =>
+  request<void>(`/api/playlists/mine/${encodeURIComponent(playlistId)}`, { method: 'DELETE' })
+export const addTrackToMyPlaylist = (playlistId: string, track: PlaylistTrackInput) =>
+  request<Playlist>(`/api/playlists/mine/${encodeURIComponent(playlistId)}/tracks`, { method: 'POST', body: JSON.stringify(track) })
+export const removeTrackFromMyPlaylist = (playlistId: string, trackId: string) =>
+  request<Playlist>(`/api/playlists/mine/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`, { method: 'DELETE' })
+export const getRoomPlaylists = (roomId: string) =>
+  request<Playlist[]>(`/api/playlists/rooms/${encodeURIComponent(roomId)}`, { cache: 'no-store' })
+export const createRoomPlaylist = (roomId: string, name: string) =>
+  request<Playlist>(`/api/playlists/rooms/${encodeURIComponent(roomId)}`, { method: 'POST', body: JSON.stringify({ name }) })
+export const deleteRoomPlaylist = (roomId: string, playlistId: string) =>
+  request<void>(`/api/playlists/rooms/${encodeURIComponent(roomId)}/${encodeURIComponent(playlistId)}`, { method: 'DELETE' })
+export const addTrackToRoomPlaylist = (roomId: string, playlistId: string, track: PlaylistTrackInput) =>
+  request<Playlist>(`/api/playlists/rooms/${encodeURIComponent(roomId)}/${encodeURIComponent(playlistId)}/tracks`, { method: 'POST', body: JSON.stringify(track) })
+export const removeTrackFromRoomPlaylist = (roomId: string, playlistId: string, trackId: string) =>
+  request<Playlist>(`/api/playlists/rooms/${encodeURIComponent(roomId)}/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`, { method: 'DELETE' })
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
 export const getRoomThemes = () => request<RoomThemeCatalog>('/api/room-themes', { cache: 'no-store' })

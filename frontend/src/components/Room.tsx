@@ -22,6 +22,7 @@ import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
 import { roomPresenceCounts } from '../lib/roomMembers'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
+import { PlaylistLibrary } from './PlaylistLibrary'
 
 type Props = {
   code: string
@@ -76,6 +77,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
+  const [showPlaylistLibrary, setShowPlaylistLibrary] = useState(false)
+  const [playlistAddOpen, setPlaylistAddOpen] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
   const [themeApplyBusy, setThemeApplyBusy] = useState(false)
@@ -950,7 +953,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         onAllowTabooPlayer={tabooActive ? (connectionId) => {
           void room.allowTabooPlayer(connectionId).catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Katılım izni verilemedi.'))
         } : undefined}
-        showMicrophoneStatus={state.isOneToOne}
+        showMicrophoneStatus
         canModerate={privateRoom && canModerate}
         onSetMuted={privateRoom ? (connectionId, muted) => void setMemberMuted(connectionId, muted) : undefined}
         mutingMemberId={mutingMemberId}
@@ -960,6 +963,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         } : undefined}
         videoStreams={privateRoom ? call.streams : undefined}
         localStream={privateRoom && call.cam ? call.localStream : null}
+        speakingMembers={call.speakingMembers}
         onAddFriend={(accountId) => void addFriend(accountId)}
         friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
         friendIds={friendIds}
@@ -993,7 +997,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
       />
-      {state.isPublic && state.seatsRequired && !state.listenerOnly && (!tabooActive || (me?.seatIndex != null && !isOwner)) && (
+      {state.isPublic && state.seatsRequired && !state.listenerOnly && !tabooActive && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={state.members}
@@ -1001,19 +1005,21 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           currentTime={clockNow + state.serverOffset}
           disabled={status !== 'online' || call.micBusy}
           onTakeSeat={room.takeSeat}
-          onLeaveSeat={room.leaveSeat}
           onAddSeat={canManageSeats && state.ownerAccountId ? room.addSeat : undefined}
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
-          controlsOnly={tabooActive}
           privateRoom={isGroupRoom}
           videoStreams={isGroupRoom ? call.streams : undefined}
           localStream={isGroupRoom && call.cam ? call.localStream : null}
+          speakingMembers={call.speakingMembers}
         />
       )}
 
       <div className="room-content">
         <CallPanel call={call} members={state.members} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone} embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats)} timeExtension={timeExtension} microphoneHint={state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
+          leaveSeat={state.isPublic && state.seatsRequired && !state.listenerOnly && me?.seatIndex != null && !(isGroupRoom && isOwner) && (!tabooActive || !isOwner)
+            ? { disabled: status !== 'online' || call.micBusy, onClick: room.leaveSeat }
+            : undefined}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
@@ -1075,6 +1081,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
             onEndGame={room.endTaboo}
             onSetPaused={room.setTabooPaused}
             onClose={privateRoom && (state.isOneToOne || canManageRoom || me?.isHost) ? () => void selectGame(null) : undefined}
+            speakingMembers={call.speakingMembers}
           />
         )}
         {state.canUseYouTube && (
@@ -1097,10 +1104,32 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
                   <p className="eyebrow">ŞİMDİ OYNATILIYOR</p>
                   <h2>{current.title}</h2>
                 </div>
-                {(!state.listenerOnly || (me?.accountId != null && current.addedByAccountId === me.accountId)) && <button className="ghost-button" onClick={() => next(current.id)}>
-                  Sonraki ⏭
-                </button>}
+                <div className="now-playing-actions">
+                  <button
+                    type="button"
+                    className="playlist-icon-button now-playing-add-button"
+                    title="Şarkıyı playlist'e ekle"
+                    aria-label="Çalan şarkıyı playlist'e ekle"
+                    onClick={() => { setShowPlaylistLibrary(true); setPlaylistAddOpen(true) }}
+                  >
+                    <span aria-hidden="true">＋</span>
+                  </button>
+                  {(!state.listenerOnly || (me?.accountId != null && current.addedByAccountId === me.accountId)) && <button className="ghost-button" onClick={() => next(current.id)}>
+                    Sonraki ⏭
+                  </button>}
+                </div>
               </div>
+            )}
+
+            {showPlaylistLibrary && (
+              <PlaylistLibrary
+                roomId={state.roomId}
+                current={current}
+                addCurrentOpen={playlistAddOpen}
+                onCloseAddCurrent={() => setPlaylistAddOpen(false)}
+                onClose={() => { setShowPlaylistLibrary(false); setPlaylistAddOpen(false) }}
+                onQueueTrack={addToQueue}
+              />
             )}
 
             {showYouTubeSearch ? (
@@ -1120,6 +1149,14 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               <h2>
                 Sıra <span>{state.queue.length}</span>
               </h2>
+              <button
+                type="button"
+                className="ghost-button"
+                aria-expanded={showPlaylistLibrary}
+                onClick={() => { setShowPlaylistLibrary((visible) => !visible); setPlaylistAddOpen(false) }}
+              >
+                {showPlaylistLibrary ? 'Playlistleri gizle' : 'Playlistler'}
+              </button>
             </div>
             <Queue queue={state.queue} currentId={state.playback.itemId} onPlay={room.playItem} onRemove={room.removeFromQueue} queueOnly={state.listenerOnly} />
           </section>

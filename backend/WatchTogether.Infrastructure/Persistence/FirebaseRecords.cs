@@ -82,6 +82,16 @@ public sealed class FirebaseRoomRecord
     public List<QueueItemDto> Queue { get; set; } = [];
 }
 
+public sealed class FirebasePlaylistRecord
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string CreatedBy { get; set; } = "";
+    public List<PlaylistTrackDto> Tracks { get; set; } = [];
+    public long CreatedAt { get; set; }
+    public long UpdatedAt { get; set; }
+}
+
 public sealed class FirebaseDirectConversationRecord
 {
     public List<DirectMessageDto> Messages { get; set; } = [];
