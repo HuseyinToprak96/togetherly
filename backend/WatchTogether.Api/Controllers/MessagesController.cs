@@ -18,7 +18,7 @@ public sealed class MessagesController(
     SocialFeatureSettings features,
     SocialOperations operations) : ControllerBase
 {
-    private const int MessageLimit = 200;
+    private const int MessagePageSize = 10;
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<DirectConversationSummary>>> List()
@@ -45,16 +45,25 @@ public sealed class MessagesController(
     }
 
     [HttpGet("{friendId:guid}")]
-    public async Task<ActionResult<IReadOnlyList<DirectMessageDto>>> Get(Guid friendId)
+    public async Task<ActionResult<DirectMessagesPage>> Get(Guid friendId, [FromQuery] Guid? beforeMessageId = null)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
 
         var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
-        return Ok((conversation?.Messages ?? [])
+        var messages = (conversation?.Messages ?? [])
             .OrderBy(message => message.CreatedAt)
-            .TakeLast(MessageLimit)
-            .ToArray());
+            .ToArray();
+        var endIndex = messages.Length;
+        if (beforeMessageId is { } cursor)
+        {
+            endIndex = Array.FindIndex(messages, message => message.Id == cursor);
+            if (endIndex < 0) return NotFound(new { detail = "Mesaj geçmişi güncellendi. Sohbeti yeniden aç." });
+        }
+
+        var startIndex = Math.Max(0, endIndex - MessagePageSize);
+        var page = messages[startIndex..endIndex];
+        return Ok(new DirectMessagesPage(page, startIndex > 0));
     }
 
     [HttpPost("{friendId:guid}")]
@@ -222,6 +231,7 @@ public sealed class MessagesController(
 }
 
 public sealed record DirectConversationSummary(Guid FriendId, DirectMessageDto LastMessage, bool HasUnread);
+public sealed record DirectMessagesPage(IReadOnlyList<DirectMessageDto> Messages, bool HasMore);
 public sealed record MarkDirectMessagesReadRequest(Guid ThroughMessageId);
 public sealed record DirectMessageReceipt(Guid MessageId, long SeenAt);
 public sealed record DirectMessagesRead(Guid ReaderAccountId, Guid FriendId, DirectMessageReceipt[] Receipts);

@@ -11,6 +11,22 @@ public sealed class UsernameRegistry(FirebaseRealtimeDatabase db)
         !string.IsNullOrWhiteSpace(displayName) &&
         displayName.Trim().Length is >= 2 and <= 30;
 
+    public static bool IsValidNewUsername(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName))
+            return false;
+
+        var trimmed = displayName.Trim();
+        if (trimmed.Length is < 2 or > 15)
+            return false;
+
+        foreach (var rune in trimmed.EnumerateRunes())
+            if (!Rune.IsLetterOrDigit(rune))
+                return false;
+
+        return true;
+    }
+
     public static bool AreEquivalent(string first, string second) =>
         TryNormalize(first, out var normalizedFirst) &&
         TryNormalize(second, out var normalizedSecond) &&

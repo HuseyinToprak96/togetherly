@@ -847,6 +847,14 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         <div className="brand room-brand">
           {!privateRoom && <span className="brand-mark">◒</span>}
           <span className={`live-dot ${status}`} aria-hidden="true" />
+          {hasAdminRoomBackground && (
+            <span className="room-admin-presence" role="img" aria-label="Oda yöneticisi odada" title="Oda yöneticisi odada">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m3 8 5 4 4-7 4 7 5-4-2 12H5L3 8Z" fill="currentColor" stroke="none" />
+                <path d="M5 22h14" />
+              </svg>
+            </span>
+          )}
           <span className="room-header-name" title={state.name}>{state.name}</span>
         </div>
         <div className="top-actions">

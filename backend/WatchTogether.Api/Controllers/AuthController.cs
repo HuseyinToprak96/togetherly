@@ -38,8 +38,8 @@ public sealed class AuthController(
             return BadRequest(new { detail = "Geçerli bir e-posta adresi gir." });
         if (request.Password.Length is < 10 or > 128)
             return BadRequest(new { detail = "Şifre 10-128 karakter arasında olmalı." });
-        if (displayName.Length is < 2 or > 30)
-            return BadRequest(new { detail = "Adın 2-30 karakter arasında olmalı." });
+        if (!UsernameRegistry.IsValidNewUsername(displayName))
+            return BadRequest(new { detail = "Kullanıcı adı 2-15 karakter olmalı; yalnızca harf ve rakam içerebilir." });
 
         var normalizedEmail = email.ToUpperInvariant();
         var account = new Account { Email = email, NormalizedEmail = normalizedEmail, DisplayName = displayName };
@@ -151,8 +151,8 @@ public sealed class AuthController(
     public async Task<ActionResult<AccountDto>> ChangeUsername(ChangeUsernameRequest request)
     {
         var displayName = request.DisplayName.Trim();
-        if (!UsernameRegistry.IsValid(displayName))
-            return BadRequest(new { detail = "Kullanıcı adı 2-30 karakter arasında olmalı." });
+        if (!UsernameRegistry.IsValidNewUsername(displayName))
+            return BadRequest(new { detail = "Kullanıcı adı 2-15 karakter olmalı; yalnızca harf ve rakam içerebilir." });
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
 

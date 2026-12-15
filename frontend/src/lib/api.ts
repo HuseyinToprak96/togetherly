@@ -122,6 +122,7 @@ export type DirectMessage = {
   createdAt: number
   seenAt?: number | null
 }
+export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }
 export type DirectMessagesRead = {
   readerAccountId: string
@@ -450,8 +451,8 @@ export const dismissMissedCall = (id: string) =>
   request<void>(`/api/friends/missed-calls/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getDirectConversationSummaries = () =>
   request<DirectConversationSummary[]>('/api/messages', { cache: 'no-store' })
-export const getDirectMessages = (friendId: string) =>
-  request<DirectMessage[]>(`/api/messages/${encodeURIComponent(friendId)}`)
+export const getDirectMessages = (friendId: string, beforeMessageId?: string) =>
+  request<DirectMessagesPage>(`/api/messages/${encodeURIComponent(friendId)}${beforeMessageId ? `?beforeMessageId=${encodeURIComponent(beforeMessageId)}` : ''}`)
 export const setDirectTyping = (friendId: string, typing: boolean) =>
   request<void>(`/api/messages/${encodeURIComponent(friendId)}/typing`, { method: 'POST', body: JSON.stringify({ typing }) })
 export const markDirectMessagesRead = (friendId: string, throughMessageId: string) =>

@@ -57,6 +57,7 @@ import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { publicRoomTheme } from '../lib/publicRoomThemes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
+import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
 
 type Props = {
   initialCode: string | null
@@ -73,7 +74,7 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' }) {
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
@@ -88,6 +89,7 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     wallet: <><rect x="3" y="6" width="18" height="15" rx="2" /><path d="M3 9h18M16 15h.01" /><path d="M6 6V4a1 1 0 0 1 1-1h12" /></>,
     gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
     rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
+    admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -815,8 +817,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     e.preventDefault()
     setSocialError(null)
     setSocialMessage(null)
+    if (!isValidUsername(newUsername)) {
+      setSocialError(USERNAME_VALIDATION_MESSAGE)
+      return
+    }
     setSocialBusy('username')
-    void changeUsername(newUsername)
+    void changeUsername(newUsername.trim())
       .then((updated) => {
         setAccount(updated)
         localStorage.setItem(NAME_KEY, updated.displayName)
@@ -909,6 +915,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     e.preventDefault()
     setAuthError(null)
     setAuthMessage(null)
+    if (accountMode === 'register' && !isValidUsername(accountName)) {
+      setAuthError(USERNAME_VALIDATION_MESSAGE)
+      return
+    }
     setAuthBusy(true)
     if (accountMode === 'recover') {
       void recoverAccount(recoveryCode.trim(), password)
@@ -1083,7 +1093,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         {accountMode === 'register' && (
           <label>
             Kullanıcı adın (benzersiz)
-            <input value={accountName} maxLength={30} minLength={2} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe" />
+            <input value={accountName} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
+              title={USERNAME_VALIDATION_MESSAGE} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe123" />
           </label>
         )}
         {accountMode === 'recover' ? (
@@ -1574,7 +1585,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               <div className="profile-username">
                 {editingUsername ? (
                   <form className="profile-username-form" onSubmit={updateUsername}>
-                    <input value={newUsername} maxLength={30} minLength={2} required autoFocus
+                    <input value={newUsername} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
+                      title={USERNAME_VALIDATION_MESSAGE} required autoFocus
                       onChange={(e) => setNewUsername(e.target.value)} aria-label="Kullanıcı adı" />
                     <button className="profile-icon-button" type="submit" aria-label="Kullanıcı adını kaydet" title="Kaydet"
                       disabled={socialBusy !== null || newUsername.trim().length < 2}><ActionIcon name="save" /></button>
@@ -1592,7 +1604,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 )}
               </div>
               <div className="account-header-actions">
-                {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="secondary-button" href="/admin">Yönetim paneli</a>}
+                {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="profile-icon-button profile-admin-button" href="/admin"
+                  aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" /></a>}
                 <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={signOut}><ActionIcon name="logout" /></button>
               </div>
             </div>

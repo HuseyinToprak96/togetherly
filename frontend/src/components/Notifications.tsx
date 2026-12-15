@@ -137,12 +137,15 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
   const [messageClock, setMessageClock] = useState(() => Date.now())
   const [messagesLoading, setMessagesLoading] = useState(false)
+  const [olderMessagesLoading, setOlderMessagesLoading] = useState(false)
+  const [olderMessageError, setOlderMessageError] = useState<string | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
   const [readRetry, setReadRetry] = useState(0)
   const [pageVisible, setPageVisible] = useState(() => document.visibilityState === 'visible' && document.hasFocus())
-  const [messageHistory, setMessageHistory] = useState<{ friendId: string; messages: DirectMessage[] }>({
+  const [messageHistory, setMessageHistory] = useState<{ friendId: string; messages: DirectMessage[]; hasMore: boolean }>({
     friendId: '',
     messages: [],
+    hasMore: false,
   })
   const [unreadSenders, setUnreadSenders] = useState<Set<string>>(() => new Set())
   const [unreadError, setUnreadError] = useState<string | null>(null)
@@ -152,6 +155,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const seenRevision = useRef(0)
   const markingSeen = useRef<symbol | null>(null)
   const readsInFlight = useRef(new Set<string>())
+  const olderMessagesInFlight = useRef(new Set<string>())
   const conversationRef = useRef<Conversation | null>(null)
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const { change: changeTyping, stop: stopTyping } = useTypingSender(
@@ -163,6 +167,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   )
   const messageToastTimer = useRef<number | null>(null)
   const messageListRef = useRef<HTMLDivElement>(null)
+  const scrollPositionAfterPrepend = useRef<{ friendId: string; scrollHeight: number; scrollTop: number } | null>(null)
+  const lastMessageId = useRef<string | null>(null)
   const messages = useMemo(
     () => conversation?.friendId === messageHistory.friendId ? messageHistory.messages : [],
     [conversation?.friendId, messageHistory],
@@ -205,6 +211,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setReadError(null)
     setMessageDraft('')
     setMessageAccess(null)
+    setMessageHistory({ friendId, messages: [], hasMore: false })
+    setOlderMessagesLoading(false)
+    setOlderMessageError(null)
+    scrollPositionAfterPrepend.current = null
     setMessagesLoading(true)
   }, [stopTyping, clearTyping])
 
@@ -214,6 +224,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     conversationRef.current = null
     setConversation(null)
     setFriendAvatars({})
+    setOlderMessagesLoading(false)
+    setOlderMessageError(null)
+    scrollPositionAfterPrepend.current = null
   }, [stopTyping, clearTyping])
 
   useEffect(() => {
@@ -313,11 +326,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
     let cancelled = false
     getDirectMessages(conversation.friendId)
-      .then((history) => {
+      .then((page) => {
         if (!cancelled) {
           setMessageHistory((current) => ({
             friendId: conversation.friendId,
-            messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], history),
+            messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], page.messages),
+            hasMore: page.hasMore,
           }))
         }
       })
@@ -329,6 +343,37 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       })
     return () => { cancelled = true }
   }, [conversation])
+
+  const loadOlderMessages = useCallback(async () => {
+    const activeConversation = conversationRef.current
+    const oldestMessage = messages[0]
+    if (!activeConversation || !oldestMessage || !messageHistory.hasMore || messagesLoading ||
+      olderMessagesInFlight.current.has(activeConversation.friendId)) return
+
+    const friendId = activeConversation.friendId
+    olderMessagesInFlight.current.add(friendId)
+    setOlderMessagesLoading(true)
+    setOlderMessageError(null)
+    try {
+      const page = await getDirectMessages(friendId, oldestMessage.id)
+      if (conversationRef.current?.friendId !== friendId) return
+      const list = messageListRef.current
+      scrollPositionAfterPrepend.current = page.messages.length > 0 && list
+        ? { friendId, scrollHeight: list.scrollHeight, scrollTop: list.scrollTop }
+        : null
+      setMessageHistory((current) => current.friendId !== friendId ? current : {
+        ...current,
+        messages: mergeMessages(page.messages, current.messages),
+        hasMore: page.hasMore,
+      })
+    } catch (e) {
+      if (conversationRef.current?.friendId === friendId)
+        setOlderMessageError(e instanceof Error ? e.message : 'Önceki mesajlar yüklenemedi.')
+    } finally {
+      olderMessagesInFlight.current.delete(friendId)
+      if (conversationRef.current?.friendId === friendId) setOlderMessagesLoading(false)
+    }
+  }, [messageHistory.hasMore, messages, messagesLoading])
 
   useEffect(() => {
     if (!conversation || !pageVisible || messagesLoading) return
@@ -356,8 +401,18 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   }, [conversation, pageVisible, messagesLoading, messages, readRetry])
 
   useEffect(() => {
-    messageListRef.current?.scrollTo({ top: messageListRef.current.scrollHeight })
-  }, [messages])
+    const list = messageListRef.current
+    if (!list) return
+    const anchor = scrollPositionAfterPrepend.current
+    const latestMessageId = messages.at(-1)?.id ?? null
+    if (anchor && anchor.friendId === conversation?.friendId) {
+      list.scrollTop = anchor.scrollTop + list.scrollHeight - anchor.scrollHeight
+      scrollPositionAfterPrepend.current = null
+    } else if (latestMessageId !== lastMessageId.current) {
+      list.scrollTo({ top: list.scrollHeight })
+    }
+    lastMessageId.current = latestMessageId
+  }, [conversation?.friendId, messages])
 
   useEffect(() => () => {
     if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
@@ -383,9 +438,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setUnreadSenders(new Set())
         setUnreadError(null)
         unreadRevision.current++
-        setMessageHistory({ friendId: '', messages: [] })
+        setMessageHistory({ friendId: '', messages: [], hasMore: false })
         setReadError(null)
         setMessagesLoading(false)
+        setOlderMessagesLoading(false)
+        setOlderMessageError(null)
+        scrollPositionAfterPrepend.current = null
         if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
         setError(null)
       }
@@ -522,6 +580,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setMessageHistory((current) => ({
           friendId: activeConversation.friendId,
           messages: mergeMessages(current.friendId === activeConversation.friendId ? current.messages : [], [message]),
+          hasMore: current.friendId === activeConversation.friendId ? current.hasMore : false,
         }))
     })
     connection.on('directTyping', (accountId: string, id: string, name: string, active: boolean) => {
@@ -534,6 +593,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setMessageHistory((current) => ({
           friendId: active.friendId,
           messages: mergeMessages(current.friendId === active.friendId ? current.messages : [], [message]),
+          hasMore: current.friendId === active.friendId ? current.hasMore : false,
         }))
     })
     connection.on('directMessagesRead', (result: DirectMessagesRead) => {
@@ -675,6 +735,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       setMessageHistory((current) => ({
         friendId: conversation.friendId,
         messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], [message]),
+        hasMore: current.friendId === conversation.friendId ? current.hasMore : false,
       }))
       setMessageDraft('')
       void getMessageAccess(conversation.friendId).then(setMessageAccess)
@@ -753,7 +814,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {seenError && <p className="form-error">{seenError}</p>}
           </section>
       </div>
-      {messageToast && (
+      {messageToast && createPortal(
         <button
           className="direct-message-toast"
           onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}
@@ -763,9 +824,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           <strong>Yeni mesaj · {messageToast.fromDisplayName}</strong>
           <span>{messageToast.text}</span>
           <small>Açmak için dokun</small>
-        </button>
+        </button>,
+        document.body,
       )}
-      {conversation && (
+      {conversation && createPortal(
         <div
           className="direct-message-backdrop"
           onMouseDown={(event) => {
@@ -781,8 +843,26 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               </div>
               <button className="notification-dismiss" aria-label="Mesaj penceresini kapat" onClick={closeConversation}>×</button>
             </header>
-            <div className="direct-message-list" ref={messageListRef} aria-live="polite">
+            <div
+              className="direct-message-list"
+              ref={messageListRef}
+              aria-live="polite"
+              onScroll={(event) => {
+                if (event.currentTarget.scrollTop <= 24) void loadOlderMessages()
+              }}
+            >
               {messagesLoading && <p className="account-empty">Mesajlar yükleniyor…</p>}
+              {messageHistory.friendId === conversation.friendId && messageHistory.hasMore && (
+                <button
+                  type="button"
+                  className="direct-message-load-older"
+                  disabled={olderMessagesLoading || messagesLoading}
+                  onClick={() => void loadOlderMessages()}
+                >
+                  {olderMessagesLoading ? 'Önceki mesajlar yükleniyor…' : 'Önceki mesajları yükle'}
+                </button>
+              )}
+              {olderMessageError && <p className="form-error small" role="alert">{olderMessageError}</p>}
               {!messagesLoading && messages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
               {messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
@@ -827,7 +907,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               </button>
             </form>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   ), host)

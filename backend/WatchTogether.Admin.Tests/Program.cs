@@ -29,6 +29,12 @@ using WatchTogether.Infrastructure.Persistence;
 
 var admin = Guid.NewGuid();
 var other = Guid.NewGuid();
+Check(UsernameRegistry.IsValidNewUsername("Ayşe123"), "new usernames accept Unicode letters and digits");
+Check(UsernameRegistry.IsValidNewUsername("Abcdefghijk1234"), "new usernames allow exactly 15 characters");
+Check(!UsernameRegistry.IsValidNewUsername("Abcdefghijk12345"), "new usernames reject more than 15 characters");
+Check(!UsernameRegistry.IsValidNewUsername("Name 123") && !UsernameRegistry.IsValidNewUsername("Name_123"),
+    "new usernames reject spaces and punctuation");
+Check(UsernameRegistry.IsValid("Legacy User Name"), "legacy usernames remain valid for existing account lookup");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
     ["Firebase:DatabaseUrl"] = "https://example.invalid",
@@ -3551,7 +3557,7 @@ var firstRead = (DirectMessagesRead)((OkObjectResult)(await messagesController.M
 Check(firstRead.Receipts.Length == 1 && firstRead.Receipts[0].MessageId == olderMessage.Id &&
       hub.Proxy.Events.Count(name => name == "directMessagesRead") == readEventsBefore + 2,
     "reading through a message sends receipts to both accounts");
-var history = (DirectMessageDto[])((OkObjectResult)(await messagesController.Get(other)).Result!).Value!;
+var history = ((DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other)).Result!).Value!).Messages;
 Check(history.Single(message => message.Id == olderMessage.Id).SeenAt == firstRead.Receipts[0].SeenAt &&
       history.Single(message => message.Id == laterMessage.Id).SeenAt is null &&
       history.Single(message => message.Id == sentMessage.Id).SeenAt is null,
@@ -3570,6 +3576,22 @@ summaries = (DirectConversationSummary[])((OkObjectResult)(await messagesControl
 Check(!summaries.Single(summary => summary.FriendId == other).HasUnread &&
       summaries.Single(summary => summary.FriendId == secondFriend).HasUnread,
     "reading one conversation does not clear another sender");
+await database.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(admin, other), conversation =>
+{
+    for (var index = 0; index < 22; index++)
+        conversation.Messages.Add(new DirectMessageDto(Guid.NewGuid(), index % 2 == 0 ? other : admin,
+            index % 2 == 0 ? admin : other, index % 2 == 0 ? "Other" : "Me", $"Page {index}", 50 + index));
+    return conversation;
+});
+var latestPage = (DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other)).Result!).Value!;
+var previousPage = (DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other, latestPage.Messages[0].Id)).Result!).Value!;
+var oldestPage = (DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other, previousPage.Messages[0].Id)).Result!).Value!;
+Check(latestPage.Messages.Count == 10 && latestPage.Messages[0].Text == "Page 12" && latestPage.HasMore &&
+      previousPage.Messages.Count == 10 && previousPage.Messages[0].Text == "Page 2" && previousPage.HasMore &&
+      oldestPage.Messages.Count == 5 && oldestPage.Messages[0].Text == "Older" && !oldestPage.HasMore,
+    "direct-message history returns the latest ten messages and stable ten-message older pages");
+Check((await messagesController.Get(other, Guid.NewGuid())).Result is NotFoundObjectResult,
+    "an unknown history cursor is rejected");
 
 var avatarController = new AvatarVisibilityController(avatars, moderation, hub, socialFeatures);
 As(avatarController, other);
@@ -3650,7 +3672,10 @@ var authController = new AuthController(database, new PasswordHasher<Account>(),
 Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
     "guest profile creation is disabled");
 var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
-    new RegisterRequest("registration-test@example.invalid", "long-test-password", "RegisteredTestUser"))).Result!).Value!;
+    new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123"))).Result!).Value!;
+Check((await authController.Register(new RegisterRequest(
+    "invalid-username@example.invalid", "long-test-password", "Invalid User"))).Result is BadRequestObjectResult,
+    "registration rejects usernames with spaces");
 Check(!registeredResponse.Account.IsGuest &&
       (await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is OkObjectResult,
     "username, email and password registration and login remain available");
