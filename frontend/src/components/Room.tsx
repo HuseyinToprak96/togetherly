@@ -790,7 +790,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const activeThemeStyle = privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined
   const hasAdminRoomBackground = state.adminBackgroundEnabled === true
   const adminRoomBackgroundStyle: CSSProperties | undefined = hasAdminRoomBackground ? {
-    backgroundImage: 'linear-gradient(rgba(5, 9, 17, .24), rgba(5, 9, 17, .4)), url("/admin-room-background.jpg")',
+    backgroundImage: `linear-gradient(rgba(5, 9, 17, ${state.isPublic ? '.12' : '.24'}), rgba(5, 9, 17, ${state.isPublic ? '.22' : '.4'})), url("/admin-room-background.jpg")`,
     backgroundSize: 'cover',
     backgroundPosition: 'center',
     backgroundAttachment: 'fixed',
@@ -814,7 +814,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const listenerCount = listenerMembers.length + state.additionalListeners.length
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}`}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       <div className="room-toast-stack" aria-live="polite">
