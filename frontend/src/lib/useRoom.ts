@@ -279,7 +279,7 @@ export function useRoom(code: string, displayName: string) {
 
   useEffect(() => {
     if (!timeExtensionNotice) return
-    const timer = window.setTimeout(() => setTimeExtensionNotice(null), 5000)
+    const timer = window.setTimeout(() => setTimeExtensionNotice(null), 3000)
     return () => window.clearTimeout(timer)
   }, [timeExtensionNotice])
 
@@ -479,6 +479,7 @@ export function useRoom(code: string, displayName: string) {
       },
       clearError: () => setError(null),
       dismissTimeExtensionNotice: () => setTimeExtensionNotice(null),
+      dismissSettingNotice: () => setSettingNotices((notices) => notices.slice(1)),
       clearCountdown: () => setCountdown(null),
     }),
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],

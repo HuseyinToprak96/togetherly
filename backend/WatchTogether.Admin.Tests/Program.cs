@@ -881,7 +881,7 @@ Check(AvatarCatalog.IsSelectable("neon-woman") && AvatarCatalog.IsSelectable("mo
 foreach (var avatarId in new[]
 {
     "snow-leopard", "detective-raccoon", "space-explorer", "sun-lion", "ocean-cat",
-    "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox"
+    "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet"
 })
 {
     Check(AvatarCatalog.IsSelectable(avatarId) && !AvatarCatalog.IsPaid(avatarId),

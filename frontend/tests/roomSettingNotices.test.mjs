@@ -36,7 +36,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './roomChatUnread'", `from '${unread}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
-test('room setting notifications are queued and each remains for three seconds', () => {
+function createHarness() {
   const handlers = {}
   globalThis.testRoomConnection = {
     on(name, callback) { handlers[name] = callback },
@@ -47,10 +47,11 @@ test('room setting notifications are queued and each remains for three seconds',
   globalThis.localStorage = { getItem() { return null } }
   globalThis.document = { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible', hasFocus: () => true }
   let nextTimer = 0
+  let now = 0
   const timers = new Map()
   globalThis.window = {
     addEventListener() {}, removeEventListener() {},
-    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id },
+    setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, due: now + delay }); return id },
     clearTimeout(id) { timers.delete(id) },
   }
   const slots = []
@@ -98,18 +99,63 @@ test('room setting notifications are queued and each remains for three seconds',
     for (const effect of effects) effect()
     return result
   }
-  const expire = () => {
-    const entry = [...timers.entries()].find(([, timer]) => timer.delay === 3000)
-    assert.ok(entry)
-    timers.delete(entry[0])
-    entry[1].callback()
+  const advance = (milliseconds) => {
+    now += milliseconds
+    for (const [id, timer] of timers) {
+      if (timer.due > now) continue
+      timers.delete(id)
+      timer.callback()
+    }
   }
   render()
+  return { handlers, render, advance, timers }
+}
+
+test('room setting notifications are queued and each remains for three seconds', () => {
+  const { handlers, render, advance } = createHarness()
   handlers.roomLockChanged(true)
   handlers.roomVisibilityChanged(true)
   assert.equal(render().settingNotice.message, 'Oda kilitlendi.')
-  expire()
+  advance(2999)
+  assert.equal(render().settingNotice.message, 'Oda kilitlendi.')
+  advance(1)
   assert.equal(render().settingNotice.message, 'İkili oda herkesin görmesine açıldı.')
-  expire()
+  advance(3000)
   assert.equal(render().settingNotice, undefined)
+})
+
+test('closing a setting notice gives the next queued notice its own full three seconds', () => {
+  const { handlers, render, advance, timers } = createHarness()
+  handlers.roomLockChanged(true)
+  handlers.roomVisibilityChanged(true)
+  render()
+  advance(2000)
+  render().dismissSettingNotice()
+  assert.equal(render().settingNotice.message, 'İkili oda herkesin görmesine açıldı.')
+  assert.equal(timers.size, 1)
+  advance(2999)
+  assert.ok(render().settingNotice)
+  advance(1)
+  assert.equal(render().settingNotice, undefined)
+  assert.equal(timers.size, 0)
+})
+
+test('time extension notices expire after three seconds, reset on replacement and can be closed', () => {
+  const { handlers, render, advance, timers } = createHarness()
+  handlers.memberTimeExtended('Ada')
+  assert.equal(render().timeExtensionNotice.by, 'Ada')
+  advance(2999)
+  assert.equal(render().timeExtensionNotice.by, 'Ada')
+  advance(1)
+  assert.equal(render().timeExtensionNotice, null)
+  handlers.memberTimeExtended('Efe')
+  render()
+  advance(2000)
+  handlers.memberTimeExtended('Efe')
+  render()
+  advance(2999)
+  assert.equal(render().timeExtensionNotice.by, 'Efe')
+  render().dismissTimeExtensionNotice()
+  assert.equal(render().timeExtensionNotice, null)
+  assert.equal(timers.size, 0)
 })

@@ -108,7 +108,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
   const [invitedFriendIds, setInvitedFriendIds] = useState<string[]>([])
   const [socialError, setSocialError] = useState<string | null>(null)
-  const [socialMessage, setSocialMessage] = useState<{ text: string; autoDismiss?: boolean } | null>(null)
+  const [socialMessage, setSocialMessage] = useState<{ text: string } | null>(null)
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [extendingMemberId, setExtendingMemberId] = useState<string | null>(null)
   const [sendingGiftTo, setSendingGiftTo] = useState<string | null>(null)
@@ -130,8 +130,8 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
 
   useEffect(() => {
-    if (!socialMessage?.autoDismiss) return
-    const timer = window.setTimeout(() => setSocialMessage(null), 5000)
+    if (!socialMessage) return
+    const timer = window.setTimeout(() => setSocialMessage(null), 3000)
     return () => window.clearTimeout(timer)
   }, [socialMessage])
 
@@ -453,7 +453,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
       const result = await room.sendGift(connectionId, gift)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.senderBalance)
-      setSocialMessage({ text: `${displayName} kişisine ${result.amount} altınlık hediye gönderildi.`, autoDismiss: true })
+      setSocialMessage({ text: `${displayName} kişisine ${result.amount} altınlık hediye gönderildi.` })
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Hediye gönderilemedi.')
       setGiftRetry((retry) => retry + 1)
@@ -714,7 +714,18 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   }
 
   const activeThemeStyle = privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined
-  const settingNotice = room.settingNotice && <div className="room-setting-toast" role="status">{room.settingNotice.message}</div>
+  const settingNotice = room.settingNotice && (
+    <div className="room-setting-toast" role="status">
+      {room.settingNotice.message}
+      <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={room.dismissSettingNotice}>×</button>
+    </div>
+  )
+  const socialNotice = socialMessage && (
+    <div className="banner" role="status">
+      {socialMessage.text}
+      <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={() => setSocialMessage(null)}>×</button>
+    </div>
+  )
 
   return (
     <main className="app-shell" ref={setRoomElement} style={activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
@@ -821,6 +832,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           }}
         >
           {settingNotice}
+          {socialNotice}
           <header className="room-settings-heading">
             <div>
               <p className="eyebrow">ODA AYARLARI</p>
@@ -946,6 +958,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               setShowGames(false)
           }}>
           {settingNotice}
+          {socialNotice}
           <header className="room-settings-heading">
             <h2 id="room-games-title">Oyunlar</h2>
             <button type="button" className="ghost-button room-toolbar-icon" onClick={() => setShowGames(false)} aria-label="Oyunları kapat" title="Kapat" autoFocus>
@@ -996,12 +1009,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
           {socialError} <span>✕</span>
         </div>
       )}
-      {socialMessage && (
-        <div className="banner" role="status">
-          {socialMessage.text}
-          {socialMessage.autoDismiss && <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={() => setSocialMessage(null)}>×</button>}
-        </div>
-      )}
+      {!showRoomSettings && !showGames && socialNotice}
       {room.timeExtensionNotice && (
         <div className="banner" role="status">
           {room.timeExtensionNotice.by} süreni 500 saniye uzattı.

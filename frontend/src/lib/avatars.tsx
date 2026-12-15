@@ -54,6 +54,7 @@ export const AVATAR_OPTIONS = [
   { id: 'bamboo-panda', name: 'Kızıl Panda', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'steam-robot', name: 'Buharlı Robot', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'lantern-fox', name: 'Fener Tilkisi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'sugar-beet', name: 'Şeker Pancarı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'default-profile', name: 'Sistem varsayılanı', background: '#e5d8f3', fur: '#534052', accent: '#f5c5a7', shape: 'system' },
 ] as const
 
