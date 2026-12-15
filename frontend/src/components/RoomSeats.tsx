@@ -11,7 +11,6 @@ type Props = {
   disabled?: boolean
   currentTime?: number
   onTakeSeat?: (index: number) => Promise<void | undefined>
-  onAddSeat?: () => Promise<void | undefined>
   onRemoveSeat?: (index: number) => Promise<void | undefined>
   onSelectMember?: (connectionId: string) => void
   videoStreams?: Record<string, MediaStream>
@@ -21,7 +20,7 @@ type Props = {
   cinemaSeats?: Record<string, number>
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats }: Props) {
   const [busy, setBusy] = useState(false)
   const columns = seatCount <= 2 ? 1 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
@@ -42,9 +41,6 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
   }
   return (
     <section className={`room-seats public-room-seats${privateRoom ? ' group-room-seats' : ''}`} style={seatStyle} aria-label="Koltuklar">
-      {onAddSeat && <div className="room-seat-controls">
-        <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>
-      </div>}
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)

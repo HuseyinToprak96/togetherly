@@ -91,6 +91,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [adminAccessReload, setAdminAccessReload] = useState(0)
   const [publicSeatDraft, setPublicSeatDraft] = useState<number | null>(null)
   const [publicSeatBusy, setPublicSeatBusy] = useState(false)
+  const [seatAddBusy, setSeatAddBusy] = useState(false)
   const [publicBanTarget, setPublicBanTarget] = useState<{ connectionId: string; name: string } | null>(null)
   const [publicBanDuration, setPublicBanDuration] = useState('1')
   const [publicBanDays, setPublicBanDays] = useState('')
@@ -383,6 +384,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     } catch (error) {
       setSocialError(error instanceof Error ? error.message : 'Koltuk sayısı değiştirilemedi.')
     } finally { setPublicSeatBusy(false) }
+  }
+  const addRoomSeat = async () => {
+    if (!state || !isGroupRoom || !canManageSeats || seatAddBusy || status !== 'online' || state.microphoneSeats >= 20) return
+    setSeatAddBusy(true)
+    try { await room.addSeat() }
+    catch { /* useRoom reports the server error. */ }
+    finally { setSeatAddBusy(false) }
   }
   const banPublicMember = async (event: FormEvent) => {
     event.preventDefault()
@@ -950,6 +958,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
               </div>
             </form>
           )}
+          {isGroupRoom && canManageSeats && state.seatsRequired && !state.listenerOnly && (
+            <button type="button" className="room-settings-choice" aria-label="Koltuk ekle"
+              disabled={seatAddBusy || status !== 'online' || state.microphoneSeats >= 20}
+              onClick={() => void addRoomSeat()}>
+              <span><strong>Koltuk ekle ＋</strong><small>{state.microphoneSeats} / 20 koltuk</small></span>
+            </button>
+          )}
           {canManageRoom && (
             <form className="room-settings-name-form" onSubmit={(event) => void renameRoom(event)}>
               <label htmlFor="room-name-setting">Oda adı</label>
@@ -1301,7 +1316,6 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           currentTime={clockNow + state.serverOffset}
           disabled={status !== 'online' || call.micBusy}
           onTakeSeat={room.takeSeat}
-          onAddSeat={canManageSeats && state.ownerAccountId ? room.addSeat : undefined}
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
           privateRoom={isGroupRoom}

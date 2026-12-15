@@ -2557,10 +2557,15 @@ public sealed class RoomHub(
         ChatMessage? notice = null;
         bool tabooChanged;
         bool screenShareEnded;
+        bool disableAdminBackground;
         Dictionary<string, int>? cinemaSeats = null;
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            disableAdminBackground = removed.AccountId is { } departingAccountId &&
+                moderation.IsAdmin(departingAccountId) &&
+                !live.Members.Values.Any(member =>
+                    member.AccountId is { } accountId && moderation.IsAdmin(accountId));
             if (live.CinemaSeats.Remove(connectionId))
                 cinemaSeats = new Dictionary<string, int>(live.CinemaSeats);
             screenShareEnded = live.ScreenShare?.ConnectionId == connectionId;
@@ -2583,6 +2588,12 @@ public sealed class RoomHub(
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);
         if (tabooChanged) await BroadcastTaboo(live);
+        if (disableAdminBackground)
+        {
+            if (!await rooms.DisableAdminRoomBackgroundAsync(live.Id))
+                throw new HubException("Oda arka planı güncellenemedi.");
+            await Clients.Group(Group(live.Id)).SendAsync("roomAdminBackgroundChanged", false);
+        }
     }
 
     private async Task AdvanceAsync(LiveRoom live, Guid currentItemId, bool markPlayed)

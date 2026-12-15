@@ -124,6 +124,7 @@ test('open group room seats use the same responsive grid as public seats', () =>
     assert.match(markup, /class="room-seats public-room-seats group-room-seats"/)
     assert.match(markup, new RegExp(`--seat-columns:${columns};--seat-rows:${rows}`))
     assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, seatCount)
+    assert.doesNotMatch(markup, /room-seat-controls|seat-manage-add/)
     assert.doesNotMatch(markup, /Koltuklar <span>|\d+\/\d+/)
   }
 })

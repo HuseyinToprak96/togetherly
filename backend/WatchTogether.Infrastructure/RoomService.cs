@@ -827,17 +827,23 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         finally { PublicRoomCreation.Release(); }
     }
 
-    public async Task<bool> EnableAdminRoomBackgroundAsync(Guid roomId)
+    public Task<bool> EnableAdminRoomBackgroundAsync(Guid roomId) =>
+        SetAdminRoomBackgroundAsync(roomId, true);
+
+    public Task<bool> DisableAdminRoomBackgroundAsync(Guid roomId) =>
+        SetAdminRoomBackgroundAsync(roomId, false);
+
+    private async Task<bool> SetAdminRoomBackgroundAsync(Guid roomId, bool enabled)
     {
         try
         {
             var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
             {
-                if (room.IsClosed) throw new InvalidOperationException("Oda kapatıldı.");
-                room.AdminBackgroundEnabled = true;
+                if (enabled && room.IsClosed) throw new InvalidOperationException("Oda kapatıldı.");
+                room.AdminBackgroundEnabled = enabled;
                 return room;
             });
-            return updated.AdminBackgroundEnabled;
+            return updated.AdminBackgroundEnabled == enabled;
         }
         catch (KeyNotFoundException)
         {

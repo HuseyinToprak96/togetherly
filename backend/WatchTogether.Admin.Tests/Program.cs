@@ -374,6 +374,18 @@ using (var botServices = new ServiceCollection()
     };
     Check((await lateViewerHub.JoinRoom("PUB003", "Late viewer")).AdminBackgroundEnabled,
         "later room participants receive the persisted admin background in their snapshot");
+    await adminBackgroundHub.OnDisconnectedAsync(null);
+    var revertedAdminBackgroundRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}");
+    var revertedAdminBackgroundCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
+        .Single(item => item.Id == musicSnapshot.RoomId);
+    var revertedAdminBackgroundEvent = botHubContext.Proxy.Arguments.Last();
+    Check(revertedAdminBackgroundRecord is { AdminBackgroundEnabled: false } &&
+          !revertedAdminBackgroundCard.AdminBackgroundEnabled &&
+          revertedAdminBackgroundEvent.Method == "roomAdminBackgroundChanged" &&
+          revertedAdminBackgroundEvent.Args.Single() is false &&
+          adminBackgroundCaller.GroupEvents.Count(item => item.Group == $"room:{musicSnapshot.RoomId}" &&
+              item.Method == "roomAdminBackgroundChanged") == 2,
+        "the shared background and room cards revert when the last primary admin leaves");
     var adminBackgroundGroup = await botRooms.CreateAsync(new CreateRoomRequest("Admin background group", "Owner",
         OwnerAccountId: Guid.NewGuid(), IsPublic: true, PublicSeatsRequired: false));
     await botRooms.EnableAdminRoomBackgroundAsync(adminBackgroundGroup.Id);

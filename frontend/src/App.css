@@ -1154,9 +1154,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(135px, calc((100% - 24px) / 4))), 1fr)); gap: 10px; margin-top: 12px; }
 .public-room-seats .room-seat-grid { grid-template-columns: repeat(var(--seat-columns), minmax(0, 1fr)); max-width: none; margin-right: auto; margin-left: auto; }
 .room-seat { position: relative; display: flex; min-width: 0; min-height: 230px; aspect-ratio: 3 / 4; align-items: center; justify-content: center; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: #202127; text-align: center; }
-.room-seats .seat-manage-add, .room-seat .seat-manage-remove { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 19px; line-height: 1; }
-.room-seats .seat-manage-add { margin-left: 10px; }
-.room-seat-controls { display: flex; justify-content: flex-end; width: min(1120px, calc(100% - 32px)); margin: 0 auto; }
+.room-seat .seat-manage-remove { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 19px; line-height: 1; }
 .room-seat .seat-manage-remove { position: absolute; top: 6px; right: 6px; z-index: 1; }
 .room-seat.occupied { position: relative; border-color: rgba(var(--accent-rgb),.23); background: radial-gradient(ellipse at 50% 20%, rgba(var(--accent-rgb),.13), transparent 65%), #1b1c22; }
 .room-seat strong { max-width: 100%; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
@@ -1393,7 +1391,6 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .admin-navigation button,
 :root[data-app-theme="day"] .member-action,
 :root[data-app-theme="day"] .room-seat .seat-manage-remove,
-:root[data-app-theme="day"] .room-seats .seat-manage-add,
 :root[data-app-theme="day"] .cinema-seat-item .seat-manage-remove,
 :root[data-app-theme="day"] .cinema-seats .seat-manage-add { color: var(--ink); background: #e9f0f3; }
 :root[data-app-theme="day"] .call-button { color: #405464; background: #e6edf1; }
@@ -1418,7 +1415,15 @@ select:focus { outline: 1px solid #6f7450; }
 .room-admin-background { position: relative; isolation: isolate; }
 .room-admin-theme-layer { position: fixed; z-index: -1; inset: 0; pointer-events: none; opacity: .48; }
 .room-admin-background .room-person-card,
-.app-shell[data-room-themed] .room-person-card { background: rgba(23,24,29,.72); }
+.app-shell[data-room-themed] .room-person-card { opacity: .9; background: rgba(23,24,29,.72); }
+.room-admin-background .private-room-people .room-person-visual,
+.app-shell[data-room-themed] .private-room-people .room-person-visual,
+.room-admin-background .private-room-people .room-person-video,
+.app-shell[data-room-themed] .private-room-people .room-person-video { background: transparent; }
+.room-admin-background .room-person-avatar,
+.app-shell[data-room-themed] .room-person-avatar,
+.room-admin-background .room-person-video video,
+.app-shell[data-room-themed] .room-person-video video { opacity: .68; }
 .room-admin-background .room-seat,
 .app-shell[data-room-themed] .room-seat { background-color: rgba(32,33,39,.72); }
 .room-admin-background .room-seat.occupied,

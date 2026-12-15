@@ -148,6 +148,7 @@ public interface IRoomService
     Task<bool> SetPrivateRoomLockAsync(Guid roomId, Guid actorAccountId, bool locked);
     Task<bool> SetPairVisibilityAsync(Guid roomId, Guid ownerAccountId, bool visible);
     Task<bool> EnableAdminRoomBackgroundAsync(Guid roomId);
+    Task<bool> DisableAdminRoomBackgroundAsync(Guid roomId);
     Task<bool> SetPrivateRoomMuteAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId, bool muted);
     Task RevokeModeratorAsync(Guid roomId, Guid accountId);
     Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count);
