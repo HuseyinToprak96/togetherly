@@ -817,7 +817,32 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
-      {!showRoomSettings && !showGames && settingNotice}
+      <div className="room-toast-stack" aria-live="polite">
+        {!showRoomSettings && !showGames && settingNotice}
+        {socialFeaturesError && (
+          <div className="banner error" role="alert">
+            Sosyal ayarlar alınamadı: {socialFeaturesError}
+            <button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button>
+          </div>
+        )}
+        {room.error && (
+          <div className="banner error" role="alert" onClick={room.clearError}>
+            {room.error} <span>✕</span>
+          </div>
+        )}
+        {!showRoomSettings && socialError && (
+          <div className="banner error" role="alert" onClick={() => setSocialError(null)}>
+            {socialError} <span>✕</span>
+          </div>
+        )}
+        {!showRoomSettings && !showGames && socialNotice}
+        {room.timeExtensionNotice && (
+          <div className="banner" role="status">
+            {room.timeExtensionNotice.by} süreni 500 saniye uzattı.
+            <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={room.dismissTimeExtensionNotice}>×</button>
+          </div>
+        )}
+      </div>
       <header className="topbar">
         <div className="brand room-brand">
           {!privateRoom && <span className="brand-mark">◒</span>}
@@ -842,7 +867,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
               </svg>
             </button>
           )}
-          {privateRoom && (
+          {privateRoom && canModerate && (
             <button type="button" className="ghost-button room-toolbar-icon"
               aria-label="Oyunlar" title="Oyunlar" aria-expanded={showGames}
               aria-haspopup="dialog" aria-controls="room-games-panel" onClick={() => setShowGames(true)}>
@@ -1048,7 +1073,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           )}
         </dialog>
       )}
-      {showGames && privateRoom && (
+      {showGames && privateRoom && canModerate && (
         <dialog ref={gamesDialogRef} className="room-settings-panel" id="room-games-panel" aria-labelledby="room-games-title"
           onClose={() => setShowGames(false)}
           onClick={(event) => {
@@ -1121,29 +1146,6 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           </div>
         </form>
       </dialog>}
-      {socialFeaturesError && (
-        <div className="banner error" role="alert">
-          Sosyal ayarlar alınamadı: {socialFeaturesError}
-          <button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button>
-        </div>
-      )}
-      {room.error && (
-        <div className="banner error" onClick={room.clearError}>
-          {room.error} <span>✕</span>
-        </div>
-      )}
-      {!showRoomSettings && socialError && (
-        <div className="banner error" onClick={() => setSocialError(null)}>
-          {socialError} <span>✕</span>
-        </div>
-      )}
-      {!showRoomSettings && !showGames && socialNotice}
-      {room.timeExtensionNotice && (
-        <div className="banner" role="status">
-          {room.timeExtensionNotice.by} süreni 500 saniye uzattı.
-          <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={room.dismissTimeExtensionNotice}>×</button>
-        </div>
-      )}
       {reportTarget && (
         <section className="room-report-panel">
           <div>

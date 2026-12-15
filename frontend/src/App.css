@@ -588,6 +588,9 @@ input::placeholder { color: #5f5e66; }
 .banner-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .banner.error { color: #ffd9d9; background: #4a2023; cursor: pointer; }
 .banner span { margin-left: 10px; opacity: .7; }
+.room-toast-stack { position: fixed; top: max(16px, env(safe-area-inset-top)); left: 50%; z-index: 110; display: grid; gap: 8px; width: min(520px, calc(100vw - 24px)); transform: translateX(-50%); pointer-events: none; }
+.room-toast-stack > .banner { width: 100%; box-sizing: border-box; border: 1px solid rgba(var(--accent-rgb),.24); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.4); overflow-wrap: anywhere; pointer-events: auto; }
+.room-toast-stack > .room-setting-toast { position: relative; top: auto; left: auto; width: auto; max-width: none; box-sizing: border-box; transform: none; pointer-events: auto; }
 .room-invite-panel { max-width: 1100px; margin: 16px auto 0; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
 .room-report-panel { display: flex; align-items: center; gap: 10px; max-width: 1100px; margin: 12px auto; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #17181d; }
 .room-report-panel > div { flex: 1; min-width: 190px; }
@@ -849,6 +852,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-community-toggle .room-chat-count { position: static; min-width: 18px; height: 18px; padding: 0 4px; }
 .room-chat-toggle.has-unread { color: var(--lime); border-color: rgba(var(--accent-rgb), .6); }
 .room-chat-count { position: absolute; top: -6px; right: -6px; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 12px; color: #24261e; background: var(--lime); font-size: 11px; }
+.room-chat-toggle > .room-chat-count { top: 0; right: 0; z-index: 1; }
 .conversation-room-panel.room-chat-popup { position: fixed; z-index: 35; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 32px)); height: min(480px, calc(100dvh - 110px)); min-height: 0; margin: 0; background: rgba(21,22,26,.78); box-shadow: 0 12px 40px rgba(0,0,0,.4); backdrop-filter: blur(3px); }
 .room-chat-popup[hidden] { display: none; }
 .room-chat-popup .side-panel-heading { display: flex; align-items: center; justify-content: space-between; }

@@ -57,7 +57,7 @@ export function RoomChat({ messages, me, onSend, onTyping, typingNames, portalCo
         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
           <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3a8.5 8.5 0 0 1 8.5 8.5Z" />
         </svg>
-        {unreadCount > 0 && <span className="room-chat-count">{unreadCount}</span>}
+        {unreadCount > 0 && <span className="room-chat-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
       {createPortal(
         <section id={panelId} className="conversation-room-panel room-chat-popup" aria-label="Oda mesajları" hidden={!open}
