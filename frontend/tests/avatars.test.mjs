@@ -52,9 +52,13 @@ test('uploaded avatars keep their id and render from the public image endpoint',
   assert.match(markup, /avatar-custom-image/)
 })
 
-test('DJ portraits are free selectable avatars with local artwork and respect removal', async () => {
+test('photo portraits are free selectable avatars with local artwork and respect removal', async () => {
   const groups = groupAvatars('fox', {}, {}, [])
-  for (const id of ['dj-woman', 'dj-man']) {
+  for (const id of [
+    'dj-woman', 'dj-man', 'neon-woman', 'moon-wolf',
+    'snow-leopard', 'detective-raccoon', 'space-explorer', 'sun-lion', 'ocean-cat',
+    'library-raven', 'city-adventurer', 'bamboo-panda', 'steam-robot', 'lantern-fox',
+  ]) {
     assert.ok(groups.free.some((option) => option.id === id))
     assert.equal(avatarIdForDisplay(id, 'Ali'), id)
     const markup = renderToStaticMarkup(createElement(Avatar, { avatarId: id, name: 'Ali' }))

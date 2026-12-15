@@ -42,6 +42,18 @@ export const AVATAR_OPTIONS = [
   { id: 'meadow-bunny', name: 'Çayır Tavşanı', background: '#f3c6a9', fur: '#ba7d67', accent: '#fce4b2', shape: 'featured' },
   { id: 'dj-woman', name: 'DJ Kadın', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'dj-man', name: 'DJ Erkek', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'neon-woman', name: 'Neon Kadın', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'moon-wolf', name: 'Ay Kurdu', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'snow-leopard', name: 'Kar Leoparı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'detective-raccoon', name: 'Dedektif Rakun', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'space-explorer', name: 'Uzay Kâşifi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'sun-lion', name: 'Güneş Aslanı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'ocean-cat', name: 'Okyanus Kedisi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'library-raven', name: 'Kütüphane Kuzgunu', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'city-adventurer', name: 'Şehir Maceracısı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'bamboo-panda', name: 'Kızıl Panda', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'steam-robot', name: 'Buharlı Robot', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'lantern-fox', name: 'Fener Tilkisi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'default-profile', name: 'Sistem varsayılanı', background: '#e5d8f3', fur: '#534052', accent: '#f5c5a7', shape: 'system' },
 ] as const
 

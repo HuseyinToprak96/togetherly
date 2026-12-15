@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Yeni Avatarlar — 5 İkili Oda</title>
+    <style>
+      .avatar-preview { width: min(720px, calc(100% - 32px)); margin: 28px auto; }
+      .avatar-preview header { margin-bottom: 20px; }
+      .avatar-preview h1 { margin: 0 0 8px; font-size: 24px; }
+      .avatar-preview p { color: var(--muted); font-size: 13px; }
+      .avatar-preview .private-room-list { gap: 14px; }
+      .avatar-preview .private-room-card { height: 170px; }
+      @media (max-width: 480px) {
+        .avatar-preview .private-room-card { height: 150px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="preview-root"></div>
+    <script type="module">
+      import { createElement as h } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { PrivateRoomCard } from './src/components/PrivateRoomCard'
+      import './src/index.css'
+      import './src/App.css'
+
+      const pairs = [
+        ['Karlı Şehir', 'snow-leopard', 'Deniz', 'detective-raccoon', 'Efe'],
+        ['Güneşin Ötesi', 'space-explorer', 'Ada', 'sun-lion', 'Arda'],
+        ['Gizemli Dünyalar', 'ocean-cat', 'İpek', 'library-raven', 'Can'],
+        ['Yeni Bir Macera', 'city-adventurer', 'Mert', 'bamboo-panda', 'Ece'],
+        ['Fener Işıkları', 'steam-robot', 'Atlas', 'lantern-fox', 'Duru'],
+      ]
+
+      createRoot(document.getElementById('preview-root')).render(
+        h('main', { className: 'avatar-preview' },
+          h('header', null,
+            h('h1', null, 'Yeni avatarlarla ikili odalar'),
+            h('p', null, '5 oda · 10 yeni avatar · Örnek veriler, gerçek oda kartları'),
+          ),
+          h('div', { className: 'private-room-list' },
+            ...pairs.map(([name, firstAvatar, firstName, secondAvatar, secondName], index) =>
+              h(PrivateRoomCard, {
+                key: name,
+                room: {
+                  id: `avatar-preview-${index}`,
+                  name,
+                  isOneToOne: true,
+                  isOwner: false,
+                  isLocked: false,
+                  themeId: 'cosmos',
+                  voiceCount: 2,
+                  voiceCapacity: 2,
+                  listenerCount: 0,
+                  participants: [
+                    { id: `owner-${index}`, displayName: firstName, avatarId: firstAvatar, isOwner: true },
+                    { id: `guest-${index}`, displayName: secondName, avatarId: secondAvatar, isOwner: false },
+                  ],
+                },
+                canJoin: false,
+                roomAction: null,
+              }),
+            ),
+          ),
+        ),
+      )
+    </script>
+  </body>
+</html>

@@ -875,6 +875,18 @@ As(roomsController, other);
 Check(AvatarCatalog.IsSelectable("dj-woman") && AvatarCatalog.IsSelectable("dj-man") &&
       !AvatarCatalog.IsPaid("dj-woman") && !AvatarCatalog.IsPaid("dj-man"),
     "DJ portraits are valid free avatars");
+Check(AvatarCatalog.IsSelectable("neon-woman") && AvatarCatalog.IsSelectable("moon-wolf") &&
+      !AvatarCatalog.IsPaid("neon-woman") && !AvatarCatalog.IsPaid("moon-wolf"),
+    "new photo portraits are valid free avatars");
+foreach (var avatarId in new[]
+{
+    "snow-leopard", "detective-raccoon", "space-explorer", "sun-lion", "ocean-cat",
+    "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox"
+})
+{
+    Check(AvatarCatalog.IsSelectable(avatarId) && !AvatarCatalog.IsPaid(avatarId),
+        $"{avatarId} is a valid free portrait");
+}
 Check(await roomsController.Create(new("Forbidden", 10)) is ForbidResult, "non-admin cannot create public rooms");
 Check(await roomsController.SetMicrophoneMode(Guid.NewGuid(), new(false), default) is ForbidResult,
     "non-admin cannot change microphone mode");
