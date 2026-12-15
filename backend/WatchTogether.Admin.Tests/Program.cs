@@ -3665,6 +3665,66 @@ Check(!registeredResponse.Account.IsGuest &&
     await authController.ChangeAvatar(new("bee"), default);
     As(avatarController, admin);
 }
+await CheckPublicAccountModeration();
+async Task CheckPublicAccountModeration()
+{
+    foreach (var hours in new[] { 1, 3, 6, 12 })
+    {
+        var before = DateTimeOffset.UtcNow.AddHours(hours).ToUnixTimeMilliseconds();
+        var expiry = ModerationService.PublicBanExpiry(hours, null);
+        Check(expiry >= before && expiry <= DateTimeOffset.UtcNow.AddHours(hours).ToUnixTimeMilliseconds(),
+            "public account bans support each hourly option");
+    }
+    Check(ModerationService.PublicBanExpiry(null, 10000) > DateTimeOffset.UtcNow.AddDays(9999).ToUnixTimeMilliseconds(),
+        "public account bans have no short policy limit on custom days");
+    foreach (var duration in new (int? Hours, int? Days)[] { (null, null), (1, 1), (2, null), (null, 0), (null, -1), (null, int.MaxValue) })
+    {
+        try { ModerationService.PublicBanExpiry(duration.Hours, duration.Days); throw new Exception("Invalid ban duration accepted"); }
+        catch (ArgumentException) { }
+    }
+    As(roomsController, admin);
+    var room = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Account ban test", 4))).Value!;
+    var testPresence = new RoomPresence();
+    var live = testPresence.GetOrCreate(room.Id, true, false, null, false, 4);
+    var target = Guid.NewGuid();
+    var unaffected = Guid.NewGuid();
+    var privateLive = testPresence.GetOrCreate(Guid.NewGuid(), false, false, target, true);
+    foreach (var (connection, account) in new[] { ("ban-admin", admin), ("ban-target", target), ("ban-other", unaffected) })
+    {
+        live.Members[connection] = new LiveMember(connection, connection, false, false, false, account);
+        testPresence.Track(connection, live.Id);
+    }
+    privateLive.Members["ban-private"] = new LiveMember("ban-private", "Private", false, false, false, target);
+    testPresence.Track("ban-private", privateLive.Id);
+    RoomHub TestBanHub(string connection, Guid account) => new(rooms, testPresence, usage, wallet, moderation, games,
+        tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+    {
+        Context = new TestContext(connection, new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, account.ToString()), new Claim("username_unique", "true")], "test"))),
+        Clients = new TestCallerClients(hub.Proxy),
+        Groups = hub.Groups,
+    };
+    try { await TestBanHub("ban-other", unaffected).BanPublicMember("ban-target", 1, null, "Test reason"); throw new Exception("Non-admin ban accepted"); }
+    catch (HubException) { }
+    try { await TestBanHub("ban-admin", admin).BanPublicMember("ban-admin", 1, null, "Test reason"); throw new Exception("Self ban accepted"); }
+    catch (HubException) { }
+    var expiryAt = await TestBanHub("ban-admin", admin).BanPublicMember("ban-target", null, 30, "Test reason");
+    Check(await moderation.IsBannedAsync(target) && !await moderation.IsBannedAsync(unaffected) &&
+          !live.Members.ContainsKey("ban-target") && testPresence.ForConnection("ban-target") is null &&
+          live.Members.ContainsKey("ban-other") && privateLive.Members.ContainsKey("ban-private") &&
+          testPresence.ForConnection("ban-private") == privateLive,
+        "account bans forcibly remove only the selected account's public membership, preserving private rooms and others");
+    Check((await moderation.BanPublicAccountAsync(target, admin, "Shorter reason",
+        DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds())).ExpiresAt == expiryAt,
+        "shorter account bans cannot reduce an existing longer ban");
+    try { await TestBanHub("ban-rejoin", target).JoinRoom(room.JoinCode, "Target"); throw new Exception("Banned account rejoined public room"); }
+    catch (HubException) { }
+    await TestBanHub("ban-admin", admin).KickMember("ban-other");
+    Check(!live.Members.ContainsKey("ban-other") && !await moderation.IsBannedAsync(unaffected),
+        "public administrator kick removes a member without creating a ban");
+    await database.DeleteAsync($"moderation/bans/{target:N}");
+    Check(!await moderation.IsBannedAsync(target), "existing account-ban removal lifts the new public ban");
+}
 var legacyGuestId = Guid.NewGuid();
 var legacyGuestToken = new string('g', 64);
 var legacyGuestPassword = new PasswordHasher<Account>().HashPassword(new Account(), "long-test-password");

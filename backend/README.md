@@ -41,6 +41,14 @@ Yayın sonrası gerçek iPhone'da iki hesapla uçtan uca doğrulayın: ana ekran
 
 Atanan adminler admin hesaplarını banlayamaz veya kurtarma koduyla devralamaz. Asıl Admin yalnızca `admin-gold`, `admin-crimson`, `admin-sovereign`; atanan adminler yalnızca `admin-gold` ve `admin-crimson` seçebilir. Adminler normal veya yüklenmiş avatar seçemez ve kullanamayacakları ücretli avatarları satın alamaz. Normal üyeler yönetici avatarlarını seçemez. Bu kurallar hesap API'sinde ve oda hub'ında doğrulanır; seçilmiş görseller herkese gösterilir.
 
+### Oda içi public yönetimi
+
+Normal public odada (`IsPublic=true`, `OwnerAccountId=null`) `public-rooms` yetkili admin, oda ayarlarından mevcut `PUT /api/admin/public-rooms/{roomId}/seats` yoluyla 2–20 koltuk seçebilir. Dolu koltuk sayısının altına inilemez. `public-rooms` veya `ban` yetkili admin `KickMember` ile kişiyi kalıcı oda engeli oluşturmadan çıkarabilir.
+
+`BanPublicMember(targetConnectionId, hours, days, reason)` yalnızca `ban` menü yetkili adminlere açıktır; eski ban moderatörü yetkisi yeterli değildir. Saat 1/3/6/12 veya pozitif tam gün sayısı seçilir; gün için politika üst sınırı yoktur, yalnızca sayısal/tarih temsil sınırları geçerlidir. Neden 5–500 karakterdir. Kendini ve başka admin hesaplarını engelleme reddedilir. Bu oda içi işlem, paneldeki eski 24 saatlik hesap banı yolundan ayrı süre doğrulaması kullanır.
+
+Engel mevcut `moderation/bans/{accountId}` kaydına yazılır; daha uzun mevcut süre kısaltılmaz. Yalnızca seçilen hesap tüm public odalardan sunucu tarafında çıkarılır, tekrar giriş hem katılım öncesinde hem oda kilidi altında reddedilir. Kullanıcı odasının kurucusu çıkarılıyorsa mevcut oda kapatma akışı kullanılır. `IsPublic=false` özel odalar ve diğer hesaplar etkilenmez; IP kaydedilmez veya engellenmez. Engel mevcut **Aktif banlar** listesinde görünür, `bans` menü yetkisiyle mevcut kaldırma işlemi kullanılır. Süresi biten kayıt erişimi engellemez.
+
 ### Avatar grupları ve fiyatları
 
 `GET /api/avatars/catalog`, `removed`, `customAvatars`, `groups` (`id`, `name`) ve `options` (avatar kimliğine göre `groupId`, `price`) döndürür. Ayarı bulunmayan bütün avatarlar `general` (Genel) grubunda ve 0 altındır; görsel türü fiyatı belirlemez. Firebase kayıtları `settings/avatarGroups` ve `settings/avatarOptions` altındadır.

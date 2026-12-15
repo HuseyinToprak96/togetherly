@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { Avatar, isPhotoAvatarId } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
 import type { Member } from '../lib/types'
@@ -23,6 +23,11 @@ type Props = {
 
 export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats }: Props) {
   const [busy, setBusy] = useState(false)
+  const columns = seatCount <= 2 ? 1 : seatCount < 10 ? 2 : 4
+  const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
+    '--seat-columns': columns, '--seat-rows': Math.ceil(seatCount / columns),
+    '--seat-gap': seatCount < 10 ? '8px' : '4px',
+  }
   const myMember = members.find((member) => member.connectionId === me)
   const mySeat = myMember?.seatIndex
   const cooldownSeconds = myMember?.seatCooldownUntil != null && currentTime != null
@@ -36,10 +41,10 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
     finally { setBusy(false) }
   }
   return (
-    <section className={`room-seats${privateRoom ? ' private-room-seats' : ''}`} aria-label="Koltuklar">
-      <h2>Koltuklar <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span>
+    <section className={`room-seats${privateRoom ? ' private-room-seats' : ' public-room-seats'}`} style={privateRoom ? undefined : seatStyle} aria-label="Koltuklar">
+      {(privateRoom || onAddSeat) && <h2>{privateRoom && <>Koltuklar <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span></>}
         {onAddSeat && <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>}
-      </h2>
+      </h2>}
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
@@ -73,7 +78,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 <span className="room-seat-empty" aria-hidden="true">＋</span>
                 <small>{index + 1}. koltuk · Boş</small>
                 {cooldownSeconds > 0 && <small className="room-person-expiry">{cooldownSeconds} saniye bekle</small>}
-                {onTakeSeat && <button type="button" className="secondary-button" disabled={disabled || busy || mySeat != null || cooldownSeconds > 0} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
+                {onTakeSeat && <button type="button" className="secondary-button" aria-label={`${index + 1}. koltuğa otur`} disabled={disabled || busy || mySeat != null || cooldownSeconds > 0} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
               </div>
             </div>
           )

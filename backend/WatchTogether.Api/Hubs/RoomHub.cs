@@ -112,9 +112,7 @@ public sealed class RoomHub(
         if (room.IsLocked) throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
         if (room.IsPublic && room.OwnerAccountId is not null && accountId is null)
             throw new HubException("Bu odaya katılmak için hesap veya misafir profili oluşturmalısın.");
-        if (room.IsPublic && accountId is { } publicRoomAccountId &&
-            await moderation.IsBannedAsync(publicRoomAccountId, Context.ConnectionAborted))
-            throw new HubException("Bu hesabın public odalara erişimi geçici olarak kısıtlandı.");
+        await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
         var authenticatedName = Context.User?.FindFirstValue(ClaimTypes.Name);
         var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
         var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
@@ -138,6 +136,7 @@ public sealed class RoomHub(
             room = await rooms.GetByCodeAsync(code ?? "", accountId)
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             if (room.IsLocked) throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
+            await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
             if (live.ListenerOnly)
             {
                 await live.QueueChange.WaitAsync(Context.ConnectionAborted);
@@ -2285,7 +2284,11 @@ public sealed class RoomHub(
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
-            if (me.AccountId is not { } actorAccountId || !await rooms.CanKickAsync(live.Id, actorAccountId))
+            if (me.AccountId is not { } actorAccountId)
+                throw new HubException("Odadaki kişileri çıkarma yetkin yok.");
+            var publicAdmin = live.IsPublic && live.OwnerAccountId is null &&
+                await moderation.CanManagePublicMembersAsync(actorAccountId, Context.ConnectionAborted);
+            if (!publicAdmin && !await rooms.CanKickAsync(live.Id, actorAccountId))
                 throw new HubException("Odadaki kişileri çıkarma yetkin yok.");
             LiveMember? target;
             lock (live.Sync)
@@ -2295,10 +2298,13 @@ public sealed class RoomHub(
                 live.Members.TryGetValue(targetConnectionId, out target);
             }
             if (target is null) return;
+            if (publicAdmin && (target.AccountId == actorAccountId || target.AccountId is { } adminTarget &&
+                await moderation.IsAdministratorAsync(adminTarget, Context.ConnectionAborted)))
+                throw new HubException("Kendini veya başka bir admin hesabını çıkaramazsın.");
             if (target.IsRoomOwner) throw new HubException("Oda kurucusu odadan çıkarılamaz.");
             if (live.IsPublic && live.OwnerAccountId is not null && target.AccountId is null)
                 throw new HubException("Profili olmayan kişi kalıcı olarak engellenemez.");
-            if (target.AccountId is { } targetAccountId &&
+            if (!publicAdmin && target.AccountId is { } targetAccountId &&
                 !await rooms.KickAccountAsync(live.Id, actorAccountId, targetAccountId))
                 throw new HubException("Bu kişiyi odadan çıkarma yetkin yok.");
             lock (live.Sync)
@@ -2319,6 +2325,71 @@ public sealed class RoomHub(
             try { await Clients.Client(entry.ConnectionId).SendAsync("removedFromRoom"); }
             finally { await LeaveAsync(entry.Room, entry.ConnectionId); }
         }));
+    }
+
+    public async Task<long> BanPublicMember(string targetConnectionId, int? hours, int? days, string reason)
+    {
+        var (source, actor) = Current();
+        if (!source.IsPublic || source.OwnerAccountId is not null || actor.AccountId is not { } actorId ||
+            !await moderation.CanAccessAdminMenuAsync(actorId, "ban", Context.ConnectionAborted))
+            throw new HubException("Public oda engeli uygulama yetkin yok.");
+        long expiresAt;
+        try { expiresAt = ModerationService.PublicBanExpiry(hours, days); }
+        catch (ArgumentException exception) { throw new HubException(exception.Message); }
+        reason = reason?.Trim() ?? "";
+        if (reason.Length is < 5 or > 500) throw new HubException("Engelleme nedeni 5-500 karakter arasında olmalı.");
+        LiveMember target;
+        lock (source.Sync)
+        {
+            if (source.IsClosed || !source.Members.ContainsKey(actor.ConnectionId) ||
+                !source.Members.TryGetValue(targetConnectionId, out var selected))
+                throw new HubException("Kişi artık bu odada değil.");
+            target = selected;
+        }
+        if (target.AccountId is not { } targetId || targetId == actorId ||
+            await moderation.IsAdministratorAsync(targetId, Context.ConnectionAborted))
+            throw new HubException("Kendini, başka bir admini veya hesabı olmayan bir katılımcıyı engelleyemezsin.");
+        var ban = await moderation.BanPublicAccountAsync(targetId, actorId, reason, expiresAt, Context.ConnectionAborted);
+        var removed = new List<(LiveRoom Room, string ConnectionId)>();
+        foreach (var live in presence.Rooms.Where(room => room.IsPublic))
+        {
+            await live.ActivityChange.WaitAsync();
+            try
+            {
+                LiveMember[] matches;
+                lock (live.Sync)
+                    matches = live.Members.Values.Where(member => member.AccountId == targetId)
+                        .OrderByDescending(member => member.IsRoomOwner).ToArray();
+                foreach (var member in matches)
+                {
+                    if (member.IsRoomOwner && member.AccountId is { } owner)
+                    {
+                        await CloseOwnedRoomLockedAsync(live, owner);
+                        break;
+                    }
+                    await RevokeDepartingModeratorAsync(live, member);
+                    lock (live.Sync)
+                    {
+                        if (presence.Untrack(member.ConnectionId) != live) continue;
+                        if (member.AccountId is { } account) live.DisconnectedVoice.Remove(account);
+                        removed.Add((live, member.ConnectionId));
+                    }
+                }
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+        await Task.WhenAll(removed.Select(async entry =>
+        {
+            try { await Clients.Client(entry.ConnectionId).SendAsync("removedFromRoom"); }
+            finally { await LeaveAsync(entry.Room, entry.ConnectionId); }
+        }));
+        return ban.ExpiresAt;
+    }
+
+    private async Task EnsurePublicAccountAllowedAsync(bool isPublic, Guid? accountId)
+    {
+        if (isPublic && accountId is { } id && await moderation.IsBannedAsync(id, Context.ConnectionAborted))
+            throw new HubException("Bu hesabın public odalara erişimi geçici olarak kısıtlandı.");
     }
 
     public async Task<ScreenShareState> StartScreenShare()

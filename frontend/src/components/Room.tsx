@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { canAccessAdminSection } from '../lib/adminPermissions'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -81,11 +82,22 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   })
   const { stopAllMedia, stopCamera, stopMicrophone } = call
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
-  const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showPlaylistLibrary, setShowPlaylistLibrary] = useState(false)
   const [playlistAddOpen, setPlaylistAddOpen] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [roomAdmin, setRoomAdmin] = useState<{ accountId: string; access: ModerationAccess } | null>(null)
+  const [adminAccessError, setAdminAccessError] = useState<string | null>(null)
+  const [adminAccessReload, setAdminAccessReload] = useState(0)
+  const [publicSeatDraft, setPublicSeatDraft] = useState<number | null>(null)
+  const [publicSeatBusy, setPublicSeatBusy] = useState(false)
+  const [publicBanTarget, setPublicBanTarget] = useState<{ connectionId: string; name: string } | null>(null)
+  const [publicBanDuration, setPublicBanDuration] = useState('1')
+  const [publicBanDays, setPublicBanDays] = useState('')
+  const [publicBanReason, setPublicBanReason] = useState('')
+  const [publicBanError, setPublicBanError] = useState<string | null>(null)
+  const [publicBanBusy, setPublicBanBusy] = useState(false)
+  const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
   const [themeApplyBusy, setThemeApplyBusy] = useState(false)
@@ -130,6 +142,25 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useEffect(() => {
+    const accountId = me?.accountId
+    if (!accountId || !state?.isPublic || isGroupRoom) return
+    let active = true
+    void getModerationAccess().then((access) => {
+      if (active) { setRoomAdmin({ accountId, access }); setAdminAccessError(null) }
+    }).catch((error: unknown) => {
+      if (active) {
+        setRoomAdmin(null)
+        setAdminAccessError(error instanceof Error ? error.message : 'Yönetici yetkileri alınamadı.')
+      }
+    })
+    return () => { active = false }
+  }, [me?.accountId, state?.isPublic, isGroupRoom, adminAccessReload])
+
+  useLayoutEffect(() => {
+    if (publicBanTarget) publicBanDialogRef.current?.showModal()
+  }, [publicBanTarget])
 
   useEffect(() => {
     if (!socialMessage) return
@@ -294,11 +325,6 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = state?.activeGame === 'taboo'
   const serverNow = state ? clockNow + state.serverOffset : clockNow
-  const listenerCount = state?.isPublic && (state.listenerOnly || state.seatsRequired || state.additionalListeners.length > 0)
-    ? state.members.filter((member) => state.listenerOnly || (state.seatsRequired
-      ? member.seatIndex == null && !member.inTabooVoice && !hasActiveCinemaSeat(state, member, serverNow)
-      : member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset)).length + state.additionalListeners.length
-    : null
   const listenerMemberIds = state ? [
     ...state.members.filter((member) => {
       if (state.listenerOnly) return true
@@ -328,14 +354,61 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
     })
   }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, minimizedGame, minimizedYouTube, minimizedThemeId, roomThemes, onRoomSummaryChange])
-  const inviteUrl = `${location.origin}/?oda=${code}`
 
   const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const canManageSeats = canManageRoom || me?.canInvite === true
+  const adminAccess = roomAdmin?.accountId === me?.accountId ? roomAdmin?.access ?? null : null
+  const publicAdminRoom = Boolean(state?.isPublic && !isGroupRoom)
+  const canAdminSeats = publicAdminRoom && canAccessAdminSection(adminAccess, 'public-rooms')
+  const canAdminBan = publicAdminRoom && adminAccess?.isAdmin === true && canAccessAdminSection(adminAccess, 'ban')
+  const canAdminKick = canAdminSeats || canAdminBan
   const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest)
+  const savePublicSeats = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!state || !canAdminSeats || publicSeatBusy || status !== 'online') return
+    const count = publicSeatDraft ?? state.microphoneSeats
+    setSocialError(null)
+    if (!Number.isInteger(count) || count < 2 || count > 20) {
+      setSocialError('Koltuk sayısı 2 ile 20 arasında olmalı.')
+      return
+    }
+    setPublicSeatBusy(true)
+    try {
+      await setAdminPublicRoomSeats(state.roomId, count)
+      setPublicSeatDraft(null)
+      setSocialMessage({ text: 'Koltuk sayısı güncellendi.' })
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Koltuk sayısı değiştirilemedi.')
+    } finally { setPublicSeatBusy(false) }
+  }
+  const banPublicMember = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!publicBanTarget || !canAdminBan || publicBanBusy || status !== 'online') return
+    setPublicBanError(null)
+    const days = publicBanDuration === 'days' ? Number(publicBanDays) : null
+    if (days !== null && (!Number.isSafeInteger(days) || days < 1)) {
+      setPublicBanError('Pozitif bir tam gün sayısı gir.')
+      return
+    }
+    const reason = publicBanReason.trim()
+    if (reason.length < 5 || reason.length > 500) {
+      setPublicBanError('Engelleme nedeni 5-500 karakter arasında olmalı.')
+      return
+    }
+    setPublicBanBusy(true)
+    try {
+      const expiresAt = await room.banPublicMember(publicBanTarget.connectionId,
+        days === null ? Number(publicBanDuration) : null, days, reason)
+      setPublicBanTarget(null)
+      setSelectedMemberId(null)
+      setSocialMessage({ text: `Public oda engeli ${new Date(expiresAt).toLocaleString('tr-TR')} tarihine kadar uygulandı.` })
+    } catch (error) {
+      setPublicBanError(error instanceof Error ? error.message : 'Public oda engeli uygulanamadı.')
+    } finally { setPublicBanBusy(false) }
+  }
   const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
@@ -463,16 +536,6 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     } finally {
       setSendingGiftTo(null)
     }
-  }
-
-  const share = async () => {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      await navigator.share({ title: 'MIMO', text: `${state?.name} odasına katıl`, url: inviteUrl }).catch(() => undefined)
-      return
-    }
-    await navigator.clipboard.writeText(inviteUrl).catch(() => undefined)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 2000)
   }
 
   const handleEnded = useCallback((itemId: string) => void trackEnded(itemId), [trackEnded])
@@ -730,25 +793,17 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     </div>
   )
 
+  const fitPublicSeats = state.isPublic && !isGroupRoom && state.seatsRequired && !state.listenerOnly &&
+    !state.canUseYouTube && !state.activeGame && !state.cinemaMode
+
   return (
-    <main className="app-shell" ref={setRoomElement} style={activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}`} ref={setRoomElement} style={activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
       {!showRoomSettings && !showGames && settingNotice}
       <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">◒</span>
-          <span>MIMO</span>
-        </div>
-        <div className="room-pill">
-          <span className={`live-dot ${status}`} />
-          <span>
-            {state.name}
-          </span>
-          {listenerCount === null ? <strong>{state.members.length} kişi</strong> : (
-            <button type="button" className="room-listener-count" onClick={() => setShowGuests(true)}
-              disabled={listenerCount === 0} aria-label={`Dinleyiciler: ${listenerCount} kişi`} title="Dinleyicileri göster">
-              <span aria-hidden="true">👂</span><strong>{listenerCount}</strong>
-            </button>
-          )}
+        <div className="brand room-brand">
+          {!privateRoom && <span className="brand-mark">◒</span>}
+          <span className={`live-dot ${status}`} aria-hidden="true" />
+          <span className="room-header-name" title={state.name}>{state.name}</span>
         </div>
         <div className="top-actions">
           {socialFeatures?.gold && room.walletBalance !== null && (
@@ -759,15 +814,11 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             </div>
           )}
           <div className="notification-host" ref={notificationHostRef} />
-          {state.isPublic && !isGroupRoom ? (
-            <button className="share-button" onClick={share}>
-              {copied ? '✓ Link kopyalandı' : '🔗 Oda linki'}
-            </button>
-          ) : state.canInvite ? (
+          {privateRoom && state.canInvite && (
             <button className="share-button" onClick={() => void openInvites()}>
               {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
             </button>
-          ) : null}
+          )}
           {privateRoom && (
             <button type="button" className="ghost-button room-toolbar-icon"
               aria-label="Oyunlar" title="Oyunlar" aria-expanded={showGames}
@@ -786,7 +837,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             aria-expanded={showRoomSettings}
             aria-haspopup="dialog"
             aria-controls="room-settings-panel"
-            onClick={() => setShowRoomSettings((open) => !open)}
+            onClick={() => { setPublicSeatDraft(null); setShowRoomSettings((open) => !open) }}
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="12" r="3" />
@@ -868,6 +919,22 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           </header>
           {screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
           {socialError && <p className="form-error" role="alert" onClick={() => setSocialError(null)}>{socialError}</p>}
+          {publicAdminRoom && adminAccessError && <p className="form-error" role="alert">
+            {adminAccessError} <button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button>
+          </p>}
+          {canAdminSeats && state.seatsRequired && !state.listenerOnly && (
+            <form className="room-settings-name-form" onSubmit={(event) => void savePublicSeats(event)}>
+              <label htmlFor="public-room-seat-count">Koltuk sayısı</label>
+              <div>
+                <input id="public-room-seat-count" type="number" min={2} max={20} step={1} required
+                  value={publicSeatDraft ?? state.microphoneSeats} onChange={(event) => setPublicSeatDraft(Number(event.target.value))}
+                  disabled={publicSeatBusy || status !== 'online'} />
+                <button className="secondary-button" disabled={publicSeatBusy || status !== 'online' || (publicSeatDraft ?? state.microphoneSeats) === state.microphoneSeats}>
+                  {publicSeatBusy ? 'Kaydediliyor…' : 'Kaydet'}
+                </button>
+              </div>
+            </form>
+          )}
           {canManageRoom && (
             <form className="room-settings-name-form" onSubmit={(event) => void renameRoom(event)}>
               <label htmlFor="room-name-setting">Oda adı</label>
@@ -996,6 +1063,34 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         </dialog>
       )}
       {status === 'reconnecting' && <div className="banner">Bağlantı koptu, yeniden bağlanılıyor…</div>}
+      {publicBanTarget && <dialog ref={publicBanDialogRef} className="room-settings-panel" aria-labelledby="public-ban-title"
+        onCancel={(event) => { if (publicBanBusy) event.preventDefault(); else setPublicBanTarget(null) }}>
+        <form className="public-ban-form" onSubmit={(event) => void banPublicMember(event)}>
+          <h2 id="public-ban-title">Public oda engeli · {publicBanTarget.name}</h2>
+          <p>Bu hesap odadan çıkarılır ve süre dolana kadar tüm public odalara giremez. Diğer hesaplar ve özel odalar etkilenmez.</p>
+          <label htmlFor="public-ban-duration">Süre</label>
+          <select id="public-ban-duration" value={publicBanDuration} disabled={publicBanBusy}
+            onChange={(event) => setPublicBanDuration(event.target.value)}>
+            {[1, 3, 6, 12].map((hours) => <option key={hours} value={hours}>{hours} saat</option>)}
+            <option value="days">Gün olarak belirt</option>
+          </select>
+          {publicBanDuration === 'days' && <>
+            <label htmlFor="public-ban-days">Gün sayısı</label>
+            <input id="public-ban-days" type="text" inputMode="numeric" pattern="[0-9]+" required
+              value={publicBanDays} disabled={publicBanBusy} onChange={(event) => setPublicBanDays(event.target.value)} />
+          </>}
+          <label htmlFor="public-ban-reason">Engelleme nedeni</label>
+          <textarea id="public-ban-reason" minLength={5} maxLength={500} required value={publicBanReason}
+            disabled={publicBanBusy} onChange={(event) => setPublicBanReason(event.target.value)} />
+          {publicBanError && <p className="form-error" role="alert">{publicBanError}</p>}
+          <div className="private-call-actions">
+            <button type="button" className="secondary-button" disabled={publicBanBusy} onClick={() => setPublicBanTarget(null)}>Vazgeç</button>
+            <button type="submit" className="delete-room-button" disabled={publicBanBusy || status !== 'online' || publicBanReason.trim().length < 5}>
+              {publicBanBusy ? 'Uygulanıyor…' : 'Çıkar ve engelle'}
+            </button>
+          </div>
+        </form>
+      </dialog>}
       {socialFeaturesError && (
         <div className="banner error" role="alert">
           Sosyal ayarlar alınamadı: {socialFeaturesError}
@@ -1111,7 +1206,11 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
       <RoomPeopleGrid
         members={state.members}
         me={state.you}
-        canKick={state.canKick}
+        canKick={state.canKick || canAdminKick}
+        onPublicBan={canAdminBan ? (connectionId, displayName) => {
+          setPublicBanDuration('1'); setPublicBanDays(''); setPublicBanReason(''); setPublicBanError(null)
+          setPublicBanTarget({ connectionId, name: displayName })
+        } : undefined}
         isOwner={isOwner}
         isOneToOne={state.isOneToOne}
         onKick={(connectionId) => void kickMember(connectionId)}
@@ -1171,9 +1270,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
-        guests={state.listenerOnly ? state.members : state.isPublic && state.seatsRequired ? state.members.filter((member) =>
-          member.seatIndex == null && !member.inTabooVoice && !hasActiveCinemaSeat(state, member, serverNow))
-          : state.isPublic && state.additionalListeners.length > 0 ? state.members.filter((member) => member.expiresAt == null || member.expiresAt <= clockNow + state.serverOffset) : state.members}
+        guests={state.members}
         additionalGuests={state.additionalListeners}
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
@@ -1207,6 +1304,15 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           leaveSeat={state.isPublic && state.seatsRequired && !state.listenerOnly && me?.seatIndex != null && !(isGroupRoom && isOwner) && (!tabooActive || !isOwner)
             ? { disabled: status !== 'online' || call.micBusy, onClick: room.leaveSeat }
             : undefined}
+          communityControl={<button type="button" className="call-button room-community-toggle"
+            aria-label={`Katılımcılar: ${state.members.length + state.additionalListeners.length} kişi`}
+            aria-expanded={showGuests} aria-controls="room-participants-dialog" title="Katılımcıları göster"
+            onClick={() => setShowGuests((open) => !open)}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="9" cy="8" r="3" /><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-3-5.2" />
+            </svg>
+            <span className="room-chat-count" aria-hidden="true">{state.members.length + state.additionalListeners.length}</span>
+          </button>}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}

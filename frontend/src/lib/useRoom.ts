@@ -495,6 +495,12 @@ export function useRoom(code: string, displayName: string) {
       setTabooPaused: (paused: boolean) => invoke('SetTabooPaused', paused),
       endTaboo: () => invoke('EndTaboo'),
       kickMember: (connectionId: string) => invoke('KickMember', connectionId),
+      banPublicMember: async (connectionId: string, hours: number | null, days: number | null, reason: string) => {
+        const expiresAt = await invoke<number>('BanPublicMember', connectionId, hours, days, reason)
+        if (expiresAt == null || !Number.isSafeInteger(expiresAt) || expiresAt <= 0)
+          throw new Error('Public oda engeli uygulanamadı; sunucu yanıtını ve oda bağlantısını kontrol et.')
+        return expiresAt
+      },
       leave: async () => {
         const connection = connectionRef.current
         if (!connection || connection.state !== HubConnectionState.Connected)

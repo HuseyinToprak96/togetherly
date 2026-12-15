@@ -37,6 +37,15 @@ const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: fals
 const other = { connectionId: 'other', displayName: 'Diğer', accountId: 'two', mic: false, cam: false, isHost: false }
 const noop = () => {}
 
+test('public account moderation appears only for other real account members when the admin callback is supplied', () => {
+  const renderProfile = (overrides = {}) => render({ additionalGuests: [{ id: 'bot', displayName: 'Bot', avatarId: 'fox' }], ...overrides })
+  assert.doesNotMatch(renderProfile(), /Public oda engeli/)
+  assert.match(renderProfile({ onPublicBan: noop }), /Public oda engeli/)
+  for (const selectedMemberId of ['me', 'bot'])
+    assert.doesNotMatch(renderProfile({ onPublicBan: noop, selectedMemberId }), /Public oda engeli/)
+  assert.doesNotMatch(renderProfile({ onPublicBan: noop, members: [me, { ...other, accountId: null }] }), /Public oda engeli/)
+})
+
 test('leave-seat control appears at the end of the dock only when available', () => {
   const props = {
     call: { cam: false, mic: true, streams: {}, previewOpen: false },
@@ -48,6 +57,17 @@ test('leave-seat control appears at the end of the dock only when available', ()
   assert.doesNotMatch(markup, />Kalk</)
 })
 
+test('the community control precedes chat without changing the existing media or leave-seat controls', () => {
+  const markup = renderToStaticMarkup(createElement(CallPanel, {
+    call: { cam: false, mic: true, streams: {}, previewOpen: false },
+    members: [me], me: 'me', allowCamera: false, allowMicrophone: true,
+    communityControl: createElement('button', { 'aria-label': 'Katılımcılar: 3 kişi' }, '3'),
+    chatControl: createElement('button', { 'aria-label': 'Mesajlar' }, 'Sohbet'),
+    leaveSeat: { disabled: false, onClick: noop },
+  }))
+  assert.match(markup, /Mikrofonu kapat[^]*Katılımcılar: 3 kişi[^]*Mesajlar[^]*Ses alanından ayrıl/)
+})
+
 test('private seats show the timer inside the occupied card and no leave button', () => {
   const markup = renderToStaticMarkup(createElement(RoomSeats, {
     seatCount: 2, members: [{ ...me, seatIndex: 0, expiresAt: 120000 }], me: 'me', privateRoom: true, onTakeSeat: noop, currentTime: 0,
@@ -57,6 +77,27 @@ test('private seats show the timer inside the occupied card and no leave button'
   assert.match(markup, /room-seat-empty-content/)
   assert.doesNotMatch(markup, />Kalk</)
   assert.doesNotMatch(markup, /İlk uygun boş koltuğa oturursun/)
+})
+
+test('public seat layouts omit the heading and use the requested column and row counts at every capacity', () => {
+  for (const [seatCount, columns, rows] of [[2, 1, 2], [4, 2, 2], [6, 2, 3], [8, 2, 4], [10, 4, 3], [12, 4, 3], [16, 4, 4], [20, 4, 5]]) {
+    const markup = renderToStaticMarkup(createElement(RoomSeats, { seatCount, members: [], onTakeSeat: noop }))
+    assert.doesNotMatch(markup, /<h2|Koltuklar <span>/)
+    assert.match(markup, new RegExp(`--seat-columns:${columns};--seat-rows:${rows}`))
+    assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, seatCount)
+    assert.equal((markup.match(/aria-label="\d+\. koltuğa otur"/g) ?? []).length, seatCount)
+  }
+})
+
+test('public seats retain occupied profiles, timers, cooldown feedback and disabled sit actions', () => {
+  const markup = renderToStaticMarkup(createElement(RoomSeats, {
+    seatCount: 20, currentTime: 0, me: 'me', onTakeSeat: noop,
+    members: [{ ...me, seatCooldownUntil: 10000 }, { ...other, seatIndex: 19, expiresAt: 60000 }],
+  }))
+  assert.match(markup, /Diğer, mikrofon kapalı, profilini aç/)
+  assert.match(markup, /1:00/)
+  assert.match(markup, /10 saniye bekle/)
+  assert.equal((markup.match(/disabled=""/g) ?? []).length, 19)
 })
 
 test('public and private seats render DJ avatars in the same card frame', () => {
@@ -101,6 +142,18 @@ function render(overrides = {}) {
   }))
 }
 
+test('the participant popup includes both seated members and additional listeners in its count and profile list', () => {
+  const markup = render({
+    guestsOpen: true, guests: [{ ...me, seatIndex: 0 }, other],
+    additionalGuests: [{ id: 'guest-account', displayName: 'Ek dinleyici', avatarId: 'fox' }],
+  })
+  assert.match(markup, /Katılımcılar <span>3<\/span>/)
+  assert.match(markup, /id="room-participants-dialog"/)
+  assert.match(markup, /Ben, sen,[^"]*profilini aç/)
+  assert.match(markup, /Diğer,[^"]*profilini aç/)
+  assert.match(markup, /Ek dinleyici,[^"]*profilini aç/)
+})
+
 test('pair participants cannot revoke each other’s media or management permissions', () => {
   const markup = render({
     isOwner: true, isOneToOne: true, canKick: true, canModerate: true, microphoneLocked: true,
@@ -144,7 +197,7 @@ test('cinema-seated members are hidden only from the ordinary participant cards'
 
 test('listener bots use ordinary participant cards and profile actions', () => {
   const markup = render({ guestsOpen: true, guests: [], additionalGuests: [{ id: 'listener-1', displayName: 'Luna123', avatarId: 'cat' }] })
-  assert.match(markup, /Dinleyiciler <span>1<\/span>/)
+  assert.match(markup, /Katılımcılar <span>1<\/span>/)
   assert.match(markup, /Luna123/)
   assert.doesNotMatch(markup, /\bbot\b/i)
   assert.match(markup, /Luna123[^"]*profilini aç/)

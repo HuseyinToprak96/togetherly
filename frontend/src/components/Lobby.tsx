@@ -69,6 +69,7 @@ type Props = {
   hasMinimizedRoom: boolean
   onRestoreRoom: () => void
   notificationHostRef: RefCallback<HTMLDivElement>
+  displayHostRef: RefCallback<HTMLDivElement>
 }
 
 const NAME_KEY = 'togetherly:name'
@@ -321,7 +322,7 @@ function CallHistory() {
   )
 }
 
-export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef }: Props) {
+export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef }: Props) {
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
@@ -1124,6 +1125,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <span className="brand-mark">◒</span> MIMO
         </div>
         <div className="lobby-topbar-actions">
+          {activeTab === 'rooms' && <div className="notification-host" ref={displayHostRef} />}
           <div className="notification-host" ref={notificationHostRef} />
           {goldEnabled && <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
             <span aria-hidden="true">🪙</span>

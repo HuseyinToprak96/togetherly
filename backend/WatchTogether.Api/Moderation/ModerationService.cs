@@ -47,6 +47,37 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
         return ban is not null && ban.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     }
 
+    public async Task<bool> CanManagePublicMembersAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        await CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken) ||
+        await CanAccessAdminMenuAsync(accountId, "ban", cancellationToken);
+
+    public async Task<FirebaseModerationBanRecord> BanPublicAccountAsync(
+        Guid accountId, Guid actorId, string reason, long expiresAt, CancellationToken cancellationToken = default)
+    {
+        var path = $"moderation/bans/{accountId:N}";
+        var ban = new FirebaseModerationBanRecord(Guid.NewGuid(), accountId, actorId, reason,
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), expiresAt);
+        if (await db.TryCreateAsync(path, ban, cancellationToken)) return ban;
+        return await db.UpdateAsync<FirebaseModerationBanRecord>(path,
+            current => current.ExpiresAt >= ban.ExpiresAt ? current : ban, cancellationToken);
+    }
+
+    public static long PublicBanExpiry(int? hours, int? days)
+    {
+        if ((hours.HasValue == days.HasValue) ||
+            hours is not null && hours is not (1 or 3 or 6 or 12) || days is < 1)
+            throw new ArgumentException("1, 3, 6, 12 saat veya pozitif bir tam gün sayısı seç.");
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            return (hours is { } value ? now.AddHours(value) : now.AddDays(days!.Value)).ToUnixTimeMilliseconds();
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            throw new ArgumentException("Bu gün sayısı geçerli bir bitiş tarihine dönüştürülemiyor.");
+        }
+    }
+
     public static string NormalizeEmail(string email) => email.Trim().ToUpperInvariant();
 
     private static HashSet<Guid> ParseAdminAccountIds(IEnumerable<string> values)

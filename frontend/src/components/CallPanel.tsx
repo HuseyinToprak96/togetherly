@@ -115,6 +115,7 @@ export function CallPanel({
   allowMicrophone,
   timeExtension,
   microphoneHint,
+  communityControl,
   chatControl,
   embedVideos,
   leaveSeat,
@@ -127,6 +128,7 @@ export function CallPanel({
   allowMicrophone: boolean
   timeExtension?: { disabled: boolean; busy: boolean; title: string; onClick: () => void }
   microphoneHint?: string
+  communityControl?: ReactNode
   chatControl?: ReactNode
   embedVideos?: boolean
   leaveSeat?: { disabled: boolean; onClick: () => Promise<void | undefined> }
@@ -185,6 +187,7 @@ export function CallPanel({
               <CameraSwitchIcon />
             </button>
           )}
+          {communityControl}
           {chatControl}
         </div>
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
@@ -231,6 +234,7 @@ export function RoomPeopleGrid({
   isOwner,
   isOneToOne = false,
   onKick,
+  onPublicBan,
   onMoveToListener,
   tabooPlayerIds,
   tabooBlockedAccounts,
@@ -285,6 +289,7 @@ export function RoomPeopleGrid({
   isOwner: boolean
   isOneToOne?: boolean
   onKick: (connectionId: string) => void
+  onPublicBan?: (connectionId: string, displayName: string) => void
   onMoveToListener?: (connectionId: string) => void
   tabooPlayerIds?: string[]
   tabooBlockedAccounts?: string[]
@@ -421,11 +426,11 @@ export function RoomPeopleGrid({
       {displayedMembers.length > 0 && cards(displayedMembers)}
       {guestsOpen && (
         <div className="room-guests-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseGuests?.() }}>
-          <section ref={guestsDialogRef} tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>
-            <header><h2 id="room-guests-title">Dinleyiciler <span>{(guests?.length ?? 0) + (additionalGuests?.length ?? 0)}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
+          <section ref={guestsDialogRef} id="room-participants-dialog" tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>
+            <header><h2 id="room-guests-title">Katılımcılar <span>{(guests?.length ?? 0) + (additionalGuests?.length ?? 0)}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
             {guests?.length ? cards(guests) : null}
             {additionalMembers.length > 0 && cards(additionalMembers)}
-            {!guests?.length && !additionalGuests?.length && <p>Henüz dinleyici yok.</p>}
+            {!guests?.length && !additionalGuests?.length && <p>Henüz katılımcı yok.</p>}
           </section>
         </div>
       )}
@@ -471,6 +476,8 @@ export function RoomPeopleGrid({
                   const canChangeMicrophone = !isOneToOne && isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
+                  const canPublicBan = onPublicBan && !isMe && selectedMember.accountId &&
+                    members.some((member) => member.connectionId === selectedMember.connectionId)
                   const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
                   const canRemoveFromTaboo = (isOwner || canKick) && !isMe && !sameAccount && !selectedMember.isRoomOwner &&
                     tabooPlayerIds?.includes(selectedMember.connectionId) && onRemoveTabooPlayer
@@ -482,10 +489,14 @@ export function RoomPeopleGrid({
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canShowFriend || canSendGift || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowFriend || canSendGift || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
+                      {canPublicBan && <button type="button" className="member-action action-remove"
+                        onClick={() => onPublicBan?.(selectedMember.connectionId, selectedMember.displayName)}>
+                        Public oda engeli
+                      </button>}
                       {canShowFriend && selectedMember.accountId && (
                         <button type="button" className={`member-action icon-only action-friend${alreadyFriend ? ' is-friend' : requestSent ? ' is-pending' : ''}`}
                           aria-label={friendLabel} title={!friendRequestsEnabled && !alreadyFriend && !requestSent ? 'Arkadaşlık istekleri şu anda kapalı.' : friendLabel}

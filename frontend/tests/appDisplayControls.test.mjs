@@ -22,6 +22,27 @@ const compiled = ts.transpileModule(source, {
   .replace("from '@capacitor/core'", `from '${capacitor}'`)
 const { AppDisplayControls } = await import(moduleUrl(compiled))
 
+test('the display-control portal host is available only on the lobby rooms tab', async () => {
+  const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  const tree = ts.createSourceFile('Lobby.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const find = (node) => {
+    if (ts.isBinaryExpression(node) && ts.isJsxSelfClosingElement(node.right) &&
+      node.right.attributes.properties.some((attribute) => ts.isJsxAttribute(attribute) &&
+        attribute.name.text === 'ref' && attribute.initializer?.getText(tree) === '{displayHostRef}')) return node
+    return ts.forEachChild(node, find)
+  }
+  const expression = find(tree)
+  assert.ok(expression)
+  const render = new Function('React', 'activeTab', 'displayHostRef', ts.transpileModule(`return (${expression.getText(tree)});`, {
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
+  }).outputText)
+  const react = { createElement: (type, props) => ({ type, props }) }
+  const ref = () => {}
+  assert.equal(render(react, 'rooms', ref).props.ref, ref)
+  assert.equal(render(react, 'messages', ref), false)
+  assert.equal(render(react, 'profile', ref), false)
+})
+
 function harness({ native = false, fullscreenFails = false } = {}) {
   globalThis.nativeApp = native
   const registrations = []

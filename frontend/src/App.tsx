@@ -41,6 +41,7 @@ function App() {
   const [appTheme, setAppTheme] = useState(() => appThemeForTime(new Date()))
   const [seasonPreview, setSeasonPreview] = useState<Season | null>(null)
   const [notificationHost, setNotificationHost] = useState<HTMLDivElement | null>(null)
+  const [displayHost, setDisplayHost] = useState<HTMLDivElement | null>(null)
   const displayedSeason = seasonPreview ?? localTheme ?? season
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
   const handleCallStatusChange = useCallback((active: boolean) => {
@@ -209,7 +210,7 @@ function App() {
           ))}
         </div>
       )}
-      <AppDisplayControls host={notificationHost} />
+      <AppDisplayControls host={displayHost} />
       <Notifications
         host={notificationHost}
         onEnterRoom={enterRoom}
@@ -264,6 +265,7 @@ function App() {
               hasMinimizedRoom={Boolean(session && roomMinimized && minimizedRoom)}
               onRestoreRoom={() => setRoomMinimized(false)}
               notificationHostRef={registerLobbyNotificationHost}
+              displayHostRef={setDisplayHost}
             />
           )}
           {session && roomMinimized && minimizedRoom && (
