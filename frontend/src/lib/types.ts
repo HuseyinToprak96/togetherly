@@ -130,6 +130,7 @@ export type RoomSnapshot = {
   tabooBlockedAccounts: string[]
   isLocked: boolean
   voiceEntryError?: string | null
+  adminBackgroundEnabled?: boolean
 }
 
 export type Countdown = { startsAt: number; by: string }

@@ -780,8 +780,8 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   }
 
   const activeThemeStyle = privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined
-  const isPrimaryAdmin = roomAdmin?.access.isPrimaryAdmin === true && roomAdmin.accountId === me?.accountId
-  const primaryAdminBackgroundStyle: CSSProperties | undefined = isPrimaryAdmin ? {
+  const hasAdminRoomBackground = state.adminBackgroundEnabled === true
+  const adminRoomBackgroundStyle: CSSProperties | undefined = hasAdminRoomBackground ? {
     backgroundImage: 'linear-gradient(rgba(5, 9, 17, .24), rgba(5, 9, 17, .4)), url("/admin-room-background.jpg")',
     backgroundSize: 'cover',
     backgroundPosition: 'center',
@@ -802,17 +802,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
 
   const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly &&
     !state.canUseYouTube && !state.activeGame && !state.cinemaMode
-  const groupListeners = isGroupRoom
-    ? state.members.filter((member) => !isVoiceMember(state, member, serverNow))
-    : state.members
-  const communityCount = isGroupRoom
-    ? groupListeners.length + state.additionalListeners.length
-    : state.members.length + state.additionalListeners.length
+  const listenerMembers = state.members.filter((member) => !isVoiceMember(state, member, serverNow))
+  const listenerCount = listenerMembers.length + state.additionalListeners.length
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${isPrimaryAdmin ? ' room-admin-background' : ''}`}
-      ref={setRoomElement} style={primaryAdminBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
-      {isPrimaryAdmin && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}`}
+      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
+      {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       {!showRoomSettings && !showGames && settingNotice}
       <header className="topbar">
         <div className="brand room-brand">
@@ -1289,9 +1285,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
-        guests={groupListeners}
+        guests={listenerMembers}
         additionalGuests={state.additionalListeners}
-        publicListenerGuests={isGroupRoom}
+        publicListenerGuests
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
@@ -1325,13 +1321,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             ? { disabled: status !== 'online' || call.micBusy, onClick: room.leaveSeat }
             : undefined}
           communityControl={<button type="button" className="call-button room-community-toggle"
-            aria-label={isGroupRoom ? `Dinleyiciler: ${communityCount} kişi` : `Katılımcılar: ${communityCount} kişi`}
-            aria-expanded={showGuests} aria-controls="room-participants-dialog" title={isGroupRoom ? 'Dinleyicileri göster' : 'Katılımcıları göster'}
+            aria-label={`Dinleyiciler: ${listenerCount} kişi`}
+            aria-expanded={showGuests} aria-controls="room-participants-dialog" title="Dinleyicileri göster"
             onClick={() => setShowGuests((open) => !open)}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="9" cy="8" r="3" /><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-3-5.2" />
             </svg>
-            <span className="room-chat-count" aria-hidden="true">{communityCount}</span>
+            <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}

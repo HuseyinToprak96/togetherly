@@ -41,7 +41,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
     finally { setBusy(false) }
   }
   return (
-    <section className={`room-seats public-room-seats${privateRoom ? ' private-room-seats' : ''}`} style={seatStyle} aria-label="Koltuklar">
+    <section className={`room-seats public-room-seats${privateRoom ? ' group-room-seats' : ''}`} style={seatStyle} aria-label="Koltuklar">
       {onAddSeat && <div className="room-seat-controls">
         <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>
       </div>}

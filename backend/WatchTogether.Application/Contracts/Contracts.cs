@@ -37,7 +37,8 @@ public record RoomDto(
     bool IsLocked = false,
     bool IsMuted = false,
     string? ThemeId = null,
-    bool IsPairVisible = false);
+    bool IsPairVisible = false,
+    bool AdminBackgroundEnabled = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -62,7 +63,8 @@ public record RoomSummaryDto(
     string? CurrentTrackTitle = null,
     string? RoomIcon = null,
     bool IsPairVisible = false,
-    bool CanEnter = true);
+    bool CanEnter = true,
+    bool AdminBackgroundEnabled = false);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
@@ -145,6 +147,7 @@ public interface IRoomService
     Task<bool> SetTabooBlockedAsync(Guid roomId, Guid ownerAccountId, Guid targetAccountId, bool blocked);
     Task<bool> SetPrivateRoomLockAsync(Guid roomId, Guid actorAccountId, bool locked);
     Task<bool> SetPairVisibilityAsync(Guid roomId, Guid ownerAccountId, bool visible);
+    Task<bool> EnableAdminRoomBackgroundAsync(Guid roomId);
     Task<bool> SetPrivateRoomMuteAsync(Guid roomId, Guid actorAccountId, Guid targetAccountId, bool muted);
     Task RevokeModeratorAsync(Guid roomId, Guid accountId);
     Task<bool> SetSeatCountAsync(Guid roomId, Guid actorAccountId, int count);

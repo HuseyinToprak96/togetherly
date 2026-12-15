@@ -20,11 +20,15 @@ export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUn
   const owner = room.participants?.find((member) => member.isOwner)
   const other = room.isOneToOne ? room.participants?.find((member) => !member.isOwner) : undefined
   const roomIcon = ROOM_ICONS.find((icon) => icon.id === room.roomIcon)
+  const adminBackgroundEnabled = room.adminBackgroundEnabled === true
   const card = (
     <article className={`private-room-card${room.isOneToOne ? ' one-to-one' : ''}`} data-room-theme={room.themeId ?? undefined} style={style}>
+      {adminBackgroundEnabled && <span className="admin-room-card-background" aria-hidden="true" />}
       <button type="button" className="private-room-entry"
         aria-label={room.canEnter === false ? `${room.name}: yalnızca görüntülenebilir` : `${room.name} odasına gir`}
         disabled={!canJoin} onClick={onJoin} />
+      {adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
+        aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
       <div className="private-room-portrait">
         {owner ? <Avatar avatarId={owner.avatarId} name={owner.displayName} fillFrame /> : (
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">

@@ -48,7 +48,8 @@ public sealed record RoomSnapshot(
     bool CanManageCinema = false,
     bool MicrophoneLocked = false,
     bool CameraLocked = false,
-    bool IsPairVisible = false);
+    bool IsPairVisible = false,
+    bool AdminBackgroundEnabled = false);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -137,6 +138,14 @@ public sealed class RoomHub(
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             if (room.IsLocked) throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
             await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
+            var adminBackgroundChanged = false;
+            if (accountId is { } primaryAdminId && moderation.IsAdmin(primaryAdminId) && !room.AdminBackgroundEnabled)
+            {
+                adminBackgroundChanged = await rooms.EnableAdminRoomBackgroundAsync(room.Id);
+                if (!adminBackgroundChanged)
+                    throw new HubException("Oda arka planı güncellenemedi.");
+                room = room with { AdminBackgroundEnabled = true };
+            }
             if (live.ListenerOnly)
             {
                 await live.QueueChange.WaitAsync(Context.ConnectionAborted);
@@ -274,6 +283,8 @@ public sealed class RoomHub(
             }
             presence.Track(Context.ConnectionId, room.Id);
             await Groups.AddToGroupAsync(Context.ConnectionId, Group(room.Id));
+            if (adminBackgroundChanged)
+                await Clients.Group(Group(room.Id)).SendAsync("roomAdminBackgroundChanged", true);
             await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
             await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
             if (!otherParticipantPresent && otherParticipantId is { } recipientAccountId)
@@ -300,7 +311,7 @@ public sealed class RoomHub(
                     TabooSelections(live), live.TabooBlockedAccounts.ToArray(), live.IsLocked, live.ScreenShare, live.Bots.ToArray(), live.ListenerOnly, room.ThemeId,
                     new Dictionary<string, int>(live.CinemaSeats), live.CinemaSeatCount, live.CinemaMode,
                     member.AccountId is { } cinemaAccount && moderation.IsAdmin(cinemaAccount),
-                    live.MicrophoneLocked, live.CameraLocked, room.IsPairVisible);
+                    live.MicrophoneLocked, live.CameraLocked, room.IsPairVisible, room.AdminBackgroundEnabled);
             }
         }
         finally

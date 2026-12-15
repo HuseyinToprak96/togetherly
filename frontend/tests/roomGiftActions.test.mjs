@@ -116,14 +116,16 @@ test('public and private seats render DJ avatars in the same card frame', () => 
   }
 })
 
-test('public group seats use the responsive 20-seat grid and omit private seat totals', () => {
-  const markup = renderToStaticMarkup(createElement(RoomSeats, {
-    seatCount: 20, members: [], privateRoom: true,
-  }))
-  assert.match(markup, /class="room-seats public-room-seats private-room-seats"/)
-  assert.match(markup, /--seat-columns:4;--seat-rows:5/)
-  assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, 20)
-  assert.doesNotMatch(markup, /Koltuklar <span>|\d+\/20/)
+test('open group room seats use the same responsive grid as public seats', () => {
+  for (const [seatCount, columns, rows] of [[2, 1, 2], [4, 2, 2], [6, 2, 3], [8, 2, 4], [10, 4, 3], [20, 4, 5]]) {
+    const markup = renderToStaticMarkup(createElement(RoomSeats, {
+      seatCount, members: [], privateRoom: true,
+    }))
+    assert.match(markup, /class="room-seats public-room-seats group-room-seats"/)
+    assert.match(markup, new RegExp(`--seat-columns:${columns};--seat-rows:${rows}`))
+    assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, seatCount)
+    assert.doesNotMatch(markup, /Koltuklar <span>|\d+\/\d+/)
+  }
 })
 
 test('cinema-seated members do not appear in voice cards but keep their occupied voice seat', () => {

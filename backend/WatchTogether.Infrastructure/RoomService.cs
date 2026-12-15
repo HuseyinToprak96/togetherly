@@ -827,6 +827,24 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         finally { PublicRoomCreation.Release(); }
     }
 
+    public async Task<bool> EnableAdminRoomBackgroundAsync(Guid roomId)
+    {
+        try
+        {
+            var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                if (room.IsClosed) throw new InvalidOperationException("Oda kapatıldı.");
+                room.AdminBackgroundEnabled = true;
+                return room;
+            });
+            return updated.AdminBackgroundEnabled;
+        }
+        catch (KeyNotFoundException)
+        {
+            return false;
+        }
+    }
+
     public async Task RegisterMemberAsync(Guid roomId, Guid accountId)
     {
         var roomRecord = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
@@ -1031,7 +1049,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             VoiceCapacity: room.IsOneToOne ? 2 :
                 room.IsPublic && room.SeatsRequired && !(room.OwnerAccountId is null && room.JoinCode == YouTubePublicRoomCode)
                     ? room.MicrophoneSeats : null, ThemeId: room.ThemeId, RoomIcon: room.RoomIcon,
-            IsPairVisible: room.IsPairVisible);
+            IsPairVisible: room.IsPairVisible, AdminBackgroundEnabled: room.AdminBackgroundEnabled);
 
     private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
     {
@@ -1049,6 +1067,6 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.ActiveGame,
             isOwner || isPairParticipant || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
             room.IsLocked, !isPairParticipant && accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId),
-            room.ThemeId, room.IsPairVisible);
+            room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled);
     }
 }

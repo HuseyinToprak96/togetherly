@@ -16,6 +16,7 @@ export type RoomInfo = {
   isOneToOne?: boolean
   isLocked?: boolean
   themeId?: string | null
+  adminBackgroundEnabled?: boolean
 }
 export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number }
 export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }

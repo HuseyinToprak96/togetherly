@@ -52,7 +52,7 @@ test('voice count shows occupied and total seats, including empty rooms', () => 
   }
 })
 
-test('public group listener count excludes seated speakers while including all listeners', () => {
+test('listener-only participant lists exclude voice members and include extra listeners', () => {
   const room = {
     members: [{ connectionId: 'seated', seatIndex: 0 }, { connectionId: 'listener', seatIndex: null },
       { connectionId: 'expired', seatIndex: 1, expiresAt: 50 }],
@@ -62,6 +62,7 @@ test('public group listener count excludes seated speakers while including all l
   const listeners = room.members.filter((member) => !isVoiceMember(room, member, 100))
   assert.deepEqual(listeners.map((member) => member.connectionId), ['listener', 'expired'])
   assert.equal(listeners.length + room.additionalListeners.length, 3)
+  assert.deepEqual(room.members.filter((member) => !isVoiceMember({ ...room, isOneToOne: true }, member, 100)), [])
 })
 
 test('rooms without seats show only the voice count', () => {

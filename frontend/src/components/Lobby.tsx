@@ -1337,7 +1337,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             ) : (
               <div className="public-room-list">
                 {sortRooms(publicRooms).map((room) => (
-                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`} key={room.id}>
+                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
+                    data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
+                    {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
+                      aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
                     <button
                       type="button"
                       className="public-room-entry"

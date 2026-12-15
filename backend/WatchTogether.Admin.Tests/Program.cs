@@ -341,6 +341,44 @@ using (var botServices = new ServiceCollection()
         .Single(item => item.Id == musicSnapshot.RoomId);
     Check(musicRoomCard.CurrentTrackTitle == firstSong.Title,
         "the music room card exposes the currently playing track title");
+    var adminBackgroundCaller = new TestCallerClients(botHubContext.Proxy);
+    var adminBackgroundHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars,
+        privateCalls, socialFeatures, activityPayments, durationPolicy)
+    {
+        Context = new TestContext("primary-admin-background", new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+            new Claim("username_unique", "true")
+        ], "test"))),
+        Clients = adminBackgroundCaller,
+        Groups = botHubContext.Groups,
+    };
+    var adminBackgroundSnapshot = await adminBackgroundHub.JoinRoom("PUB003", "Admin");
+    var adminBackgroundRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}");
+    var adminBackgroundCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
+        .Single(item => item.Id == musicSnapshot.RoomId);
+    Check(adminBackgroundSnapshot.AdminBackgroundEnabled && adminBackgroundRecord?.AdminBackgroundEnabled == true &&
+          adminBackgroundCard.AdminBackgroundEnabled &&
+          adminBackgroundCaller.GroupEvents.Any(item => item.Group == $"room:{musicSnapshot.RoomId}" &&
+              item.Method == "roomAdminBackgroundChanged"),
+        "primary admin entry persists the shared room background and broadcasts it to room members and cards");
+    var lateViewerId = Guid.NewGuid();
+    var lateViewerHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars,
+        privateCalls, socialFeatures, activityPayments, durationPolicy)
+    {
+        Context = new TestContext("late-background-viewer", new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, lateViewerId.ToString()),
+            new Claim("username_unique", "true")
+        ], "test"))),
+        Clients = new TestCallerClients(botHubContext.Proxy),
+        Groups = botHubContext.Groups,
+    };
+    Check((await lateViewerHub.JoinRoom("PUB003", "Late viewer")).AdminBackgroundEnabled,
+        "later room participants receive the persisted admin background in their snapshot");
+    var adminBackgroundGroup = await botRooms.CreateAsync(new CreateRoomRequest("Admin background group", "Owner",
+        OwnerAccountId: Guid.NewGuid(), IsPublic: true, PublicSeatsRequired: false));
+    await botRooms.EnableAdminRoomBackgroundAsync(adminBackgroundGroup.Id);
+    Check((await botRooms.GetGroupRoomsAsync()).Single(item => item.Id == adminBackgroundGroup.Id).AdminBackgroundEnabled,
+        "group room cards expose the persisted admin background");
     var oldLongSong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://youtube.com/watch?v=longlonglng", null, null, "Human"))
         ?? throw new Exception("old long video could not be added");
     var secondSong = await otherMusicHub.AddToQueue("https://www.youtube.com/watch?v=bbbbbbbbbbb");

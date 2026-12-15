@@ -61,6 +61,7 @@ public sealed class FirebaseRoomRecord
     public bool IsOneToOne { get; set; }
     public string? RoomIcon { get; set; }
     public bool IsPairVisible { get; set; }
+    public bool AdminBackgroundEnabled { get; set; }
     public bool IsClosed { get; set; }
     public bool IsLocked { get; set; }
     public bool ClosedByAdmin { get; set; }

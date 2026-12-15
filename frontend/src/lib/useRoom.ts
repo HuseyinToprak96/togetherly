@@ -96,6 +96,7 @@ export function useRoom(code: string, displayName: string) {
       update((r) => ({ ...r, themeId }))
       announceSetting('Oda teması değiştirildi.')
     })
+    connection.on('roomAdminBackgroundChanged', (enabled: boolean) => update((r) => ({ ...r, adminBackgroundEnabled: enabled })))
     connection.on('roomVisibilityChanged', (isPairVisible: boolean) => {
       update((r) => ({ ...r, isPairVisible }))
       announceSetting(isPairVisible ? 'İkili oda herkesin görmesine açıldı.' : 'İkili oda herkesin görmesine kapatıldı.')
