@@ -65,7 +65,8 @@ public sealed class RoomHub(
     PrivateCallRegistry calls,
     SocialFeatureSettings socialFeatures,
     RoomActivityPayments activityPayments,
-    YouTubeDurationPolicy youTubeDurationPolicy) : Hub
+    YouTubeDurationPolicy youTubeDurationPolicy,
+    WebPushQueue? push = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -281,6 +282,8 @@ public sealed class RoomHub(
                 var notification = new RoomArrivalNotification(Guid.NewGuid(), room.Id, room.Name, room.JoinCode, name, LiveRoom.Now());
                 await rooms.RecordRoomArrivalAsync(recipientAccountId, notification);
                 await Clients.Group(AccountGroup(recipientAccountId)).SendAsync("privateRoomParticipantJoined", notification, Context.ConnectionAborted);
+                push?.Enqueue(recipientAccountId, new WebPushNotification("MIMO · Özel odaya katılım",
+                    $"{name}, “{room.Name}” odasına girdi.", $"arrival:{notification.Id:N}"));
             }
             if (live.HasVoiceLimit && !live.ListenerOnly && (!live.UsesVoiceSeats || autoSeatOwner) && accountId is { } balanceAccountId)
                 await Clients.Group(AccountGroup(balanceAccountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(balanceAccountId));

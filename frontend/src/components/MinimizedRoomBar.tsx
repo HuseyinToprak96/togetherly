@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type Ref } from 'react'
+import type { CSSProperties, Ref } from 'react'
 import { Avatar } from '../lib/avatars'
-import { clampMinimizedRoomTop } from '../lib/minimizedRoomPosition'
+import { useMinimizedBarPosition } from '../lib/useMinimizedBarPosition'
 import { RoomActivityBadge, RoomCardCounts } from './RoomVoiceCount'
 import type { GameId } from '../lib/games'
 
@@ -22,40 +22,11 @@ export function MinimizedRoomBar({ summary, unreadCount, onRestore, buttonRef }:
   onRestore: () => void
   buttonRef?: Ref<HTMLButtonElement>
 }) {
-  const barRef = useRef<HTMLElement>(null)
-  const drag = useRef<{ pointerId: number; startY: number; startTop: number } | null>(null)
-  const [top, setTop] = useState<number | null>(null)
-  const clamp = (value: number) => clampMinimizedRoomTop(value, window.innerHeight, barRef.current?.offsetHeight ?? 0)
-
-  useEffect(() => {
-    const handleResize = () => setTop((current) => current === null ? null : clamp(current))
-    window.addEventListener('resize', handleResize)
-    return () => window.removeEventListener('resize', handleResize)
-  }, [])
-
-  const startDrag = (event: PointerEvent<HTMLButtonElement>) => {
-    if (!event.isPrimary || event.button !== 0 || !barRef.current) return
-    event.currentTarget.setPointerCapture(event.pointerId)
-    drag.current = { pointerId: event.pointerId, startY: event.clientY, startTop: barRef.current.getBoundingClientRect().top }
-  }
-  const moveDrag = (event: PointerEvent<HTMLButtonElement>) => {
-    if (drag.current?.pointerId !== event.pointerId) return
-    setTop(clamp(drag.current.startTop + event.clientY - drag.current.startY))
-  }
-  const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
-    if (drag.current?.pointerId === event.pointerId) drag.current = null
-  }
-  const moveByKeyboard = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-    event.preventDefault()
-    const currentTop = barRef.current?.getBoundingClientRect().top ?? 0
-    setTop(clamp(currentTop + (event.key === 'ArrowUp' ? -20 : 20)))
-  }
+  const { barRef, style, dragHandlers } = useMinimizedBarPosition()
   return <aside ref={barRef} className="minimized-room-bar" aria-label="Küçültülmüş oda"
-    style={{ ...summary.themeStyle, ...(top === null ? {} : { top, bottom: 'auto' }) }}>
+    style={{ ...summary.themeStyle, ...style }}>
     <button type="button" className="minimized-room-drag" aria-label="Oda penceresini yukarı veya aşağı taşı"
-      title="Yukarı veya aşağı sürükle" onPointerDown={startDrag} onPointerMove={moveDrag}
-      onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} onKeyDown={moveByKeyboard}>
+      title="Yukarı veya aşağı sürükle" {...dragHandlers}>
       <span aria-hidden="true">⋮⋮</span>
     </button>
     <Avatar avatarId={summary.avatarId} name={summary.displayName} className="minimized-room-avatar" />

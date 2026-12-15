@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getGameVisibility, getOperationTariffs } from './api'
+import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import type { GameVisibility } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
@@ -63,6 +63,13 @@ export function useRoom(code: string, displayName: string) {
 
   useEffect(() => {
     let cancelled = false
+    let terminal = false
+    let hasJoined = false
+    let restarting = false
+    let restartTimer: number | undefined
+    const sessionToken = localStorage.getItem(AUTH_TOKEN_KEY)
+    const canReconnect = () => !cancelled && !terminal && !leavingRef.current &&
+      localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken
     let listenersDuringJoin: RoomListener[] | null = null
     let cinemaSeatsDuringJoin: Record<string, number> | null = null
     let cinemaSeatCountDuringJoin: number | null = null
@@ -146,13 +153,15 @@ export function useRoom(code: string, displayName: string) {
       announceSetting(screenShare ? 'Ekran paylaşımı başlatıldı.' : 'Ekran paylaşımı sona erdi.')
     })
     connection.on('gamePlayer', (player: GamePlayerState) => gamePlayerHandlers.current.forEach((handler) => handler(player)))
-    connection.on('roomDeleted', () => setRoomDeleted(true))
+    connection.on('roomDeleted', () => { terminal = true; setRoomDeleted(true) })
     connection.on('roomClosed', () => {
+      terminal = true
       setRoomClosed(true)
       updateUnreadChatCount({ type: 'read' })
       if (!leavingRef.current) void connection.stop()
     })
     connection.on('memberExpired', () => {
+      terminal = true
       setRoomExpired(true)
       updateUnreadChatCount({ type: 'read' })
       void connection.stop()
@@ -160,11 +169,13 @@ export function useRoom(code: string, displayName: string) {
     connection.on('voiceExpired', () => setVoiceExpiryVersion((version) => version + 1))
     connection.on('memberTimeExtended', (by: string) => setTimeExtensionNotice({ by }))
     connection.on('removedFromRoom', () => {
+      terminal = true
       setRoomRemoved(true)
       updateUnreadChatCount({ type: 'read' })
       void connection.stop()
     })
     connection.on('roomSessionReplaced', () => {
+      terminal = true
       setRoomSessionReplaced(true)
       updateUnreadChatCount({ type: 'read' })
       void connection.stop()
@@ -201,6 +212,10 @@ export function useRoom(code: string, displayName: string) {
       update((r) => ({ ...r, seatsRequired, members })))
 
     const join = async () => {
+      if (!canReconnect()) {
+        if (!cancelled) void connection.stop()
+        return
+      }
       clearTyping()
       listenersDuringJoin = null
       cinemaSeatsDuringJoin = null
@@ -209,7 +224,8 @@ export function useRoom(code: string, displayName: string) {
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
-      if (cancelled) return
+      if (!canReconnect()) return
+      hasJoined = true
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
       setRoom({
@@ -226,22 +242,60 @@ export function useRoom(code: string, displayName: string) {
       setError(snapshot.voiceEntryError ?? null)
     }
 
+    const scheduleRestart = () => {
+      window.clearTimeout(restartTimer)
+      if (hasJoined && canReconnect()) restartTimer = window.setTimeout(restart, 5000)
+    }
+    const connectionFailed = (reason: unknown) => {
+      if (cancelled || terminal) return
+      setError(errorMessage(reason))
+      const sessionRejected = reason instanceof ApiError && (reason.status === 401 || reason.status === 403)
+      if (hasJoined && canReconnect() && !sessionRejected && connection.state !== HubConnectionState.Connected) {
+        setStatus('reconnecting')
+        scheduleRestart()
+      } else {
+        terminal = true
+        setRoom(null)
+        setStatus('offline')
+        void connection.stop()
+      }
+    }
+    function restart() {
+      if (!hasJoined || restarting || !canReconnect() || connection.state !== HubConnectionState.Disconnected) return
+      window.clearTimeout(restartTimer)
+      restarting = true
+      setStatus('reconnecting')
+      void getCurrentAccount().then(() => {
+        if (!canReconnect()) {
+          if (!cancelled && !terminal) {
+            terminal = true
+            setRoom(null)
+            setStatus('offline')
+          }
+          return
+        }
+        return connection.start().then(join)
+      }).catch(connectionFailed).finally(() => { restarting = false })
+    }
+    const resume = () => {
+      if (document.visibilityState === 'visible') restart()
+    }
+
     connection.onreconnecting(() => {
       screenShareRef.current = null
       setStatus('reconnecting')
     })
     connection.onreconnected(() => {
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
-      void join().catch((e) => {
-        if (cancelled) return
-        setRoom(null)
-        setStatus('offline')
-        setError(errorMessage(e))
-      })
+      void join().catch(connectionFailed)
     })
     connection.onclose(() => {
       screenShareRef.current = null
-      if (!cancelled) setStatus('offline')
+      if (cancelled) return
+      if (hasJoined && canReconnect()) {
+        setStatus('reconnecting')
+        scheduleRestart()
+      } else setStatus('offline')
     })
 
     connection
@@ -251,14 +305,18 @@ export function useRoom(code: string, displayName: string) {
         window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
         return join()
       })
-      .catch((e) => {
-        if (cancelled) return
-        setStatus('offline')
-        setError(errorMessage(e))
-      })
+      .catch(connectionFailed)
+
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('pageshow', resume)
+    window.addEventListener('online', restart)
 
     return () => {
       cancelled = true
+      window.clearTimeout(restartTimer)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('pageshow', resume)
+      window.removeEventListener('online', restart)
       visibilityRef.current++
       connectionRef.current = null
       void connection.stop()

@@ -265,7 +265,7 @@ input::placeholder { color: #5f5e66; }
 .private-call-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 18px; background: rgba(0,0,0,.68); }
 .private-call-backdrop.is-minimized { inset: auto 12px calc(76px + env(safe-area-inset-bottom)) auto; width: min(440px, calc(100vw - 24px)); padding: 0; background: none; }
 .private-call-dialog { width: min(100%, 360px); padding: 24px; border: 1px solid var(--line); border-radius: 20px; background: var(--season-surface); color: var(--ink); text-align: center; }
-.private-call-dialog.group-call-dialog { width: min(100%, 850px); max-height: calc(100dvh - 36px); overflow-y: auto; }
+.private-call-dialog.group-call-dialog { width: min(100%, 850px); padding: 16px; max-height: calc(100dvh - 36px); overflow-y: auto; }
 .is-minimized .private-call-dialog { width: 100%; padding: 0; border-radius: 14px; box-shadow: 0 12px 36px rgba(0,0,0,.45); }
 .private-call-window-controls { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .private-call-window-controls button { min-width: 36px; min-height: 36px; padding: 4px; font-size: 22px; line-height: 1; }
@@ -275,22 +275,25 @@ input::placeholder { color: #5f5e66; }
 .minimized-call-info strong { overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .minimized-call-info small { color: var(--muted); font-size: 11px; }
 .minimized-call-bar .call-button { width: 36px; height: 36px; min-height: 36px; }
-.private-call-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; height: min(52dvh, 500px); }
-.is-minimized .private-call-grid { height: min(150px, 30dvh); }
+.private-call-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(100%, 62dvh, 640px); margin: 12px auto; }
+.private-call-grid.count-1, .private-call-grid.count-2 { grid-template-columns: minmax(0, 1fr); width: min(100%, 31dvh, 320px); }
 .is-minimized .private-call-tile > .avatar-art { width: min(48px, 40%); }
 .is-minimized .private-call-tile > span:last-child { bottom: 3px; left: 3px; padding: 2px 4px; font-size: 10px; }
-.private-call-grid.count-3, .private-call-grid.count-4 { grid-template-rows: repeat(2, minmax(0, 1fr)); }
-.private-call-tile { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; border-radius: 12px; background: #101115; }
+.private-call-tile { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; aspect-ratio: 1; overflow: hidden; border-radius: 12px; background: #101115; }
 .private-call-tile > .avatar-art { width: min(96px, 40%); height: auto; aspect-ratio: 1; }
-.private-call-tile video { width: 100%; height: 100%; object-fit: cover; }
-.private-call-tile > span:last-child { position: absolute; bottom: 8px; left: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.7); color: white; font-size: 12px; }
+.private-call-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.private-call-tile > span:last-child { position: absolute; bottom: 8px; left: 8px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: rgba(0,0,0,.7); color: white; font-size: 12px; }
+.private-call-grid.is-compact-pair { position: relative; grid-template-columns: minmax(0, 1fr); width: min(100%, 62dvh, 640px); }
+.is-compact-pair .private-call-tile.is-self { position: absolute; top: 10px; left: 10px; z-index: 1; width: 26%; border: 2px solid var(--season-surface); box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.is-compact-pair .private-call-tile > .avatar-art { width: 100%; height: 100%; border-radius: 0; }
+.is-compact-pair .private-call-tile.is-self > span:last-child { bottom: 4px; left: 4px; max-width: calc(100% - 8px); padding: 2px 4px; font-size: 10px; }
 .private-call-invites { display: grid; gap: 8px; margin-top: 12px; }
 .private-call-dialog > .avatar-art { display: inline-flex; width: 96px; height: 96px; }
 .private-call-dialog h2 { margin: 12px 0 4px; }
 .private-call-dialog p { color: var(--muted); }
 .private-call-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
-.private-call-output { display: grid; gap: 8px; margin-top: 16px; }
-.private-call-output select { max-width: 100%; }
+.private-call-actions .call-button { width: 44px; height: 44px; min-height: 44px; }
+.private-call-actions .call-button > svg { width: 22px; height: 22px; }
 .private-call-message { position: fixed; z-index: 1201; top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--season-surface); color: var(--ink); }
 .private-call-message button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
 @media (max-width: 480px) {
@@ -377,6 +380,9 @@ input::placeholder { color: #5f5e66; }
 .account-list-label { margin: 0; }
 .social-message { margin: 12px 0 0; color: var(--lime); font-size: 13px; }
 .notification-host { display: flex; flex: 0 0 auto; align-items: center; }
+.push-notification-settings { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; }
+.push-notification-settings > p { margin: 8px 0; color: var(--muted); line-height: 1.5; }
+.push-notification-settings > small { display: block; margin-top: 8px; color: var(--lime); }
 .notification-widget { position: relative; z-index: 35; display: flex; align-items: center; }
 .notification-bell { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid rgba(var(--accent-rgb),.3); border-radius: 50%; color: var(--ink); background: var(--season-surface); box-shadow: 0 8px 26px rgba(0,0,0,.25); }
 .notification-bell.has-unread { border-color: var(--lime); box-shadow: 0 0 18px rgba(var(--accent-rgb),.22), 0 8px 26px rgba(0,0,0,.25); }

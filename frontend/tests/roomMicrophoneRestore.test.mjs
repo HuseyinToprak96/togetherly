@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import test from 'node:test'
+import test, { afterEach } from 'node:test'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/useCall.ts', import.meta.url), 'utf8')
@@ -77,8 +77,8 @@ function harness(initial = {}) {
   }
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
     mediaDevices: { getUserMedia: async (constraints) => {
-      const track = { id: `mic-${requests.length}`, kind: 'audio', readyState: 'live', stopped: false,
-        stop() { this.stopped = true; this.readyState = 'ended' } }
+      const track = Object.assign(new EventTarget(), { id: `mic-${requests.length}`, kind: 'audio', readyState: 'live', stopped: false,
+        stop() { this.stopped = true; this.readyState = 'ended' } })
       requests.push({ constraints, track })
       return new FakeStream([track])
     } },
@@ -108,6 +108,81 @@ function harness(initial = {}) {
   render()
   return { render, settle, requests, mediaUpdates, peerConnections, get call() { return call } }
 }
+
+afterEach(() => {
+  delete globalThis.window
+  delete globalThis.document
+})
+
+function installPage() {
+  globalThis.window = new EventTarget()
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  return (visibility) => {
+    document.visibilityState = visibility
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+}
+
+test('backgrounding retains live capture; a system-ended microphone is reacquired only after visibility and signaling return', async () => {
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  const original = room.requests[0].track
+  visibility('hidden')
+  assert.equal(original.stopped, false)
+  assert.equal(room.call.mic, true)
+  original.readyState = 'ended'
+  original.dispatchEvent(new Event('ended'))
+  assert.equal(room.requests.length, 1)
+  room.render({ signalingReady: false })
+  visibility('visible')
+  assert.equal(room.requests.length, 1)
+  room.render({ signalingReady: true })
+  assert.equal((await room.settle()).mic, true)
+  assert.equal(room.requests.length, 2)
+  assert.equal(room.requests[1].track.readyState, 'live')
+  room.requests[1].track.readyState = 'ended'
+  room.requests[1].track.dispatchEvent(new Event('ended'))
+  assert.equal((await room.settle()).mic, true)
+  assert.equal(room.requests.length, 3, 'a delayed system termination after visibility also recovers once')
+})
+
+test('returning to the page never overrides a manually disabled microphone or a moderation restriction', async () => {
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  visibility('visible')
+  assert.equal((await room.settle()).mic, false)
+  assert.equal(room.requests.length, 1)
+
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  room.requests[1].track.readyState = 'ended'
+  room.render({ microphoneMuted: true, allowMicrophone: false })
+  visibility('visible')
+  assert.equal((await room.settle()).mic, false)
+  assert.equal(room.requests.length, 2)
+})
+
+test('device failures during background microphone restoration remain visible instead of reporting active capture', async () => {
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  room.requests[0].track.readyState = 'ended'
+  navigator.mediaDevices.getUserMedia = async () => { throw new Error('Microphone unavailable') }
+  visibility('visible')
+  const call = await room.settle()
+  assert.equal(call.mic, false)
+  assert.equal(call.error, 'Microphone unavailable')
+})
 
 test('a microphone active before listening resumes only after returning to voice', async () => {
   const room = harness()

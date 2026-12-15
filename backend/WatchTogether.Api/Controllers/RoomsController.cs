@@ -17,7 +17,8 @@ public sealed class RoomsController(
     IHubContext<RoomHub> hub,
     SocialFeatureSettings features,
     ModerationService moderation,
-    RoomCreationPayments creationPayments) : ControllerBase
+    RoomCreationPayments creationPayments,
+    WebPushQueue? push = null) : ControllerBase
 {
     [Authorize]
     [HttpPost]
@@ -50,7 +51,11 @@ public sealed class RoomsController(
             }
             else room = await rooms.CreateAsync(normalized with { OperationId = null });
             if (request.InvitedFriendAccountId is { } friendAccountId)
+            {
                 await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
+                push?.Enqueue(friendAccountId, new WebPushNotification("MIMO · Oda daveti",
+                    $"“{room.Name}” odasına davet edildin.", $"room-invite:{room.Id:N}"));
+            }
             return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
         }
         catch (ArgumentException exception)
@@ -280,6 +285,8 @@ public sealed class RoomsController(
         if (!await rooms.InviteFriendAsync(roomId, accountId, request.AccountId))
             return Forbid();
         await hub.Clients.Group(RoomHub.AccountGroup(request.AccountId)).SendAsync("roomInvitationReceived", roomId);
+        push?.Enqueue(request.AccountId, new WebPushNotification("MIMO · Oda daveti",
+            $"{User.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın"} seni odasına davet etti.", $"room-invite:{roomId:N}"));
         return NoContent();
     }
 

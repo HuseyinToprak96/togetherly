@@ -1038,6 +1038,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     setSocialMessage(null)
     try {
       await sendFriendPoke(friend.id)
+      setFriends((current) => current.map((item) => item.id === friend.id ? { ...item, canPoke: false } : item))
       setSocialMessage(`${friend.displayName} dürtüldü.`)
     } catch (e) {
       if (!(e instanceof SocialActionCancelled)) setSocialError(e instanceof Error ? e.message : 'Dürtme gönderilemedi.')
@@ -1744,10 +1745,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     >
                       <ActionIcon name="message" />
                     </button>
-                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini dürt`} disabled={!socialFeatures?.pokes || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : 'Dürt'} onClick={() => void poke(friend)}>
+                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini dürt`} disabled={!socialFeatures?.pokes || friend.canPoke === false || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : friend.canPoke === false ? 'Tekrar dürtmek için geri dürtmesini veya 24 saat geçmesini bekle.' : 'Dürt'} onClick={() => void poke(friend)}>
                       <ActionIcon name="poke" />
                     </button>
-                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini ara`} disabled={!socialFeatures?.['private-calls']} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : 'Ara'} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
+                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini ara`} disabled={!socialFeatures?.['private-calls'] || !friend.isOnline} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : !friend.isOnline ? 'Çevrim dışı kişileri arayamazsın.' : 'Ara'} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
                       <ActionIcon name="call" />
                     </button>
                     <button className="profile-icon-button danger" aria-label={`${friend.displayName} kişisini arkadaşlardan sil`} title="Arkadaşı sil" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>

@@ -3,9 +3,10 @@ import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection 
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getTargetSocialTariffs, getWallet, type Friend } from '../lib/api'
 import { Avatar, DEFAULT_AVATAR_ID } from '../lib/avatars'
 import { useCall } from '../lib/useCall'
+import { useMinimizedBarPosition } from '../lib/useMinimizedBarPosition'
 import type { SignalHandler, SignalPayload } from '../lib/useRoom'
 import type { Member } from '../lib/types'
-import { CameraPreviewDialog, MediaElement } from './CallPanel'
+import { CameraPreviewDialog, MediaElement, MemberActionIcon } from './CallPanel'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type CallMember = { id: string; name: string; avatarId?: string | null; cam: boolean; participationId: string }
@@ -23,19 +24,24 @@ type Call = {
   price?: number
 }
 type OutputAudio = HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }
-type OutputDevices = MediaDevices & { selectAudioOutput?: () => Promise<MediaDeviceInfo> }
+const RESUME_CALL_AUDIO = 'togetherly:resume-private-call-audio'
 
-function RemoteAudio({ stream, outputId, retry, onError }: { stream: MediaStream; outputId: string; retry: number; onError: (message: string) => void }) {
+function RemoteAudio({ stream, outputId, onError }: { stream: MediaStream; outputId: string; onError: (message: string) => void }) {
   const ref = useRef<OutputAudio>(null)
   useEffect(() => {
     const audio = ref.current
     if (!audio) return
     audio.srcObject = stream
-    const play = () => void audio.play().catch(() => onError('Ses otomatik başlatılamadı. Ses aç düğmesine dokun.'))
+    const play = () => void audio.play().catch(() => onError('Ses otomatik başlatılamadı. Sağ üstteki hoparlör simgesine dokun.'))
     play()
     stream.addEventListener('addtrack', play)
-    return () => { stream.removeEventListener('addtrack', play); audio.srcObject = null }
-  }, [stream, onError, retry])
+    window.addEventListener(RESUME_CALL_AUDIO, play)
+    return () => {
+      stream.removeEventListener('addtrack', play)
+      window.removeEventListener(RESUME_CALL_AUDIO, play)
+      audio.srcObject = null
+    }
+  }, [stream, onError])
   useEffect(() => {
     const audio = ref.current
     if (!audio?.setSinkId) return
@@ -59,9 +65,9 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   const [pendingInvites, setPendingInvites] = useState<{ id: string; friendId: string; name: string }[]>([])
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([])
   const [outputId, setOutputId] = useState('default')
-  const [audioRetry, setAudioRetry] = useState(0)
   const [now, setNow] = useState(0)
   const [minimized, setMinimized] = useState(false)
+  const minimizedPosition = useMinimizedBarPosition<HTMLDivElement>(minimized)
   const [speakerEnabled, setSpeakerEnabled] = useState(false)
   const [cameraPrice, setCameraPrice] = useState(0)
   const [cameraPaid, setCameraPaid] = useState(false)
@@ -314,6 +320,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       const friend = (event as CustomEvent<Friend>).detail
       const hub = connection.current
       if (!friend?.id || !friend.displayName) return
+      if (!friend.isOnline) { setMessage('Çevrim dışı kişileri arayamazsın.'); return }
       if (!accountIdRef.current) { setMessage('Hesap bilgileri henüz hazır değil.'); return }
       if (current.current) { setMessage('Önce mevcut aramayı bitir.'); return }
       if (!hub || hub.state !== HubConnectionState.Connected) { setMessage('Arama bağlantısı hazır değil. Biraz sonra tekrar dene.'); return }
@@ -335,7 +342,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
           starting.current = id
           try {
             const started = await hub.invoke<boolean>('StartWithTariff', id, friend.id, durationMinutes, price)
-            if (!started) { if (generation.current === revision) reset('Arkadaşın çevrimdışı; cevapsız arama bildirimi bırakıldı.'); return }
+            if (!started) { if (generation.current === revision) reset('Çevrim dışı kişileri arayamazsın.'); return }
             if (generation.current !== revision || current.current?.id !== id) { await hub.invoke('End', id); return }
             if (current.current.phase === 'preparing') updateCall({ ...current.current, phase: 'ringing' })
           } finally { if (starting.current === id) starting.current = null }
@@ -447,18 +454,9 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     return () => { cancelled = true }
   }, [call?.id, call?.phase])
 
-  const requestOutput = async () => {
-    try {
-      const devices = navigator.mediaDevices as OutputDevices
-      if (!devices.selectAudioOutput) throw new Error('Bu tarayıcı ses çıkışı seçimini desteklemiyor.')
-      const device = await devices.selectAudioOutput()
-      setOutputs((await devices.enumerateDevices()).filter((item) => item.kind === 'audiooutput'))
-      setOutputId(device.deviceId)
-    } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'NotAllowedError')) setMessage(errorMessage(e))
-    }
-  }
   const toggleSpeaker = () => {
+    window.dispatchEvent(new Event(RESUME_CALL_AUDIO))
+    if (!outputSupported) return
     if (speakerEnabled) {
       setOutputId(previousOutputId.current)
       setSpeakerEnabled(false)
@@ -471,19 +469,25 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   }
   const outputSupported = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype
   const participants = call?.participants ?? []
+  const compactPair = participants.length === 2 && participants.some((participant) => participant.id === accountId) &&
+    !media.cam && participants.every((participant) => !participant.cam)
   const remainingCallSeconds = call?.expiresAt != null
     ? Math.max(0, Math.ceil((call.expiresAt - now) / 1000))
     : null
 
   return (
     <>
-      {Object.entries(media.streams).map(([id, stream]) => <RemoteAudio key={id} stream={stream} outputId={outputId} retry={audioRetry} onError={showError} />)}
+      {Object.entries(media.streams).map(([id, stream]) => <RemoteAudio key={id} stream={stream} outputId={outputId} onError={showError} />)}
       {message && <div className="private-call-message" role="status">{message}<button onClick={() => setMessage(null)} aria-label="Kapat">×</button></div>}
       {call && (
-        <div className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>
+        <div ref={minimizedPosition.barRef} style={minimizedPosition.style} className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>
           <section className={`private-call-dialog${participants.length > 0 ? ' group-call-dialog' : ''}`} role="dialog" aria-modal={minimized ? undefined : true} aria-label="Özel arama">
             {minimized ? (
               <div className="minimized-call-bar">
+                <button type="button" className="minimized-room-drag" aria-label="Arama penceresini yukarı veya aşağı taşı"
+                  title="Yukarı veya aşağı sürükle" {...minimizedPosition.dragHandlers}>
+                  <span aria-hidden="true">⋮⋮</span>
+                </button>
                 <span className="live-dot" aria-hidden="true" />
                 <div className="minimized-call-info">
                   <strong>{participants.length > 0 ? `${participants.length} kişiyle arama` : call.friendName}</strong>
@@ -491,8 +495,9 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
                     call.phase === 'incoming' ? 'Gelen arama' : call.phase === 'ringing' ? 'Aranıyor…' : 'Arama devam ediyor'}</small>
                 </div>
                 <button type="button" className={`call-button icon-call-button${speakerEnabled ? ' on' : ''}`}
-                  disabled={!outputSupported || participants.length === 0} onClick={toggleSpeaker}
-                  aria-label={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'} title={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}>
+                  disabled={participants.length === 0} onClick={toggleSpeaker}
+                  aria-label={!outputSupported ? 'Sesi etkinleştir' : speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}
+                  title={!outputSupported ? 'Sesi etkinleştir; ses çıkışı cihaz ayarlarından seçilir.' : speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}>
                   <span aria-hidden="true">{speakerEnabled ? '🔊' : '🔈'}</span>
                 </button>
                 <button type="button" className="call-button icon-call-button" onClick={() => setMinimized(false)}
@@ -506,8 +511,9 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
                 aria-label="Aramayı küçült" title="Aramayı küçült">−
               </button>
               <button type="button" className={`call-button icon-call-button${speakerEnabled ? ' on' : ''}`}
-                disabled={!outputSupported || participants.length === 0} onClick={toggleSpeaker}
-                aria-label={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'} title={speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}>
+                disabled={participants.length === 0} onClick={toggleSpeaker}
+                aria-label={!outputSupported ? 'Sesi etkinleştir' : speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}
+                title={!outputSupported ? 'Sesi etkinleştir; ses çıkışı cihaz ayarlarından seçilir.' : speakerEnabled ? 'Ahizeye al' : 'Hoparlöre al'}>
                 <span aria-hidden="true">{speakerEnabled ? '🔊' : '🔈'}</span>
               </button>
               <button type="button" className="call-button icon-call-button danger" onClick={() => void end()}
@@ -516,15 +522,15 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
               </button>
             </div>
             {participants.length > 0 ? (
-              <div className={`private-call-grid count-${participants.length}`}>
+              <div className={`private-call-grid count-${participants.length}${compactPair ? ' is-compact-pair' : ''}`}>
                 {participants.map((participant) => {
                   const self = participant.id === accountId
                   const stream = self ? media.localStream : media.streams[participant.participationId]
-                  return <div className="private-call-tile" key={participant.id}>
+                  return <div className={`private-call-tile${self ? ' is-self' : ''}`} key={participant.id}>
                     {participant.cam && stream?.getVideoTracks().length
                       ? <MediaElement stream={stream} kind="video" muted />
-                      : <Avatar avatarId={participant.avatarId} name={participant.name} />}
-                    <span>{self ? `${participant.name} (sen)` : participant.name}</span>
+                      : <Avatar avatarId={participant.avatarId} name={participant.name} fillFrame={compactPair} />}
+                    <span>{self ? compactPair ? 'Sen' : `${participant.name} (sen)` : participant.name}</span>
                   </div>
                 })}
               </div>
@@ -537,13 +543,23 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
               <div className="private-call-actions"><button className="primary-button" disabled={!accountId} onClick={() => void accept()}>Yanıtla</button><button className="delete-room-button" onClick={() => void end()}>Reddet</button></div>
             ) : (
               <div className="private-call-actions">
-                <button className="secondary-button" disabled={media.micBusy} onClick={() => void media.toggleMic()}>{media.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}</button>
+                <button type="button" className={`call-button icon-call-button${media.mic ? ' on' : ''}`}
+                  disabled={media.micBusy} onClick={() => void media.toggleMic()} aria-pressed={media.mic}
+                  aria-label={media.micBusy ? 'Mikrofon izni bekleniyor' : media.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+                  title={media.micBusy ? 'Mikrofon izni bekleniyor' : media.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}>
+                  <MemberActionIcon name={media.mic ? 'microphone' : 'microphone-off'} />
+                </button>
                 <button className="call-button icon-call-button" disabled={media.camBusy || participants.length < 2}
                   onClick={() => void toggleCamera()} aria-label={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'} title={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
                   <span aria-hidden="true">{media.cam ? '📹' : '📷'}</span>
                 </button>
                 {media.cam && <button className="call-button icon-call-button" disabled={media.camBusy} onClick={media.switchCamera} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">⇄</button>}
-                {!minimized && participants.length >= 2 && <button className="secondary-button" disabled={participants.length >= 4} onClick={() => void openInvites()}>Kişi ekle</button>}
+                {!minimized && participants.length >= 2 && <button type="button" className="call-button icon-call-button"
+                  disabled={participants.length >= 4} onClick={() => void openInvites()} aria-label="Kişi ekle"
+                  title={participants.length >= 4 ? 'Aramaya en fazla 4 kişi katılabilir.' : 'Kişi ekle'}
+                  aria-expanded={inviteOpen} aria-controls="private-call-invite-list">
+                  <MemberActionIcon name="add-person" />
+                </button>}
               </div>
             )}
             {media.error && <p className="form-error" role="alert">{media.error}</p>}
@@ -553,7 +569,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
                 <button className="ghost-button" onClick={() => void cancelInvite(item.id)}>Daveti iptal et</button>
               </div>)}
             </div>}
-            {!minimized && inviteOpen && <div className="private-call-invites">
+            {!minimized && inviteOpen && <div className="private-call-invites" id="private-call-invite-list">
               <strong>Arkadaş davet et</strong>
               {friends === null ? <p>Arkadaşlar yükleniyor…</p> : friends.filter((friend) => !participants.some((participant) => participant.id === friend.id) && !pendingInvites.some((item) => item.friendId === friend.id)).map((friend) => (
                 <button className="secondary-button" key={friend.id} disabled={Boolean(inviting) || !friend.isOnline} onClick={() => void invite(friend)}>
@@ -562,21 +578,6 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
               ))}
               <button className="ghost-button" onClick={() => setInviteOpen(false)}>Kapat</button>
             </div>}
-            {!minimized && (participants.length > 0 && outputSupported ? (
-              <div className="private-call-output">
-                <label htmlFor="private-call-output">Ahize / hoparlör</label>
-                <select id="private-call-output" value={outputId} onChange={(event) => {
-                  previousOutputId.current = event.target.value
-                  setSpeakerEnabled(false)
-                  setOutputId(event.target.value)
-                }}>
-                  <option value="default">Sistem varsayılanı</option>
-                  {outputs.filter((device) => device.deviceId !== 'default').map((device, index) => <option value={device.deviceId} key={device.deviceId}>{device.label || `Ses çıkışı ${index + 1}`}</option>)}
-                </select>
-                {navigator.mediaDevices && 'selectAudioOutput' in navigator.mediaDevices && <button className="secondary-button" onClick={() => void requestOutput()}>Ses çıkışı seç</button>}
-              </div>
-            ) : participants.length > 0 && <small>Ses çıkışı cihazın sistem ayarlarından seçilir.</small>)}
-            {!minimized && participants.length > 0 && <button className="ghost-button" onClick={() => setAudioRetry((retry) => retry + 1)}>Ses aç</button>}
             </>}
           </section>
           <CameraPreviewDialog call={media} priceHint={!features?.gold || cameraPaid || cameraPrice === 0 ? 'Bu paylaşım ücretsizdir.' : `İlk paylaşım ${cameraPrice} altın; bu katılımda tekrar açmak ücretsizdir.`} />

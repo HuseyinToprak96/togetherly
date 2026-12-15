@@ -32,7 +32,7 @@ import {
   type RoomInvite,
   type RoomArrivalNotification,
 } from '../lib/api'
-import { notifyMessageIfBackground } from '../lib/deviceNotifications'
+import { PushNotificationSettings } from './PushNotificationSettings'
 import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
 import { Avatar } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
@@ -121,7 +121,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const hasSession = Boolean(sessionToken)
   const [items, setItems] = useState<NotificationItem[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => new URLSearchParams(location.search).get('notifications') === '1')
   const [seenNotificationIds, setSeenNotificationIds] = useState<Set<string>>(() => new Set())
   const [seenLoaded, setSeenLoaded] = useState(false)
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set())
@@ -273,10 +273,23 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         'friendId' in data && typeof data.friendId === 'string' &&
         'friendName' in data && typeof data.friendName === 'string'
       ) openConversation(data.friendId, data.friendName)
+      else if (typeof data === 'object' && data !== null && 'type' in data && data.type === 'open-notifications')
+        setOpen(true)
     }
     navigator.serviceWorker.addEventListener('message', handleNotificationClick)
     return () => navigator.serviceWorker.removeEventListener('message', handleNotificationClick)
   }, [openConversation])
+
+  useEffect(() => {
+    if (!hasSession) return
+    const url = new URL(location.href)
+    const friendId = url.searchParams.get('messageFrom')
+    const friendName = url.searchParams.get('senderName')
+    if (friendId && friendName) openConversation(friendId, friendName)
+    else if (url.searchParams.get('notifications') !== '1') return
+    for (const key of ['messageFrom', 'senderName', 'notifications']) url.searchParams.delete(key)
+    history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`)
+  }, [hasSession, openConversation])
 
   useEffect(() => {
     conversationRef.current = conversation
@@ -498,9 +511,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       unreadRevision.current++
       setUnreadSenders((current) => new Set(current).add(message.fromAccountId))
       window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
-      void notifyMessageIfBackground(message).catch((e: unknown) => {
-        console.error('Cihaz bildirimi gösterilemedi.', e)
-      })
       setMessageToast(message)
       if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
       messageToastTimer.current = window.setTimeout(() => {
@@ -724,14 +734,14 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             <span className="notification-count">{unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}</span>
           )}
         </button>
-        {open && (
-          <section className="notification-panel" id="notification-panel" aria-label="Bildirimler">
+          <section className="notification-panel" id="notification-panel" aria-label="Bildirimler" hidden={!open}>
             <header className="notification-heading">
               <h2>Bildirimler</h2>
               <button className="notification-dismiss" aria-label="Bildirimleri kapat" onClick={() => setOpen(false)}>
                 ×
               </button>
             </header>
+            {sessionToken && <PushNotificationSettings key={sessionToken} sessionToken={sessionToken} />}
             {visibleItems.length === 0 ? (
               <p className="account-empty">Şimdilik yeni bildirimin yok.</p>
             ) : (
@@ -742,7 +752,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {error && <p className="form-error">{error}</p>}
             {seenError && <p className="form-error">{seenError}</p>}
           </section>
-        )}
       </div>
       {messageToast && (
         <button

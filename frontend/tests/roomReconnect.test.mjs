@@ -1,0 +1,243 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+const react = moduleUrl(`
+  export const useState=(...a)=>globalThis.hooks.useState(...a),useRef=(...a)=>globalThis.hooks.useRef(...a),
+    useEffect=(...a)=>globalThis.hooks.useEffect(...a),useCallback=(...a)=>globalThis.hooks.useCallback(...a),
+    useMemo=(...a)=>globalThis.hooks.useMemo(...a),useReducer=(...a)=>globalThis.hooks.useReducer(...a)
+`)
+const signalr = moduleUrl(`
+  export const HubConnectionState={Connected:'Connected',Disconnected:'Disconnected',Reconnecting:'Reconnecting'}
+  export const LogLevel={Warning:3}
+  export class HubConnectionBuilder {
+    withUrl(){return this}
+    withAutomaticReconnect(policy){globalThis.hub.policy=policy;return this}
+    configureLogging(){return this}
+    build(){return globalThis.hub}
+  }
+`)
+const api = moduleUrl(`
+  export const API_BASE='',AUTH_TOKEN_KEY='token',errorMessage=e=>e.message,
+    getCurrentAccount=()=>globalThis.authProbe(),
+    getGameVisibility=async()=>({}),getOperationTariffs=async()=>({})
+  export class ApiError extends Error {constructor(message,status){super(message);this.status=status}}
+`)
+const { ApiError } = await import(api)
+const typing = moduleUrl('export const useTypingState=()=>globalThis.typing')
+const unread = moduleUrl('export const roomChatUnreadReducer=(state)=>state')
+const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+  .replace("from 'react'", `from '${react}'`)
+  .replace("from '@microsoft/signalr'", `from '${signalr}'`)
+  .replace("from './api'", `from '${api}'`)
+  .replace("from './useTyping'", `from '${typing}'`)
+  .replace("from './roomChatUnread'", `from '${unread}'`)
+const { useRoom } = await import(moduleUrl(compiled))
+
+function harness() {
+  const slots = []
+  let index = 0
+  let effects = []
+  const cleanups = []
+  const timers = new Map()
+  let nextTimer = 0
+  let token = 'session'
+  globalThis.window = Object.assign(new EventTarget(), {
+    setTimeout: (callback, delay) => { timers.set(++nextTimer, { callback, delay }); return nextTimer },
+    clearTimeout: (id) => timers.delete(id),
+  })
+  globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => true })
+  globalThis.localStorage = { getItem: () => token }
+  globalThis.authProbe = async () => ({ id: 'me' })
+  globalThis.typing = { names: [], update() {}, clear() {} }
+  const callbacks = new Map()
+  const hub = {
+    state: 'Disconnected', starts: 0, stops: 0, joins: [], failStart: false, failJoin: false,
+    on(name, callback) { callbacks.set(name, callback) },
+    onreconnecting(callback) { this.reconnecting = callback },
+    onreconnected(callback) { this.reconnected = callback },
+    onclose(callback) { this.closed = callback },
+    async start() {
+      this.starts++
+      if (this.failStart) { this.state = 'Disconnected'; throw new Error('Network unavailable') }
+      this.state = 'Connected'
+    },
+    async stop() {
+      this.stops++
+      if (this.state !== 'Disconnected') { this.state = 'Disconnected'; this.closed() }
+    },
+    async invoke(method, ...args) {
+      if (method === 'JoinRoom') {
+        this.joins.push(args)
+        if (this.failJoin) throw new Error('Room access revoked')
+        return { you: `me-${this.joins.length}`, members: [], serverTime: Date.now(), chat: [] }
+      }
+    },
+    disconnect() { this.state = 'Disconnected'; this.closed() },
+    event(name) { callbacks.get(name)() },
+  }
+  globalThis.hub = hub
+  const memo = (fn, dependencies) => {
+    const current = index++
+    const previous = slots[current]
+    if (!previous || dependencies.some((value, i) => !Object.is(value, previous.dependencies[i])))
+      slots[current] = { value: fn(), dependencies }
+    return slots[current].value
+  }
+  const state = (initial) => {
+    const current = index++
+    if (!(current in slots)) slots[current] = typeof initial === 'function' ? initial() : initial
+    return [slots[current], (value) => { slots[current] = typeof value === 'function' ? value(slots[current]) : value }]
+  }
+  globalThis.hooks = {
+    useState: state,
+    useReducer(reducer, initial) {
+      const [value, set] = state(initial)
+      return [value, (action) => set((current) => reducer(current, action))]
+    },
+    useRef(initial) {
+      const current = index++
+      if (!(current in slots)) slots[current] = { current: initial }
+      return slots[current]
+    },
+    useMemo: memo,
+    useCallback: (fn, dependencies) => memo(() => fn, dependencies),
+    useEffect(effect, dependencies) {
+      const current = index++
+      const previous = slots[current]
+      if (!previous || dependencies.some((value, i) => !Object.is(value, previous.dependencies[i]))) {
+        effects.push(() => {
+          previous?.cleanup?.()
+          const cleanup = effect()
+          slots[current] = { dependencies, cleanup }
+          if (cleanup) cleanups.push(cleanup)
+        })
+      }
+    },
+  }
+  let room
+  const render = () => {
+    index = 0
+    effects = []
+    room = useRoom('ROOM', 'Member')
+    for (const effect of effects) effect()
+    return room
+  }
+  const settle = async () => {
+    for (let i = 0; i < 12; i++) await Promise.resolve()
+    return render()
+  }
+  render()
+  return {
+    hub, timers, render, settle,
+    dispose() { for (const cleanup of cleanups) cleanup() },
+    changeSession() { token = 'different-session' },
+  }
+}
+
+test('room retries do not expire after a short background interruption and retain the snapshot while reconnecting', async () => {
+  const h = harness()
+  await h.settle()
+  h.hub.state = 'Reconnecting'
+  h.hub.reconnecting()
+  const pending = h.render()
+  assert.equal(pending.status, 'reconnecting')
+  assert.ok(pending.room)
+  h.hub.state = 'Connected'
+  h.hub.reconnected()
+  const restored = await h.settle()
+  assert.equal(restored.status, 'online')
+  assert.equal(restored.room.you, 'me-2')
+  h.dispose()
+})
+
+test('resuming a disconnected room bypasses suspended timers and retries failed transport starts without losing the room', async () => {
+  const h = harness()
+  await h.settle()
+  h.hub.disconnect()
+  assert.equal(h.render().status, 'reconnecting')
+  assert.equal(h.timers.size, 1)
+  h.hub.failStart = true
+  document.visibilityState = 'visible'
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal((await h.settle()).status, 'reconnecting')
+  assert.ok(h.render().room)
+  assert.equal(h.timers.size, 1)
+  h.hub.failStart = false
+  window.dispatchEvent(new Event('online'))
+  window.dispatchEvent(new Event('pageshow'))
+  assert.equal((await h.settle()).status, 'online')
+  assert.equal(h.hub.starts, 3, 'overlapping resume events must not start duplicate connections')
+  assert.deepEqual(h.hub.joins, [['ROOM', 'Member', null], ['ROOM', 'Member', null]])
+  assert.equal(h.timers.size, 0)
+  for (let i = 0; i < 10; i++) {
+    h.hub.disconnect()
+    const timer = h.timers.values().next().value
+    timer.callback()
+    assert.equal((await h.settle()).status, 'online')
+  }
+  assert.equal(h.hub.starts, 13, 'room recovery continues after repeated exhausted transport retry cycles')
+  h.dispose()
+})
+
+test('removal, room closure, expiration and replacement never trigger automatic re-entry', async () => {
+  for (const event of ['removedFromRoom', 'roomClosed', 'memberExpired', 'roomSessionReplaced', 'roomDeleted']) {
+    const h = harness()
+    await h.settle()
+    h.hub.event(event)
+    h.hub.disconnect()
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('online'))
+    await h.settle()
+    assert.equal(h.hub.starts, 1, event)
+    assert.equal(h.timers.size, 0, event)
+    h.dispose()
+  }
+})
+
+test('a rejected rejoin, session change or unmount cannot resurrect room membership', async () => {
+  const rejected = harness()
+  await rejected.settle()
+  rejected.hub.failJoin = true
+  rejected.hub.reconnected()
+  const result = await rejected.settle()
+  assert.equal(result.status, 'offline')
+  assert.equal(result.room, null)
+  assert.equal(result.error, 'Room access revoked')
+  window.dispatchEvent(new Event('online'))
+  assert.equal(rejected.hub.starts, 1)
+  rejected.dispose()
+
+  const expired = harness()
+  await expired.settle()
+  globalThis.authProbe = async () => { throw new ApiError('Session expired', 401) }
+  expired.hub.disconnect()
+  window.dispatchEvent(new Event('online'))
+  assert.equal((await expired.settle()).status, 'offline')
+  assert.equal(expired.hub.starts, 1)
+  assert.equal(expired.render().error, 'Session expired')
+  expired.dispose()
+
+  const changed = harness()
+  await changed.settle()
+  changed.changeSession()
+  changed.hub.disconnect()
+  window.dispatchEvent(new Event('online'))
+  assert.equal((await changed.settle()).status, 'offline')
+  assert.equal(changed.hub.starts, 1)
+  changed.dispose()
+
+  const disposed = harness()
+  await disposed.settle()
+  disposed.hub.disconnect()
+  disposed.dispose()
+  window.dispatchEvent(new Event('online'))
+  document.dispatchEvent(new Event('visibilitychange'))
+  assert.equal(disposed.hub.starts, 1)
+  assert.equal(disposed.timers.size, 0)
+})

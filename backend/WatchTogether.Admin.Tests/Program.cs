@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json;
@@ -57,6 +58,38 @@ async Task CheckDurationPolicy()
 }
 var handler = new FakeFirebase();
 var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
+await CheckWebPushSubscriptions();
+
+async Task CheckWebPushSubscriptions()
+{
+    var push = new WebPushService(database, config);
+    var first = await push.GetKeysAsync(default);
+    var second = await push.GetKeysAsync(default);
+    Check(first == second, "Web Push reuses persisted VAPID keys across service instances");
+    using var clientKey = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+    var parameters = clientKey.ExportParameters(false);
+    var p256dh = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode([4, .. parameters.Q.X!, .. parameters.Q.Y!]);
+    var auth = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16));
+    const string endpoint = "https://web.push.apple.com/test-subscription";
+    Check(WebPushService.ValidSubscription(endpoint, p256dh, auth), "valid Apple subscriptions are accepted");
+    foreach (var invalid in new[]
+    {
+        "http://web.push.apple.com/test", "https://127.0.0.1/test",
+        "https://web.push.apple.com.evil.invalid/test", "https://web.push.apple.com:444/test",
+        "https://user@web.push.apple.com/test"
+    })
+        Check(!WebPushService.ValidSubscription(invalid, p256dh, auth), "untrusted Web Push destination is rejected");
+    Check(!WebPushService.ValidSubscription(endpoint, "invalid", auth), "malformed encryption keys are rejected");
+    var firstDevice = new WebPushDevice(admin, "session-one", endpoint, p256dh, auth);
+    await push.SaveAsync(firstDevice, default);
+    await push.SaveAsync(firstDevice with { AccountId = other, SessionHash = "session-two" }, default);
+    await push.RemoveAsync(admin, endpoint, default);
+    var stored = await database.GetAsync<WebPushDevice>(WebPushService.DevicePath(WebPushService.DeviceKey(endpoint)));
+    Check(stored?.AccountId == other, "old account cannot remove a device rebound to the new account");
+    Check(await database.GetAsync<bool>($"{WebPushService.AccountPath(admin)}/{WebPushService.DeviceKey(endpoint)}") == false,
+        "device is removed from the previous account's delivery index");
+}
+
 var rooms = new RoomService(database, Array.Empty<IMediaProvider>());
 var presence = new RoomPresence();
 var moderation = new ModerationService(database, config);
@@ -1711,11 +1744,22 @@ As(friendsController, previewOwner);
 Check(await friendsController.Poke(previewOutsider) is ForbidResult &&
       await friendsController.Poke(previewOwner) is ForbidResult,
     "pokes cannot be sent to non-friends or oneself");
-Check(await friendsController.Poke(previewInvitee) is NoContentResult, "friend can be poked");
+var initialPokes = await Task.WhenAll(friendsController.Poke(previewInvitee), friendsController.Poke(previewInvitee));
+Check(initialPokes.Count(result => result is NoContentResult) == 1 &&
+      initialPokes.Count(result => result is ConflictObjectResult) == 1,
+    "concurrent first pokes deliver only one poke");
 As(friendsController, previewInvitee);
 var receivedPokes = (FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!;
 Check(receivedPokes.Length == 1 && receivedPokes[0].FromAccountId == previewOwner,
     "poke is persisted for the recipient");
+var pokeTime = receivedPokes[0].CreatedAt;
+Check(!SocialOperations.CanPoke(receivedPokes[0], previewOwner, pokeTime + 24 * 60 * 60 * 1000L - 1) &&
+      SocialOperations.CanPoke(receivedPokes[0], previewOwner, pokeTime + 24 * 60 * 60 * 1000L),
+    "poke cooldown expires at exactly 24 hours");
+As(friendsController, previewOwner);
+Check(!((FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!).Friends
+          .Single(friend => friend.Id == previewInvitee).CanPoke,
+    "pending poke eligibility is exposed in the friend list");
 await socialFeatures.SetAsync(SocialFeatureSettings.Pokes, false);
 As(friendsController, previewOwner);
 Check(await friendsController.Poke(previewInvitee) is ConflictObjectResult,
@@ -1738,6 +1782,13 @@ Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Resul
 await friendsController.DismissPoke(receivedPokes[0].Id);
 Check(((FriendPoke[])((OkObjectResult)(await friendsController.GetPokes()).Result!).Value!).Length == 0,
     "recipient can dismiss the persisted poke");
+As(friendsController, previewOwner);
+Check(await friendsController.Poke(previewInvitee) is ConflictObjectResult,
+    "dismissing a poke does not reset its cooldown");
+As(friendsController, previewInvitee);
+Check(await friendsController.Poke(previewOwner) is NoContentResult &&
+      await friendsController.Poke(previewOwner) is ConflictObjectResult,
+    "a reply poke reverses whose turn it is without permitting repeated replies");
 await database.TryCreateAsync($"wallets/{previewOwner:N}", new FirebaseWalletRecord { Balance = 4 });
 await socialFeatures.SetTariffAsync(SocialFeatureSettings.Pokes, new SocialTariff(7, null));
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 8));
@@ -1757,6 +1808,10 @@ As(friendsController, previewOwner);
 Check(await friendsController.Poke(previewInvitee) is NoContentResult &&
       await wallet.GetBalanceAsync(previewOwner) == 4,
     "disabled gold makes a configured paid social action free");
+As(friendsController, previewInvitee);
+Check(await friendsController.Poke(previewOwner) is NoContentResult,
+    "a return poke immediately allows the original sender to poke again");
+As(friendsController, previewOwner);
 var freeRoomOwner = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
@@ -1786,6 +1841,22 @@ Check(await friendsController.Poke(previewInvitee, new(paidPokeId, 1)) is NoCont
       await friendsController.Poke(previewInvitee, new(paidPokeId, 1)) is NoContentResult &&
       await wallet.GetBalanceAsync(previewOwner) == 3,
     "a retried paid poke is charged once");
+Check(await friendsController.Poke(previewInvitee, new(Guid.NewGuid(), 1)) is ConflictObjectResult &&
+      await wallet.GetBalanceAsync(previewOwner) == 3,
+    "a blocked paid poke does not charge the sender");
+var blockedPendingPoke = new SocialOperation(Guid.NewGuid(), previewOwner, previewInvitee,
+    SocialFeatureSettings.Pokes, 1, "Owner", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+await wallet.ReserveSocialPaymentAsync(previewOwner, blockedPendingPoke.Id, SocialFeatureSettings.Pokes, previewInvitee, 1);
+await database.TryCreateAsync($"socialOperations/{previewOwner:N}/{blockedPendingPoke.Id:N}", blockedPendingPoke);
+Check(await friendsController.Poke(previewInvitee, new(blockedPendingPoke.Id, 1)) is ConflictObjectResult &&
+      await wallet.GetBalanceAsync(previewOwner) == 3 &&
+      await database.GetAsync<SocialOperation>($"socialOperations/{previewOwner:N}/{blockedPendingPoke.Id:N}") is null,
+    "recovery refunds and removes a pending payment if a different poke already used the turn");
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [SocialOperations.PokeStatePath(previewOwner, previewInvitee)] =
+        new FriendPoke(paidPokeId, previewOwner, "Owner", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 24 * 60 * 60 * 1000L)
+});
 handler.FailNextPatch = true;
 var retryPokeId = Guid.NewGuid();
 try
@@ -1846,17 +1917,29 @@ try
 }
 catch (HubException) { Console.WriteLine("PASS changed call duration requires confirmation again"); }
 await socialFeatures.SetCallDurationAsync(null);
-Check(!await callerCallHub.Start(Guid.NewGuid(), previewInvitee), "offline call is recorded without ringing");
+try
+{
+    await callerCallHub.Start(Guid.NewGuid(), previewInvitee);
+    throw new Exception("offline call was allowed");
+}
+catch (HubException) { Console.WriteLine("PASS offline calls are rejected"); }
 As(friendsController, previewInvitee);
 var missedCalls = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
-Check(missedCalls.Length == 1 && missedCalls[0].FromAccountId == previewOwner, "offline missed call persists for the recipient");
+Check(missedCalls.Length == 0 && !missedRegistry.IsInCall(previewOwner),
+    "offline attempts create neither a call nor a missed-call notification");
+await recipientCallHub.OnConnectedAsync();
+var onlineMissedId = Guid.NewGuid();
+Check(await callerCallHub.Start(onlineMissedId, previewInvitee), "an online recipient can still be called");
+await callerCallHub.End(onlineMissedId);
+missedCalls = (FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!;
+Check(missedCalls.Length == 1 && missedCalls[0].FromAccountId == previewOwner,
+    "a genuine unanswered online call still persists a missed call");
 As(friendsController, previewOutsider);
 await friendsController.DismissMissedCall(missedCalls[0].Id);
 As(friendsController, previewInvitee);
 Check(((FriendMissedCall[])((OkObjectResult)(await friendsController.GetMissedCalls()).Result!).Value!).Length == 1,
     "another account cannot dismiss the missed call");
 await friendsController.DismissMissedCall(missedCalls[0].Id);
-await recipientCallHub.OnConnectedAsync();
 await socialFeatures.SetCallDurationAsync(5);
 var quotedCallId = Guid.NewGuid();
 Check(await callerCallHub.StartWithTerms(quotedCallId, previewInvitee, 5),

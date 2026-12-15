@@ -69,7 +69,7 @@ export type GiftTariff = { id: string; name: string; amount: number; fee: number
 export type WalletOverview = { balance: number; packages: GoldPackage[] }
 export type WalletTransaction = { type: string; amount: number; description: string; createdAt: number }
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
-export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean }
+export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean; canPoke?: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
 export type RoomFeatureId = 'room-lock' | 'screen-share'
 export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | 'gold', boolean>
@@ -295,6 +295,12 @@ export const getVisiblePairRooms = () => request<RoomSummary[]>('/api/rooms/visi
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
 export const getNotifications = () =>
   request<{ seenIds: string[]; arrivals: RoomArrivalNotification[] }>('/api/notifications', { cache: 'no-store' })
+export const getPushConfiguration = () =>
+  request<{ enabled: boolean; publicKey: string | null }>('/api/notifications/push', { cache: 'no-store' })
+export const savePushSubscription = (subscription: PushSubscriptionJSON) =>
+  request<void>('/api/notifications/push', { method: 'PUT', body: JSON.stringify(subscription) })
+export const deletePushSubscription = (endpoint: string) =>
+  request<void>('/api/notifications/push', { method: 'DELETE', body: JSON.stringify({ endpoint }) })
 export const markNotificationsSeen = (ids: string[]) =>
   request<void>('/api/notifications/seen', { method: 'POST', body: JSON.stringify({ ids }) })
 export const deleteRoomArrivalNotification = (id: string) =>
@@ -361,10 +367,12 @@ async function socialAction<T>(
     const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
     return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('')
   }
-  const key = `togetherly:social-operation:${account.id}:${feature}:${await hash(identity)}`
+  const legacyKey = `togetherly:social-operation:${account.id}:${feature}:${await hash(identity)}`
   const fingerprint = await hash(payload)
-  const stored = localStorage.getItem(key)
-  let terms: PendingSocialTerms
+  const key = feature === 'direct-messages' ? `${legacyKey}:${fingerprint}` : legacyKey
+  const currentStored = localStorage.getItem(key)
+  const stored = currentStored ?? (feature === 'direct-messages' ? localStorage.getItem(legacyKey) : null)
+  let terms: PendingSocialTerms | undefined
   if (stored) {
     let parsed: unknown
     try { parsed = JSON.parse(stored) } catch { throw new Error('Bekleyen işlem bilgisi okunamadı.') }
@@ -375,16 +383,23 @@ async function socialAction<T>(
         !(parsed.expectedDurationMinutes === null || typeof parsed.expectedDurationMinutes === 'number') ||
         !('confirmStart' in parsed) || typeof parsed.confirmStart !== 'boolean')
       throw new Error('Bekleyen işlem bilgisi geçersiz.')
-    terms = {
-      operationId: parsed.operationId,
-      fingerprint: parsed.fingerprint,
-      expectedPrice: parsed.expectedPrice,
-      expectedDurationMinutes: parsed.expectedDurationMinutes,
-      confirmStart: parsed.confirmStart,
-    }
-    if (terms.fingerprint !== fingerprint)
+    if (parsed.fingerprint === fingerprint) {
+      terms = {
+        operationId: parsed.operationId,
+        fingerprint: parsed.fingerprint,
+        expectedPrice: parsed.expectedPrice,
+        expectedDurationMinutes: parsed.expectedDurationMinutes,
+        confirmStart: parsed.confirmStart,
+      }
+      if (key !== legacyKey && !currentStored) {
+        localStorage.setItem(key, JSON.stringify(terms))
+        localStorage.removeItem(legacyKey)
+      }
+    } else if (currentStored || feature !== 'direct-messages') {
       throw new Error('Önce bekleyen işlemi aynı içerikle tekrar dene.')
-  } else {
+    }
+  }
+  if (!terms) {
     if (tariff.price === 0 && feature !== 'direct-messages') return run(basic)
     if (confirmStart) {
       const duration = tariff.durationMinutes === null ? '' : `, ${tariff.durationMinutes} dakika`

@@ -13,14 +13,29 @@ public sealed record SocialOperation(
 
 public sealed record SocialOperationResult(string Feature, Guid TargetId, int Price);
 public sealed class MessageTermsChangedException() : Exception("Mesajlaşma süresi doldu; yeni koşulları onayla.");
+public sealed class PokeReplyRequiredException() : InvalidOperationException("Bu kişiyi tekrar dürtmek için seni geri dürtmesini veya son dürtmenin üzerinden 24 saat geçmesini beklemelisin.");
 
 public sealed class SocialOperations(
     FirebaseRealtimeDatabase database,
     GoldWalletService wallet,
-    IHubContext<RoomHub> hub)
+    IHubContext<RoomHub> hub,
+    WebPushQueue? push = null)
 {
     private static string QueuePath(Guid accountId, Guid id) => $"socialOperations/{accountId:N}/{id:N}";
     private static string ResultPath(Guid accountId, Guid id) => $"socialOperationResults/{accountId:N}/{id:N}";
+
+    public static string PokeStatePath(Guid first, Guid second) =>
+        first.CompareTo(second) < 0 ? $"friendPokeStates/{first:N}_{second:N}" : $"friendPokeStates/{second:N}_{first:N}";
+
+    public static bool CanPoke(FriendPoke? lastPoke, Guid accountId, long now) =>
+        lastPoke is null || lastPoke.FromAccountId != accountId || now - lastPoke.CreatedAt >= 24 * 60 * 60 * 1000L;
+
+    public async Task EnsurePokeAllowedAsync(Guid accountId, Guid targetId)
+    {
+        var lastPoke = await database.GetAsync<FriendPoke>(PokeStatePath(accountId, targetId));
+        if (!CanPoke(lastPoke, accountId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+            throw new PokeReplyRequiredException();
+    }
 
     public async Task<bool> IsCompletedAsync(Guid accountId, Guid id, string feature, Guid targetId, int price)
     {
@@ -332,6 +347,17 @@ public sealed class SocialOperations(
             throw new InvalidOperationException("Sosyal işlem artık gerçekleştirilemiyor; varsa alınan ücret iade edildi.");
         }
 
+        if (operation.Feature == SocialFeatureSettings.Pokes)
+        {
+            try { await EnsurePokeAllowedAsync(operation.AccountId, operation.TargetId); }
+            catch (PokeReplyRequiredException)
+            {
+                if (existingPayment is not null) await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, true);
+                await database.DeleteAsync(QueuePath(operation.AccountId, operation.Id));
+                throw;
+            }
+        }
+
         await wallet.ReserveSocialPaymentAsync(
             operation.AccountId, operation.Id, operation.Feature, operation.TargetId, operation.Price);
 
@@ -342,8 +368,10 @@ public sealed class SocialOperations(
         };
         if (operation.Feature == SocialFeatureSettings.Pokes)
         {
-            updates[$"friendPokes/{operation.TargetId:N}/{operation.Id:N}"] =
-                new FriendPoke(operation.Id, operation.AccountId, operation.SenderName, operation.CreatedAt);
+            var poke = new FriendPoke(operation.Id, operation.AccountId, operation.SenderName,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            updates[$"friendPokes/{operation.TargetId:N}/{operation.Id:N}"] = poke;
+            updates[PokeStatePath(operation.AccountId, operation.TargetId)] = poke;
         }
         else if (operation.Feature == SocialFeatureSettings.FriendRequests)
         {
@@ -361,12 +389,22 @@ public sealed class SocialOperations(
     private Task NotifyOneTimeAsync(SocialOperation operation)
     {
         var notification = operation.Feature == SocialFeatureSettings.Pokes ? "friendPokeReceived" : "friendRequestReceived";
+        var poke = operation.Feature == SocialFeatureSettings.Pokes;
+        push?.Enqueue(operation.TargetId, new WebPushNotification(poke ? "MIMO · Dürtme" : "MIMO · Arkadaşlık isteği",
+            poke ? $"{operation.SenderName} seni dürttü." : $"{operation.SenderName} seninle arkadaş olmak istiyor.",
+            $"{notification}:{operation.Id:N}"));
         return hub.Clients.Group(RoomHub.AccountGroup(operation.TargetId)).SendAsync(notification, operation.AccountId);
     }
 
-    private Task NotifyMessageAsync(DirectMessageDto message) => Task.WhenAll(
-        hub.Clients.Group(RoomHub.AccountGroup(message.ToAccountId)).SendAsync("directMessageReceived", message),
-        hub.Clients.Group(RoomHub.AccountGroup(message.FromAccountId)).SendAsync("directMessageSent", message));
+    private Task NotifyMessageAsync(DirectMessageDto message)
+    {
+        push?.Enqueue(message.ToAccountId, new WebPushNotification($"MIMO · {message.FromDisplayName}",
+            "Sana yeni bir mesaj gönderdi.", $"direct-message:{message.Id}",
+            $"/?messageFrom={message.FromAccountId:D}&senderName={Uri.EscapeDataString(message.FromDisplayName)}"));
+        return Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(message.ToAccountId)).SendAsync("directMessageReceived", message),
+            hub.Clients.Group(RoomHub.AccountGroup(message.FromAccountId)).SendAsync("directMessageSent", message));
+    }
 
     private async Task FinishAsync(SocialOperation operation)
     {

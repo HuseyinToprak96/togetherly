@@ -11,7 +11,8 @@ namespace WatchTogether.Api.Hubs;
 
 [Authorize]
 public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDatabase db, SocialFeatureSettings features,
-    GoldWalletService wallet, ILogger<PrivateCallHub> logger, RoomPresence presence, ModerationService moderation) : Hub
+    GoldWalletService wallet, ILogger<PrivateCallHub> logger, RoomPresence presence, ModerationService moderation,
+    WebPushQueue? push = null) : Hub
 {
     private Guid AccountId => Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
         ? id : throw new HubException("Oturum bulunamadı.");
@@ -77,8 +78,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
         catch (InvalidOperationException e) { throw new HubException(e.Message); }
         if (call is null)
         {
-            await RecordMissedCall(new PrivateCall(callId, accountId, friendId, Context.ConnectionId, null, callerName));
-            return false;
+            throw new HubException("Çevrim dışı kişileri arayamazsın.");
         }
         try
         {
@@ -496,6 +496,8 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             [$"missedCalls/{call.RecipientId:N}/{missed.Id:N}"] = missed
         });
         await Clients.Group(AccountGroup(call.RecipientId)).SendAsync("missedCallReceived");
+        push?.Enqueue(call.RecipientId, new WebPushNotification("MIMO · Cevapsız arama",
+            $"{call.CallerName} seni aradı.", $"missed-call:{call.Id:N}"));
     }
 }
 

@@ -90,7 +90,7 @@ public record AccountDto(
     string? AvatarId = null,
     string? About = null);
 public record AuthResponse(string Token, AccountDto Account);
-public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? AvatarId = null, bool IsOnline = false);
+public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? AvatarId = null, bool IsOnline = false, bool CanPoke = true);
 public record FriendMissedCall(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public record FriendCallHistory(Guid Id, Guid FriendId, string FriendName, long CreatedAt);
 public record RoomArrivalNotification(Guid Id, Guid RoomId, string RoomName, string JoinCode, string ParticipantName, long CreatedAt);

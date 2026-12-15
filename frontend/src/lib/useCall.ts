@@ -420,6 +420,31 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
 
   useEffect(() => { resumeMicrophone.current = () => toggle('audio') })
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    const recoverMicrophone = () => {
+      if (document.visibilityState !== 'visible' || !signalingReady || !microphoneAllowed.current || microphoneMuted ||
+          !media.current.mic || toggling.current.audio) return
+      if (local.current.getAudioTracks().some((track) => track.readyState === 'live')) return
+      removeTracks('audio')
+      media.current = { ...media.current, mic: false }
+      setMic(false)
+      void resumeMicrophone.current()
+    }
+    const tracks = local.current.getAudioTracks()
+    tracks.forEach((track) => track.addEventListener('ended', recoverMicrophone))
+    document.addEventListener('visibilitychange', recoverMicrophone)
+    window.addEventListener('pageshow', recoverMicrophone)
+    window.addEventListener('focus', recoverMicrophone)
+    recoverMicrophone()
+    return () => {
+      tracks.forEach((track) => track.removeEventListener('ended', recoverMicrophone))
+      document.removeEventListener('visibilitychange', recoverMicrophone)
+      window.removeEventListener('pageshow', recoverMicrophone)
+      window.removeEventListener('focus', recoverMicrophone)
+    }
+  }, [allowMicrophone, microphoneMuted, signalingReady, localStream, removeTracks])
+
   const openCameraPreview = async (facing: CameraFacing = 'user', exact = false) => {
     if (!cameraAllowed.current || toggling.current.video) return
     toggling.current.video = true

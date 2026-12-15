@@ -15,6 +15,24 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 ## REST
 
+### Telefon bildirimleri (Web Push)
+
+Üyeler, uygulamadaki zil menüsünden **Bildirimleri aç** seçeneğiyle yalnızca kendi cihazları için izin verir. HTTPS gerekir; iPhone/iPad'de iOS 16.4+ ve ana ekrandan açılan PWA gerekir. Apple geliştirici üyeliği veya Firebase Cloud Messaging anahtarı gerekmez.
+
+- `GET /api/notifications/push` → `{ enabled, publicKey }`
+- `PUT /api/notifications/push` → tarayıcının `PushSubscription.toJSON()` çıktısı (`endpoint`, `keys.p256dh`, `keys.auth`).
+- `DELETE /api/notifications/push` → `{ endpoint }`; yalnızca giriş yapan hesabın kaydı kaldırılır.
+
+Özel mesaj (otomatik yanıtlar dahil), arkadaşlık isteği, dürtme, oda daveti, özel odaya katılım ve cevapsız arama bildirimleri sunucudan gönderilir. Oda içindeki her sohbet mesajı/oynatma olayı push üretmez. Bu, uygulama kapalıyken canlı aramaya cevap verme/CallKit desteği değildir. Çevrim dışı kişiye arama başlatılamaz; bu denemeler cevapsız arama bildirimi üretmez. Çevrim içiyken çaldırılan ancak yanıtlanmayan aramalar bildirim üretmeye devam eder.
+
+`Lib.Net.Http.WebPush` standart `aes128gcm` şifreli Web Push gönderir. VAPID anahtar çifti ilk kullanımda atomik olarak bir kez oluşturulur ve Firebase `webPush/vapid` altında korunur; deploy sırasında yeniden üretilmez. Bu yol ve `webPush/devices`, `webPush/accounts` verileri **yalnızca servis hesabına açık** olmalıdır; Firebase istemci read/write kuralları bunlara erişim vermemelidir. Private key ve abonelik URL/anahtarları hiçbir public API yanıtında veya logda yer almaz. Yedekleme ve anahtar güvenliği mevcut veritabanı yönetiminin parçasıdır; anahtar silinirse cihazlarda yeniden abonelik gerekir.
+
+`WebPush__Enabled=false` ile özellik kapatılabilir (varsayılan açık). `WebPush__Subject` isteğe bağlı geçerli bir `mailto:` veya HTTPS iletişim adresidir; varsayılan `https://gathermates.com`. Bildirimler sunucudaki 512 öğelik sınırlı bellek kuyruğundan iletilir; kuyruk dolması/iletim hataları loglanır, mesaj gönderimi veya ödeme işlemi push servisinin yanıtını beklemez. Bu best-effort kuyruk yeniden başlatmada korunmaz; başarısız gönderimler kalıcı yeniden deneme kuyruğuna alınmaz. Push servisine verilen TTL bir saattir; teslimat ve zamanlama garantisi yoktur.
+
+Abonelikler endpoint başına tek hesaba ve izin verilirken geçerli sunucu oturumuna bağlıdır; çıkış, oturum süresi dolması veya hesap oturum sürümü değişmesi eski oturumun bildirimlerini keser. Mevcut izinli abonelik uygulama açılınca güncel oturuma tekrar bağlanır. Hesap başına en fazla 20 cihaz; API IP başına 40 istek/dakika ile sınırlıdır. Yalnızca Apple/FCM/Mozilla/Windows push alan adlarına HTTPS istekleri gönderilir; yönlendirmeler izlenmez. 404/410 abonelikleri temizlenir. Kilit ekranında mesaj metni yerine yalnızca gönderen ve yeni mesaj bilgisi gösterilir.
+
+Yayın sonrası gerçek iPhone'da iki hesapla uçtan uca doğrulayın: ana ekrandan giriş → zil → bildirimleri aç/izin ver → uygulamayı kapat → diğer hesaptan mesaj gönder → bildirime dokununca sohbeti kontrol et. Sonra bildirimleri kapatmayı ve hesaptan çıkınca eski hesaba ait push gelmemesini doğrulayın. Focus/OS ayarları bildirimi sessize alabilir veya geciktirebilir.
+
 ### Yönetim yetkileri
 
 `Moderation:AdminAccountIds` içindeki mevcut hesaplar Asıl Admin olarak tüm menülere erişir. Yalnızca bu hesaplar `GET/PUT /api/moderation/admins` ve `DELETE /api/moderation/admins/{accountId}` ile admin atayabilir, menü yetkilerini değiştirebilir veya kaldırabilir. Atamalar Firebase `moderation/admins` altında saklanır. `PUT` gövdesi `{ "email": "uye@example.com", "menus": ["members", "avatars"] }` biçimindedir.
@@ -32,6 +50,8 @@ Atanan adminler admin hesaplarını banlayamaz veya kurtarma koduyla devralamaz.
 Satın alma isteği `POST /api/auth/avatars/{avatarId}/purchase?expectedPrice=13` biçiminde onaylanan fiyatı gönderir. Güncel fiyat farklıysa 409 döner ve tahsilat yapılmaz; sahip olunan avatarlar tekrar ücretlendirilmez. Ücretsiz seçilen avatarların sahipliği de kaydedilir. Altın tekrar açıldığında artık ücretsiz olan geçici avatarlar sıfırlanmaz.
 
 ### Genel uç noktalar
+
+Bir arkadaş, karşı taraf geri dürtene veya son başarılı dürtmesinden itibaren 24 saat dolana kadar yeniden dürtülemez. Kural ücretsiz ve ücretli dürtmelerde aynıdır; engellenen dürtme tahsilat yapmaz. Son dürtme `friendPokeStates/{sirali-hesap-cifti}` altında bildirimle aynı atomik güncellemede saklanır; bildirimi kapatmak veya arkadaşlıktan çıkarıp yeniden eklemek beklemeyi sıfırlamaz. `GET /api/friends` her arkadaş için `canPoke` döndürür; sunucu tekrar gönderim girişiminde `409` ile gerekçeyi bildirir. Aynı başarılı ücretli işlem kimliğinin tekrarı yeni dürtme/tahsilat sayılmaz.
 
 - `GET /health`
 - `GET /api/rooms/public` — yönetimin açık public odaları

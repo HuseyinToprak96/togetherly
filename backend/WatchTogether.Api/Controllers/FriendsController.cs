@@ -22,7 +22,8 @@ public sealed class FriendsController(
     SocialFeatureSettings features,
     SocialOperations operations,
     PrivateCallRegistry calls,
-    ModerationService moderation) : ControllerBase
+    ModerationService moderation,
+    WebPushQueue? push = null) : ControllerBase
 {
     [HttpGet("{targetId:guid}/tariffs")]
     public async Task<IActionResult> GetTargetTariffs(Guid targetId, [FromQuery] Guid? roomId)
@@ -71,8 +72,12 @@ public sealed class FriendsController(
             if (!Guid.TryParseExact(friendId, "N", out var id)) continue;
             var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}");
             if (account is not null)
+            {
+                var lastPoke = await db.GetAsync<FriendPoke>(SocialOperations.PokeStatePath(accountId, id));
                 friends.Add(new FriendDto(account.Id, account.DisplayName, account.FriendCode, account.AvatarId,
-                    calls.IsOnline(account.Id) || account.IsBot && presence.IsInRoom(account.Id)));
+                    calls.IsOnline(account.Id) || account.IsBot && presence.IsInRoom(account.Id),
+                    SocialOperations.CanPoke(lastPoke, accountId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())));
+            }
         }
 
         var incoming = (await incomingTask)?.Values
@@ -189,6 +194,8 @@ public sealed class FriendsController(
             [$"sentFriendRequests/{accountId:N}/{targetIdResolved:N}"] = new FirebaseFriendRequestRecord(targetIdResolved, target.DisplayName, createdAt)
         });
         await hub.Clients.Group(RoomHub.AccountGroup(targetIdResolved)).SendAsync("friendRequestReceived", accountId);
+        push?.Enqueue(targetIdResolved, new WebPushNotification("MIMO · Arkadaşlık isteği",
+            $"{sender.DisplayName} seninle arkadaş olmak istiyor.", $"friend:{accountId:N}:{createdAt}"));
         return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
     }
 
@@ -246,6 +253,7 @@ public sealed class FriendsController(
     {
         await features.ChangeGate.WaitAsync();
         try { return await PokeCore(friendId, request); }
+        catch (PokeReplyRequiredException exception) { return Conflict(new { detail = exception.Message }); }
         finally { features.ChangeGate.Release(); }
     }
 
@@ -287,9 +295,16 @@ public sealed class FriendsController(
             catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
             catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
         }
+        await operations.EnsurePokeAllowedAsync(accountId, friendId);
         var poke = new FriendPoke(Guid.NewGuid(), accountId, sender.DisplayName, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        await db.PatchRootAsync(new Dictionary<string, object?> { [$"friendPokes/{friendId:N}/{poke.Id:N}"] = poke });
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"friendPokes/{friendId:N}/{poke.Id:N}"] = poke,
+            [SocialOperations.PokeStatePath(accountId, friendId)] = poke
+        });
         await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendPokeReceived");
+        push?.Enqueue(friendId, new WebPushNotification("MIMO · Dürtme",
+            $"{sender.DisplayName} seni dürttü.", $"poke:{poke.Id:N}"));
         return NoContent();
     }
 

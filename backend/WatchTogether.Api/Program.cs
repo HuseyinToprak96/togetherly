@@ -30,6 +30,13 @@ builder.Services.AddHttpClient<IyzicoCheckoutClient>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("push-subscriptions", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 40, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
+            }));
     options.AddPolicy("youtube-search", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -105,6 +112,11 @@ builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<SocialOperations>();
+builder.Services.AddScoped<WebPushService>();
+builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<WebPushQueue>();
+builder.Services.AddHostedService(provider => provider.GetRequiredService<WebPushQueue>());
 builder.Services.AddScoped<RoomUsageService>();
 builder.Services.AddScoped<RoomCreationPayments>();
 builder.Services.AddScoped<RoomActivityPayments>();

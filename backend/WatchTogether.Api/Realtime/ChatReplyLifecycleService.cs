@@ -11,7 +11,8 @@ public sealed class ChatReplyLifecycleService(
     RoomPresence presence,
     IServiceScopeFactory scopes,
     IHubContext<RoomHub> hub,
-    ILogger<ChatReplyLifecycleService> logger) : BackgroundService
+    ILogger<ChatReplyLifecycleService> logger,
+    WebPushQueue? push = null) : BackgroundService
 {
     public static string DirectReplyPath(Guid recipientId, Guid operationId) =>
         $"pendingDirectReplies/{recipientId:N}/{operationId:N}";
@@ -107,6 +108,9 @@ public sealed class ChatReplyLifecycleService(
             if (reply is not null)
             {
                 await client.SendAsync("directMessageReceived", reply, cancellationToken);
+                push?.Enqueue(pending.RecipientId, new WebPushNotification($"MIMO · {reply.FromDisplayName}",
+                    "Sana yeni bir mesaj gönderdi.", $"direct-message:{reply.Id}",
+                    $"/?messageFrom={reply.FromAccountId:D}&senderName={Uri.EscapeDataString(reply.FromDisplayName)}"));
                 await hub.Clients.Group(RoomHub.AccountGroup(pending.SenderId)).SendAsync("directMessageSent", reply, cancellationToken);
             }
             await client.SendAsync("directTyping", pending.SenderId, pending.OperationId.ToString("N"),
