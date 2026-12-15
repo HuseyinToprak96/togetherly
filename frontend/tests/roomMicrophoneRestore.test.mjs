@@ -25,12 +25,27 @@ class FakeStream {
 }
 globalThis.MediaStream = FakeStream
 
+class FakePeer {
+  signalingState = 'stable'
+  closed = false
+  senders = []
+  addTrack(track) { const sender = { track }; this.senders.push(sender); return sender }
+  removeTrack(sender) { this.senders = this.senders.filter((item) => item !== sender) }
+  close() { this.closed = true; this.signalingState = 'closed' }
+}
+globalThis.RTCPeerConnection = FakePeer
+
 function harness(initial = {}) {
   const slots = []
   let index = 0
   let effects = []
+  let cleanups = []
   const requests = []
   const mediaUpdates = []
+  const peerConnections = []
+  globalThis.RTCPeerConnection = class extends FakePeer {
+    constructor() { super(); peerConnections.push(this) }
+  }
   globalThis.hooks = {
     useState(initialValue) {
       const current = index++
@@ -53,8 +68,8 @@ function harness(initial = {}) {
       const current = index++
       const previous = slots[current]
       if (!dependencies || !previous || dependencies.some((value, i) => !Object.is(value, previous.dependencies[i]))) {
+        if (previous?.cleanup) cleanups.push(previous.cleanup)
         effects.push(() => {
-          previous?.cleanup?.()
           slots[current] = { dependencies, cleanup: effect() }
         })
       }
@@ -62,7 +77,8 @@ function harness(initial = {}) {
   }
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
     mediaDevices: { getUserMedia: async (constraints) => {
-      const track = { id: `mic-${requests.length}`, kind: 'audio', stopped: false, stop() { this.stopped = true } }
+      const track = { id: `mic-${requests.length}`, kind: 'audio', readyState: 'live', stopped: false,
+        stop() { this.stopped = true; this.readyState = 'ended' } }
       requests.push({ constraints, track })
       return new FakeStream([track])
     } },
@@ -71,6 +87,7 @@ function harness(initial = {}) {
     me: 'me', members: [], signal() {}, onSignal: () => () => {},
     setMedia: async (mic, cam) => { mediaUpdates.push({ mic, cam }) },
     allowCamera: false, allowMicrophone: true, voicePosition: true, microphoneMuted: false,
+    signalingReady: true,
     ...initial,
   }
   let call
@@ -78,7 +95,9 @@ function harness(initial = {}) {
     Object.assign(options, changes)
     index = 0
     effects = []
+    cleanups = []
     call = callHook(options)
+    for (const cleanup of cleanups) cleanup()
     for (const effect of effects) effect()
     return call
   }
@@ -87,7 +106,7 @@ function harness(initial = {}) {
     return render()
   }
   render()
-  return { render, settle, requests, mediaUpdates, get call() { return call } }
+  return { render, settle, requests, mediaUpdates, peerConnections, get call() { return call } }
 }
 
 test('a microphone active before listening resumes only after returning to voice', async () => {
@@ -175,5 +194,98 @@ test('a failed microphone shutdown is shown instead of silently resuming', async
   const call = await room.settle()
   assert.equal(call.mic, false)
   assert.equal(call.error, 'Bağlantı hatası')
+})
+
+test('a short signaling interruption retains the same microphone and republishes it to fresh peers on rejoin', async () => {
+  const room = harness({ members: [{ connectionId: 'other' }] })
+  await room.call.toggleMic()
+  room.render()
+  const track = room.requests[0].track
+  const oldPeer = room.peerConnections[0]
+  room.render({ signalingReady: false })
+  room.call.stopCamera()
+  assert.equal(track.stopped, false)
+  assert.equal(room.render().mic, true)
+  room.render({ me: 'rejoined', signalingReady: true, members: [{ connectionId: 'other' }] })
+  assert.equal((await room.settle()).mic, true)
   assert.equal(room.requests.length, 1)
+  assert.equal(track.stopped, false)
+  assert.equal(oldPeer.closed, true)
+  const newPeer = room.peerConnections.at(-1)
+  assert.notEqual(newPeer, oldPeer)
+  assert.equal(newPeer.closed, false)
+  assert.equal(newPeer.senders[0].track, track)
+  assert.deepEqual(room.mediaUpdates.map((update) => update.mic), [true, true])
+})
+
+test('rejoining never reopens a manually disabled microphone or bypasses a new moderation mute', async () => {
+  const off = harness()
+  await off.call.toggleMic()
+  off.render({ signalingReady: false })
+  await off.call.toggleMic()
+  off.render({ signalingReady: true, me: 'rejoined' })
+  assert.equal((await off.settle()).mic, false)
+  assert.equal(off.requests.length, 1)
+  assert.deepEqual(off.mediaUpdates.map((update) => update.mic), [true, false])
+
+  const muted = harness()
+  await muted.call.toggleMic()
+  muted.render({ signalingReady: false })
+  muted.render({ signalingReady: true, me: 'rejoined', microphoneMuted: true, allowMicrophone: false })
+  assert.equal((await muted.settle()).mic, false)
+  assert.equal(muted.requests[0].track.stopped, true)
+  assert.deepEqual(muted.mediaUpdates.map((update) => update.mic), [true, false])
+})
+
+test('a rejected media registration after rejoining stops capture and displays the failure', async () => {
+  let calls = 0
+  const room = harness({ setMedia: async () => { if (++calls > 1) throw new Error('Mikrofon yetkisi kaldırıldı.') } })
+  await room.call.toggleMic()
+  room.render({ signalingReady: false })
+  room.render({ signalingReady: true, me: 'rejoined' })
+  const call = await room.settle()
+  assert.equal(call.mic, false)
+  assert.equal(room.requests[0].track.stopped, true)
+  assert.equal(call.error, 'Mikrofon yetkisi kaldırıldı.')
+})
+
+test('a late registration failure from an older connection cannot stop the currently restored microphone', async () => {
+  let calls = 0
+  let rejectOld
+  const room = harness({ setMedia: () => {
+    calls++
+    return calls === 2 ? new Promise((_, reject) => { rejectOld = reject }) : Promise.resolve()
+  } })
+  await room.call.toggleMic()
+  room.render({ signalingReady: false })
+  room.render({ signalingReady: true, me: 'rejoined' })
+  room.render({ signalingReady: false })
+  room.render({ signalingReady: true, me: 'rejoined-again' })
+  rejectOld(new Error('Eski bağlantı kapandı.'))
+  const call = await room.settle()
+  assert.equal(call.mic, true)
+  assert.equal(room.requests[0].track.stopped, false)
+  assert.equal(call.error, null)
+  assert.equal(room.requests.length, 1)
+  assert.equal(room.requests.length, 1)
+})
+
+test('a late registration failure cannot stop a microphone the user has since reopened', async () => {
+  let calls = 0
+  let rejectOld
+  const room = harness({ setMedia: () => {
+    calls++
+    return calls === 2 ? new Promise((_, reject) => { rejectOld = reject }) : Promise.resolve()
+  } })
+  await room.call.toggleMic()
+  room.render({ signalingReady: false })
+  room.render({ signalingReady: true, me: 'rejoined' })
+  await room.call.toggleMic()
+  await room.call.toggleMic()
+  rejectOld(new Error('Eski mikrofon kaydı reddedildi.'))
+  const call = await room.settle()
+  assert.equal(call.mic, true)
+  assert.equal(room.requests[0].track.stopped, true)
+  assert.equal(room.requests[1].track.stopped, false)
+  assert.equal(call.error, null)
 })

@@ -11,12 +11,14 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/admin/public-room-bots")]
 public sealed class PublicRoomBotsController(PublicRoomBots bots, ModerationService moderation) : ControllerBase
 {
-    private bool IsAdmin() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && moderation.IsAdmin(id);
+    private async Task<bool> IsAdmin(CancellationToken cancellationToken) =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) &&
+        await moderation.CanAccessAdminMenuAsync(id, "public-rooms", cancellationToken);
 
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         Response.Headers.CacheControl = "no-store";
         return Ok(await bots.GetOverviewAsync(cancellationToken));
     }
@@ -24,7 +26,7 @@ public sealed class PublicRoomBotsController(PublicRoomBots bots, ModerationServ
     [HttpPut]
     public async Task<IActionResult> Set(PublicRoomBotSettingsRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (request.Enabled is null || request.Count is null or < 0 or > 100)
             return BadRequest(new { detail = "Bot sayısı 0 ile 100 arasında olmalı." });
         var settings = new PublicRoomBotSettings(request.Enabled.Value, request.Count.Value);

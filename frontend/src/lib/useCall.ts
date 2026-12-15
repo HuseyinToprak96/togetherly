@@ -25,13 +25,14 @@ type CallOptions = {
   allowMicrophone: boolean
   voicePosition?: boolean
   microphoneMuted?: boolean
+  signalingReady?: boolean
 }
 
 /**
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false }: CallOptions) {
+export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -274,15 +275,19 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     setPreviewOpen(false)
   }, [preview])
 
-  const stopAllMedia = useCallback(() => {
-    restoreMicrophone.current = false
+  const stopCamera = useCallback(() => {
     cancelCameraPreview()
-    removeTracks('audio')
     removeTracks('video')
-    media.current = { mic: false, cam: false }
-    setMic(false)
+    media.current = { ...media.current, cam: false }
     setCam(false)
   }, [cancelCameraPreview, removeTracks])
+  const stopAllMedia = useCallback(() => {
+    restoreMicrophone.current = false
+    stopCamera()
+    removeTracks('audio')
+    media.current = { mic: false, cam: false }
+    setMic(false)
+  }, [stopCamera, removeTracks])
   const resetCall = useCallback(() => {
     stopAllMedia()
     peers.current.forEach((peer) => peer.pc.close())
@@ -341,6 +346,18 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
       },
     )
   }, [allowMicrophone, removeTracks, setMedia])
+
+  useEffect(() => {
+    if (!signalingReady || !me || (!media.current.mic && !media.current.cam)) return
+    let cancelled = false
+    const generation = { ...mediaGeneration.current }
+    void setMedia(media.current.mic, media.current.cam).catch((e: unknown) => {
+      if (cancelled || generation.audio !== mediaGeneration.current.audio || generation.video !== mediaGeneration.current.video) return
+      stopAllMedia()
+      setError(e instanceof Error ? e.message : 'Yeniden bağlantı sonrası mikrofon durumu bildirilemedi.')
+    })
+    return () => { cancelled = true }
+  }, [signalingReady, me, setMedia, stopAllMedia])
 
   const toggle = async (kind: 'audio' | 'video') => {
     const isMic = kind === 'audio'
@@ -504,6 +521,7 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
     confirmCamera: () => void confirmCamera(),
     cancelCameraPreview,
     stopAllMedia,
+    stopCamera,
     resetCall,
     stopMicrophone,
     clearError: () => setError(null),

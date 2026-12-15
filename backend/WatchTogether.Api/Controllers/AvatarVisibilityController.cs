@@ -14,10 +14,12 @@ namespace WatchTogether.Api.Controllers;
 public sealed class AvatarVisibilityController(
     AvatarVisibilityService avatars,
     ModerationService moderation,
-    IHubContext<RoomHub> hub) : ControllerBase
+    IHubContext<RoomHub> hub,
+    SocialFeatureSettings features) : ControllerBase
 {
     private const int MaximumUploadBytes = 256 * 1024;
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
+    public sealed record AvatarGroupRequest(string? Name);
 
     [HttpGet("api/avatars/removed")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -34,8 +36,63 @@ public sealed class AvatarVisibilityController(
         return Ok(new
         {
             removed = await avatars.GetRemovedAsync(cancellationToken),
-            customAvatars = customAvatars.Values
+            customAvatars = customAvatars.Values,
+            groups = (await avatars.GetGroupsAsync(cancellationToken))
+                .OrderBy(group => group.Key == "general" ? 0 : 1).ThenBy(group => group.Value)
+                .Select(group => new { id = group.Key, name = group.Value }),
+            options = await avatars.GetOptionsAsync(cancellationToken)
         });
+    }
+
+    [Authorize]
+    [HttpPost("api/admin/avatar-groups")]
+    public Task<IActionResult> AddGroup(AvatarGroupRequest request, CancellationToken cancellationToken) =>
+        SaveGroup(Guid.NewGuid().ToString("N"), request, false, cancellationToken);
+
+    [Authorize]
+    [HttpPut("api/admin/avatar-groups/{id}")]
+    public Task<IActionResult> RenameGroup(string id, AvatarGroupRequest request, CancellationToken cancellationToken) =>
+        SaveGroup(id, request, true, cancellationToken);
+
+    private async Task<IActionResult> SaveGroup(string id, AvatarGroupRequest request, bool existing, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "avatars", cancellationToken)) return Forbid();
+        var name = request.Name?.Trim();
+        if (name is null || name.Length is < 2 or > 30)
+            return BadRequest(new { detail = "Grup adı 2-30 karakter olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var groups = await avatars.GetGroupsAsync(cancellationToken);
+            if (existing && !groups.ContainsKey(id)) return NotFound(new { detail = "Avatar grubu bulunamadı." });
+            if (groups.Any(group => group.Key != id && string.Equals(group.Value, name, StringComparison.OrdinalIgnoreCase)))
+                return Conflict(new { detail = "Bu isimde bir avatar grubu zaten var." });
+            await avatars.SaveGroupAsync(id, name, cancellationToken);
+            return Ok(new { id, name });
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/avatars/{avatarId}/settings")]
+    public async Task<IActionResult> SetOptions(string avatarId, AvatarPresentationOptions request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "avatars", cancellationToken)) return Forbid();
+        if (request.Price is < 0 or > 1000000)
+            return BadRequest(new { detail = "Avatar fiyatı 0 ile 1.000.000 altın arasında olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!await avatars.IsSelectableAsync(avatarId, cancellationToken))
+                return BadRequest(new { detail = "Seçilen avatar geçersiz veya kaldırılmış." });
+            if (request.GroupId is null || !(await avatars.GetGroupsAsync(cancellationToken)).ContainsKey(request.GroupId))
+                return BadRequest(new { detail = "Geçerli bir avatar grubu seç." });
+            await avatars.SaveOptionsAsync(avatarId, request, cancellationToken);
+            return Ok(request);
+        }
+        finally { features.ChangeGate.Release(); }
     }
 
     [HttpGet("api/avatars/custom/{avatarId}/image")]
@@ -61,7 +118,7 @@ public sealed class AvatarVisibilityController(
         CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !moderation.IsAdmin(accountId)) return Forbid();
+            !await moderation.CanAccessAdminMenuAsync(accountId, "avatars", cancellationToken)) return Forbid();
 
         name = name.Trim();
         if (name.Length is < 2 or > 30)
@@ -98,7 +155,7 @@ public sealed class AvatarVisibilityController(
     public async Task<IActionResult> Remove(string avatarId, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !moderation.IsAdmin(accountId)) return Forbid();
+            !await moderation.CanAccessAdminMenuAsync(accountId, "avatars", cancellationToken)) return Forbid();
 
         if (AvatarCatalog.IsSelectable(avatarId))
         {

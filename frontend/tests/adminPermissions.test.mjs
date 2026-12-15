@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+const source = await readFile(new URL('../src/lib/adminPermissions.ts', import.meta.url), 'utf8')
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { ADMIN_SECTIONS, canAccessAdminSection } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+const delegated = { isAdmin: true, isPrimaryAdmin: false, menus: ['members', 'avatars'], canBan: false, maximumBanMinutes: 0 }
+
+test('root sees all menus while delegated administrators see only assigned menus', () => {
+  for (const [section] of ADMIN_SECTIONS) {
+    assert.equal(canAccessAdminSection({ ...delegated, isPrimaryAdmin: true }, section), true)
+    assert.equal(canAccessAdminSection(delegated, section), delegated.menus.includes(section))
+  }
+  assert.equal(canAccessAdminSection({ ...delegated, menus: ['administrators'] }, 'administrators'), false)
+  assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'members'), false)
+})
+
+test('legacy ban moderators retain only the ban menu and missing access grants nothing', () => {
+  for (const [section] of ADMIN_SECTIONS) {
+    assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false, canBan: true }, section), section === 'ban')
+    assert.equal(canAccessAdminSection(null, section), false)
+    assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false, canBan: false }, section), false)
+  }
+})

@@ -10,6 +10,25 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
     private const string CustomAvatarImagePath = "settings/customAvatarImages";
     private const int MaximumCustomAvatars = 64;
 
+    public async Task<Dictionary<string, string>> GetGroupsAsync(CancellationToken cancellationToken = default)
+    {
+        var groups = await database.GetAsync<Dictionary<string, string>>("settings/avatarGroups", cancellationToken) ?? new();
+        groups.TryAdd("general", "Genel");
+        return groups;
+    }
+
+    public async Task<Dictionary<string, AvatarPresentationOptions>> GetOptionsAsync(CancellationToken cancellationToken = default) =>
+        await database.GetAsync<Dictionary<string, AvatarPresentationOptions>>("settings/avatarOptions", cancellationToken) ?? new();
+
+    public async Task<int> GetPriceAsync(string? avatarId, CancellationToken cancellationToken = default) =>
+        avatarId is null ? 0 : (await GetOptionsAsync(cancellationToken)).GetValueOrDefault(avatarId)?.Price ?? 0;
+
+    public Task SaveGroupAsync(string id, string name, CancellationToken cancellationToken = default) =>
+        database.PatchRootAsync(new Dictionary<string, object?> { [$"settings/avatarGroups/{id}"] = name }, cancellationToken);
+
+    public Task SaveOptionsAsync(string avatarId, AvatarPresentationOptions options, CancellationToken cancellationToken = default) =>
+        database.PatchRootAsync(new Dictionary<string, object?> { [$"settings/avatarOptions/{avatarId}"] = options }, cancellationToken);
+
     public sealed class CustomAvatarLimitException() : Exception($"En fazla {MaximumCustomAvatars} özel avatar eklenebilir.");
 
     public static bool IsUploadedAvatarId(string? avatarId) =>
@@ -66,7 +85,8 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
         await database.PatchRootAsync(new Dictionary<string, object?>
         {
             [$"{CustomAvatarMetadataPath}/{avatarId}"] = null,
-            [$"{CustomAvatarImagePath}/{avatarId}"] = null
+            [$"{CustomAvatarImagePath}/{avatarId}"] = null,
+            [$"settings/avatarOptions/{avatarId}"] = null
         }, cancellationToken);
         await ResetAccountsAsync(avatarId, cancellationToken);
         return true;
@@ -104,9 +124,17 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
         var accounts = await database.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
         var reset = new HashSet<Guid>();
         if (accounts is null) return reset;
+        var options = await GetOptionsAsync(cancellationToken);
         foreach (var (key, account) in accounts)
         {
             if (!account.TemporaryAvatar) continue;
+            if (account.AvatarId is null || options.GetValueOrDefault(account.AvatarId)?.Price is null or 0)
+            {
+                await database.UpdateAsync<FirebaseAccountRecord>($"accounts/{key}", current =>
+                    current.AvatarId == account.AvatarId ? current with { TemporaryAvatar = false } : current,
+                    cancellationToken);
+                continue;
+            }
             var updated = await database.UpdateAsync<FirebaseAccountRecord>($"accounts/{key}", current =>
                 current.TemporaryAvatar ? current with { AvatarId = AvatarCatalog.DefaultId, TemporaryAvatar = false } : current,
                 cancellationToken);

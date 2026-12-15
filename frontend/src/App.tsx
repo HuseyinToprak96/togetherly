@@ -3,6 +3,7 @@ import { Lobby } from './components/Lobby'
 import { Room } from './components/Room'
 import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
+import { AppDisplayControls } from './components/AppDisplayControls'
 import { PrivateCall } from './components/PrivateCall'
 import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
@@ -208,6 +209,7 @@ function App() {
           ))}
         </div>
       )}
+      <AppDisplayControls host={notificationHost} />
       <Notifications
         host={notificationHost}
         onEnterRoom={enterRoom}
@@ -235,6 +237,7 @@ function App() {
                 key={session.code}
                 code={session.code}
                 name={session.name}
+                backgrounded={roomMinimized}
                 notificationHostRef={registerRoomNotificationHost}
                 onUnreadChatCountChange={setUnreadRoomChatCount}
                 onRoomSummaryChange={setMinimizedRoom}

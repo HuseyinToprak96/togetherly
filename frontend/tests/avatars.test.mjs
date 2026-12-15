@@ -19,17 +19,50 @@ const compiled = ts.transpileModule(source, {
   .replace('from \'react\'', `from '${import.meta.resolve('react')}'`)
   .replace('from "./featuredAvatars"', `from "${featuredModuleUrl}"`)
   .replace('from \'./featuredAvatars\'', `from '${featuredModuleUrl}'`)
-const { AVATAR_OPTIONS, Avatar, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { AVATAR_OPTIONS, Avatar, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('avatar groups put current first, then owned by acquisition date, with free and paid options separate', () => {
   const custom = { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' }
-  const groups = groupAvatars('bee', { 'moon-cat': 10, 'aurora-fox': 20, bee: 1 }, { 'cloud-dragon': true }, [custom])
+  const groups = groupAvatars('bee', { 'moon-cat': 10, 'aurora-fox': 20, bee: 1 }, { 'cloud-dragon': true }, [custom], false, false,
+    { 'panda-star': { groupId: 'general', price: 25 }, 'cloud-dragon': { groupId: 'general', price: 10 } })
   assert.deepEqual(groups.owned.map((option) => option.id), ['bee', 'aurora-fox', 'moon-cat'])
   assert.ok(groups.free.some((option) => option.id === custom.id))
   assert.ok(groups.free.some((option) => option.id === 'fox'))
   assert.ok(groups.paid.some((option) => option.id === 'panda-star'))
   assert.ok(!groups.paid.some((option) => option.id === 'cloud-dragon'))
   assert.ok(!groups.free.some((option) => option.id === 'bee'))
+})
+
+test('all avatars start free in General, regardless of artwork type or role', () => {
+  for (const [admin, primary] of [[false, false], [true, false], [true, true]]) {
+    const groups = groupAvatars(DEFAULT_AVATAR_ID, {}, {}, [], admin, primary)
+    assert.equal(groups.paid.length, 0)
+    assert.ok(groups.free.length > 0)
+    assert.ok(groups.free.every((option) => option.price === 0 && option.groupId === 'general'))
+  }
+})
+
+test('individual prices and groups apply to regular, photo, featured and uploaded avatars without overriding ownership', () => {
+  const custom = { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' }
+  const settings = Object.fromEntries(['bee', 'sugar-beet', custom.id, 'moon-cat'].map((id, index) =>
+    [id, { groupId: 'collection', price: index + 3 }]))
+  const groups = groupAvatars(DEFAULT_AVATAR_ID, { 'moon-cat': 1 }, {}, [custom], false, false, settings)
+  assert.deepEqual(groups.paid.map(({ id, price }) => [id, price]), [['bee', 3], ['sugar-beet', 4], [custom.id, 5]])
+  assert.equal(groups.owned[0].id, 'moon-cat')
+  assert.ok(groups.free.some((option) => option.id === 'aurora-fox'))
+  assert.ok(groups.paid.every((option) => option.groupId === 'collection'))
+})
+
+test('tabs omit empty, removed and role-inaccessible groups, including owned or current restricted avatars', () => {
+  const catalogGroups = [{ id: 'general', name: 'Genel' }, { id: 'admins', name: 'Yönetim' },
+    { id: 'root', name: 'Asıl Admin' }, { id: 'empty', name: 'Boş' }, { id: 'removed', name: 'Kaldırılan' }]
+  const settings = { 'admin-gold': { groupId: 'admins', price: 0 }, 'admin-crimson': { groupId: 'admins', price: 0 },
+    'admin-sovereign': { groupId: 'root', price: 0 }, bee: { groupId: 'removed', price: 3 } }
+  const tabsFor = (admin, primary) => avatarGroupTabs(catalogGroups,
+    Object.values(groupAvatars('bee', { bee: 1, 'admin-sovereign': 2 }, { bee: true }, [], admin, primary, settings)).flat())
+  assert.deepEqual(tabsFor(false, false).map((group) => group.id), ['general'])
+  assert.deepEqual(tabsFor(true, false).map((group) => group.id), ['admins'])
+  assert.deepEqual(tabsFor(true, true).map((group) => group.id), ['admins', 'root'])
 })
 
 test('new avatar can be selected without changing existing fallback avatars', () => {
@@ -83,6 +116,33 @@ test('new avatar renders independently when shown more than once', () => {
   const gradientIds = [...markup.matchAll(/<linearGradient id="([^"]+)"/g)].map((match) => match[1])
   assert.equal(new Set(gradientIds).size, 2)
   for (const id of gradientIds) assert.ok(markup.includes(`url(#${id})`))
+})
+
+test('admin portraits are hidden from non-admin choices, including owned and current, but render publicly', async () => {
+  for (const id of ['admin-gold', 'admin-crimson', 'admin-sovereign']) {
+    for (const groups of [groupAvatars('fox', {}, {}, []), groupAvatars(id, { [id]: 1 }, {}, [], false)]) {
+      assert.ok(!Object.values(groups).flat().some((option) => option.id === id))
+    }
+    assert.ok(groupAvatars('fox', {}, {}, [], true, true).free.some((option) => option.id === id))
+    assert.ok(!Object.values(groupAvatars('fox', {}, { [id]: true }, [], true)).flat().some((option) => option.id === id))
+    assert.equal(avatarIdForDisplay(id, 'Admin'), id)
+    const markup = renderToStaticMarkup(createElement(Avatar, { avatarId: id, name: 'Admin' }))
+    assert.match(markup, new RegExp(`/avatars/${id}\\.png`))
+    assert.ok((await readFile(new URL(`../public/avatars/${id}.png`, import.meta.url))).length > 0)
+  }
+})
+
+test('root and delegated admins can select only their three or two role avatars, never normal or uploaded ones', () => {
+  const custom = { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' }
+  const owned = { fox: 1, 'aurora-fox': 2, 'admin-sovereign': 3, [custom.id]: 4 }
+  const choices = (isAdmin, primary) => Object.values(groupAvatars('fox', owned, {}, [custom], isAdmin, primary))
+    .flat().map((option) => option.id).sort()
+  assert.deepEqual(choices(true, false), ['admin-crimson', 'admin-gold'])
+  assert.deepEqual(choices(true, true), ['admin-crimson', 'admin-gold', 'admin-sovereign'])
+  assert.deepEqual(choices(false, true), ['admin-crimson', 'admin-gold', 'admin-sovereign'])
+  const normal = choices(false, false)
+  assert.ok(normal.includes('fox') && normal.includes('aurora-fox') && normal.includes(custom.id))
+  assert.ok(!normal.some((id) => id.startsWith('admin-')))
 })
 
 test('full-frame avatars fill transparent artwork corners with the displayed avatar background', () => {

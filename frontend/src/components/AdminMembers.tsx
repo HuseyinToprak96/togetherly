@@ -2,7 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { getAdminMembers, type AdminMember, type AdminMembersPage } from '../lib/api'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
-export function AdminMembers({ onAction }: { onAction: (action: 'gold' | 'recovery' | 'ban', member: AdminMember) => void }) {
+type MemberAction = 'gold' | 'recovery' | 'ban'
+
+export function AdminMembers({ onAction, allowedActions }: {
+  onAction: (action: MemberAction, member: AdminMember) => void
+  allowedActions: MemberAction[]
+}) {
   const { features } = useSocialFeatures()
   const [input, setInput] = useState('')
   const [search, setSearch] = useState('')
@@ -51,9 +56,9 @@ export function AdminMembers({ onAction }: { onAction: (action: 'gold' | 'recove
                   <td>{member.isGuest ? 'Misafir' : 'Üye'}</td>
                   <td>{member.createdAt > 0 ? new Date(member.createdAt).toLocaleDateString('tr-TR') : 'Bilinmiyor'}</td>
                   <td>{!member.isGuest && <div className="admin-member-actions">
-                    {features?.gold && <button className="secondary-button" onClick={() => onAction('gold', member)}>Altın</button>}
-                    <button className="secondary-button" onClick={() => onAction('recovery', member)}>Kurtarma</button>
-                    <button className="secondary-button" onClick={() => onAction('ban', member)}>Ban</button>
+                    {features?.gold && allowedActions.includes('gold') && <button className="secondary-button" onClick={() => onAction('gold', member)}>Altın</button>}
+                    {allowedActions.includes('recovery') && <button className="secondary-button" onClick={() => onAction('recovery', member)}>Kurtarma</button>}
+                    {allowedActions.includes('ban') && <button className="secondary-button" onClick={() => onAction('ban', member)}>Ban</button>}
                   </div>}</td>
                 </tr>
               ))}</tbody>

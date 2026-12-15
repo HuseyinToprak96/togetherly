@@ -50,7 +50,7 @@ public sealed class SocialFeaturesController(
     [HttpGet("api/admin/social/tariffs")]
     public async Task<IActionResult> GetAdminTariffs(CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
             return Forbid();
         Response.Headers.CacheControl = "no-store";
         return Ok(await features.GetTariffsAsync(cancellationToken));
@@ -76,7 +76,7 @@ public sealed class SocialFeaturesController(
     [HttpPut("api/admin/gifts")]
     public async Task<IActionResult> SetGifts(GiftTariffRequest?[] gifts, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
             return Forbid();
         if (gifts is null || gifts.Any(gift => gift is null || gift.Id is null || gift.Name is null ||
             gift.Amount is null || gift.Fee is null))
@@ -98,7 +98,7 @@ public sealed class SocialFeaturesController(
     [HttpGet("api/admin/operation-tariffs")]
     public async Task<IActionResult> GetAdminOperationTariffs(CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
             return Forbid();
         Response.Headers.CacheControl = "no-store";
         return Ok(await features.GetOperationTariffsAsync(cancellationToken));
@@ -108,7 +108,7 @@ public sealed class SocialFeaturesController(
     [HttpPut("api/admin/operation-tariffs")]
     public async Task<IActionResult> SetOperationTariffs(OperationTariffsRequest request, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !moderation.IsAdmin(accountId))
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) || !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
             return Forbid();
         if (request.Camera is null || request.CallInvitation is null || request.VoiceEntry is null ||
             request.TimeExtension is null || request.MemberTimeExtension is null || request.RoomCreation is null ||
@@ -136,7 +136,7 @@ public sealed class SocialFeaturesController(
     public async Task<IActionResult> SetTariff(string feature, SocialTariffRequest request, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !moderation.IsAdmin(accountId)) return Forbid();
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
         if (!SocialFeatureSettings.HasTariff(feature) || request.Price is null or < 0 or > 1000000 ||
             request.DurationMinutes is <= 0 or > 43200 ||
             (feature is SocialFeatureSettings.Pokes or SocialFeatureSettings.FriendRequests && request.DurationMinutes is not null))
@@ -156,7 +156,7 @@ public sealed class SocialFeaturesController(
     public async Task<IActionResult> SetCallDuration(CallDurationRequest request, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !moderation.IsAdmin(accountId)) return Forbid();
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
         if (request.DurationMinutes is <= 0 or > 43200)
             return BadRequest(new { detail = "Süre 1 ile 43200 dakika arasında veya sınırsız olmalı." });
         await features.ChangeGate.WaitAsync(cancellationToken);
@@ -174,7 +174,7 @@ public sealed class SocialFeaturesController(
     public async Task<IActionResult> Set(string feature, SocialFeatureRequest request, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !moderation.IsAdmin(accountId)) return Forbid();
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
         if (!SocialFeatureSettings.IsKnown(feature) || request.Enabled is null)
             return BadRequest(new { detail = "Geçersiz özellik veya durum." });
 

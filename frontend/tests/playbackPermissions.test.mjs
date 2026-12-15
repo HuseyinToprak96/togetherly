@@ -1,0 +1,246 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+const react = 'data:text/javascript,export const useState=(...a)=>globalThis.playerHooks.useState(...a),useRef=(...a)=>globalThis.playerHooks.useRef(...a),useEffect=(...a)=>globalThis.playerHooks.useEffect(...a),useMemo=(...a)=>globalThis.playerHooks.useMemo(...a)'
+const media = 'data:text/javascript,export const detectMedia=url=>({kind:"youtube",id:url,url})'
+const players = 'data:text/javascript,export const createAdapter=(...a)=>globalThis.playerFactory(...a)'
+const extension = 'data:text/javascript,export const useExtensionAvailable=()=>false'
+const source = await readFile(new URL('../src/components/Player.tsx', import.meta.url), 'utf8')
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${react}'`)
+  .replace("from '../lib/media'", `from '${media}'`)
+  .replace("from '../lib/players'", `from '${players}'`)
+  .replace("from '../lib/useExtension'", `from '${extension}'`)
+const { Player } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+function harness(t, initial = {}) {
+  let now = 100000
+  t.mock.method(Date, 'now', () => now)
+  const slots = []
+  let index = 0
+  let effects = []
+  let heartbeat
+  const previousWindow = globalThis.window
+  const previousDocument = globalThis.document
+  const document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+  globalThis.document = document
+  globalThis.window = { setInterval(fn) { heartbeat = fn; return 1 }, clearInterval() {} }
+  t.after(() => {
+    for (const slot of slots) slot?.cleanup?.()
+    if (previousWindow === undefined) delete globalThis.window
+    else globalThis.window = previousWindow
+    if (previousDocument === undefined) delete globalThis.document
+    else globalThis.document = previousDocument
+    delete globalThis.playerHooks
+    delete globalThis.playerFactory
+  })
+  const changed = (dependencies, previous) => !dependencies || !previous ||
+    dependencies.some((value, i) => !Object.is(value, previous.dependencies[i]))
+  const hooks = {
+    useState(value) {
+      const current = index++
+      if (!(current in slots)) slots[current] = value
+      return [slots[current], (next) => { slots[current] = typeof next === 'function' ? next(slots[current]) : next }]
+    },
+    useRef(value) {
+      const current = index++
+      return slots[current] ??= { current: current === 0 ? {} : value }
+    },
+    useMemo(fn, dependencies) {
+      const current = index++
+      if (changed(dependencies, slots[current])) slots[current] = { value: fn(), dependencies }
+      return slots[current].value
+    },
+    useEffect(effect, dependencies) {
+      const current = index++
+      const previous = slots[current]
+      if (changed(dependencies, previous)) effects.push(() => {
+        previous?.cleanup?.()
+        slots[current] = { dependencies, cleanup: effect() }
+      })
+    },
+  }
+  const changes = []
+  const ended = []
+  let created = 0
+  let events
+  const adapter = {
+    canSeek: true, position: 100, isPaused: false, seeks: [], loads: [], plays: 0, blocked: false,
+    time() { return this.position },
+    paused() { return this.isPaused },
+    seek(time) { this.seeks.push(time); this.position = time },
+    play() { this.plays++; if (!this.blocked) this.isPaused = false },
+    pause() { this.isPaused = true },
+    loadVideo(id) { this.loads.push(id) },
+    destroy() {},
+  }
+  globalThis.playerFactory = (_media, _host, callbacks) => { created++; events = callbacks; return adapter }
+  const props = {
+    item: { id: 'song', url: 'video', title: 'Song' },
+    playback: { itemId: 'song', playing: true, position: 100, updatedAt: 100000 },
+    serverOffset: 0, queueOnly: true, canSeekForward: false,
+    onLocalChange: (...args) => changes.push(args), onEnded: (id) => ended.push(id), onCountdown() {},
+    ...initial,
+  }
+  const render = (updates = {}) => {
+    Object.assign(props, updates)
+    globalThis.playerHooks = hooks
+    index = 0
+    effects = []
+    Player(props)
+    for (const effect of effects) effect()
+  }
+  render()
+  events.ready()
+  events.play()
+  adapter.seeks.length = 0
+  return {
+    render, adapter, changes, ended, get events() { return events }, get created() { return created },
+    heartbeat: () => heartbeat(),
+    advance: (milliseconds) => { now += milliseconds },
+    visibility: (visible) => {
+      document.visibilityState = visible ? 'visible' : 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+    },
+  }
+}
+
+test('only the song contributor can seek forward; even the contributor cannot rewind', (t) => {
+  const player = harness(t, { canSeekForward: true })
+  player.adapter.position = 140
+  player.events.seek()
+  assert.deepEqual(player.changes, [[true, 140]])
+
+  player.render({ playback: { itemId: 'song', playing: true, position: 140, updatedAt: 100000 } })
+  player.events.play()
+  player.adapter.position = 80
+  player.events.seek()
+  assert.deepEqual(player.changes, [[true, 140]])
+  assert.equal(player.adapter.position, 140)
+})
+
+test('other listeners cannot seek through player events, heartbeat detection, or an early ended event', (t) => {
+  const player = harness(t)
+  player.adapter.position = 140
+  player.events.play()
+  assert.equal(player.adapter.position, 100)
+  player.events.play()
+  player.heartbeat()
+  player.adapter.position = 140
+  player.heartbeat()
+  assert.equal(player.adapter.position, 100)
+  player.events.play()
+  player.adapter.position = 200
+  player.events.ended()
+  assert.equal(player.adapter.position, 100)
+  assert.deepEqual(player.changes, [])
+  assert.deepEqual(player.ended, [])
+})
+
+test('music play/pause and natural completion remain available, and contributor rights update without recreating YouTube', (t) => {
+  const player = harness(t)
+  player.adapter.isPaused = true
+  player.events.pause()
+  assert.deepEqual(player.changes, [[false, 100]])
+  player.events.ended()
+  assert.deepEqual(player.ended, ['song'])
+  player.adapter.position = 96
+  player.events.ended()
+  assert.deepEqual(player.ended, ['song', 'song'])
+
+  player.render({ canSeekForward: true })
+  player.adapter.isPaused = false
+  player.adapter.position = 150
+  player.events.seek()
+  assert.deepEqual(player.changes.at(-1), [true, 150])
+  player.render({ canSeekForward: false })
+  player.adapter.position = 180
+  player.events.seek()
+  assert.equal(player.adapter.position, 100)
+  assert.equal(player.changes.length, 2)
+  assert.equal(player.created, 1)
+})
+
+test('seeking in both directions remains unrestricted outside the music room', (t) => {
+  const player = harness(t, { queueOnly: false })
+  player.adapter.position = 140
+  player.events.seek()
+  player.adapter.position = 20
+  player.events.seek()
+  assert.deepEqual(player.changes, [[true, 140], [true, 20]])
+})
+
+test('a background browser pause is resumed locally, never shared, and is retried only once if blocked', (t) => {
+  const player = harness(t, { queueOnly: false })
+  const plays = player.adapter.plays
+  player.visibility(false)
+  player.adapter.blocked = true
+  player.adapter.isPaused = true
+  player.events.pause()
+  player.events.pause()
+  player.advance(10000)
+  player.heartbeat()
+  assert.deepEqual(player.changes, [])
+  assert.equal(player.adapter.plays, plays + 1)
+
+  player.adapter.blocked = false
+  player.advance(10000)
+  player.visibility(true)
+  assert.equal(player.adapter.isPaused, false)
+  assert.equal(player.adapter.position, 120)
+  assert.deepEqual(player.changes, [])
+  player.events.play()
+  player.adapter.isPaused = true
+  player.events.pause()
+  assert.deepEqual(player.changes, [[false, 120]])
+})
+
+test('minimizing the room preserves YouTube playback and a shared pause still wins in the background', (t) => {
+  const player = harness(t)
+  player.render({ backgrounded: true })
+  player.adapter.isPaused = true
+  player.events.pause()
+  assert.equal(player.adapter.isPaused, false)
+  assert.deepEqual(player.changes, [])
+
+  player.render({ playback: { itemId: 'song', playing: false, position: 100, updatedAt: 100000 } })
+  const plays = player.adapter.plays
+  player.events.pause()
+  player.heartbeat()
+  player.render({ backgrounded: false })
+  assert.equal(player.adapter.isPaused, true)
+  assert.equal(player.adapter.plays, plays)
+  assert.deepEqual(player.changes, [])
+})
+
+test('a throttled heartbeat resynchronizes instead of reporting a false seek or pause to the room', (t) => {
+  const player = harness(t, { queueOnly: false })
+  player.heartbeat()
+  player.advance(10000)
+  player.adapter.isPaused = true
+  player.heartbeat()
+  assert.equal(player.adapter.position, 110)
+  assert.equal(player.adapter.isPaused, false)
+  assert.deepEqual(player.changes, [])
+})
+
+test('the next shared YouTube song loads in the background without recreating the player', (t) => {
+  const player = harness(t)
+  player.visibility(false)
+  player.events.ended()
+  assert.deepEqual(player.ended, ['song'])
+  player.render({
+    item: { id: 'next', url: 'next-video', title: 'Next song' },
+    playback: { itemId: 'next', playing: true, position: 0, updatedAt: 100000 },
+  })
+  assert.equal(player.created, 1)
+  assert.equal(player.adapter.loads.at(-1), 'next-video')
+  assert.equal(player.adapter.isPaused, false)
+  assert.equal(player.adapter.position, 0)
+  assert.deepEqual(player.changes, [])
+})

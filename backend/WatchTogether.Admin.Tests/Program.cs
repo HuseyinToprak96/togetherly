@@ -315,6 +315,35 @@ using (var botServices = new ServiceCollection()
     Check(musicLive.Playback.ItemId == firstSong.Id && musicLive.Playback.Playing &&
           (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Single(item => item.Id == firstSong.Id).AddedByAccountId == humanAccount,
         "adding to an idle music room starts the first song without interrupting it for later additions");
+    await realJoin.UpdatePlayback(new(firstSong.Id, false, 60));
+    var beforeBlockedSeek = musicLive.Playback;
+    try { await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 90)); throw new Exception("another listener sought forward"); }
+    catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
+    try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 30)); throw new Exception("song contributor rewound"); }
+    catch (HubException exception) when (exception.Message.Contains("geri sarılamaz")) { }
+    foreach (var invalidPosition in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, -1 })
+    {
+        try { await realJoin.UpdatePlayback(new(firstSong.Id, true, invalidPosition)); throw new Exception("invalid playback position accepted"); }
+        catch (HubException exception) when (exception.Message.Contains("konumu geçersiz")) { }
+    }
+    Check(musicLive.Playback == beforeBlockedSeek && musicLive.Playback.Position == 60 &&
+          !musicLive.Playback.Playing,
+        "only the contributor can seek forward and rejected backwards, unauthorized or invalid seeks leave playback unchanged");
+    await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 60.75));
+    await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 59.25));
+    Check(musicLive.Playback.Position == 60,
+        "small clock differences are normalized instead of accumulating unauthorized forward or backward seeks");
+    await otherMusicHub.UpdatePlayback(new(firstSong.Id, true, 60));
+    await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, musicLive.CurrentPosition()));
+    Check(!musicLive.Playback.Playing && musicLive.Playback.Position >= 60,
+        "other music listeners can still play and pause without changing the song position");
+    var beforeStaleSeek = musicLive.Playback;
+    await otherMusicHub.UpdatePlayback(new(secondSong.Id, true, 120));
+    Check(musicLive.Playback == beforeStaleSeek, "stale song playback updates cannot modify the current song");
+    musicLive.CurrentItem = firstSong with { AddedByAccountId = null };
+    try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 120)); throw new Exception("legacy song allowed a forward seek"); }
+    catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
+    musicLive.CurrentItem = firstSong;
     var blockedActions = 0;
     try { await realJoin.PlayYouTubeNow("ddddddddddd", "Song", null); } catch (HubException) { blockedActions++; }
     try { await realJoin.PlayItem(secondSong.Id); } catch (HubException) { blockedActions++; }
@@ -873,10 +902,10 @@ catch (HubException) { Console.WriteLine("PASS hidden game cannot be selected");
 
 As(roomsController, other);
 Check(AvatarCatalog.IsSelectable("dj-woman") && AvatarCatalog.IsSelectable("dj-man") &&
-      !AvatarCatalog.IsPaid("dj-woman") && !AvatarCatalog.IsPaid("dj-man"),
+      await avatars.GetPriceAsync("dj-woman") == 0 && await avatars.GetPriceAsync("dj-man") == 0,
     "DJ portraits are valid free avatars");
 Check(AvatarCatalog.IsSelectable("neon-woman") && AvatarCatalog.IsSelectable("moon-wolf") &&
-      !AvatarCatalog.IsPaid("neon-woman") && !AvatarCatalog.IsPaid("moon-wolf"),
+      await avatars.GetPriceAsync("neon-woman") == 0 && await avatars.GetPriceAsync("moon-wolf") == 0,
     "new photo portraits are valid free avatars");
 foreach (var avatarId in new[]
 {
@@ -884,7 +913,7 @@ foreach (var avatarId in new[]
     "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet"
 })
 {
-    Check(AvatarCatalog.IsSelectable(avatarId) && !AvatarCatalog.IsPaid(avatarId),
+    Check(AvatarCatalog.IsSelectable(avatarId) && await avatars.GetPriceAsync(avatarId) == 0,
         $"{avatarId} is a valid free portrait");
 }
 Check(await roomsController.Create(new("Forbidden", 10)) is ForbidResult, "non-admin cannot create public rooms");
@@ -1007,8 +1036,30 @@ var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, ga
 };
 await database.TryCreateAsync($"accounts/{publicPlayerOne:N}", new FirebaseAccountRecord(publicPlayerOne, "", "", "One", "", 0));
 await database.TryCreateAsync($"wallets/{publicPlayerOne:N}", new FirebaseWalletRecord());
+await avatars.SaveOptionsAsync("aurora-fox", new("general", 10));
 try { await publicPlayerHub.SetAvatar("aurora-fox"); throw new Exception("unowned paid avatar was selectable in room"); }
 catch (HubException) { }
+await database.DeleteAsync("settings/avatarOptions/aurora-fox");
+foreach (var avatarId in new[] { "admin-gold", "admin-crimson", "admin-sovereign" })
+{
+    try { await publicPlayerHub.SetAvatar(avatarId); throw new Exception("non-admin selected an admin avatar in a room"); }
+    catch (HubException) { }
+}
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{publicPlayerOne:N}"] = new FirebaseDelegatedAdminRecord(publicPlayerOne, admin, 0, [])
+});
+foreach (var avatarId in new[] { "admin-gold", "admin-crimson" })
+{
+    await publicPlayerHub.SetAvatar(avatarId);
+    Check(publicGameLive.Members["public-player-one"].AvatarId == avatarId, "delegated admin uses their role avatar in a room");
+}
+foreach (var avatarId in new[] { "admin-sovereign", "bee" })
+{
+    try { await publicPlayerHub.SetAvatar(avatarId); throw new Exception("delegated admin bypassed role avatar limits"); }
+    catch (HubException) { }
+}
+await database.DeleteAsync($"moderation/admins/{publicPlayerOne:N}");
 foreach (var avatarId in new[] { "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
     await wallet.AddAvatarAsync(publicPlayerOne, avatarId, purchase: false);
 foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "hero-nature", "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus", "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
@@ -3387,11 +3438,30 @@ Check(!summaries.Single(summary => summary.FriendId == other).HasUnread &&
       summaries.Single(summary => summary.FriendId == secondFriend).HasUnread,
     "reading one conversation does not clear another sender");
 
-var avatarController = new AvatarVisibilityController(avatars, moderation, hub);
+var avatarController = new AvatarVisibilityController(avatars, moderation, hub, socialFeatures);
 As(avatarController, other);
 Check(await avatarController.Remove("mushroom", default) is ForbidResult,
     "non-admin cannot remove avatars");
+Check(await avatarController.AddGroup(new("Unauthorized"), default) is ForbidResult &&
+      await avatarController.SetOptions("bee", new("general", 1), default) is ForbidResult,
+    "non-admin cannot change avatar groups or prices");
 As(avatarController, admin);
+Check((await avatars.GetGroupsAsync()).Single() is { Key: "general", Value: "Genel" } &&
+      (await avatars.GetOptionsAsync()).Count == 0 &&
+      await avatars.GetPriceAsync("aurora-fox") == 0,
+    "the initial catalog has one General group and all avatars including featured ones are free");
+var addedAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Koleksiyon"), default);
+var avatarGroupId = JsonSerializer.SerializeToElement(addedAvatarGroup.Value).GetProperty("id").GetString()!;
+Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon"), default) is OkObjectResult &&
+      (await avatars.GetGroupsAsync())[avatarGroupId] == "Özel Koleksiyon" &&
+      await avatarController.AddGroup(new("Özel Koleksiyon"), default) is ConflictObjectResult &&
+      await avatarController.AddGroup(new(" "), default) is BadRequestObjectResult,
+    "avatar groups can be created and renamed but duplicate or empty names are rejected");
+Check(await avatarController.SetOptions("bee", new("missing", 3), default) is BadRequestObjectResult &&
+      await avatarController.SetOptions("bee", new("general", -1), default) is BadRequestObjectResult &&
+      await avatarController.SetOptions("bee", new("general", 1000001), default) is BadRequestObjectResult &&
+      await avatarController.SetOptions("unknown", new("general", 3), default) is BadRequestObjectResult,
+    "avatar settings reject unknown groups, avatars and invalid prices");
 var validPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=");
 Check(AvatarImageValidator.TryGetContentType(validPng, out var avatarContentType) && avatarContentType == "image/png" &&
       !AvatarImageValidator.TryGetContentType(Encoding.UTF8.GetBytes("<svg/>"), out _),
@@ -3408,6 +3478,11 @@ As(avatarController, admin);
 var avatarUploadResult = (CreatedAtActionResult)await avatarController.Add("Yüklenen", avatarUploadFile, default);
 var uploadedAvatarId = (string)avatarUploadResult.RouteValues!["avatarId"]!;
 Check(await avatars.IsSelectableAsync(uploadedAvatarId), "uploaded avatar is selectable");
+Check(await avatars.GetPriceAsync(uploadedAvatarId) == 0 &&
+      await avatarController.SetOptions(uploadedAvatarId, new(avatarGroupId, 7), default) is OkObjectResult &&
+      await avatars.GetPriceAsync(uploadedAvatarId) == 7 &&
+      (await avatars.GetOptionsAsync())[uploadedAvatarId].GroupId == avatarGroupId,
+    "uploaded avatars start free and support individual prices and groups");
 var uploadedAvatarImage = (FileContentResult)await avatarController.GetCustomAvatarImage(uploadedAvatarId, default);
 Check(uploadedAvatarImage.ContentType == "image/png" && uploadedAvatarImage.FileContents.SequenceEqual(validPng),
     "uploaded avatar image can be served");
@@ -3438,7 +3513,7 @@ Check(await avatarController.Remove("mushroom", default) is OkObjectResult &&
     "retry resets affected accounts while preserving other selections");
 try { await publicPlayerHub.SetAvatar("mushroom"); throw new Exception("removed avatar was selectable in room"); }
 catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selected in a room"); }
-var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars, socialFeatures);
+var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars, socialFeatures, moderation);
 Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
     "guest profile creation is disabled");
 var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
@@ -3446,6 +3521,67 @@ var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Re
 Check(!registeredResponse.Account.IsGuest &&
       (await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is OkObjectResult,
     "username, email and password registration and login remain available");
+{
+    var delegatedId = registeredResponse.Account.Id;
+    var roleController = new ModerationController(database, moderation, presence, wallet, new UsernameRegistry(database), hub);
+    As(roleController, other);
+    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is ForbidResult &&
+          await roleController.Administrators(default) is ForbidResult,
+        "non-admins cannot manage administrators");
+    As(roleController, admin);
+    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["administrators"]), default) is BadRequestObjectResult,
+        "admin-management permission cannot be delegated");
+    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is NoContentResult &&
+          await moderation.IsAdministratorAsync(delegatedId) && !moderation.IsAdmin(delegatedId) &&
+          await moderation.CanAccessAdminMenuAsync(delegatedId, "avatars") &&
+          !await moderation.CanAccessAdminMenuAsync(delegatedId, "gold") &&
+          !await moderation.CanBanAsync(delegatedId),
+        "root assigns only the selected menu without granting root or ban rights");
+    As(roleController, delegatedId);
+    var delegatedAccess = (ModerationAccessDto)((OkObjectResult)(await roleController.Me(default)).Result!).Value!;
+    Check(delegatedAccess.IsAdmin && !delegatedAccess.IsPrimaryAdmin && delegatedAccess.Menus.SequenceEqual(["avatars"]) &&
+          await roleController.SetAdministrator(new("registration-test@example.invalid", ["gold"]), default) is ForbidResult &&
+          await roleController.RemoveAdministrator(delegatedId, default) is ForbidResult &&
+          (await roleController.Reports(default)).Result is ForbidResult,
+        "delegated admins cannot elevate themselves or read unassigned sections");
+    As(avatarController, delegatedId);
+    Check(await avatarController.Add("Test avatar", null, default) is BadRequestObjectResult,
+        "assigned avatar menu reaches normal request validation");
+    As(authController, delegatedId);
+    foreach (var avatarId in new[] { "admin-gold", "admin-crimson" })
+        Check((await authController.ChangeAvatar(new(avatarId), default)).Result is OkObjectResult,
+            "delegated administrators can select admin portraits");
+    Check((await authController.ChangeAvatar(new("admin-sovereign"), default)).Result is ObjectResult { StatusCode: 403 } &&
+          (await authController.ChangeAvatar(new("bee"), default)).Result is ObjectResult { StatusCode: 403 } &&
+          await authController.PurchaseAvatar("aurora-fox", default) is ObjectResult { StatusCode: 403 },
+        "delegated admin cannot select the root portrait or select or buy normal portraits");
+    Check(await moderation.CanSelectAvatarAsync(admin, "admin-sovereign") &&
+          await moderation.CanSelectAvatarAsync(admin, "admin-gold") &&
+          await moderation.CanSelectAvatarAsync(admin, "admin-crimson") &&
+          !await moderation.CanSelectAvatarAsync(admin, "bee") &&
+          !await moderation.CanSelectAvatarAsync(delegatedId, "upload-0123456789abcdef0123456789abcdef"),
+        "root is restricted to three portraits and administrators cannot use uploaded artwork");
+    As(roleController, admin);
+    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["members", "ban"]), default) is NoContentResult &&
+          !await moderation.CanAccessAdminMenuAsync(delegatedId, "avatars") &&
+          await moderation.CanAccessAdminMenuAsync(delegatedId, "members") &&
+          await moderation.MaximumBanMinutesAsync(delegatedId) == 1440,
+        "permission edits revoke old menus and enable new menus immediately");
+    As(avatarController, delegatedId);
+    Check(await avatarController.Add("Test avatar", null, default) is ForbidResult,
+        "revoked menu is rejected on the next request");
+    Check(await roleController.RemoveAdministrator(admin, default) is BadRequestObjectResult &&
+          await moderation.IsAdministratorAsync(admin),
+        "configured root administrators cannot be removed");
+    Check(await roleController.RemoveAdministrator(delegatedId, default) is NoContentResult &&
+          !await moderation.IsAdministratorAsync(delegatedId) &&
+          !await moderation.CanAccessAdminMenuAsync(delegatedId, "members"),
+        "removing admin status immediately revokes delegated access");
+    Check((await authController.ChangeAvatar(new("admin-gold"), default)).Result is ObjectResult { StatusCode: 403 },
+        "non-admin cannot reselect an owned admin portrait");
+    await authController.ChangeAvatar(new("bee"), default);
+    As(avatarController, admin);
+}
 var legacyGuestId = Guid.NewGuid();
 var legacyGuestToken = new string('g', 64);
 var legacyGuestPassword = new PasswordHasher<Account>().HashPassword(new Account(), "long-test-password");
@@ -3484,24 +3620,46 @@ Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjec
       (await database.GetAsync<FirebaseAccountRecord>($"accounts/{affectedAvatarAccount:N}"))?.AvatarId == "bee",
     "an affected user can choose another available avatar");
 var avatarBuyer = Guid.NewGuid();
+Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is OkObjectResult &&
+      (await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult,
+    "previously featured avatars can be selected for free before pricing is configured");
+As(avatarController, admin);
+await avatarController.SetOptions("aurora-fox", new(avatarGroupId, 13), default);
+await avatarController.SetOptions("moon-cat", new("general", 7), default);
+await avatarController.SetOptions("panda-star", new("general", 10), default);
+await avatarController.SetOptions("cloud-dragon", new("general", 10), default);
+Check((await wallet.GetAvatarWalletAsync(affectedAvatarAccount)).OwnedAvatars.ContainsKey("aurora-fox"),
+    "a free avatar acquired before a price increase remains owned");
 await database.TryCreateAsync($"accounts/{avatarBuyer:N}", new FirebaseAccountRecord(avatarBuyer, "", "", "Buyer", "", 0));
 await database.TryCreateAsync($"wallets/{avatarBuyer:N}", new FirebaseWalletRecord { Balance = 20 });
 As(authController, avatarBuyer);
+Check(await authController.PurchaseAvatar("bee", default, 0) is BadRequestObjectResult &&
+      (await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult &&
+      await wallet.GetBalanceAsync(avatarBuyer) == 20,
+    "free avatars are selected without purchase or wallet charges");
 Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is BadRequestObjectResult,
     "unowned paid avatar cannot be selected");
-Check(await authController.PurchaseAvatar("aurora-fox", default) is OkObjectResult &&
-      await authController.PurchaseAvatar("aurora-fox", default) is OkObjectResult &&
-      await wallet.GetBalanceAsync(avatarBuyer) == 10,
-    "paid avatar purchase is idempotent and costs exactly 10 gold");
+Check(await authController.PurchaseAvatar("aurora-fox", default, 10) is ConflictObjectResult &&
+      await authController.PurchaseAvatar("aurora-fox", default) is ConflictObjectResult &&
+      await wallet.GetBalanceAsync(avatarBuyer) == 20 &&
+      !(await wallet.GetAvatarWalletAsync(avatarBuyer)).OwnedAvatars.ContainsKey("aurora-fox"),
+    "a missing or stale confirmed price cannot charge the wallet or grant ownership");
+Check(await authController.PurchaseAvatar("aurora-fox", default, 13) is OkObjectResult &&
+      await authController.PurchaseAvatar("aurora-fox", default, 13) is OkObjectResult &&
+      await wallet.GetBalanceAsync(avatarBuyer) == 7,
+    "paid avatar purchase is idempotent and charges the configured 13 gold");
 Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is OkObjectResult &&
       (await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult,
     "owned paid and free avatars can be selected");
-Check(await authController.PurchaseAvatar("moon-cat", default) is OkObjectResult &&
-      await authController.PurchaseAvatar("panda-star", default) is BadRequestObjectResult &&
+Check(await authController.PurchaseAvatar("moon-cat", default, 7) is OkObjectResult &&
+      await authController.PurchaseAvatar("panda-star", default, 10) is BadRequestObjectResult &&
       await wallet.GetBalanceAsync(avatarBuyer) == 0,
     "insufficient funds cannot purchase an avatar");
 As(socialController, admin);
 await socialController.Set(SocialFeatureSettings.Gold, new(false), default);
+var nowFreeAvatarAccount = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{nowFreeAvatarAccount:N}",
+    new FirebaseAccountRecord(nowFreeAvatarAccount, "", "", "Now free", "", 0, AvatarId: "neon-robot", TemporaryAvatar: true));
 Check((await authController.ChangeAvatar(new("panda-star"), default)).Result is OkObjectResult &&
       (await database.GetAsync<FirebaseAccountRecord>($"accounts/{avatarBuyer:N}")) is { AvatarId: "panda-star", TemporaryAvatar: true } &&
       !(await wallet.GetAvatarWalletAsync(avatarBuyer)).OwnedAvatars.ContainsKey("panda-star") &&
@@ -3525,6 +3683,8 @@ var temporaryCallId = Guid.NewGuid();
 settingsCalls.Start(temporaryCallId, avatarBuyer, temporaryGuest, "temporary-call-buyer", avatarId: "panda-star");
 settingsCalls.Accept(temporaryCallId, temporaryGuest, "temporary-call-guest", avatarId: "panda-star");
 await socialController.Set(SocialFeatureSettings.Gold, new(true), default);
+Check((await database.GetAsync<FirebaseAccountRecord>($"accounts/{nowFreeAvatarAccount:N}")) is { AvatarId: "neon-robot", TemporaryAvatar: false },
+    "reenabling gold does not reset temporary avatars that are now free");
 As(authController, avatarBuyer);
 Check((await database.GetAsync<FirebaseAccountRecord>($"accounts/{avatarBuyer:N}")) is { AvatarId: "default-profile", TemporaryAvatar: false } &&
       (await database.GetAsync<FirebaseAccountRecord>($"accounts/{temporaryGuest:N}")) is { AvatarId: "default-profile", TemporaryAvatar: false } &&
@@ -3561,7 +3721,7 @@ var avatarGuest = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{avatarGuest:N}",
     new FirebaseAccountRecord(avatarGuest, "", "", "Guest", "", 0, IsGuest: true));
 As(authController, avatarGuest);
-Check(await authController.PurchaseAvatar("aurora-fox", default) is BadRequestObjectResult,
+Check(await authController.PurchaseAvatar("aurora-fox", default, 13) is BadRequestObjectResult,
     "guests cannot purchase paid avatars");
 Check((await authController.ChangeAvatar(new("bee"), default)).Result is OkObjectResult &&
       (await wallet.GetAvatarWalletAsync(avatarGuest)).OwnedAvatars.ContainsKey("bee") &&

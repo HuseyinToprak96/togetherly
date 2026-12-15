@@ -153,8 +153,10 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         });
     }
 
-    public async Task<FirebaseWalletRecord> AddAvatarAsync(Guid accountId, string avatarId, bool purchase)
+    public async Task<FirebaseWalletRecord> AddAvatarAsync(Guid accountId, string avatarId, bool purchase, int price = 0)
     {
+        if (purchase && (price is < 1 or > 1000000))
+            throw new ArgumentOutOfRangeException(nameof(price));
         var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}")
             ?? throw new KeyNotFoundException("Hesap bulunamadı.");
         var path = account.IsGuest ? $"guestAvatarWallets/{accountId:N}" : WalletPath(accountId);
@@ -168,10 +170,10 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
                 current.OwnedAvatars.Values.DefaultIfEmpty(0).Max() + 1);
             if (purchase)
             {
-                if (current.Balance < 10)
-                    throw new GoldWalletInsufficientFundsException("Bu avatar için 10 altın gerekli; bakiyen yetersiz.");
-                current.Balance -= 10;
-                current.Transactions[$"avatar:{avatarId}"] = new("debit", -10, $"Avatar: {avatarId}", acquiredAt);
+                if (current.Balance < price)
+                    throw new GoldWalletInsufficientFundsException($"Bu avatar için {price} altın gerekli; bakiyen yetersiz.");
+                current.Balance -= price;
+                current.Transactions[$"avatar:{avatarId}"] = new("debit", -price, $"Avatar: {avatarId}", acquiredAt);
             }
             current.OwnedAvatars[avatarId] = acquiredAt;
             return current;

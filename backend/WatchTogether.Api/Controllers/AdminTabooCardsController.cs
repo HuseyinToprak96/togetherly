@@ -11,13 +11,14 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/admin/taboo-cards")]
 public sealed class AdminTabooCardsController(TabooCardService cards, ModerationService moderation) : ControllerBase
 {
-    private bool IsAdmin() =>
-        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) && moderation.IsAdmin(accountId);
+    private async Task<bool> IsAdmin(CancellationToken cancellationToken) =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+        await moderation.CanAccessAdminMenuAsync(accountId, "games", cancellationToken);
 
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         Response.Headers.CacheControl = "no-store";
         return Ok(await cards.GetAsync(cancellationToken));
     }
@@ -32,7 +33,7 @@ public sealed class AdminTabooCardsController(TabooCardService cards, Moderation
 
     private async Task<IActionResult> Save(string? id, TabooCardRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         try { await cards.SaveAsync(id, request.Word, request.ForbiddenWords, cancellationToken); }
         catch (ArgumentException exception) { return BadRequest(new { detail = exception.Message }); }
         catch (KeyNotFoundException exception) { return NotFound(new { detail = exception.Message }); }
@@ -42,7 +43,7 @@ public sealed class AdminTabooCardsController(TabooCardService cards, Moderation
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(string id, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         try { await cards.DeleteAsync(id, cancellationToken); }
         catch (ArgumentException exception) { return BadRequest(new { detail = exception.Message }); }
         catch (KeyNotFoundException exception) { return NotFound(new { detail = exception.Message }); }

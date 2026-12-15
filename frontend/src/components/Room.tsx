@@ -28,6 +28,7 @@ import { PlaylistLibrary } from './PlaylistLibrary'
 type Props = {
   code: string
   name: string
+  backgrounded?: boolean
   onLeave: () => void
   onSessionReplaced: () => void
   onMinimize: (summary: MinimizedRoomSummary) => void
@@ -37,7 +38,7 @@ type Props = {
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
+export function Room({ code, name, backgrounded = false, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const room = useRoom(code, name)
@@ -65,6 +66,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     allowMicrophone,
     voicePosition,
     microphoneMuted: me?.isMuted === true,
+    signalingReady: status === 'online',
   })
   const screen = useScreenShare({
     enabled: privateRoom && status === 'online' && !room.roomClosed && !room.roomRemoved && !room.roomExpired,
@@ -77,7 +79,7 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
     signal: room.screenSignal,
     onSignal: room.onScreenSignal,
   })
-  const { stopAllMedia, stopMicrophone } = call
+  const { stopAllMedia, stopCamera, stopMicrophone } = call
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
   const [copied, setCopied] = useState(false)
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
@@ -208,8 +210,9 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
   }, [room.roomRemoved, room.roomClosed, room.roomExpired, stopAllMedia])
 
   useEffect(() => {
-    if (status === 'reconnecting' || status === 'offline') stopAllMedia()
-  }, [status, stopAllMedia])
+    if (status === 'reconnecting') stopCamera()
+    else if (status === 'offline') stopAllMedia()
+  }, [status, stopAllMedia, stopCamera])
 
   useEffect(() => {
     if (room.voiceExpiryVersion > 0) stopMicrophone()
@@ -1080,7 +1083,14 @@ export function Room({ code, name, onLeave, onSessionReplaced, onMinimize, onRoo
               onEnded={handleEnded}
               onCountdown={room.startCountdown}
               queueOnly={state.listenerOnly}
+              canSeekForward={me?.accountId != null && current?.addedByAccountId === me.accountId}
+              backgrounded={backgrounded}
             />
+            {state.listenerOnly && current && <p className="playback-permissions">
+              {me?.accountId != null && current.addedByAccountId === me.accountId
+                ? 'Bu şarkıyı yalnızca ileri sarabilirsin. Geri sarma kapalıdır.'
+                : 'Şarkıyı yalnızca listeye ekleyen kişi ileri sarabilir. Geri sarma kapalıdır.'}
+            </p>}
             {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
           </div>
           {(state.canManageCinema || canManageRoom) && (

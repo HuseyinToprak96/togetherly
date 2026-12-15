@@ -1,5 +1,6 @@
 import { createContext, useContext, useId } from 'react'
 import { FeaturedAvatar } from './featuredAvatars'
+import type { AvatarGroup, AvatarPresentationOptions } from './api'
 
 const LEGACY_AVATAR_OPTIONS = [
   { id: 'fox', name: 'Tilki', background: '#f5b561', fur: '#c65d32', accent: '#ffe1c1', shape: 'pointed' },
@@ -55,37 +56,55 @@ export const AVATAR_OPTIONS = [
   { id: 'steam-robot', name: 'Buharlı Robot', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'lantern-fox', name: 'Fener Tilkisi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'sugar-beet', name: 'Şeker Pancarı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'admin-gold', name: 'Altın Muhafız', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true },
+  { id: 'admin-crimson', name: 'Kızıl Yönetici', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true },
+  { id: 'admin-sovereign', name: 'Asıl Admin', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true, primaryAdminOnly: true },
   { id: 'default-profile', name: 'Sistem varsayılanı', background: '#e5d8f3', fur: '#534052', accent: '#f5c5a7', shape: 'system' },
 ] as const
 
 export type AvatarId = typeof AVATAR_OPTIONS[number]['id'] | `upload-${string}`
 export const DEFAULT_AVATAR_ID: AvatarId = 'default-profile'
 export type UploadedAvatar = { id: `upload-${string}`; name: string; imageUrl: string }
-type AvatarChoice = { id: string; name: string; shape?: string }
+type AvatarChoice = { id: string; name: string; shape?: string; groupId: string; price: number }
 
 export function groupAvatars(
   currentId: string,
   owned: Record<string, number>,
   removed: Record<string, boolean>,
   customAvatars: UploadedAvatar[],
+  isAdmin = false,
+  isPrimaryAdmin = false,
+  settings: Record<string, AvatarPresentationOptions> = {},
 ): { owned: AvatarChoice[]; free: AvatarChoice[]; paid: AvatarChoice[] } {
+  const administrator = isAdmin || isPrimaryAdmin
   const options: AvatarChoice[] = [
-    ...AVATAR_OPTIONS.filter((option) => option.id === currentId || (option.id !== DEFAULT_AVATAR_ID && !removed[option.id])),
-    ...customAvatars,
-  ]
+    ...AVATAR_OPTIONS.filter((option) =>
+      (administrator
+        ? 'adminOnly' in option && (!('primaryAdminOnly' in option) || isPrimaryAdmin)
+        : !('adminOnly' in option)) &&
+      option.id !== DEFAULT_AVATAR_ID && !removed[option.id]),
+    ...(administrator ? [] : customAvatars),
+  ].map((option) => ({ ...option, groupId: settings[option.id]?.groupId ?? 'general', price: settings[option.id]?.price ?? 0 }))
   return {
     owned: options.filter((option) => option.id === currentId || option.id in owned)
       .sort((a, b) => a.id === currentId ? -1 : b.id === currentId ? 1 : (owned[b.id] ?? 0) - (owned[a.id] ?? 0)),
-    free: options.filter((option) => option.shape !== 'featured' && option.id !== currentId && !(option.id in owned)),
-    paid: options.filter((option) => option.shape === 'featured' && option.id !== currentId && !(option.id in owned)),
+    free: options.filter((option) => option.price === 0 && option.id !== currentId && !(option.id in owned)),
+    paid: options.filter((option) => option.price > 0 && option.id !== currentId && !(option.id in owned)),
   }
+}
+
+export function avatarGroupTabs(groups: AvatarGroup[], choices: AvatarChoice[]) {
+  return groups.map((group) => ({ ...group, avatars: choices.filter((choice) => choice.groupId === group.id) }))
+    .filter((group) => group.avatars.length > 0)
 }
 
 export const AvatarSettingsContext = createContext<{
   removed: Record<string, boolean> | null
   customAvatars: UploadedAvatar[]
   error: string | null
-}>({ removed: {}, customAvatars: [], error: null })
+  groups: AvatarGroup[]
+  options: Record<string, AvatarPresentationOptions>
+}>({ removed: {}, customAvatars: [], error: null, groups: [{ id: 'general', name: 'Genel' }], options: {} })
 export const useAvatarSettings = () => useContext(AvatarSettingsContext)
 
 export const isUploadedAvatarId = (avatarId: string | null | undefined): avatarId is `upload-${string}` =>

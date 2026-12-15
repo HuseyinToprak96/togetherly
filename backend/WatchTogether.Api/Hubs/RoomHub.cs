@@ -68,6 +68,7 @@ public sealed class RoomHub(
     YouTubeDurationPolicy youTubeDurationPolicy) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
+    private const double PlaybackPositionTolerance = 1.5;
 
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
@@ -117,7 +118,7 @@ public sealed class RoomHub(
         var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
         var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
         var savedAvatar = Context.User?.FindFirstValue("avatar_id");
-        if (accountId is { } avatarAccount && AvatarCatalog.IsPaid(savedAvatar))
+        if (accountId is { } avatarAccount && await avatars.GetPriceAsync(savedAvatar, Context.ConnectionAborted) > 0)
             savedAvatar = await avatars.GetAccountAvatarAsync(avatarAccount, Context.ConnectionAborted);
 
         var replacingSameRoom = false;
@@ -1417,14 +1418,31 @@ public sealed class RoomHub(
 
     public async Task UpdatePlayback(PlaybackUpdate update)
     {
-        var (live, _) = Current();
+        var (live, me) = Current();
         EnsureMediaEnabled(live);
+        PlaybackState playback;
         lock (live.Sync)
         {
             if (update.ItemId != live.Playback.ItemId) return;
-            live.Playback = new PlaybackState(update.ItemId, update.Playing, Math.Max(0, update.Position), LiveRoom.Now());
+            var position = Math.Max(0, update.Position);
+            if (live.ListenerOnly)
+            {
+                if (!double.IsFinite(update.Position) || update.Position < 0)
+                    throw new HubException("Şarkı konumu geçersiz.");
+                var currentPosition = live.CurrentPosition();
+                var difference = position - currentPosition;
+                if (difference < -PlaybackPositionTolerance)
+                    throw new HubException("Şarkı Dinle odasında geri sarılamaz.");
+                if (difference > PlaybackPositionTolerance &&
+                    (me.AccountId is null || live.CurrentItem?.AddedByAccountId != me.AccountId))
+                    throw new HubException("Şarkıyı yalnızca sıraya ekleyen kişi ileri sarabilir.");
+                // Clock drift and network delay must not turn play/pause updates into small seeks.
+                if (difference <= PlaybackPositionTolerance) position = currentPosition;
+            }
+            playback = live.Playback = new PlaybackState(update.ItemId, update.Playing, position, LiveRoom.Now());
         }
-        await Clients.OthersInGroup(Group(live.Id)).SendAsync("playback", live.Playback);
+        var recipients = live.ListenerOnly ? Clients.Group(Group(live.Id)) : Clients.OthersInGroup(Group(live.Id));
+        await recipients.SendAsync("playback", playback);
     }
 
     /// <summary>Moves to the next queue item. Ignored if another member already advanced past <paramref name="currentItemId"/>.</summary>
@@ -2226,7 +2244,9 @@ public sealed class RoomHub(
         var (live, me) = Current();
         if (me.AccountId is null)
             throw new HubException("Avatar seçmek için profil oluşturmalısın.");
-        if (AvatarCatalog.IsPaid(avatarId) &&
+        if (!await moderation.CanSelectAvatarAsync(me.AccountId.Value, avatarId, Context.ConnectionAborted))
+            throw new HubException("Bu avatarı seçme yetkin yok.");
+        if (await avatars.GetPriceAsync(avatarId, Context.ConnectionAborted) > 0 &&
             !(await wallet.GetAvatarWalletAsync(me.AccountId.Value)).OwnedAvatars.ContainsKey(avatarId))
         {
             if (await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))

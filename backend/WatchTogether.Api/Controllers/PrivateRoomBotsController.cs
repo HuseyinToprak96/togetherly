@@ -11,12 +11,14 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/admin/private-room-bots")]
 public sealed class PrivateRoomBotsController(PrivateRoomBots bots, ModerationService moderation) : ControllerBase
 {
-    private bool IsAdmin() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && moderation.IsAdmin(id);
+    private async Task<bool> IsAdmin(CancellationToken cancellationToken) =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) &&
+        await moderation.CanAccessAdminMenuAsync(id, "public-rooms", cancellationToken);
 
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         Response.Headers.CacheControl = "no-store";
         return Ok(await bots.GetAsync(cancellationToken));
     }
@@ -24,7 +26,7 @@ public sealed class PrivateRoomBotsController(PrivateRoomBots bots, ModerationSe
     [HttpPut]
     public async Task<IActionResult> Set(PrivateBotRoomSettingsRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (request.Enabled is not bool enabled || request.MaxRooms is not int maxRooms ||
             request.MinIntervalMinutes is not int minInterval || request.MaxIntervalMinutes is not int maxInterval ||
             request.MinDurationMinutes is not int minDuration || request.MaxDurationMinutes is not int maxDuration)
@@ -39,7 +41,7 @@ public sealed class PrivateRoomBotsController(PrivateRoomBots bots, ModerationSe
     [HttpPost("rooms")]
     public async Task<IActionResult> Open(PrivateBotRoomCountsRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (!ValidCounts(request)) return BadRequest(new { detail = "Seste 8–20, dinleyicide 1–10 kişi olmalı." });
         try { return Ok(await bots.OpenAsync(request.Speakers!.Value, request.Listeners!.Value, cancellationToken)); }
         catch (PrivateBotRoomLimitException exception) { return Conflict(new { detail = exception.Message }); }
@@ -48,7 +50,7 @@ public sealed class PrivateRoomBotsController(PrivateRoomBots bots, ModerationSe
     [HttpPut("rooms/{id:guid}")]
     public async Task<IActionResult> Update(Guid id, PrivateBotRoomCountsRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (!ValidCounts(request)) return BadRequest(new { detail = "Seste 8–20, dinleyicide 1–10 kişi olmalı." });
         try { await bots.UpdateAsync(id, request.Speakers!.Value, request.Listeners!.Value, cancellationToken); }
         catch (KeyNotFoundException exception) { return NotFound(new { detail = exception.Message }); }
@@ -58,7 +60,7 @@ public sealed class PrivateRoomBotsController(PrivateRoomBots bots, ModerationSe
     [HttpDelete("rooms/{id:guid}")]
     public async Task<IActionResult> Close(Guid id, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         try { await bots.CloseAsync(id, cancellationToken); }
         catch (KeyNotFoundException exception) { return NotFound(new { detail = exception.Message }); }
         return NoContent();

@@ -127,7 +127,8 @@ export type DirectMessagesRead = {
   friendId: string
   receipts: { messageId: string; seenAt: number }[]
 }
-export type ModerationAccess = { isAdmin: boolean; canBan: boolean; maximumBanMinutes: number }
+export type ModerationAccess = { isAdmin: boolean; isPrimaryAdmin: boolean; menus: string[]; canBan: boolean; maximumBanMinutes: number }
+export type DelegatedAdmin = { accountId: string; displayName: string; email: string; createdAt: number; menus: string[] }
 export type ModerationReport = {
   id: string
   reporterDisplayName: string
@@ -151,7 +152,11 @@ export type AdminTabooCard = { id: string; word: string; forbiddenWords: string[
 export type AvatarCatalog = {
   removed: Record<string, boolean>
   customAvatars: { id: `upload-${string}`; name: string }[]
+  groups: AvatarGroup[]
+  options: Record<string, AvatarPresentationOptions>
 }
+export type AvatarGroup = { id: string; name: string }
+export type AvatarPresentationOptions = { groupId: string; price: number }
 export type AdminAnalytics = {
   generatedAt: number
   registeredMembers: number
@@ -254,6 +259,12 @@ export const uploadRoomTheme = (name: string, image: File) => {
 }
 export const getRemovedAvatars = () => request<Record<string, boolean>>('/api/avatars/removed')
 export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catalog', { cache: 'no-store' })
+export const saveAvatarGroup = (name: string, id?: string) =>
+  request<AvatarGroup>(id ? `/api/admin/avatar-groups/${encodeURIComponent(id)}` : '/api/admin/avatar-groups',
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name }) })
+export const setAvatarOptions = (avatarId: string, groupId: string, price: number) =>
+  request<AvatarPresentationOptions>(`/api/admin/avatars/${encodeURIComponent(avatarId)}/settings`,
+    { method: 'PUT', body: JSON.stringify({ groupId, price }) })
 export const removeAdminAvatar = (avatarId: string) =>
   request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
 export const uploadAdminAvatar = (name: string, image: File) => {
@@ -472,6 +483,11 @@ export const getRoomBlockedAccounts = (roomId: string) =>
 export const unblockRoomAccount = (roomId: string, accountId: string) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/blocked/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
+export const getAdministrators = () => request<DelegatedAdmin[]>('/api/moderation/admins', { cache: 'no-store' })
+export const setAdministrator = (email: string, menus: string[]) =>
+  request<void>('/api/moderation/admins', { method: 'PUT', body: JSON.stringify({ email, menus }) })
+export const removeAdministrator = (accountId: string) =>
+  request<void>(`/api/moderation/admins/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
@@ -558,8 +574,8 @@ export const changeUsername = (displayName: string) =>
 export const changeAvatar = (avatarId: string) =>
   request<Account>('/api/auth/avatar', { method: 'PUT', body: JSON.stringify({ avatarId }) })
 export const getOwnedAvatars = () => request<AvatarOwnership>('/api/auth/avatars/owned')
-export const purchaseAvatar = (avatarId: string) =>
-  request<AvatarOwnership>(`/api/auth/avatars/${encodeURIComponent(avatarId)}/purchase`, { method: 'POST' })
+export const purchaseAvatar = (avatarId: string, expectedPrice: number) =>
+  request<AvatarOwnership>(`/api/auth/avatars/${encodeURIComponent(avatarId)}/purchase?expectedPrice=${expectedPrice}`, { method: 'POST' })
 export const changeAbout = (about: string) =>
   request<Account>('/api/auth/about', { method: 'PUT', body: JSON.stringify({ about }) })
 

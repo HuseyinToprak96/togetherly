@@ -1,15 +1,82 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { removeAdminAvatar, uploadAdminAvatar } from '../lib/api'
+import { removeAdminAvatar, saveAvatarGroup, setAvatarOptions, uploadAdminAvatar, type AvatarGroup } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
 
+function AvatarOptionsEditor({ id, name, groupId, price, groups, disabled, onSave }: {
+  id: string; name: string; groupId: string; price: number; groups: AvatarGroup[]; disabled: boolean
+  onSave: (id: string, groupId: string, price: number) => Promise<void>
+}) {
+  const [selectedGroup, setSelectedGroup] = useState(groupId)
+  const [selectedPrice, setSelectedPrice] = useState(String(price))
+  return (
+    <form className="admin-avatar-options" aria-label={`${name} ayarları`} onSubmit={(event) => {
+      event.preventDefault()
+      void onSave(id, selectedGroup, Number(selectedPrice))
+    }}>
+      <label><span>Grup</span><select aria-label={`${name} grubu`} value={selectedGroup} disabled={disabled}
+        onChange={(event) => setSelectedGroup(event.target.value)}>
+        {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+      </select></label>
+      <label><span>Fiyat (altın)</span><input aria-label={`${name} fiyatı`} type="number" min={0} max={1000000} step={1} required
+        value={selectedPrice} disabled={disabled} onChange={(event) => setSelectedPrice(event.target.value)} /></label>
+      <button className="secondary-button" type="submit" disabled={disabled}>Kaydet</button>
+    </form>
+  )
+}
+
 export function AdminAvatars() {
-  const { removed, customAvatars, error: settingsError } = useAvatarSettings()
+  const { removed, customAvatars, groups, options, error: settingsError } = useAvatarSettings()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [avatarName, setAvatarName] = useState('')
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
+  const [editingGroup, setEditingGroup] = useState('')
+  const [groupName, setGroupName] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
+
+  const saveGroup = async (event: FormEvent) => {
+    event.preventDefault()
+    setBusy('group')
+    setError(null)
+    setMessage(null)
+    try {
+      await saveAvatarGroup(groupName.trim(), editingGroup || undefined)
+      setMessage(editingGroup ? 'Avatar grubu güncellendi.' : 'Avatar grubu oluşturuldu.')
+      setEditingGroup('')
+      setGroupName('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Avatar grubu kaydedilemedi.')
+    } finally {
+      window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
+      setBusy(null)
+    }
+  }
+
+  const saveOptions = async (id: string, groupId: string, price: number) => {
+    if (!Number.isSafeInteger(price) || price < 0 || price > 1000000) {
+      setError('Avatar fiyatı 0 ile 1.000.000 arasında bir tam sayı olmalı.')
+      return
+    }
+    setBusy(id)
+    setError(null)
+    setMessage(null)
+    try {
+      await setAvatarOptions(id, groupId, price)
+      setMessage('Avatar grubu ve fiyatı güncellendi.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Avatar ayarları kaydedilemedi.')
+    } finally {
+      window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
+      setBusy(null)
+    }
+  }
+
+  const renderOptions = (id: string, name: string) => <AvatarOptionsEditor
+    key={`${id}:${options[id]?.groupId}:${options[id]?.price}`}
+    id={id} name={name} groupId={options[id]?.groupId ?? 'general'} price={options[id]?.price ?? 0}
+    groups={groups} disabled={busy !== null || !removed || !!settingsError} onSave={saveOptions}
+  />
 
   const remove = async (id: string, name: string) => {
     if (!window.confirm(`“${name}” kalıcı olarak kaldırılsın mı? Bu avatarı kullanan hesaplar sistem varsayılanına döner.`)) return
@@ -59,6 +126,22 @@ export function AdminAvatars() {
     <section className="admin-section">
       <h2>Avatarlar</h2>
       <p className="account-empty">Yüklenen avatarlar hesap seçicisinde ve odalarda kullanılabilir. Kaldırılan avatarı kullanan hesaplar sistem varsayılanına döner.</p>
+      <form className="admin-avatar-upload" onSubmit={(event) => void saveGroup(event)}>
+        <h3>Avatar grupları</h3>
+        <label><span>Düzenlenecek grup</span><select value={editingGroup} disabled={busy !== null || !removed || !!settingsError} onChange={(event) => {
+          setEditingGroup(event.target.value)
+          setGroupName(groups.find((group) => group.id === event.target.value)?.name ?? '')
+        }}>
+          <option value="">Yeni grup oluştur</option>
+          {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+        </select></label>
+        <label><span>Grup adı</span><input value={groupName} minLength={2} maxLength={30} required
+          onChange={(event) => setGroupName(event.target.value)} /></label>
+        <small>Boş gruplar avatar seçiminde gösterilmez. Her avatar başlangıçta Genel grubunda ve ücretsizdir; ücretsiz bırakmak için fiyatını 0 tut.</small>
+        <button className="primary-button" type="submit" disabled={busy !== null || !removed || !!settingsError || groupName.trim().length < 2}>
+          {busy === 'group' ? 'Kaydediliyor…' : editingGroup ? 'Grup adını güncelle' : 'Grup oluştur'}
+        </button>
+      </form>
       <form className="admin-avatar-upload" onSubmit={(event) => void upload(event)}>
         <h3>Bilgisayardan avatar ekle</h3>
         <label>
@@ -77,9 +160,10 @@ export function AdminAvatars() {
       {error && <p className="form-error" role="alert">{error} Gerekirse işlemi tekrar uygulayın.</p>}
       {message && <p className="account-empty" role="status">{message}</p>}
       {!removed ? <p className="account-empty">{settingsError ? 'Avatarlar yüklenemedi.' : 'Avatarlar yükleniyor…'}</p> : AVATAR_OPTIONS.map((option) => (
-        <article className="admin-item" key={option.id}>
+        <article className="admin-item admin-avatar-item" key={option.id}>
           <Avatar avatarId={option.id} name={option.name} showRemoved />
           <div className="owned-room-info"><strong>{option.name}</strong><small>{option.id === DEFAULT_AVATAR_ID ? 'Sistem varsayılanı' : removed[option.id] ? 'Kaldırıldı' : 'Seçilebilir'}</small></div>
+          {option.id !== DEFAULT_AVATAR_ID && !removed[option.id] && renderOptions(option.id, option.name)}
           {option.id !== DEFAULT_AVATAR_ID && <button type="button" className="secondary-button" disabled={busy !== null || !!settingsError}
             aria-label={`${option.name} ${removed[option.id] ? 'kaldırma işlemini tekrar uygula' : 'avatarını kaldır'}`}
             onClick={() => void remove(option.id, option.name)}>
@@ -89,9 +173,10 @@ export function AdminAvatars() {
       ))}
       {!!customAvatars.length && <h3 className="admin-avatar-group-heading">Yüklenen avatarlar</h3>}
       {customAvatars.map((avatar) => (
-        <article className="admin-item" key={avatar.id}>
+        <article className="admin-item admin-avatar-item" key={avatar.id}>
           <Avatar avatarId={avatar.id} name={avatar.name} />
           <div className="owned-room-info"><strong>{avatar.name}</strong><small>Yüklenen avatar</small></div>
+          {renderOptions(avatar.id, avatar.name)}
           <button type="button" className="secondary-button" disabled={busy !== null || !!settingsError}
             aria-label={`${avatar.name} avatarını kaldır`} onClick={() => void remove(avatar.id, avatar.name)}>
             {busy === avatar.id ? 'Kaydediliyor…' : 'Kaldır'}

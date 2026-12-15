@@ -1,4 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap');
 :root { font-family: 'Space Grotesk', 'Segoe UI', sans-serif; color: #f7f5f0; background: #101114; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
-body { margin: 0; min-width: 320px; background: #101114; }
-#root { min-height: 100vh; }
+html { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body { margin: 0; min-width: 0; height: 100%; overflow: hidden; background: #101114; overscroll-behavior: none; }
+:root { --app-height: 100vh; }
+@supports (height: 100dvh) { :root { --app-height: 100dvh; } }
+#root { height: var(--app-height); overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; touch-action: pan-x pan-y; }

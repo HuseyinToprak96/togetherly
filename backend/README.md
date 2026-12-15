@@ -15,6 +15,24 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 ## REST
 
+### Yönetim yetkileri
+
+`Moderation:AdminAccountIds` içindeki mevcut hesaplar Asıl Admin olarak tüm menülere erişir. Yalnızca bu hesaplar `GET/PUT /api/moderation/admins` ve `DELETE /api/moderation/admins/{accountId}` ile admin atayabilir, menü yetkilerini değiştirebilir veya kaldırabilir. Atamalar Firebase `moderation/admins` altında saklanır. `PUT` gövdesi `{ "email": "uye@example.com", "menus": ["members", "avatars"] }` biçimindedir.
+
+`GET /api/moderation/me`, `isPrimaryAdmin`, `isAdmin` ve `menus` döndürür. Her yönetim isteğinde ilgili menü yetkisi yeniden doğrulanır; admin yönetimi devredilemez. Oyun kartları `games`, bot oda işlemleri `public-rooms`, tarifeler ve hediyeler `social` menüsüne bağlıdır. `ban` menüsü verilen adminler en fazla 24 saat ban uygulayabilir; eski ban moderatörlerinin 60 dakikalık sınırı korunur. Hiç menü verilmeyen adminler panel bölümlerine erişemez ama admin avatarlarını seçebilir. Asıl Adminin mevcut uygulama içi ayrıcalıkları otomatik olarak devredilmez.
+
+Atanan adminler admin hesaplarını banlayamaz veya kurtarma koduyla devralamaz. Asıl Admin yalnızca `admin-gold`, `admin-crimson`, `admin-sovereign`; atanan adminler yalnızca `admin-gold` ve `admin-crimson` seçebilir. Adminler normal veya yüklenmiş avatar seçemez ve kullanamayacakları ücretli avatarları satın alamaz. Normal üyeler yönetici avatarlarını seçemez. Bu kurallar hesap API'sinde ve oda hub'ında doğrulanır; seçilmiş görseller herkese gösterilir.
+
+### Avatar grupları ve fiyatları
+
+`GET /api/avatars/catalog`, `removed`, `customAvatars`, `groups` (`id`, `name`) ve `options` (avatar kimliğine göre `groupId`, `price`) döndürür. Ayarı bulunmayan bütün avatarlar `general` (Genel) grubunda ve 0 altındır; görsel türü fiyatı belirlemez. Firebase kayıtları `settings/avatarGroups` ve `settings/avatarOptions` altındadır.
+
+`avatars` menü yetkisiyle `POST /api/admin/avatar-groups` ve `PUT /api/admin/avatar-groups/{id}` isteklerinin `{ "name": "Koleksiyon" }` gövdesiyle gruplar oluşturulur veya yeniden adlandırılır. `PUT /api/admin/avatars/{avatarId}/settings`, `{ "groupId": "general", "price": 0 }` ile avatarın grubunu ve 0–1.000.000 arası tam sayı altın fiyatını kaydeder. Gruplar rol kısıtlarını değiştirmez.
+
+Satın alma isteği `POST /api/auth/avatars/{avatarId}/purchase?expectedPrice=13` biçiminde onaylanan fiyatı gönderir. Güncel fiyat farklıysa 409 döner ve tahsilat yapılmaz; sahip olunan avatarlar tekrar ücretlendirilmez. Ücretsiz seçilen avatarların sahipliği de kaydedilir. Altın tekrar açıldığında artık ücretsiz olan geçici avatarlar sıfırlanmaz.
+
+### Genel uç noktalar
+
 - `GET /health`
 - `GET /api/rooms/public` — yönetimin açık public odaları
 - `GET /api/rooms/groups` — özel odalar bölümündeki herkese açık kullanıcı odaları

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using WatchTogether.Api.Authentication;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Domain.Entities;
@@ -23,7 +24,8 @@ public sealed class AuthController(
     UsernameRegistry usernames,
     GoldWalletService wallet,
     AvatarVisibilityService avatars,
-    SocialFeatureSettings features) : ControllerBase
+    SocialFeatureSettings features,
+    ModerationService moderation) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -191,31 +193,38 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpPost("avatars/{avatarId}/purchase")]
-    public async Task<IActionResult> PurchaseAvatar(string avatarId, CancellationToken cancellationToken)
+    public async Task<IActionResult> PurchaseAvatar(string avatarId, CancellationToken cancellationToken, [FromQuery] int? expectedPrice = null)
     {
         await features.ChangeGate.WaitAsync(cancellationToken);
-        try { return await PurchaseAvatarCore(avatarId, cancellationToken); }
+        try { return await PurchaseAvatarCore(avatarId, expectedPrice, cancellationToken); }
         finally { features.ChangeGate.Release(); }
     }
 
-    private async Task<IActionResult> PurchaseAvatarCore(string avatarId, CancellationToken cancellationToken)
+    private async Task<IActionResult> PurchaseAvatarCore(string avatarId, int? expectedPrice, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
         if (account is null) return Unauthorized();
-        if (!AvatarCatalog.IsPaid(avatarId) || !await avatars.IsSelectableAsync(avatarId, cancellationToken))
+        if (!await avatars.IsSelectableAsync(avatarId, cancellationToken))
             return BadRequest(new { detail = "Seçilen avatar geçersiz." });
+        if (!await moderation.CanSelectAvatarAsync(accountId, avatarId, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Adminler yalnızca kendi yönetici avatarlarını kullanabilir." });
         var existing = await wallet.GetAvatarWalletAsync(accountId);
         if (existing.OwnedAvatars.ContainsKey(avatarId))
             return Ok(new { owned = existing.OwnedAvatars, balance = existing.Balance });
+        var price = await avatars.GetPriceAsync(avatarId, cancellationToken);
+        if (price == 0)
+            return BadRequest(new { detail = "Bu avatar ücretsiz; doğrudan seçebilirsin." });
+        if (expectedPrice != price)
+            return Conflict(new { detail = "Avatar fiyatı değişti; güncel fiyatı onaylayıp tekrar dene." });
         if (!await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
             return Conflict(new { detail = "Altın özelliği kapalı; avatarı ücretsiz seçebilirsin." });
         if (account.IsGuest)
             return BadRequest(new { detail = "Avatar satın almak için üye olmalısın." });
         try
         {
-            var updated = await wallet.AddAvatarAsync(accountId, avatarId, purchase: true);
+            var updated = await wallet.AddAvatarAsync(accountId, avatarId, purchase: true, price: price);
             return Ok(new { owned = updated.OwnedAvatars, balance = updated.Balance });
         }
         catch (GoldWalletInsufficientFundsException e)
@@ -239,16 +248,19 @@ public sealed class AuthController(
             return BadRequest(new { detail = "Seçilen avatar geçersiz." });
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
+        if (!await moderation.CanSelectAvatarAsync(accountId, request.AvatarId, cancellationToken))
+            return StatusCode(StatusCodes.Status403Forbidden, new { detail = "Bu avatarı seçme yetkin yok." });
 
         var path = $"accounts/{accountId:N}";
         var account = await db.GetAsync<FirebaseAccountRecord>(path, cancellationToken);
         if (account is null) return Unauthorized();
 
         var avatarWallet = await wallet.GetAvatarWalletAsync(accountId);
-        var temporary = AvatarCatalog.IsPaid(request.AvatarId) && !avatarWallet.OwnedAvatars.ContainsKey(request.AvatarId!);
+        var price = await avatars.GetPriceAsync(request.AvatarId, cancellationToken);
+        var temporary = price > 0 && !avatarWallet.OwnedAvatars.ContainsKey(request.AvatarId!);
         if (temporary && await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
             return BadRequest(new { detail = "Bu avatarı önce satın almalısın." });
-        if (!AvatarCatalog.IsPaid(request.AvatarId))
+        if (price == 0)
             await wallet.AddAvatarAsync(accountId, request.AvatarId!, purchase: false);
 
         var updated = await db.UpdateAsync<FirebaseAccountRecord>(

@@ -28,9 +28,64 @@ public sealed class ModerationController(
     public async Task<ActionResult<ModerationAccessDto>> Me(CancellationToken cancellationToken)
     {
         if (!TryGetAccount(out var accountId)) return Unauthorized();
-        var isAdmin = moderation.IsAdmin(accountId);
+        var isPrimaryAdmin = moderation.IsAdmin(accountId);
+        var delegated = isPrimaryAdmin ? null : await moderation.GetDelegatedAdminAsync(accountId, cancellationToken);
+        var isAdmin = isPrimaryAdmin || delegated is not null;
         var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
-        return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes));
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes,
+            isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? []));
+    }
+
+    [HttpGet("admins")]
+    public async Task<IActionResult> Administrators(CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        var records = await db.GetAsync<Dictionary<string, FirebaseDelegatedAdminRecord>>("moderation/admins", cancellationToken);
+        var administrators = (records?.Values.AsEnumerable() ?? []).Where(record => !moderation.IsAdmin(record.AccountId)).ToArray();
+        var accounts = await Task.WhenAll(administrators.Select(record =>
+            db.GetAsync<FirebaseAccountRecord>($"accounts/{record.AccountId:N}", cancellationToken)));
+        Response.Headers.CacheControl = "no-store";
+        return Ok(administrators.Select((record, index) => new
+        {
+            record.AccountId, menus = record.Menus ?? [], record.CreatedAt,
+            displayName = accounts[index]?.DisplayName ?? "Hesap bulunamadı",
+            email = accounts[index]?.Email ?? ""
+        }).ToArray());
+    }
+
+    [HttpPut("admins")]
+    public async Task<IActionResult> SetAdministrator(SetAdministratorRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var actorId)) return Unauthorized();
+        if (!moderation.IsAdmin(actorId)) return Forbid();
+        if (request.Menus is null || request.Menus.Any(menu => !AdminPermissions.Menus.Contains(menu)))
+            return BadRequest(new { detail = "Geçerli yönetim menüleri seç." });
+        var account = await FindAccountByEmailAsync(request.Email, cancellationToken);
+        if (account is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
+        if (moderation.IsAdmin(account.Id))
+            return BadRequest(new { detail = "Asıl Admin yetkileri bu ekrandan değiştirilemez." });
+        if (account.IsGuest || account.IsBot)
+            return BadRequest(new { detail = "Yalnızca üye hesaplarına adminlik atanabilir." });
+        var path = $"moderation/admins/{account.Id:N}";
+        var previous = await moderation.GetDelegatedAdminAsync(account.Id, cancellationToken);
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [path] = new FirebaseDelegatedAdminRecord(account.Id, actorId,
+                previous?.CreatedAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                request.Menus.Distinct(StringComparer.Ordinal).Order().ToArray())
+        }, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpDelete("admins/{accountId:guid}")]
+    public async Task<IActionResult> RemoveAdministrator(Guid accountId, CancellationToken cancellationToken)
+    {
+        if (!IsAdmin()) return Forbid();
+        if (moderation.IsAdmin(accountId))
+            return BadRequest(new { detail = "Asıl Admin yetkileri kaldırılamaz." });
+        await db.DeleteAsync($"moderation/admins/{accountId:N}", cancellationToken);
+        return NoContent();
     }
 
     [HttpPost("reports")]
@@ -63,7 +118,7 @@ public sealed class ModerationController(
     public async Task<IActionResult> CreateAdminReport(CreateAdminReportRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetAccount(out var reporterId)) return Unauthorized();
-        if (!moderation.IsAdmin(reporterId)) return Forbid();
+        if (!await moderation.CanAccessAdminMenuAsync(reporterId, "new-report", cancellationToken)) return Forbid();
         var reason = CleanReason(request.Reason);
         if (reason is null)
             return BadRequest(new { detail = "Rapor nedeni 5-500 karakter arasında olmalı." });
@@ -84,7 +139,7 @@ public sealed class ModerationController(
     [HttpGet("reports")]
     public async Task<ActionResult<IReadOnlyList<ModerationReportDto>>> Reports(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await HasMenuAsync("reports", cancellationToken)) return Forbid();
         var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>("moderation/reports", cancellationToken);
         return Ok((reports?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationReportRecord>())
             .OrderBy(report => report.Status == "open" ? 0 : 1)
@@ -97,7 +152,7 @@ public sealed class ModerationController(
     public async Task<IActionResult> ReviewReport(Guid reportId, CancellationToken cancellationToken)
     {
         if (!TryGetAccount(out var adminId)) return Unauthorized();
-        if (!moderation.IsAdmin(adminId)) return Forbid();
+        if (!await moderation.CanAccessAdminMenuAsync(adminId, "reports", cancellationToken)) return Forbid();
         var path = $"moderation/reports/{reportId:N}";
         if (await db.GetAsync<FirebaseModerationReportRecord>(path, cancellationToken) is null)
             return NotFound(new { detail = "Rapor bulunamadı." });
@@ -110,7 +165,7 @@ public sealed class ModerationController(
     [HttpGet("bans")]
     public async Task<ActionResult<IReadOnlyList<ModerationBanDto>>> Bans(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await HasMenuAsync("bans", cancellationToken)) return Forbid();
         var bans = await db.GetAsync<Dictionary<string, FirebaseModerationBanRecord>>("moderation/bans", cancellationToken);
         var activeBans = (bans?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationBanRecord>())
             .Where(ban => ban.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
@@ -126,7 +181,7 @@ public sealed class ModerationController(
     public async Task<IActionResult> GrantGold(GrantGoldRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetAccount(out var adminId)) return Unauthorized();
-        if (!moderation.IsAdmin(adminId)) return Forbid();
+        if (!await moderation.CanAccessAdminMenuAsync(adminId, "gold", cancellationToken)) return Forbid();
         if (request.Amount <= 0 || request.OperationId == Guid.Empty)
             return BadRequest(new { detail = "Pozitif bir altın miktarı ve geçerli işlem kimliği gerekli." });
 
@@ -168,7 +223,7 @@ public sealed class ModerationController(
     public async Task<IActionResult> CreateRecoveryCode(CreateRecoveryCodeRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetAccount(out var adminId)) return Unauthorized();
-        if (!moderation.IsAdmin(adminId)) return Forbid();
+        if (!await moderation.CanAccessAdminMenuAsync(adminId, "recovery", cancellationToken)) return Forbid();
         if (!UsernameRegistry.IsValid(request.Username))
             return BadRequest(new { detail = "Geçerli bir kullanıcı adı gir." });
         var lookup = await usernames.FindByDisplayNameAsync(request.Username, cancellationToken);
@@ -177,6 +232,8 @@ public sealed class ModerationController(
         var target = lookup.Account;
         if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
         if (target.IsGuest) return BadRequest(new { detail = "Misafir hesaplarında şifre bulunmaz." });
+        if (!moderation.IsAdmin(adminId) && await moderation.IsAdministratorAsync(target.Id, cancellationToken))
+            return Forbid();
 
         var code = $"{target.Id:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
         var expiresAt = DateTimeOffset.UtcNow.AddMinutes(15).ToUnixTimeMilliseconds();
@@ -203,7 +260,7 @@ public sealed class ModerationController(
 
         var target = await FindAccountAsync(request.TargetAccountId, request.TargetEmail, cancellationToken);
         if (target is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
-        if (target.Id == actorId || moderation.IsAdmin(target.Id))
+        if (target.Id == actorId || await moderation.IsAdministratorAsync(target.Id, cancellationToken))
             return BadRequest(new { detail = "Kendini veya başka bir admin hesabını banlayamazsın." });
 
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -234,7 +291,7 @@ public sealed class ModerationController(
     [HttpDelete("bans/{accountId:guid}")]
     public async Task<IActionResult> Unban(Guid accountId, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await HasMenuAsync("bans", cancellationToken)) return Forbid();
         await db.DeleteAsync($"moderation/bans/{accountId:N}", cancellationToken);
         return NoContent();
     }
@@ -242,7 +299,7 @@ public sealed class ModerationController(
     [HttpGet("moderators")]
     public async Task<ActionResult<IReadOnlyList<BanModeratorDto>>> Moderators(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await HasMenuAsync("moderators", cancellationToken)) return Forbid();
         var moderators = await db.GetAsync<Dictionary<string, FirebaseBanModeratorRecord>>("moderation/moderators", cancellationToken);
         var activeModerators = moderators?.Values.ToArray() ?? Array.Empty<FirebaseBanModeratorRecord>();
         var accounts = await Task.WhenAll(activeModerators.Select(moderator =>
@@ -258,10 +315,10 @@ public sealed class ModerationController(
     public async Task<IActionResult> SetModerator(SetBanModeratorRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetAccount(out var adminId)) return Unauthorized();
-        if (!moderation.IsAdmin(adminId)) return Forbid();
+        if (!await moderation.CanAccessAdminMenuAsync(adminId, "moderators", cancellationToken)) return Forbid();
         var account = await FindAccountByEmailAsync(request.Email, cancellationToken);
         if (account is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
-        if (moderation.IsAdmin(account.Id))
+        if (await moderation.IsAdministratorAsync(account.Id, cancellationToken))
             return BadRequest(new { detail = "Admin hesabına delege ban yetkisi atanamaz." });
 
         var path = $"moderation/moderators/{account.Id:N}";
@@ -282,6 +339,9 @@ public sealed class ModerationController(
     private bool IsAdmin() =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
         moderation.IsAdmin(accountId);
+
+    private async Task<bool> HasMenuAsync(string menu, CancellationToken cancellationToken) =>
+        TryGetAccount(out var accountId) && await moderation.CanAccessAdminMenuAsync(accountId, menu, cancellationToken);
 
     private bool TryGetAccount(out Guid accountId) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out accountId);
@@ -316,7 +376,8 @@ public sealed class ModerationController(
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));
 }
 
-public sealed record ModerationAccessDto(bool IsAdmin, bool CanBan, int MaximumBanMinutes);
+public sealed record ModerationAccessDto(bool IsAdmin, bool CanBan, int MaximumBanMinutes, bool IsPrimaryAdmin, string[] Menus);
+public sealed record SetAdministratorRequest(string Email, string[]? Menus);
 public sealed record ModerationReportDto(
     Guid Id, string ReporterDisplayName, Guid TargetAccountId, string TargetDisplayName,
     Guid? RoomId, string Reason, long CreatedAt, string Status);

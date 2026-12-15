@@ -18,7 +18,7 @@ public sealed class AdminAnalyticsController(
     [HttpGet("members")]
     public async Task<IActionResult> Members([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await HasMenu("members", cancellationToken)) return Forbid();
         if (page < 1 || (search?.Length ?? 0) > 100)
             return BadRequest(new { detail = "Geçersiz arama veya sayfa." });
         var accounts = await db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
@@ -43,7 +43,7 @@ public sealed class AdminAnalyticsController(
     [HttpGet("analytics")]
     public async Task<IActionResult> Analytics(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await HasMenu("overview", cancellationToken)) return Forbid();
         var accountsTask = db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
         var roomsTask = db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
         var walletsTask = db.GetAsync<Dictionary<string, FirebaseWalletRecord>>("wallets", cancellationToken);
@@ -104,9 +104,9 @@ public sealed class AdminAnalyticsController(
         });
     }
 
-    private bool IsAdmin() =>
+    private async Task<bool> HasMenu(string menu, CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
-        moderation.IsAdmin(accountId);
+        await moderation.CanAccessAdminMenuAsync(accountId, menu, cancellationToken);
 }
 
 public sealed record AdminMemberDto(Guid Id, string DisplayName, string Email, bool IsGuest, long CreatedAt);

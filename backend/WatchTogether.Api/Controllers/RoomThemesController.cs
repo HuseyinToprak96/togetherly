@@ -22,7 +22,9 @@ public sealed class RoomThemesController(
 {
     private const int MaximumUploadBytes = 256 * 1024;
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
-    private bool IsAdmin() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) && moderation.IsAdmin(id);
+    private async Task<bool> IsAdmin(CancellationToken cancellationToken) =>
+        Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) &&
+        await moderation.CanAccessAdminMenuAsync(id, "room-themes", cancellationToken);
 
     [HttpGet("api/room-themes")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -44,7 +46,7 @@ public sealed class RoomThemesController(
     [HttpPut("api/admin/room-themes/enabled")]
     public async Task<IActionResult> SetEnabled(ThemeEnabledRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         await themes.ChangeGate.WaitAsync(cancellationToken);
         try
         {
@@ -62,7 +64,7 @@ public sealed class RoomThemesController(
     [RequestFormLimits(MultipartBodyLengthLimit = MaximumRequestBytes)]
     public async Task<IActionResult> Add([FromForm] string? name, [FromForm] IFormFile? image, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         name = name?.Trim();
         if (name is null || name.Length is < 2 or > 30)
             return BadRequest(new { detail = "Tema adı 2-30 karakter olmalı." });
@@ -90,7 +92,7 @@ public sealed class RoomThemesController(
     [HttpDelete("api/admin/room-themes/{id}")]
     public async Task<IActionResult> Remove(string id, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         await themes.ChangeGate.WaitAsync(cancellationToken);
         try
         {
@@ -105,7 +107,7 @@ public sealed class RoomThemesController(
     [HttpPut("api/admin/room-themes/{id}/settings")]
     public async Task<IActionResult> SetOptions(string id, RoomThemeSettings request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (request.Price is < 0 or > 1000000 || request.Order is < 0 or > 1000000)
             return BadRequest(new { detail = "Fiyat ve sıra 0 ile 1.000.000 arasında olmalı." });
         await themes.ChangeGate.WaitAsync(cancellationToken);

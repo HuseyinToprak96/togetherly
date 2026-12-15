@@ -471,7 +471,9 @@ export function useRoom(code: string, displayName: string) {
         if (!current?.playback.itemId) return
         const playback: Playback = { itemId: current.playback.itemId, playing, position, updatedAt: Date.now() + current.serverOffset, source: 'local' }
         setRoom((r) => (r ? { ...r, playback } : r))
-        void invoke('UpdatePlayback', { itemId: playback.itemId, playing, position }).catch(() => undefined)
+        void invoke('UpdatePlayback', { itemId: playback.itemId, playing, position }).catch(() => {
+          setRoom((r) => r?.playback === playback ? { ...r, playback: { ...current.playback, source: undefined } } : r)
+        })
       },
       onSignal: (handler: SignalHandler) => {
         signalHandlers.current.add(handler)

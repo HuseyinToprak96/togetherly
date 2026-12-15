@@ -49,7 +49,7 @@ import {
   type WalletOverview,
   type WalletTransaction,
 } from '../lib/api'
-import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, groupAvatars, useAvatarSettings } from '../lib/avatars'
+import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { PrivateRoomCard } from './PrivateRoomCard'
 import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
@@ -325,7 +325,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
-  const { removed: removedAvatars, customAvatars, error: avatarSettingsError } = useAvatarSettings()
+  const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls' | 'gold-history'>('profile')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'profile' : profileSubtab
@@ -375,6 +375,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
+  const [avatarGroup, setAvatarGroup] = useState('general')
   const [ownedAvatars, setOwnedAvatars] = useState<Record<string, number> | null>(null)
   const avatarDialogRef = useRef<HTMLDialogElement>(null)
   const [aboutDraft, setAboutDraft] = useState('')
@@ -831,11 +832,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     setAvatarBusy(true)
     setAvatarError(null)
     try {
-      const option = AVATAR_OPTIONS.find((item) => item.id === avatarId)
-      if (goldEnabled && option?.shape === 'featured' && !(avatarId in (ownedAvatars ?? {}))) {
+      const option = Object.values(avatarGroups).flat().find((item) => item.id === avatarId)
+      if (!option) throw new Error('Bu avatar artık seçilemiyor.')
+      if (goldEnabled && option.price > 0 && !(avatarId in (ownedAvatars ?? {}))) {
         if (account.isGuest) throw new Error('Avatar satın almak için üye olmalısın.')
-        if (!window.confirm(`${option.name} avatarını 10 altına almak istiyor musun?`)) return
-        const result = await purchaseAvatar(avatarId)
+        if (!window.confirm(`${option.name} avatarını ${option.price} altına almak istiyor musun?`)) return
+        const result = await purchaseAvatar(avatarId, option.price)
         setOwnedAvatars(result.owned ?? {})
         setAccount((current) => current?.id === account.id ? { ...current, goldBalance: result.balance } : current)
         setWalletOverview((current) => current ? { ...current, balance: result.balance } : current)
@@ -850,27 +852,28 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       setOwnedAvatars(ownership.owned ?? {})
     } catch (e) {
       setAvatarError(e instanceof Error ? e.message : 'Avatar kaydedilemedi.')
+      window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
     } finally {
       setAvatarBusy(false)
     }
   }
 
-  const renderAvatarChoice = (option: { id: string; name: string; shape?: string }, selectedAvatarId: string | null | undefined) => {
+  const renderAvatarChoice = (option: { id: string; name: string; shape?: string; price: number }, selectedAvatarId: string | null | undefined) => {
     const selected = avatarIdForDisplay(selectedAvatarId, account?.displayName ?? '') === option.id
-    const paid = goldEnabled && option.shape === 'featured' && !(option.id in (ownedAvatars ?? {}))
+    const paid = goldEnabled && option.price > 0 && !(option.id in (ownedAvatars ?? {}))
     return (
       <button
         key={option.id}
         type="button"
         aria-pressed={selected}
-        aria-label={`${option.name} avatarı${paid ? ', 10 altın' : ''}`}
+        aria-label={`${option.name} avatarı${paid ? `, ${option.price} altın` : ''}`}
         className={`avatar-choice${selected ? ' selected' : ''}${option.shape === 'featured' ? ' featured-avatar-choice' : ''}`}
-        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || (option.shape === 'featured' && !socialFeatures)}
+        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || (option.price > 0 && !socialFeatures)}
         onClick={() => void selectAvatar(option.id)}
       >
         <Avatar avatarId={option.id} name={option.name} />
         <span>{option.name}</span>
-        {paid && <strong>10 altın</strong>}
+        {paid && <strong>{option.price} altın</strong>}
       </button>
     )
   }
@@ -1108,7 +1111,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   )
 
   const currentAvatarId = account ? avatarIdForDisplay(account.avatarId, account.displayName) : DEFAULT_AVATAR_ID
-  const avatarGroups = groupAvatars(currentAvatarId, ownedAvatars ?? {}, removedAvatars ?? {}, customAvatars)
+  const avatarGroups = groupAvatars(currentAvatarId, ownedAvatars ?? {}, removedAvatars ?? {}, customAvatars,
+    moderationAccess?.isAdmin === true, moderationAccess?.isPrimaryAdmin === true, avatarOptions)
+  const avatarTabs = avatarGroupTabs(avatarCatalogGroups, Object.values(avatarGroups).flat())
+  const selectedAvatarTab = avatarTabs.find((group) => group.id === avatarGroup) ?? avatarTabs[0]
 
   return (
     <main className="lobby">
@@ -1580,7 +1586,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 )}
               </div>
               <div className="account-header-actions">
-                {moderationAccess?.canBan && <a className="secondary-button" href="/admin">Yönetim paneli</a>}
+                {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="secondary-button" href="/admin">Yönetim paneli</a>}
                 <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={signOut}><ActionIcon name="logout" /></button>
               </div>
             </div>
@@ -1595,13 +1601,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </header>
               {!removedAvatars && <p className="account-empty">{avatarSettingsError ? 'Avatar seçenekleri alınamadı.' : 'Avatarlar yükleniyor…'}</p>}
               {removedAvatars && !ownedAvatars && !avatarError && <p className="account-empty">Avatarlar yükleniyor…</p>}
-              {removedAvatars && ownedAvatars && <>
-                <h4 className="avatar-options-heading">{goldEnabled ? 'Sahip olunan' : 'Seçili ve sahip olunan'}</h4>
-                <div className="avatar-options">{avatarGroups.owned.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
-                <h4 className="avatar-options-heading">Ücretsiz</h4>
-                <div className="avatar-options">{avatarGroups.free.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
-                <h4 className="avatar-options-heading">{goldEnabled ? 'Ücretli' : 'Özel'}</h4>
-                <div className="avatar-options">{avatarGroups.paid.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
+              {!moderationAccess && <p className={authError ? 'form-error' : 'account-empty'}>{authError ?? 'Avatar yetkileri kontrol ediliyor…'}</p>}
+              {removedAvatars && ownedAvatars && moderationAccess && <>
+                <div className="avatar-group-tabs" role="tablist" aria-label="Avatar grupları">
+                  {avatarTabs.map((group) => <button key={group.id} type="button" role="tab"
+                    id={`avatar-tab-${group.id}`} aria-controls="avatar-group-panel"
+                    aria-selected={selectedAvatarTab?.id === group.id} onClick={() => setAvatarGroup(group.id)}>{group.name}</button>)}
+                </div>
+                {selectedAvatarTab ? <div id="avatar-group-panel" role="tabpanel" aria-labelledby={`avatar-tab-${selectedAvatarTab.id}`}>
+                  <div className="avatar-options">{selectedAvatarTab.avatars.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
+                </div> : <p className="account-empty">Seçilebilir avatar yok.</p>}
               </>}
               {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
               {avatarError && <p className="form-error">{avatarError}</p>}

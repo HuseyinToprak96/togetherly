@@ -3,11 +3,6 @@ namespace WatchTogether.Domain.Entities;
 public static class AvatarCatalog
 {
     public const string DefaultId = "default-profile";
-    private static readonly HashSet<string> PaidIds = new(StringComparer.Ordinal)
-    {
-        "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon",
-        "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny"
-    };
     private static readonly HashSet<string> ValidIds = new(StringComparer.Ordinal)
     {
         "fox", "cat", "owl", "bear", "bunny", "panda",
@@ -18,7 +13,8 @@ public static class AvatarCatalog
         "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny",
         "dj-woman", "dj-man", "neon-woman", "moon-wolf",
         "snow-leopard", "detective-raccoon", "space-explorer", "sun-lion", "ocean-cat",
-        "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet", DefaultId
+        "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
+        "admin-gold", "admin-crimson", "admin-sovereign", DefaultId
     };
 
     public static bool IsValid(string? avatarId) =>
@@ -27,6 +23,13 @@ public static class AvatarCatalog
     public static bool IsSelectable(string? avatarId) =>
         avatarId != DefaultId && IsValid(avatarId);
 
-    public static bool IsPaid(string? avatarId) =>
-        avatarId is not null && PaidIds.Contains(avatarId);
+    public static bool IsAdminOnly(string? avatarId) =>
+        avatarId is "admin-gold" or "admin-crimson" or "admin-sovereign";
+
+    public static bool IsPrimaryAdminOnly(string? avatarId) =>
+        avatarId == "admin-sovereign";
+
+    public static bool IsAllowedForRole(string? avatarId, bool isAdmin, bool isPrimaryAdmin) =>
+        avatarId is not null && (isPrimaryAdmin ? IsAdminOnly(avatarId) :
+            isAdmin ? IsAdminOnly(avatarId) && !IsPrimaryAdminOnly(avatarId) : !IsAdminOnly(avatarId));
 }

@@ -24,7 +24,7 @@ public sealed class AdminPublicRoomsController(
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         await rooms.GetPublicRoomsAsync();
         var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
         Response.Headers.CacheControl = "no-store";
@@ -39,7 +39,7 @@ public sealed class AdminPublicRoomsController(
     [HttpPost]
     public async Task<IActionResult> Create(CreateAdminPublicRoomRequest request, CancellationToken cancellationToken = default)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         var name = request.Name?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
@@ -71,7 +71,7 @@ public sealed class AdminPublicRoomsController(
     [HttpPut("{roomId:guid}/details")]
     public async Task<IActionResult> SetDetails(Guid roomId, SetAdminPublicRoomDetailsRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         var name = request.Name?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
@@ -101,7 +101,7 @@ public sealed class AdminPublicRoomsController(
     [HttpPut("{roomId:guid}/microphone-mode")]
     public async Task<IActionResult> SetMicrophoneMode(Guid roomId, SetMicrophoneModeRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (request.SeatsRequired is null) return BadRequest(new { detail = "Ses modu belirtilmeli." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
         LiveRoom? lockedRoom = null;
@@ -165,7 +165,7 @@ public sealed class AdminPublicRoomsController(
     [HttpPut("{roomId:guid}/seats")]
     public async Task<IActionResult> SetSeats(Guid roomId, SetAdminPublicRoomSeatsRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (request.SeatCount is null or < 2 or > 20)
             return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
@@ -236,7 +236,7 @@ public sealed class AdminPublicRoomsController(
     [HttpPut("{roomId:guid}/closed")]
     public async Task<IActionResult> SetClosed(Guid roomId, SetAdminPublicRoomClosedRequest request, CancellationToken cancellationToken)
     {
-        if (!IsAdmin()) return Forbid();
+        if (!await IsAdmin(cancellationToken)) return Forbid();
         if (request.Closed is null) return BadRequest(new { detail = "Oda durumu belirtilmeli." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
         LiveRoom? lockedRoom = null;
@@ -306,9 +306,9 @@ public sealed class AdminPublicRoomsController(
         }
     }
 
-    private bool IsAdmin() =>
+    private async Task<bool> IsAdmin(CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
-        moderation.IsAdmin(accountId);
+        await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
 
     private static bool IsCategoryValid(string? category) =>
         category is null or "Dertleşme" or "İlişkiler" or "Müzik" or "Dinleme" or "Sohbet";

@@ -12,12 +12,14 @@ type Props = {
   onEnded: (itemId: string) => void
   onCountdown: () => void
   queueOnly?: boolean
+  canSeekForward?: boolean
+  backgrounded?: boolean
 }
 
 const SEEK_TOLERANCE = 1.5
 const DRIFT_TOLERANCE = 2.5
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false }: Props) {
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, canSeekForward = false, backgrounded = false }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<PlayerAdapter | null>(null)
   const readyRef = useRef(false)
@@ -25,6 +27,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   /** False while the player is still moving towards the state we just applied (its events are echoes, not user actions). */
   const settled = useRef(true)
   const lastSample = useRef<{ t: number; at: number; paused: boolean } | null>(null)
+  const backgroundResumeAttempted = useRef(false)
   const [needsClickForItem, setNeedsClickForItem] = useState<string | null>(null)
   const [playerError, setPlayerError] = useState<{ itemId: string; message: string } | null>(null)
   const playerErrorRef = useRef<string | null>(null)
@@ -32,11 +35,11 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const itemUrl = item?.url
   const itemId = item?.id
   const media = useMemo(() => (itemUrl ? detectMedia(itemUrl) : null), [itemUrl])
-  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId })
+  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, backgrounded })
   const playerItemId = media?.kind === 'youtube' ? null : itemId
 
   useEffect(() => {
-    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId }
+    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, backgrounded }
     playerErrorRef.current = playerError && playerError.itemId === itemId ? playerError.message : null
   })
 
@@ -44,6 +47,9 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     const { playback: p, serverOffset: offset } = latest.current
     return Math.max(0, p.position + (p.playing ? (Date.now() + offset - p.updatedAt) / 1000 : 0))
   }
+
+  const isBackgroundPlayback = () => media?.kind === 'youtube' &&
+    (latest.current.backgrounded || document.visibilityState === 'hidden')
 
   /** Brings the local player in line with the shared room state. */
   const applyRoomState = () => {
@@ -53,15 +59,41 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     settled.current = false
     suppressUntil.current = Date.now() + 1500
     if (adapter.canSeek && Math.abs(adapter.time() - target) > SEEK_TOLERANCE) adapter.seek(target)
-    if (latest.current.playback.playing) adapter.play()
-    else adapter.pause()
+    if (latest.current.playback.playing) {
+      if (isBackgroundPlayback()) backgroundResumeAttempted.current = true
+      adapter.play()
+    } else adapter.pause()
     lastSample.current = null
+  }
+
+  const maintainBackgroundPlayback = () => {
+    if (!isBackgroundPlayback()) return false
+    lastSample.current = null
+    const adapter = adapterRef.current
+    if (adapter && readyRef.current) {
+      const playing = latest.current.playback.playing
+      if ((!playing && !adapter.paused()) ||
+          (playing && adapter.paused() && !backgroundResumeAttempted.current && !playerErrorRef.current))
+        applyRoomState()
+    }
+    return true
+  }
+
+  const rejectDisallowedSeek = (time: number, ended = false) => {
+    if (!latest.current.queueOnly) return false
+    const difference = time - expected()
+    if ((!ended && difference < -SEEK_TOLERANCE) || (difference > SEEK_TOLERANCE && !latest.current.canSeekForward)) {
+      applyRoomState()
+      return true
+    }
+    return false
   }
 
   /** Called when the local user interacts with the player; shares the change with the room. */
   const reportLocal = () => {
     const adapter = adapterRef.current
     if (!adapter || !readyRef.current) return
+    if (maintainBackgroundPlayback()) return
     const playing = !adapter.paused()
     const time = adapter.time()
     if (playing === latest.current.playback.playing && Math.abs(time - expected()) < SEEK_TOLERANCE) {
@@ -69,6 +101,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       return
     }
     if (!settled.current && Date.now() < suppressUntil.current) return
+    if (rejectDisallowedSeek(time)) return
     settled.current = true
     latest.current.onLocalChange(playing, time)
   }
@@ -92,6 +125,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       pause: reportLocal,
       seek: reportLocal,
       ended: () => {
+        if (rejectDisallowedSeek(adapterRef.current?.time() ?? 0, true)) return
         const currentItemId = latest.current.itemId
         if (currentItemId) latest.current.onEnded(currentItemId)
       },
@@ -139,11 +173,25 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playback])
 
+  useEffect(() => {
+    if (media?.kind !== 'youtube') return
+    const syncVisibility = () => {
+      backgroundResumeAttempted.current = false
+      lastSample.current = null
+      if (!maintainBackgroundPlayback()) applyRoomState()
+    }
+    document.addEventListener('visibilitychange', syncVisibility)
+    syncVisibility()
+    return () => document.removeEventListener('visibilitychange', syncVisibility)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [media?.kind, backgrounded])
+
   // Heartbeat: detect manual seeks, correct drift and spot blocked autoplay.
   useEffect(() => {
     const timer = window.setInterval(() => {
       const adapter = adapterRef.current
       if (!adapter || !readyRef.current) return
+      if (maintainBackgroundPlayback()) return
       const now = Date.now()
       const time = adapter.time()
       const paused = adapter.paused()
@@ -152,6 +200,10 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       lastSample.current = { t: time, at: now, paused }
       if (!settled.current && now < suppressUntil.current) return
 
+      if (media?.kind === 'youtube' && previous && now - previous.at > 3000) {
+        applyRoomState()
+        return
+      }
       if (previous) {
         const predicted = previous.t + (previous.paused ? 0 : (now - previous.at) / 1000)
         if (Math.abs(time - predicted) > DRIFT_TOLERANCE && Math.abs(time - expected()) > SEEK_TOLERANCE) return reportLocal()

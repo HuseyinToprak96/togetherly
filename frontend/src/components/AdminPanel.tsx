@@ -6,6 +6,8 @@ import { AdminSocialFeatures } from './AdminSocialFeatures'
 import { AdminAvatars } from './AdminAvatars'
 import { AdminRoomThemes } from './AdminRoomThemes'
 import { AdminPublicRooms } from './AdminPublicRooms'
+import { AdminAdministrators } from './AdminAdministrators'
+import { ADMIN_SECTIONS as sections, canAccessAdminSection, type AdminSection as Section } from '../lib/adminPermissions'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
 import {
@@ -34,12 +36,6 @@ type Props = {
   onSeasonPreviewChange: (season: Season | null) => void
   notificationHostRef: RefCallback<HTMLDivElement>
 }
-const sections = [
-  ['overview', 'Analizler'], ['members', 'Üyeler'], ['gold', 'Altın tanımla'],
-  ['recovery', 'Hesap kurtarma'], ['ban', 'Ban uygula'], ['bans', 'Aktif banlar'],
-  ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'], ['themes', 'Mevsim temaları'], ['room-themes', 'Oda temaları'], ['games', 'Oyunlar'], ['social', 'Sosyal özellikler'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
-] as const
-type Section = typeof sections[number][0]
 const getSection = (): Section => {
   const selected = new URLSearchParams(location.search).get('section')
   return sections.find(([key]) => key === selected)?.[0] ?? 'overview'
@@ -56,7 +52,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
   const [bans, setBans] = useState<ModerationBan[]>([])
   const [moderators, setModerators] = useState<BanModerator[]>([])
   const [loading, setLoading] = useState(true)
-  const [section, setSection] = useState<Section>(getSection)
+  const [requestedSection, setSection] = useState<Section>(getSection)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -72,6 +68,8 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
   const [goldTargetType, setGoldTargetType] = useState<'username' | 'email' | 'id'>('username')
   const [goldAmount, setGoldAmount] = useState('')
   const goldOperations = useRef(new Map<string, string>())
+  const allowedSections = sections.filter(([key]) => canAccessAdminSection(access, key) && (key !== 'gold' || goldEnabled))
+  const section = allowedSections.find(([key]) => key === requestedSection)?.[0] ?? allowedSections[0]?.[0]
 
   useEffect(() => {
     const onPop = () => { setSection(getSection()); setRecoveryCode(null); setMessage(null); setError(null) }
@@ -90,22 +88,23 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
     setError(null)
   }
 
-  const loadData = async (isAdmin: boolean) => {
-    if (!isAdmin) return
+  const loadData = async (currentAccess: ModerationAccess) => {
     const [nextReports, nextBans, nextModerators] = await Promise.all([
-      getModerationReports(),
-      getModerationBans(),
-      getBanModerators(),
+      canAccessAdminSection(currentAccess, 'reports') ? getModerationReports() : [],
+      canAccessAdminSection(currentAccess, 'bans') ? getModerationBans() : [],
+      canAccessAdminSection(currentAccess, 'moderators') ? getBanModerators() : [],
     ])
     setReports(nextReports)
     setBans(nextBans)
     setModerators(nextModerators)
   }
 
-  const refresh = async (isAdmin = access?.isAdmin ?? false) => {
+  const refresh = async () => {
     setError(null)
     try {
-      await loadData(isAdmin)
+      const currentAccess = await getModerationAccess()
+      setAccess(currentAccess)
+      await loadData(currentAccess)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Yönetim verileri alınamadı.')
     }
@@ -121,9 +120,9 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
         setAccess(currentAccess)
         if (currentAccess.isAdmin) {
           const [nextReports, nextBans, nextModerators] = await Promise.all([
-            getModerationReports(),
-            getModerationBans(),
-            getBanModerators(),
+            canAccessAdminSection(currentAccess, 'reports') ? getModerationReports() : [],
+            canAccessAdminSection(currentAccess, 'bans') ? getModerationBans() : [],
+            canAccessAdminSection(currentAccess, 'moderators') ? getBanModerators() : [],
           ])
           if (cancelled) return
           setReports(nextReports)
@@ -183,7 +182,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
       setReportEmail('')
       setReportReason('')
       setMessage('Rapor oluşturuldu.')
-      await refresh(true)
+      await refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Rapor oluşturulamadı.')
     } finally {
@@ -248,7 +247,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
     setError(null)
     try {
       await setBanModerator(email, enabled)
-      await refresh(true)
+      await refresh()
       setMessage(enabled ? 'Ban yetkisi verildi. Bu kullanıcı en fazla 1 saat ban verebilir.' : 'Ban yetkisi kaldırıldı.')
       return true
     } catch (e) {
@@ -264,7 +263,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
     setError(null)
     try {
       await reviewModerationReport(report.id)
-      await refresh(true)
+      await refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Rapor güncellenemedi.')
     } finally {
@@ -277,7 +276,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
     setError(null)
     try {
       await revokeBan(accountId)
-      await refresh(true)
+      await refresh()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ban kaldırılamadı.')
     } finally {
@@ -312,17 +311,20 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
           </div>
         )}
         {loading ? <p className="account-empty">Yetkiler kontrol ediliyor…</p> : null}
-        {!loading && access && !access.canBan && (
+        {!loading && access && !access.isAdmin && !access.canBan && (
           <p className="form-error">Bu paneli kullanma yetkin yok. Yönetici hesabı yapılandırılmamış veya hesabına ban yetkisi verilmemiş.</p>
         )}
-        {access?.canBan && (
+        {access && (access.isAdmin || access.canBan) && (
           <>
             <nav className="admin-navigation" aria-label="Yönetim bölümleri">
-              {sections.filter(([key]) => (access.isAdmin || key === 'ban') && (key !== 'gold' || goldEnabled)).map(([key, label]) => (
-                <button key={key} className={section === key || (!access.isAdmin && key === 'ban') ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
+              {allowedSections.map(([key, label]) => (
+                <button key={key} className={section === key ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
               ))}
             </nav>
-            {access.isAdmin && (section === 'overview' || (section === 'gold' && !goldEnabled)) && <AdminAnalytics />}
+            {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
+            <p className="account-empty">{access.isPrimaryAdmin ? 'Asıl Admin' : access.isAdmin ? 'Admin' : 'Ban moderatörü'}</p>
+            {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}
+            {access.isAdmin && section === 'overview' && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
@@ -345,13 +347,15 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
                 <p className="account-empty">Sitenin tamamını görmek için “Siteye dön” düğmesini kullanabilirsin.</p>
               </section>
             )}
-            {access.isAdmin && section === 'members' && <AdminMembers onAction={(action, member) => {
+            {access.isAdmin && section === 'members' && <AdminMembers
+              allowedActions={(['gold', 'recovery', 'ban'] as const).filter((action) => canAccessAdminSection(access, action))}
+              onAction={(action, member) => {
               if (action === 'gold') { setGoldTargetType('id'); setGoldTarget(member.id) }
               if (action === 'recovery') setRecoveryUsername(member.displayName)
               if (action === 'ban') setTargetEmail(member.email)
               navigate(action)
             }} />}
-            {(section === 'ban' || !access.isAdmin) && <section className="admin-section">
+            {section === 'ban' && <section className="admin-section">
               <h2>Ban uygula</h2>
               <p className="account-empty">Banlar public odalarda geçerlidir. Misafirler kalıcı banlanamaz. En fazla {access.maximumBanMinutes} dakika.</p>
               <form className="account-form" onSubmit={(event) => void submitBan(event)}>
@@ -411,7 +415,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
 
                 {section === 'reports' && <section className="admin-section">
                   <h2>Raporlar <span className="online-count">{reports.filter((report) => report.status === 'open').length}</span></h2>
-                  {reports.some((report) => report.status === 'open') && (
+                  {access.canBan && reports.some((report) => report.status === 'open') && (
                     <label className="admin-report-duration">Rapordan uygulanan ban süresi
                       <select value={durationMinutes} onChange={(event) => setDurationMinutes(Number(event.target.value))}>
                         {[1, 5, 15, 60, 360, 1440].filter((minutes) => minutes <= access.maximumBanMinutes).map((minutes) => (
@@ -429,7 +433,7 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
                       </div>
                       {report.status === 'open' && (
                         <div className="admin-item-actions">
-                          <button className="delete-room-button" disabled={busy !== null} onClick={() => void banFromReport(report)}>Banla</button>
+                          {access.canBan && <button className="delete-room-button" disabled={busy !== null} onClick={() => void banFromReport(report)}>Banla</button>}
                           <button className="secondary-button" disabled={busy !== null} onClick={() => void dismissReport(report)}>İncelendi</button>
                         </div>
                       )}
