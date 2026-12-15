@@ -41,10 +41,10 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
     finally { setBusy(false) }
   }
   return (
-    <section className={`room-seats${privateRoom ? ' private-room-seats' : ' public-room-seats'}`} style={privateRoom ? undefined : seatStyle} aria-label="Koltuklar">
-      {(privateRoom || onAddSeat) && <h2>{privateRoom && <>Koltuklar <span>{members.filter((member) => member.seatIndex != null).length}/{seatCount}</span></>}
-        {onAddSeat && <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>}
-      </h2>}
+    <section className={`room-seats public-room-seats${privateRoom ? ' private-room-seats' : ''}`} style={seatStyle} aria-label="Koltuklar">
+      {onAddSeat && <div className="room-seat-controls">
+        <button type="button" className="seat-manage-add" aria-label="Koltuk ekle" title="Koltuk ekle" disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>
+      </div>}
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)

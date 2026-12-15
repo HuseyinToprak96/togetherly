@@ -275,6 +275,7 @@ export function RoomPeopleGrid({
   cinemaSeats,
   guests,
   additionalGuests,
+  publicListenerGuests = false,
   guestsOpen,
   onCloseGuests,
   selectedMemberId,
@@ -330,6 +331,7 @@ export function RoomPeopleGrid({
   cinemaSeats?: Record<string, number>
   guests?: Member[]
   additionalGuests?: RoomListener[]
+  publicListenerGuests?: boolean
   guestsOpen?: boolean
   onCloseGuests?: () => void
   selectedMemberId: string | null
@@ -362,12 +364,12 @@ export function RoomPeopleGrid({
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [selectedMember, onSelectMember])
 
-  const cards = (people: Member[]) => (
-      <div className="room-people-grid">
+  const cards = (people: Member[], publicStyle = false) => (
+      <div className={`room-people-grid${publicStyle ? ' public-listener-grid' : ''}`}>
         {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
-          const privateRoom = videoStreams !== undefined
+          const privateRoom = videoStreams !== undefined && !publicStyle
           const showMemberMicrophoneStatus = showMicrophoneStatus && !listenerMemberIds?.includes(member.connectionId)
           const videoStream = member.cam ? (isMe ? localStream : videoStreams?.[member.connectionId]) : null
           const remainingSeconds = member.expiresAt != null
@@ -427,10 +429,10 @@ export function RoomPeopleGrid({
       {guestsOpen && (
         <div className="room-guests-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseGuests?.() }}>
           <section ref={guestsDialogRef} id="room-participants-dialog" tabIndex={-1} className="room-guests-dialog" role="dialog" aria-modal="true" aria-labelledby="room-guests-title" onKeyDown={(event) => { if (event.key === 'Escape') onCloseGuests?.() }}>
-            <header><h2 id="room-guests-title">Katılımcılar <span>{(guests?.length ?? 0) + (additionalGuests?.length ?? 0)}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
-            {guests?.length ? cards(guests) : null}
-            {additionalMembers.length > 0 && cards(additionalMembers)}
-            {!guests?.length && !additionalGuests?.length && <p>Henüz katılımcı yok.</p>}
+            <header><h2 id="room-guests-title">{publicListenerGuests ? 'Dinleyiciler' : 'Katılımcılar'} <span>{(guests?.length ?? 0) + (additionalGuests?.length ?? 0)}</span></h2><button type="button" className="ghost-button" onClick={onCloseGuests}>Kapat</button></header>
+            {guests?.length ? cards(guests, publicListenerGuests) : null}
+            {additionalMembers.length > 0 && cards(additionalMembers, publicListenerGuests)}
+            {!guests?.length && !additionalGuests?.length && <p>{publicListenerGuests ? 'Henüz dinleyici yok.' : 'Henüz katılımcı yok.'}</p>}
           </section>
         </div>
       )}

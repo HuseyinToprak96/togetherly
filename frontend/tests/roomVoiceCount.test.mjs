@@ -21,7 +21,7 @@ const membersSource = await readFile(new URL('../src/lib/roomMembers.ts', import
 const membersCompiled = ts.transpileModule(membersSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { roomPresenceCounts } = await import(`data:text/javascript;base64,${Buffer.from(membersCompiled).toString('base64')}`)
+const { roomPresenceCounts, isVoiceMember } = await import(`data:text/javascript;base64,${Buffer.from(membersCompiled).toString('base64')}`)
 const sortingSource = await readFile(new URL('../src/lib/roomSorting.ts', import.meta.url), 'utf8')
 const sortingCompiled = ts.transpileModule(sortingSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -39,6 +39,7 @@ const barCompiled = ts.transpileModule(barSource, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/avatars'", `from 'data:text/javascript,export function Avatar(props){return props.name}'`)
+  .replace("from '../lib/useMinimizedBarPosition'", `from 'data:text/javascript,export function useMinimizedBarPosition(){return {barRef:null,style:{},dragHandlers:{}}}'`)
   .replace("from '../lib/minimizedRoomPosition'", `from '${positionModule}'`)
   .replace("from './RoomVoiceCount'", `from '${voiceModule}'`)
 const { MinimizedRoomBar } = await import(`data:text/javascript;base64,${Buffer.from(barCompiled).toString('base64')}`)
@@ -49,6 +50,18 @@ test('voice count shows occupied and total seats, including empty rooms', () => 
     assert.match(markup, new RegExp(`aria-label="${expected} seste"`))
     assert.match(markup, new RegExp(`>${expected}</span>`))
   }
+})
+
+test('public group listener count excludes seated speakers while including all listeners', () => {
+  const room = {
+    members: [{ connectionId: 'seated', seatIndex: 0 }, { connectionId: 'listener', seatIndex: null },
+      { connectionId: 'expired', seatIndex: 1, expiresAt: 50 }],
+    additionalListeners: [{ id: 'guest' }], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true,
+    activeGame: null, canUseYouTube: false, cinemaMode: false, cinemaSeats: {},
+  }
+  const listeners = room.members.filter((member) => !isVoiceMember(room, member, 100))
+  assert.deepEqual(listeners.map((member) => member.connectionId), ['listener', 'expired'])
+  assert.equal(listeners.length + room.additionalListeners.length, 3)
 })
 
 test('rooms without seats show only the voice count', () => {

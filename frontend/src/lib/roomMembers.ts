@@ -16,15 +16,17 @@ export function hasActiveCinemaSeat(room: PresenceRoom, member: Member, now: num
     member.expiresAt != null && member.expiresAt > now
 }
 
+export function isVoiceMember(room: PresenceRoom, member: Member, now: number) {
+  if (room.listenerOnly) return false
+  if (room.isOneToOne) return true
+  if (room.isPublic && room.seatsRequired)
+    return (member.seatIndex != null || (member.inTabooVoice && room.activeGame === 'taboo') ||
+      hasActiveCinemaSeat(room, member, now)) &&
+      (member.expiresAt == null || member.expiresAt > now)
+  return member.expiresAt != null && member.expiresAt > now
+}
+
 export function roomPresenceCounts(room: PresenceRoom, now: number) {
-  const voiceCount = room.members.filter((member) => {
-    if (room.listenerOnly) return false
-    if (room.isOneToOne) return true
-    if (room.isPublic && room.seatsRequired)
-      return (member.seatIndex != null || (member.inTabooVoice && room.activeGame === 'taboo') ||
-        hasActiveCinemaSeat(room, member, now)) &&
-        (member.expiresAt == null || member.expiresAt > now)
-    return member.expiresAt != null && member.expiresAt > now
-  }).length
+  const voiceCount = room.members.filter((member) => isVoiceMember(room, member, now)).length
   return { voiceCount, listenerCount: room.members.length - voiceCount + room.additionalListeners.length }
 }

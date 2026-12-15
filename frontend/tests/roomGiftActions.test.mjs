@@ -116,13 +116,23 @@ test('public and private seats render DJ avatars in the same card frame', () => 
   }
 })
 
+test('public group seats use the responsive 20-seat grid and omit private seat totals', () => {
+  const markup = renderToStaticMarkup(createElement(RoomSeats, {
+    seatCount: 20, members: [], privateRoom: true,
+  }))
+  assert.match(markup, /class="room-seats public-room-seats private-room-seats"/)
+  assert.match(markup, /--seat-columns:4;--seat-rows:5/)
+  assert.equal((markup.match(/class="room-seat-item"/g) ?? []).length, 20)
+  assert.doesNotMatch(markup, /Koltuklar <span>|\d+\/20/)
+})
+
 test('cinema-seated members do not appear in voice cards but keep their occupied voice seat', () => {
   const props = {
     seatCount: 2, members: [{ ...me, seatIndex: 0 }, { ...other, seatIndex: 1 }],
     me: 'me', privateRoom: true, onTakeSeat: noop,
   }
   const markup = renderToStaticMarkup(createElement(RoomSeats, { ...props, cinemaSeats: { me: 0 } }))
-  assert.match(markup, /Koltuklar <span>2\/2/)
+  assert.doesNotMatch(markup, /Koltuklar <span>2\/2/)
   assert.match(markup, /Film koltuğunda/)
   assert.doesNotMatch(markup, /Ben, mikrofon kapalı/)
   assert.match(markup, /Diğer, mikrofon kapalı/)
@@ -152,6 +162,25 @@ test('the participant popup includes both seated members and additional listener
   assert.match(markup, /Ben, sen,[^"]*profilini aç/)
   assert.match(markup, /Diğer,[^"]*profilini aç/)
   assert.match(markup, /Ek dinleyici,[^"]*profilini aç/)
+})
+
+test('public group participant control opens a responsive listener-only list with the same public profile cards', () => {
+  const markup = render({
+    guestsOpen: true,
+    guests: [{ ...other, seatIndex: null }],
+    additionalGuests: [{ id: 'guest-account', displayName: 'Ek dinleyici', avatarId: 'fox' }],
+    publicListenerGuests: true,
+    videoStreams: {},
+  })
+  assert.match(markup, /Dinleyiciler <span>2<\/span>/)
+  assert.match(markup, /class="room-people-grid public-listener-grid"/)
+  assert.match(markup, /Diğer/)
+  assert.match(markup, /Ek dinleyici/)
+  assert.doesNotMatch(markup, /Katılımcılar <span>/)
+  const popupStart = markup.indexOf('id="room-participants-dialog"')
+  const popupEnd = markup.indexOf('</section>', popupStart)
+  assert.ok(popupStart >= 0 && popupEnd > popupStart)
+  assert.doesNotMatch(markup.slice(popupStart, popupEnd), /room-person-visual/)
 })
 
 test('pair participants cannot revoke each other’s media or management permissions', () => {

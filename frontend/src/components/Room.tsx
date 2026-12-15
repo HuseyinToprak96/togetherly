@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
 import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { useCall } from '../lib/useCall'
@@ -22,7 +22,7 @@ import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
-import { hasActiveCinemaSeat, roomPresenceCounts } from '../lib/roomMembers'
+import { hasActiveCinemaSeat, isVoiceMember, roomPresenceCounts } from '../lib/roomMembers'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 
@@ -145,7 +145,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
 
   useEffect(() => {
     const accountId = me?.accountId
-    if (!accountId || !state?.isPublic || isGroupRoom) return
+    if (!accountId) return
     let active = true
     void getModerationAccess().then((access) => {
       if (active) { setRoomAdmin({ accountId, access }); setAdminAccessError(null) }
@@ -156,7 +156,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
       }
     })
     return () => { active = false }
-  }, [me?.accountId, state?.isPublic, isGroupRoom, adminAccessReload])
+  }, [me?.accountId, adminAccessReload])
 
   useLayoutEffect(() => {
     if (publicBanTarget) publicBanDialogRef.current?.showModal()
@@ -780,6 +780,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   }
 
   const activeThemeStyle = privateRoom ? roomThemeStyle(previewTheme ? previewTheme.id : state.themeId, roomThemes) : undefined
+  const isPrimaryAdmin = roomAdmin?.access.isPrimaryAdmin === true && roomAdmin.accountId === me?.accountId
+  const primaryAdminBackgroundStyle: CSSProperties | undefined = isPrimaryAdmin ? {
+    backgroundImage: 'linear-gradient(rgba(5, 9, 17, .24), rgba(5, 9, 17, .4)), url("/admin-room-background.jpg")',
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+    backgroundAttachment: 'fixed',
+  } : undefined
   const settingNotice = room.settingNotice && (
     <div className="room-setting-toast" role="status">
       {room.settingNotice.message}
@@ -793,11 +800,19 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     </div>
   )
 
-  const fitPublicSeats = state.isPublic && !isGroupRoom && state.seatsRequired && !state.listenerOnly &&
+  const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly &&
     !state.canUseYouTube && !state.activeGame && !state.cinemaMode
+  const groupListeners = isGroupRoom
+    ? state.members.filter((member) => !isVoiceMember(state, member, serverNow))
+    : state.members
+  const communityCount = isGroupRoom
+    ? groupListeners.length + state.additionalListeners.length
+    : state.members.length + state.additionalListeners.length
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}`} ref={setRoomElement} style={activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${isPrimaryAdmin ? ' room-admin-background' : ''}`}
+      ref={setRoomElement} style={primaryAdminBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
+      {isPrimaryAdmin && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       {!showRoomSettings && !showGames && settingNotice}
       <header className="topbar">
         <div className="brand room-brand">
@@ -815,8 +830,12 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           )}
           <div className="notification-host" ref={notificationHostRef} />
           {privateRoom && state.canInvite && (
-            <button className="share-button" onClick={() => void openInvites()}>
-              {showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
+            <button type="button" className="ghost-button room-toolbar-icon" onClick={() => void openInvites()}
+              aria-label={showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
+              title={showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'} aria-expanded={showInvitePanel}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="9" cy="8" r="3" /><path d="M3 20v-1a6 6 0 0 1 12 0v1M18 8v6M15 11h6" />
+              </svg>
             </button>
           )}
           {privateRoom && (
@@ -1270,8 +1289,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
         cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
-        guests={state.members}
+        guests={groupListeners}
         additionalGuests={state.additionalListeners}
+        publicListenerGuests={isGroupRoom}
         guestsOpen={showGuests}
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
@@ -1305,13 +1325,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             ? { disabled: status !== 'online' || call.micBusy, onClick: room.leaveSeat }
             : undefined}
           communityControl={<button type="button" className="call-button room-community-toggle"
-            aria-label={`Katılımcılar: ${state.members.length + state.additionalListeners.length} kişi`}
-            aria-expanded={showGuests} aria-controls="room-participants-dialog" title="Katılımcıları göster"
+            aria-label={isGroupRoom ? `Dinleyiciler: ${communityCount} kişi` : `Katılımcılar: ${communityCount} kişi`}
+            aria-expanded={showGuests} aria-controls="room-participants-dialog" title={isGroupRoom ? 'Dinleyicileri göster' : 'Katılımcıları göster'}
             onClick={() => setShowGuests((open) => !open)}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="9" cy="8" r="3" /><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-3-5.2" />
             </svg>
-            <span className="room-chat-count" aria-hidden="true">{state.members.length + state.additionalListeners.length}</span>
+            <span className="room-chat-count" aria-hidden="true">{communityCount}</span>
           </button>}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
