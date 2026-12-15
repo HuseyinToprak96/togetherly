@@ -36,7 +36,7 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-export function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'mute' | 'unmute' }) {
+export function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'mute' | 'unmute' | 'time-extension' | 'listener' }) {
   const paths = {
     gift: <><path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18M7 4l2 5 3-5 3 5 2-5M9 9l3 11 3-11" /></>,
     moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
@@ -49,6 +49,8 @@ export function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camer
     remove: <><path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" /></>,
     mute: <><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.7 3M12 18v4M8 22h8M3 3l18 18" /></>,
     unmute: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
+    'time-extension': <><circle cx="10" cy="14" r="7" /><path d="M10 10v4l2.5 1.5M18 3v6m-3-3h6" /></>,
+    listener: <><circle cx="9" cy="7" r="3" /><path d="M3 21v-1a6 6 0 0 1 12 0v1M19 4v13m-3-3 3 3 3-3" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -566,13 +568,13 @@ export function RoomPeopleGrid({
                         </div>
                       )}
                       {canExtendTime && (
-                        <button
-                          className="member-action"
+                        <button type="button" className="member-action icon-only action-time-extension"
+                          aria-label={extendingMemberId === selectedMember.connectionId ? 'Süre uzatılıyor' : 'Süreyi uzat'}
                           disabled={extendingMemberId !== null || memberTimeExtensionPrice === null || (walletBalance ?? 0) < memberTimeExtensionPrice}
-                          title={memberTimeExtensionPrice === null ? 'Ücret yükleniyor.' : (walletBalance ?? 0) < memberTimeExtensionPrice ? `Bu işlem için ${memberTimeExtensionPrice} altın gerekli.` : `500 saniye için ${memberTimeExtensionPrice} altın kullanılır.`}
+                          title={extendingMemberId === selectedMember.connectionId ? 'Süre uzatılıyor…' : memberTimeExtensionPrice === null ? 'Ücret yükleniyor.' : (walletBalance ?? 0) < memberTimeExtensionPrice ? `Bu işlem için ${memberTimeExtensionPrice} altın gerekli.` : memberTimeExtensionPrice === 0 ? '500 saniye ücretsiz uzatılır.' : `500 saniye için ${memberTimeExtensionPrice} altın kullanılır.`}
                           onClick={() => onExtendTime(selectedMember.connectionId, selectedMember.displayName)}
                         >
-                          {extendingMemberId === selectedMember.connectionId ? 'Uzatılıyor…' : `Süreyi uzat · ${memberTimeExtensionPrice === null ? 'yükleniyor' : memberTimeExtensionPrice === 0 ? 'ücretsiz' : `${memberTimeExtensionPrice} altın`}`}
+                          <MemberActionIcon name="time-extension" />
                         </button>
                       )}
                       {canChangeModerator && selectedMember.accountId && (
@@ -640,8 +642,9 @@ export function RoomPeopleGrid({
                         </button>
                       )}
                       {canMoveToListener && (
-                        <button className="member-action" onClick={() => onMoveToListener(selectedMember.connectionId)}>
-                          Dinleyiciye indir
+                        <button type="button" className="member-action icon-only action-listener"
+                          aria-label="Dinleyiciye indir" title="Dinleyiciye indir" onClick={() => onMoveToListener(selectedMember.connectionId)}>
+                          <MemberActionIcon name="listener" />
                         </button>
                       )}
                       {canRemoveFromTaboo && (

@@ -155,6 +155,20 @@ function render(overrides = {}) {
   }))
 }
 
+test('time extension and listener controls are icon-only with accessible labels and cost details', () => {
+  const markup = render({
+    isOwner: true,
+    members: [me, { ...other, seatIndex: 0, expiresAt: 60000 }],
+    walletBalance: 100,
+    memberTimeExtensionPrice: 10,
+    onMoveToListener: noop,
+  })
+
+  assert.match(markup, /<button type="button" class="member-action icon-only action-time-extension" aria-label="Süreyi uzat"[^>]*title="500 saniye için 10 altın kullanılır\."[^>]*><svg/)
+  assert.match(markup, /<button type="button" class="member-action icon-only action-listener" aria-label="Dinleyiciye indir" title="Dinleyiciye indir"[^>]*><svg/)
+  assert.doesNotMatch(markup, /Süreyi uzat ·|>Dinleyiciye indir</)
+})
+
 test('the participant popup includes both seated members and additional listeners in its count and profile list', () => {
   const markup = render({
     guestsOpen: true, guests: [{ ...me, seatIndex: 0 }, other],
