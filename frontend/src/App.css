@@ -1447,6 +1447,19 @@ select:focus { outline: 1px solid #6f7450; }
   .top-actions { min-width: 0; max-width: 100%; }
 }
 
+@media (max-width: 640px), (hover: none) and (pointer: coarse) {
+  .lobby-tabs {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    padding: 8px max(16px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    transform: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+}
+
 @media (pointer: coarse) {
   :root input, :root textarea, :root select { font-size: max(16px, 1em); }
 }
