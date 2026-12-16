@@ -114,6 +114,18 @@ var creationPayments = new RoomCreationPayments(database, wallet, rooms);
 var privateCalls = new PrivateCallRegistry();
 var callTestPresence = new RoomPresence();
 var hub = new TestHubContext();
+using (var moderationControllerServices = new ServiceCollection()
+           .AddSingleton<FirebaseRealtimeDatabase>(database)
+           .AddSingleton<IRoomService>(rooms)
+           .AddSingleton<ModerationService>(moderation)
+           .AddSingleton<RoomPresence>(presence)
+           .AddSingleton<GoldWalletService>(wallet)
+           .AddSingleton<UsernameRegistry>(new UsernameRegistry(database))
+           .AddSingleton<IHubContext<RoomHub>>(hub)
+           .AddTransient<ModerationController>()
+           .BuildServiceProvider())
+    Check(moderationControllerServices.GetRequiredService<ModerationController>() is not null,
+        "moderation controller resolves using the registered room service interface");
 var gamesController = new GameVisibilityController(games, moderation, hub);
 var roomsController = new AdminPublicRoomsController(rooms, database, moderation, presence, hub, games);
 

@@ -9,7 +9,7 @@ using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
-using WatchTogether.Infrastructure;
+using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
@@ -19,7 +19,7 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/moderation")]
 public sealed class ModerationController(
     FirebaseRealtimeDatabase db,
-    RoomService rooms,
+    IRoomService rooms,
     ModerationService moderation,
     RoomPresence presence,
     GoldWalletService wallet,
