@@ -1,7 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { getWelcomePopup, type WelcomePopupSettings } from '../lib/api'
 
-const DISMISSED_REVISION_KEY = 'togetherly:welcome-popup-dismissed-revision'
+const DISMISSED_DATE_KEY = 'togetherly:welcome-popup-dismissed-date'
+
+const localDate = (date: Date) => [
+  date.getFullYear(),
+  String(date.getMonth() + 1).padStart(2, '0'),
+  String(date.getDate()).padStart(2, '0'),
+].join('-')
+
+const dismissedToday = () => {
+  try {
+    return window.localStorage.getItem(DISMISSED_DATE_KEY) === localDate(new Date())
+  } catch {
+    return false
+  }
+}
 
 export function WelcomePopup() {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -34,20 +48,17 @@ export function WelcomePopup() {
       if (dialogRef.current?.open) dialogRef.current.close()
       return
     }
-    const dismissed = window.localStorage.getItem(DISMISSED_REVISION_KEY)
-    if (dismissed !== String(settings.revision) && dialogRef.current && !dialogRef.current.open) {
+    if (!dismissedToday() && dialogRef.current && !dialogRef.current.open) {
       dialogRef.current.showModal()
     }
   }, [settings])
 
   const dismiss = () => {
     dialogRef.current?.close()
-    if (settings) {
-      try {
-        window.localStorage.setItem(DISMISSED_REVISION_KEY, String(settings.revision))
-      } catch {
-        // The notice can still be dismissed when browser storage is unavailable.
-      }
+    try {
+      window.localStorage.setItem(DISMISSED_DATE_KEY, localDate(new Date()))
+    } catch {
+      // The notice can still be dismissed when browser storage is unavailable.
     }
   }
 
