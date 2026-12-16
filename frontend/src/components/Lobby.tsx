@@ -390,9 +390,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
+  const [signOutDialogOpen, setSignOutDialogOpen] = useState(false)
   const [avatarGroup, setAvatarGroup] = useState('general')
   const [ownedAvatars, setOwnedAvatars] = useState<Record<string, number> | null>(null)
   const avatarDialogRef = useRef<HTMLDialogElement>(null)
+  const signOutDialogRef = useRef<HTMLDialogElement>(null)
   const [aboutDraft, setAboutDraft] = useState('')
   const [editingAbout, setEditingAbout] = useState(false)
   const [aboutBusy, setAboutBusy] = useState(false)
@@ -508,6 +510,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     if (avatarDialogOpen && !dialog.open) dialog.showModal()
     if (!avatarDialogOpen && dialog.open) dialog.close()
   }, [avatarDialogOpen, activeTab, profileSubtab, accountId])
+
+  useEffect(() => {
+    const dialog = signOutDialogRef.current
+    if (!dialog) return
+    if (signOutDialogOpen && activeTab === 'profile' && profileSubtab === 'profile' && accountId && !dialog.open) dialog.showModal()
+    if ((!signOutDialogOpen || activeTab !== 'profile' || profileSubtab !== 'profile' || !accountId) && dialog.open) dialog.close()
+  }, [signOutDialogOpen, activeTab, profileSubtab, accountId])
 
   useEffect(() => {
     if (!avatarDialogOpen || !accountId) return
@@ -1670,9 +1679,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 </button>}
                 {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="profile-icon-button profile-admin-button" href="/admin"
                   aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" /></a>}
-                <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={signOut}><ActionIcon name="logout" /></button>
+                <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={() => setSignOutDialogOpen(true)}><ActionIcon name="logout" /></button>
               </div>
             </div>
+            <dialog ref={signOutDialogRef} className="logout-confirm-dialog" aria-labelledby="logout-confirm-title"
+              aria-describedby="logout-confirm-description" onClose={() => setSignOutDialogOpen(false)}>
+              <h2 id="logout-confirm-title">Çıkış yapmak istiyor musun?</h2>
+              <p id="logout-confirm-description">Hesabından çıkış yapacaksın.</p>
+              <div className="logout-confirm-actions">
+                <button type="button" className="secondary-button" onClick={() => setSignOutDialogOpen(false)}>Vazgeç</button>
+                <button type="button" className="primary-button" onClick={() => { setSignOutDialogOpen(false); signOut() }}>Çıkış yap</button>
+              </div>
+            </dialog>
             {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
             {socialMessage && <p className="social-message">{socialMessage}</p>}
             {socialError && <p className="form-error">{socialError}</p>}
