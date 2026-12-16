@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Avatar } from '../lib/avatars'
+import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
+import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import type { GiftTariff } from '../lib/api'
 import type { Member, RoomListener } from '../lib/types'
 import type { useCall } from '../lib/useCall'
@@ -342,6 +343,8 @@ export function RoomPeopleGrid({
   localStream?: MediaStream | null
   speakingMembers?: string[]
 }) {
+  const { removed: removedAvatars, options: avatarOptions } = useAvatarSettings()
+  const { catalog: roomThemes } = useRoomThemes()
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
   const additionalMembers: Member[] = (additionalGuests ?? []).map((guest) => ({
@@ -353,6 +356,13 @@ export function RoomPeopleGrid({
   const selectedRemainingSeconds = selectedMember?.expiresAt != null
     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
     : null
+  const selectedMemberThemeStyle = (() => {
+    if (!selectedMember) return undefined
+    const resolvedId = avatarIdForDisplay(selectedMember.avatarId, selectedMember.displayName)
+    const displayId = removedAvatars?.[resolvedId] ? DEFAULT_AVATAR_ID : resolvedId
+    const themeId = avatarOptions[displayId]?.themeId ?? null
+    return roomThemeStyle(themeId, roomThemes)
+  })()
 
   useEffect(() => {
     if (guestsOpen) guestsDialogRef.current?.focus()
@@ -446,7 +456,7 @@ export function RoomPeopleGrid({
             if (event.target === event.currentTarget) onSelectMember(null)
           }}
         >
-          <section className="room-person-sheet" role="dialog" aria-modal="true" aria-labelledby="room-person-sheet-name">
+          <section className="room-person-sheet" style={selectedMemberThemeStyle} role="dialog" aria-modal="true" aria-labelledby="room-person-sheet-name">
             <div className="room-person-sheet-handle" aria-hidden="true" />
             <header className="room-person-sheet-header">
               <Avatar avatarId={selectedMember.avatarId} name={selectedMember.displayName} className="room-person-sheet-avatar" />
