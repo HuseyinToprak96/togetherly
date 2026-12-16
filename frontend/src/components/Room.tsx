@@ -1017,7 +1017,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
                 : 'Kapalı · odalarda görünürsün'}</small></span>
             </button>
           )}
-          {publicAdminRoom && adminAccessError && <p className="form-error" role="alert">
+          {me?.accountId && adminAccessError && <p className="form-error" role="alert">
             {adminAccessError} <button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button>
           </p>}
           {canAdminSeats && state.seatsRequired && !state.listenerOnly && (
