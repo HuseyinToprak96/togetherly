@@ -9,6 +9,7 @@ using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
@@ -18,6 +19,7 @@ namespace WatchTogether.Api.Controllers;
 [Route("api/moderation")]
 public sealed class ModerationController(
     FirebaseRealtimeDatabase db,
+    RoomService rooms,
     ModerationService moderation,
     RoomPresence presence,
     GoldWalletService wallet,
@@ -54,6 +56,7 @@ public sealed class ModerationController(
             try
             {
                 LiveMember[] updated;
+                bool? adminBackgroundState = null;
                 lock (live.Sync)
                 {
                     updated = live.Members.Values
@@ -63,10 +66,34 @@ public sealed class ModerationController(
                         .ToArray();
                     foreach (var member in updated)
                         live.Members[member.ConnectionId] = member;
+
+                    if (moderation.IsAdmin(accountId))
+                    {
+                        var visiblePrimaryAdmin = live.Members.Values.Any(member =>
+                            member.AccountId is { } memberAccountId &&
+                            moderation.IsAdmin(memberAccountId) &&
+                            !member.IsHiddenFromListeners);
+                        if (visiblePrimaryAdmin != live.AdminBackgroundEnabled)
+                            adminBackgroundState = visiblePrimaryAdmin;
+                    }
                 }
                 foreach (var member in updated)
                     await hub.Clients.Group($"room:{live.Id}")
                         .SendAsync("memberUpdated", member, cancellationToken);
+
+                if (adminBackgroundState is { } backgroundEnabled)
+                {
+                    var backgroundUpdated = backgroundEnabled
+                        ? await rooms.EnableAdminRoomBackgroundAsync(live.Id)
+                        : await rooms.DisableAdminRoomBackgroundAsync(live.Id);
+                    if (!backgroundUpdated)
+                        return StatusCode(StatusCodes.Status500InternalServerError,
+                            new { detail = "Oda arka planı güncellenemedi." });
+
+                    lock (live.Sync) live.AdminBackgroundEnabled = backgroundEnabled;
+                    await hub.Clients.Group($"room:{live.Id}")
+                        .SendAsync("roomAdminBackgroundChanged", backgroundEnabled, cancellationToken);
+                }
             }
             finally { live.ActivityChange.Release(); }
         }

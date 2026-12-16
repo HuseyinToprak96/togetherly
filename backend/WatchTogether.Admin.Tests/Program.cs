@@ -384,6 +384,23 @@ using (var botServices = new ServiceCollection()
     };
     Check((await lateViewerHub.JoinRoom("PUB003", "Late viewer")).AdminBackgroundEnabled,
         "later room participants receive the persisted admin background in their snapshot");
+    var visibilityController = new ModerationController(botDatabase, botRooms, moderation, botPresence, wallet,
+        new UsernameRegistry(botDatabase), botHubContext);
+    As(visibilityController, admin);
+    var adminBackgroundLive = botPresence.Rooms.Single(room => room.Id == musicSnapshot.RoomId);
+    Check(await visibilityController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+          adminBackgroundLive.Members.Values.Single(member => member.AccountId == admin).IsHiddenFromListeners &&
+          !adminBackgroundLive.AdminBackgroundEnabled &&
+          (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}"))?.AdminBackgroundEnabled == false &&
+          botHubContext.GroupEvents.Contains(($"room:{musicSnapshot.RoomId}", "roomAdminBackgroundChanged")),
+        "hiding the primary admin in an active room restores the room theme and broadcasts the change");
+    Check(await visibilityController.SetInvisibleMode(new(false), default) is OkObjectResult &&
+          !adminBackgroundLive.Members.Values.Single(member => member.AccountId == admin).IsHiddenFromListeners &&
+          adminBackgroundLive.AdminBackgroundEnabled &&
+          (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}"))?.AdminBackgroundEnabled == true &&
+          botHubContext.GroupEvents.Count(item =>
+              item == ($"room:{musicSnapshot.RoomId}", "roomAdminBackgroundChanged")) == 2,
+        "making the primary admin visible again reapplies and broadcasts the admin background");
     await adminBackgroundHub.OnDisconnectedAsync(null);
     var revertedAdminBackgroundRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}");
     var revertedAdminBackgroundCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
@@ -3786,12 +3803,17 @@ Check(!registeredResponse.Account.IsGuest &&
     "username, email and password registration and login remain available");
 {
     var delegatedId = registeredResponse.Account.Id;
-    var roleController = new ModerationController(database, moderation, presence, wallet, new UsernameRegistry(database), hub);
+    var roleController = new ModerationController(database, rooms, moderation, presence, wallet, new UsernameRegistry(database), hub);
     var invisiblePresence = new RoomPresence();
     var invisibleHub = new TestHubContext();
-    var invisibleController = new ModerationController(database, moderation, invisiblePresence, wallet,
+    var invisibleController = new ModerationController(database, rooms, moderation, invisiblePresence, wallet,
         new UsernameRegistry(database), invisibleHub);
-    var invisibleRoom = invisiblePresence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+    var invisibleRoomId = Guid.NewGuid();
+    await database.TryCreateAsync($"rooms/{invisibleRoomId:N}", new FirebaseRoomRecord
+    {
+        Id = invisibleRoomId, Name = "Invisible admin test", JoinCode = $"T{invisibleRoomId:N}"[..8], IsPublic = true
+    });
+    var invisibleRoom = invisiblePresence.GetOrCreate(invisibleRoomId, true, false, null, false);
     invisibleRoom.Members["invisible-admin"] = new LiveMember("invisible-admin", "Admin", false, false, false, admin);
     As(invisibleController, admin);
     Check(await invisibleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
@@ -3804,6 +3826,10 @@ Check(!registeredResponse.Account.IsGuest &&
           !await moderation.IsInvisibleModeEnabledAsync(admin) &&
           !invisibleRoom.Members["invisible-admin"].IsHiddenFromListeners,
         "turning off admin invisible mode restores visibility in active rooms");
+    Check(await invisibleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+          invisibleRoom.AdminBackgroundEnabled == false &&
+          (await database.GetAsync<FirebaseRoomRecord>($"rooms/{invisibleRoomId:N}"))?.AdminBackgroundEnabled == false,
+        "hiding the final visible primary admin restores the persisted room background");
     As(roleController, other);
     Check(await roleController.SetInvisibleMode(new(true), default) is ForbidResult &&
           await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is ForbidResult &&

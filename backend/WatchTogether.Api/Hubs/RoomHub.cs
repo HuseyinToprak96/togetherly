@@ -147,12 +147,22 @@ public sealed class RoomHub(
                 throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
             await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
             var adminBackgroundChanged = false;
-            if (isPrimaryAdmin && !isHiddenFromListeners && !room.AdminBackgroundEnabled)
+            bool visiblePrimaryAdminAlreadyPresent;
+            lock (live.Sync)
+                visiblePrimaryAdminAlreadyPresent = live.Members.Values.Any(member =>
+                    member.AccountId is { } memberAccountId &&
+                    moderation.IsAdmin(memberAccountId) &&
+                    !member.IsHiddenFromListeners);
+            var adminBackgroundShouldBeEnabled = visiblePrimaryAdminAlreadyPresent ||
+                isPrimaryAdmin && !isHiddenFromListeners;
+            if (adminBackgroundShouldBeEnabled != room.AdminBackgroundEnabled)
             {
-                adminBackgroundChanged = await rooms.EnableAdminRoomBackgroundAsync(room.Id);
+                adminBackgroundChanged = adminBackgroundShouldBeEnabled
+                    ? await rooms.EnableAdminRoomBackgroundAsync(room.Id)
+                    : await rooms.DisableAdminRoomBackgroundAsync(room.Id);
                 if (!adminBackgroundChanged)
                     throw new HubException("Oda arka planı güncellenemedi.");
-                room = room with { AdminBackgroundEnabled = true };
+                room = room with { AdminBackgroundEnabled = adminBackgroundShouldBeEnabled };
             }
             if (live.ListenerOnly)
             {
@@ -295,7 +305,7 @@ public sealed class RoomHub(
             presence.Track(Context.ConnectionId, room.Id);
             await Groups.AddToGroupAsync(Context.ConnectionId, Group(room.Id));
             if (adminBackgroundChanged)
-                await Clients.Group(Group(room.Id)).SendAsync("roomAdminBackgroundChanged", true);
+                await Clients.Group(Group(room.Id)).SendAsync("roomAdminBackgroundChanged", adminBackgroundShouldBeEnabled);
             if (!isHiddenFromListeners)
             {
                 await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
