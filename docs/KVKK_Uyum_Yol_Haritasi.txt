@@ -1,0 +1,76 @@
+﻿KVKK UYUMU - ADIM ADIM YAPILACAKLAR
+Hazırlanma tarihi: 16.12.2026
+
+Amaç: Togetherly uygulamasının veri işleme akışını netleştirmek, kullanıcı bilgilendirmelerini hazırlamak ve teknik/operasyonel süreçleri tamamlamak. Bu liste hukuki danışmanlık yerine geçmez; yayımlanacak metinleri KVKK konusunda çalışan bir hukuk uzmanı incelemelidir.
+
+ÖNCELİKLİ NOTLAR
+- Kayıtlarda 18+ beyan kutusu arayüzde ve API'de zorunlu hale getirildi. Bu bir yaş doğrulaması değildir; kullanıcının beyanıdır.
+- 18+ beyanının tarih/sürüm bilgisi şu an veritabanında saklanmıyor.
+- Kayıtların açık kalması tercihi korunmuştur.
+- Hesap silme yaklaşımı: Kullanıcı verileri silinsin; yasal saklama zorunluluğu bulunan kayıtlar ve sınırlı süreli yedekler istisna olsun.
+- Kaynak kodunda iyzico ödeme akışı mevcut. Ödeme kullanılmıyor beyanını üretim ayarlarıyla doğrulayın.
+- Veri sorumlusu/resmî iletişim bilgileri ile Firebase ve hosting bölgeleri henüz net değil. Bu bilgiler olmadan nihai hukuki metin yayımlamayın.
+
+[ ] 1. VERİ SORUMLUSUNU VE İLETİŞİM KANALINI BELİRLE
+- Hizmeti sunan şirket/gerçek kişi ve resmî unvanını belirle.
+- Resmî adresi, kullanıcı başvuruları için e-posta/KEP adresini ve sorumlu kişiyi belirle.
+- Bu bilgiler uygulamada, aydınlatma metninde ve kullanıcı sözleşmesinde aynı olmalı.
+
+[ ] 2. ÜRETİMDEKİ VERİ AKIŞLARINI ÇIKAR
+Koddan varsayım yapmak yerine canlı ortamı ve ayarları doğrula. Her işlem için veri türü, amaç, hukuki dayanak, alıcı, saklama süresi ve erişim yetkisini kaydet.
+Kontrol edilecekler:
+- Firebase Realtime Database, kimlik doğrulama ve veritabanı bölgesi
+- Hosting/CDN, sunucu logları, yedekler ve varsa analiz/telemetri araçları
+- Hesap, arkadaşlık, oda, sohbet, bildirim aboneliği ve moderasyon verileri
+- WebRTC ses/video akışının ve sinyalleşmenin nasıl çalıştığı
+- YouTube arama/oEmbed ve Web Push sağlayıcıları
+- Ödeme akışı: iyzico üretimde açık mı, hangi veriler gönderiliyor?
+
+[ ] 3. AMAÇLARI VE HUKUKİ DAYANAKLARI AYRI AYRI BELİRLE
+Hesap açma, hizmet sunma, güvenlik, moderasyon, bildirim, sohbet ve ödeme gibi amaçları ayrı değerlendir. Her veri için gerekli olup olmadığını ve ne kadar tutulacağını belirle. Tüm işlemler için tek, genel bir açık rıza kutusu kullanma.
+
+[ ] 4. YURT DIŞI AKTARIMINI İNCELE
+Firebase ve diğer sağlayıcıların veri lokasyonlarını, alt işleyenlerini ve sözleşmelerini doğrula. Yurt dışına aktarım varsa uygulanacak hukuki mekanizmayı uzmanla belirle. Standart sözleşme kullanılacaksa imzadan itibaren 5 iş günü içindeki bildirim yükümlülüğünü kontrol et.
+Resmî kaynak: https://www.kvkk.gov.tr/Icerik/8170/Yurt-Disina-Kisisel-Veri-Aktariminda-Kullanilacak-Standart-Sozlesmelerde-Dikkat-Edilmesi-Gereken-Hususlara-Iliskin-Kamuoyu-Duyurusu
+
+[ ] 5. AYDINLATMA METNİ VE KULLANICI SÖZLEŞMESİNİ HAZIRLA
+- Aydınlatma metni veri sorumlusunu, işleme amaçlarını, hukuki dayanakları, aktarım/alıcı bilgilerini, toplama yöntemini ve kullanıcı haklarını açıklamalı.
+- Kullanıcı sözleşmesi, topluluk kuralları ve varsa çerez metnini ayrı hazırla.
+- Aydınlatma metnini açık rızayla birleştirme. Aydınlatma için rıza istemek yerine bilgilendirildiğine dair geri bildirim alın.
+- Açık rıza sadece gerçekten gerekli ve isteğe bağlı işlemler için, ayrı ve belirli olmalıdır.
+Resmî kaynak (18.02.2026 tarihli ilke kararı): https://www.kvkk.gov.tr/Icerik/8710/veri-sorumlulari-tarafindan-acik-riza-ve-aydinlatma-metinlerinin-ayri-ayri-duzenlenmesi-gerektigi-hakkinda-kisisel-verileri-koruma-kurulunun-18-02-2026-tarihli-ve-2026-347-sayili-ilke-kararina-iliskin-kamuoyu-duyurusu
+
+[ ] 6. METİNLERİ UYGULAMAYA YERLEŞTİR
+Aydınlatma metnini veri işlenmeden önce kullanıcıya erişilebilir kıl. Sözleşmeyi ayrı göster. Her metinde sürüm ve yürürlük tarihi tut. 18+ beyanını yaş politikasıyla ilişkilendir; bunun gerçek yaş doğrulaması olmadığını unutma. Beyan kaydı tutulacaksa hangi asgari bilginin ve hangi amaçla saklanacağını hukuk danışmanı ile belirle.
+
+[ ] 7. HESAP SİLME VE SAKLAMA/İMHA AKIŞINI UYGULA
+Hesap silme talebinin Firebase'deki hesap, arkadaşlık, mesaj ve oda verilerine etkisini tanımla. Yasal zorunlulukla tutulacak kayıtları ayır, erişimini sınırla ve saklama süresi belirle. Yedeklerin ne zaman silineceğini de planla. Saklama sebebi ortadan kalkınca verileri silme, yok etme veya anonimleştirme sürecini çalıştır.
+Resmî kaynak: https://www.kvkk.gov.tr/Icerik/2038/kisisel-verilerin-silinmesi-yok-edilmesi-veya-anonim-hale-getirilmesi
+
+[ ] 8. KULLANICI BAŞVURULARI İÇİN SÜREÇ KUR
+Başvuru kanalı, kimlik doğrulama, sorumlu kişi ve yanıt kayıtlarını belirle. Erişim, düzeltme, silme ve diğer ilgili kişi taleplerini takip et. Başvurular en geç 30 gün içinde sonuçlandırılmalı.
+Resmî kaynak: https://www.kvkk.gov.tr/Icerik/9024/ilgili-kisilerin-basvurularina-verilecek-cevabin-bildirim-usulune-iliskin-kamuoyu-duyurusu
+
+[ ] 9. GÜVENLİK VE VERİ İHLALİ PLANI HAZIRLA
+Admin hesaplarında MFA kullan; en az yetki ilkesini uygula; Firebase kurallarını, sır/anahtar yönetimini, erişim kayıtlarını, yedeklemeyi ve geri yükleme testlerini kontrol et. İhlali kimin yöneteceğini, etkilenen kullanıcıların nasıl belirleneceğini ve Kurul bildirimini önceden yazılı hale getir. Kurul kararı, gerekli hallerde ihlalin öğrenilmesinden itibaren 72 saat içinde bildirim öngörür.
+Resmî kaynak: https://www.kvkk.gov.tr/Icerik/5362/Veri-Ihlali-Bildirimi
+
+[ ] 10. VERBİS YÜKÜMLÜLÜĞÜNÜ KONTROL ET
+Çalışan sayısı, mali bilanço ve ana faaliyet konusuna göre kayıt yükümlülüğünü mali müşavir ve hukuk uzmanı ile doğrula. 2025'te güncellenen kriterleri incele; otomatik olarak muaf olduğunu varsayma.
+Resmî kaynak: https://www.kvkk.gov.tr/Icerik/8577/kisisel-verileri-koruma-kurulunun-04-09-2025-tarihli-ve-2025-1572-sayili-kararinin-uygulama-esaslarina-iliskin-kamuoyu-duyurusu
+
+[ ] 11. YAYIN ÖNCESİ SON KONTROL
+- Üretim ayarları ve veri envanteri birbiriyle tutarlı mı?
+- Ödeme entegrasyonu, yurt dışı aktarımları ve saklama süreleri doğrulandı mı?
+- Aydınlatma, sözleşme ve gerekli izinler uygulamada doğru yerde mi?
+- Hesap silme, başvuru ve ihlal prosedürü test edildi mi?
+- Belgelerin sürüm/tarih ve sahipleri belli mi?
+
+İLK TOPLANMASI GEREKEN BİLGİLER
+1. Veri sorumlusunun resmî unvanı ve adresi
+2. Başvuru e-postası veya KEP adresi
+3. Firebase/veritabanı ve hosting sağlayıcısı ile bölgeleri
+4. iyzico ödeme akışının üretimde açık olup olmadığı
+5. VERBİS değerlendirmesi için çalışan sayısı, mali bilanço ve ana faaliyet bilgisi
+
+Bu kontrol listesi hukuki danışmanlık değildir. Nihai metinleri ve yurt dışı aktarım mekanizmasını KVKK konusunda çalışan bir hukuk uzmanına inceletin.
