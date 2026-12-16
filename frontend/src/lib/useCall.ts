@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getIceServers } from './api'
 import { CameraPreview, type CameraFacing } from './cameraPreview'
 import type { Member } from './types'
@@ -18,6 +18,7 @@ type Peer = {
 type CallOptions = {
   me: string | undefined
   members: Member[]
+  signalPeerIds?: string[]
   signal: (to: string, payload: SignalPayload) => void
   onSignal: (handler: SignalHandler) => () => void
   setMedia: (mic: boolean, cam: boolean) => Promise<void>
@@ -32,7 +33,7 @@ type CallOptions = {
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady }: CallOptions) {
+export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -51,6 +52,11 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   const local = useRef(new MediaStream())
   const iceServers = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }])
   const membersRef = useRef(members)
+  const peerIds = useMemo(
+    () => [...new Set([...members.map((member) => member.connectionId), ...(signalPeerIds ?? [])])],
+    [members, signalPeerIds],
+  )
+  const peerIdsRef = useRef(peerIds)
   const media = useRef({ mic: false, cam: false })
   const toggling = useRef({ audio: false, video: false })
   const mediaGeneration = useRef({ audio: 0, video: 0 })
@@ -162,14 +168,15 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
   // Keep peer connections in step with room membership.
   useEffect(() => {
     membersRef.current = members
+    peerIdsRef.current = peerIds
     for (const [id, peer] of peers.current) {
       const muted = members.find((member) => member.connectionId === id)?.isMuted === true
       peer.stream?.getAudioTracks().forEach((track) => { track.enabled = !muted })
     }
-    const ids = new Set(members.map((m) => m.connectionId))
+    const ids = new Set(peerIds)
     for (const id of [...peers.current.keys()]) if (!ids.has(id)) closePeer(id)
-    if (local.current.getTracks().length > 0) for (const m of members) if (m.connectionId !== me) getPeer(m.connectionId)
-  }, [members, me, closePeer, getPeer])
+    if (local.current.getTracks().length > 0) for (const id of peerIds) if (id !== me) getPeer(id)
+  }, [members, peerIds, me, closePeer, getPeer])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -246,9 +253,9 @@ export function useCall({ me, members, signal, onSignal, setMedia, allowCamera, 
 
   const addTrack = (track: MediaStreamTrack) => {
     local.current.addTrack(track)
-    for (const m of membersRef.current) {
-      if (m.connectionId === me) continue
-      const peer = getPeer(m.connectionId)
+    for (const id of peerIdsRef.current) {
+      if (id === me) continue
+      const peer = getPeer(id)
       if (!peer.senders.has(track.id)) peer.senders.set(track.id, peer.pc.addTrack(track, local.current))
     }
     setLocalStream(new MediaStream(local.current.getTracks()))

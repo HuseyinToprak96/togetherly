@@ -18,6 +18,7 @@ type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 export function useRoom(code: string, displayName: string) {
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const [room, setRoom] = useState<RoomState | null>(null)
+  const [hiddenPeerConnectionIds, setHiddenPeerConnectionIds] = useState<string[]>([])
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [gameVisibility, setGameVisibility] = useState<GameVisibility | null>(null)
   const [gameVisibilityError, setGameVisibilityError] = useState<string | null>(null)
@@ -71,6 +72,7 @@ export function useRoom(code: string, displayName: string) {
     const canReconnect = () => !cancelled && !terminal && !leavingRef.current &&
       localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken
     let listenersDuringJoin: RoomListener[] | null = null
+    let hiddenPeersDuringJoin = new Set<string>()
     let cinemaSeatsDuringJoin: Record<string, number> | null = null
     let cinemaSeatCountDuringJoin: number | null = null
     let cinemaModeDuringJoin: boolean | null = null
@@ -88,6 +90,10 @@ export function useRoom(code: string, displayName: string) {
     const announceSetting = (message: string) => setSettingNotices((notices) => [...notices, { message }])
     connection.on('roomSettingChanged', (message: string) => announceSetting(message))
     connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
+    connection.on('signalPeerJoined', (id: string) => {
+      hiddenPeersDuringJoin.add(id)
+      setHiddenPeerConnectionIds((ids) => ids.includes(id) ? ids : [...ids, id])
+    })
     connection.on('roomNameChanged', (name: string) => {
       update((r) => ({ ...r, name }))
       announceSetting(`Oda adı ${name} olarak değiştirildi.`)
@@ -103,7 +109,11 @@ export function useRoom(code: string, displayName: string) {
     })
     connection.on('roomThemeCatalogChanged', () => window.dispatchEvent(new Event('togetherly:room-themes-changed')))
     connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
-    connection.on('memberLeft', (id: string) => update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) })))
+    connection.on('memberLeft', (id: string) => {
+      hiddenPeersDuringJoin.delete(id)
+      setHiddenPeerConnectionIds((ids) => ids.filter((peerId) => peerId !== id))
+      update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) }))
+    })
     connection.on('roomListenersChanged', (additionalListeners: RoomListener[]) => {
       listenersDuringJoin = additionalListeners
       update((r) => ({ ...r, additionalListeners }))
@@ -217,6 +227,8 @@ export function useRoom(code: string, displayName: string) {
         if (!cancelled) void connection.stop()
         return
       }
+      hiddenPeersDuringJoin = new Set()
+      setHiddenPeerConnectionIds([])
       clearTyping()
       listenersDuringJoin = null
       cinemaSeatsDuringJoin = null
@@ -227,6 +239,11 @@ export function useRoom(code: string, displayName: string) {
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
       if (!canReconnect()) return
       hasJoined = true
+      const hiddenPeers = new Set(snapshot.members
+        .filter((member) => member.isHiddenFromListeners)
+        .map((member) => member.connectionId))
+      for (const id of hiddenPeersDuringJoin) hiddenPeers.add(id)
+      setHiddenPeerConnectionIds([...hiddenPeers])
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
       setRoom({
@@ -552,7 +569,7 @@ export function useRoom(code: string, displayName: string) {
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

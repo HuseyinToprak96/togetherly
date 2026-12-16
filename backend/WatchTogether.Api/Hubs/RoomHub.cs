@@ -248,9 +248,7 @@ public sealed class RoomHub(
                     throw new HubException("Kurucu 30 saniye içinde dönmediği için oda kapatıldı.");
                 }
                 live.ActiveGame ??= roomAllowsGames ? room.ActiveGame : null;
-                if (live.IsOneToOne && live.Members.Count >= 2 && !hasAdminRoomAccess() &&
-                    !live.Members.Values.Any(existing => existing.AccountId == accountId))
-                    throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
+                EnsurePairRoomCapacity(live, accountId, hasAdminRoomAccess());
             }
             var otherParticipantId = room.IsOneToOne && accountId is { } joiningAccountId
                 ? await rooms.GetOtherPrivateParticipantAsync(room.Id, joiningAccountId)
@@ -299,9 +297,7 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed)
                     throw new HubException("Bu oda kapatıldı.");
-                if (live.IsOneToOne && live.Members.Count >= 2 && !hasAdminRoomAccess() &&
-                    !live.Members.Values.Any(existing => existing.AccountId == accountId))
-                    throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
+                EnsurePairRoomCapacity(live, accountId, hasAdminRoomAccess());
                 if (reconnectingOwner is not null)
                 {
                     foreach (var existing in live.Members.Values.Where(existing => existing.IsHost).ToArray())
@@ -349,6 +345,8 @@ public sealed class RoomHub(
                 await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
                 if (notice is not null) await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
             }
+            else
+                await Clients.OthersInGroup(Group(room.Id)).SendAsync("signalPeerJoined", member.ConnectionId);
             if (!isHiddenFromListeners && !otherParticipantPresent && otherParticipantId is { } recipientAccountId &&
                 await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyRoomArrivals, Context.ConnectionAborted))
             {
@@ -1363,7 +1361,8 @@ public sealed class RoomHub(
         var now = LiveRoom.Now();
         lock (live.Sync)
         {
-            if (live.Members.Count != 2)
+            var pairMembers = live.Members.Values.Where(IsPairParticipant).ToArray();
+            if (pairMembers.Length != 2 || !pairMembers.Any(member => member.ConnectionId == me.ConnectionId))
                 throw new HubException("Oyun için iki oyuncunun da odada olması gerekiyor.");
             if (live.GameStateSentAt.TryGetValue(me.ConnectionId, out var lastSentAt) && now - lastSentAt < 40)
                 return;
@@ -1383,6 +1382,18 @@ public sealed class RoomHub(
             update.Won,
             updatedAt = now
         });
+    }
+
+    private static bool IsPairParticipant(LiveMember member) => member.IsRoomOwner || member.CanKick;
+
+    private static void EnsurePairRoomCapacity(LiveRoom live, Guid? accountId, bool hasAdminRoomAccess)
+    {
+        if (!live.IsOneToOne || live.Members.Values.Any(member => member.AccountId == accountId))
+            return;
+        if (live.Members.Count >= 3)
+            throw new HubException("İki kişilik oda, yönetici dâhil en fazla üç kişi kabul edebilir.");
+        if (live.Members.Values.Count(IsPairParticipant) >= 2 && !hasAdminRoomAccess)
+            throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
     }
 
     public Task<QueueItemDto> AddToQueue(string url) => AddToQueueCore(url, null, null);

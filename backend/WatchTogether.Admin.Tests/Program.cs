@@ -1851,6 +1851,7 @@ Check(primaryAdminPrivateSnapshot.IsOneToOne && primaryAdminPrivateSnapshot.IsLo
       !primaryAdminPrivateSnapshot.AdminBackgroundEnabled &&
       !primaryAdminPrivateClients.OtherGroupEvents.Any(item =>
           item.Method is "memberJoined" or "chat" or "roomAdminBackgroundChanged") &&
+      primaryAdminPrivateClients.OtherGroupEvents.Any(item => item.Method == "signalPeerJoined") &&
       presence.GetVoicePreview(persistentRoom.Id) is { VoiceCount: 0, ListenerCount: 0 } &&
       presence.GetPrivateRoomParticipants(persistentRoom.Id).All(member => member.DisplayName != "Admin") &&
       !(await database.GetAsync<FirebaseRoomRecord>($"rooms/{persistentRoom.Id:N}"))!.MemberAccountIds.Contains(admin),
@@ -1880,6 +1881,35 @@ Check(await moderation.IsInvisibleModeEnabledAsync(admin) &&
       visibleAdminClients.GroupEvents.Any(item =>
           item.Group == RoomHub.AccountGroup(admin) && item.Method == "adminInvisibleModeChanged"),
     "primary admin automatically returns to invisible mode after leaving a room");
+await moderation.SetInvisibleModeAsync(admin, false);
+CreationAs(persistentOwner);
+Check(await creationController.Unlock(persistentRoom.Id) is NoContentResult,
+    "founder can unlock a pair room while a primary admin is present");
+await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
+await moderation.SetInvisibleModeAsync(admin, true);
+var peerJoinEventCount = primaryAdminPrivateClients.OtherGroupEvents.Count;
+var ownerAndAdminSnapshot = await primaryAdminPrivateHub.JoinRoom(persistentRoom.JoinCode, "Admin");
+Check(ownerAndAdminSnapshot.Members.Count == 2 &&
+      primaryAdminPrivateClients.OtherGroupEvents.Skip(peerJoinEventCount)
+          .Any(item => item.Method == "signalPeerJoined"),
+    "hidden admin joins without exposing their member profile while announcing a media peer");
+var pairWithAdminSnapshot = await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
+Check(pairWithAdminSnapshot.Members.Count == 3 &&
+      pairWithAdminSnapshot.Members.Any(member => member.AccountId == persistentOwner) &&
+      pairWithAdminSnapshot.Members.Any(member => member.AccountId == persistentFriend) &&
+      pairWithAdminSnapshot.Members.Single(member => member.AccountId == admin).IsHiddenFromListeners,
+    "the accepted second participant can join beside the owner and primary admin, up to three total");
+using (var voiceSignal = JsonDocument.Parse("""{"candidate":{"candidate":"candidate:1 1 udp 1 127.0.0.1 9 typ host","sdpMid":"0","sdpMLineIndex":0}}"""))
+{
+    var relayedSignals = hub.Proxy.Events.Count(item => item == "signal");
+    await persistentFriendHub.Signal("primary-admin-private", voiceSignal.RootElement);
+    await primaryAdminPrivateHub.Signal("persistent-friend", voiceSignal.RootElement);
+    Check(hub.Proxy.Events.Count(item => item == "signal") == relayedSignals + 2,
+        "audio signaling relays in both directions between a pair participant and the admin");
+}
+await persistentFriendHub.LeaveRoom();
+await primaryAdminPrivateHub.LeaveRoom();
+await persistentOwnerHub.LeaveRoom();
 await moderation.SetInvisibleModeAsync(admin, false);
 CreationAs(persistentFriend);
 Check(await creationController.Unlock(persistentRoom.Id) is NoContentResult,

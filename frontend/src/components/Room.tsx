@@ -64,6 +64,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
+    signalPeerIds: room.hiddenPeerConnectionIds,
     signal: room.signal,
     onSignal: room.onSignal,
     setMedia: room.setMedia,
