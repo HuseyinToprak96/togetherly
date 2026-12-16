@@ -7,6 +7,8 @@ import {
   SocialActionCancelled,
   acceptFriendRequest,
   acceptRoomInvitation,
+  createAdminRoomJoinAccess,
+  deleteAdminRoomJoinRequest,
   deleteFriendRoomOpenedNotification,
   declineRoomInvitation,
   deleteRoomArrivalNotification,
@@ -32,6 +34,7 @@ import {
   type FriendPoke,
   type FriendMissedCall,
   type FriendRoomOpenedNotification,
+  type AdminRoomJoinRequest,
   type MessageAccess,
   type RoomInvite,
   type RoomArrivalNotification,
@@ -56,6 +59,7 @@ type NotificationItem = { createdAt: number } & (
   | { id: string; kind: 'room-arrival'; title: string; detail: string; arrival: RoomArrivalNotification }
   | { id: string; kind: 'poke'; title: string; detail: string; poke: FriendPoke }
   | { id: string; kind: 'missed-call'; title: string; detail: string; missedCall: FriendMissedCall }
+  | { id: string; kind: 'admin-room'; title: string; detail: string; adminRoomRequest: AdminRoomJoinRequest }
 )
 
 type SocialUpdate = {
@@ -140,6 +144,17 @@ function createArrivalItems(arrivals: RoomArrivalNotification[]): NotificationIt
   }))
 }
 
+function createAdminRoomItems(requests: AdminRoomJoinRequest[]): NotificationItem[] {
+  return requests.map((adminRoomRequest) => ({
+    id: `admin-room:${adminRoomRequest.id}`,
+    kind: 'admin-room',
+    title: 'Yönetici çağrısı',
+    detail: `${adminRoomRequest.requesterName}, “${adminRoomRequest.roomName}” odasına katılmanı istiyor.`,
+    createdAt: notificationTime(adminRoomRequest.createdAt),
+    adminRoomRequest,
+  }))
+}
+
 export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
   const { features } = useSocialFeatures()
   const featuresRef = useRef(features)
@@ -148,6 +163,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [items, setItems] = useState<NotificationItem[]>([])
   const [friendRooms, setFriendRooms] = useState<FriendRoomOpenedNotification[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
+  const [adminRoomRequests, setAdminRoomRequests] = useState<NotificationItem[]>([])
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).get('notifications') === '1')
   const [seenNotificationIds, setSeenNotificationIds] = useState<Set<string>>(() => new Set())
   const [seenLoaded, setSeenLoaded] = useState(false)
@@ -201,7 +217,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     [conversation?.friendId, messageHistory],
   )
   const friendRoomItems = useMemo(() => createFriendRoomItems(friendRooms), [friendRooms])
-  const visibleItems = useMemo(() => latestNotifications([...items, ...roomArrivals, ...friendRoomItems].filter((item) => {
+  const visibleItems = useMemo(() => latestNotifications([...items, ...roomArrivals, ...friendRoomItems, ...adminRoomRequests].filter((item) => {
+    if (item.kind === 'admin-room') return features?.['admin-room-requests'] !== false
     const settingByKind = {
       friend: 'notify-friend-requests',
       room: 'notify-room-invites',
@@ -211,7 +228,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       'missed-call': 'notify-missed-calls',
     } as const
     return features?.[settingByKind[item.kind]] !== false
-  })), [features, friendRoomItems, items, roomArrivals])
+  })), [adminRoomRequests, features, friendRoomItems, items, roomArrivals])
 
   useEffect(() => {
     featuresRef.current = features
@@ -468,6 +485,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setItems([])
         setFriendRooms([])
         setRoomArrivals([])
+        setAdminRoomRequests([])
         setSeenNotificationIds(new Set())
         setSeenLoaded(false)
         setHighlightedIds(new Set())
@@ -554,6 +572,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         ])
         if (cancelled) return
         const nextArrivals = createArrivalItems(notifications.arrivals)
+        const nextAdminRoomRequests = createAdminRoomItems(notifications.adminRoomRequests)
         const nextFriendRooms = notifications.friendRooms
         const nextItems = createItems(overview.incomingRequests, invites, pokes, missedCalls)
         if (revision !== seenRevision.current && !markingSeen.current) {
@@ -566,6 +585,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setFriendRooms(nextFriendRooms)
         setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
         setItems(nextItems)
+        setAdminRoomRequests(nextAdminRoomRequests)
         setError(null)
         window.dispatchEvent(new CustomEvent<SocialUpdate>(SOCIAL_UPDATED_EVENT, {
           detail: {
@@ -609,6 +629,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     connection.on('friendPokeReceived', () => { void refresh() })
     connection.on('roomInvitationReceived', () => { void refresh() })
     connection.on('friendRoomOpened', () => { void refresh() })
+    connection.on('adminRoomJoinRequestReceived', () => {
+      void refresh()
+      window.dispatchEvent(new Event('togetherly:admin-room-requests-changed'))
+    })
     connection.on('adminInvisibleModeChanged', (invisible: boolean) => {
       window.dispatchEvent(new CustomEvent<boolean>('togetherly:admin-invisible-mode-changed', { detail: invisible }))
     })
@@ -700,6 +724,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   }, [hasSession, sessionToken, updateTyping])
 
   const handleAction = async (item: NotificationItem) => {
+    if (item.kind === 'admin-room') {
+      setActionId(item.id)
+      setError(null)
+      try {
+        const access = await createAdminRoomJoinAccess(item.adminRoomRequest.id)
+        if (!await onEnterRoom(access.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Admin')) return
+        await deleteAdminRoomJoinRequest(item.adminRoomRequest.id)
+        setAdminRoomRequests((current) => current.filter((request) => request.id !== item.id))
+        setOpen(false)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Odaya katılma çağrısı işlenemedi.')
+      } finally { setActionId(null) }
+      return
+    }
     if (item.kind === 'poke' || item.kind === 'missed-call') {
       setActionId(item.id)
       setError(null)
@@ -795,6 +833,18 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
   }
 
+  const dismissAdminRoomRequest = async (item: NotificationItem) => {
+    if (item.kind !== 'admin-room') return
+    setActionId(item.id)
+    setError(null)
+    try {
+      await deleteAdminRoomJoinRequest(item.adminRoomRequest.id)
+      setAdminRoomRequests((current) => current.filter((request) => request.id !== item.id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Yönetici çağrısı kapatılamadı.')
+    } finally { setActionId(null) }
+  }
+
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!conversation || !messageDraft.trim() || messageBusy) return
@@ -833,8 +883,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       </div>
       <div className="notification-item-actions">
         <button className="secondary-button" disabled={actionId !== null || (item.kind === 'friend' && !features?.['friend-requests'])} onClick={() => void handleAction(item)}>
-          {actionId === item.id ? 'Bekle…' : item.kind === 'poke' || item.kind === 'missed-call' ? 'Kapat' : item.kind === 'friend' ? 'Kabul et' : item.kind === 'room' && item.invite.requiresAcceptance ? 'Kabul et' : 'Odaya git'}
+          {actionId === item.id ? 'Bekle…' : item.kind === 'poke' || item.kind === 'missed-call' ? 'Kapat' : item.kind === 'friend' ? 'Kabul et' : item.kind === 'room' && item.invite.requiresAcceptance ? 'Kabul et' : item.kind === 'admin-room' ? 'Odaya katıl' : 'Odaya git'}
         </button>
+        {item.kind === 'admin-room' && (
+          <button className="ghost-button" disabled={actionId !== null} onClick={() => void dismissAdminRoomRequest(item)}>Kapat</button>
+        )}
         {item.kind === 'room' && item.invite.requiresAcceptance && (
           <button className="ghost-button" disabled={actionId !== null} onClick={() => void declineRoom(item)}>
             Reddet

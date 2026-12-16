@@ -67,7 +67,8 @@ public sealed class RoomHub(
     SocialFeatureSettings socialFeatures,
     RoomActivityPayments activityPayments,
     YouTubeDurationPolicy youTubeDurationPolicy,
-    WebPushQueue? push = null) : Hub
+    WebPushQueue? push = null,
+    AdminRoomJoinRequestService? adminRoomJoinRequests = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -102,9 +103,27 @@ public sealed class RoomHub(
     {
         var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
         var isPrimaryAdmin = accountId is { } primaryAdminAccountId && moderation.IsAdmin(primaryAdminAccountId);
-        Task<RoomDto?> GetRoomForJoinAsync() => isPrimaryAdmin
-            ? rooms.GetByCodeForPrimaryAdminAsync(code ?? "", accountId.GetValueOrDefault())
-            : rooms.GetByCodeAsync(code ?? "", accountId);
+        var hasAdminJoinGrant = false;
+        async Task<RoomDto?> GetRoomForJoinAsync()
+        {
+            if (isPrimaryAdmin)
+                return await rooms.GetByCodeForPrimaryAdminAsync(code ?? "", accountId.GetValueOrDefault());
+            var regularRoom = await rooms.GetByCodeAsync(code ?? "", accountId);
+            if (regularRoom is not null)
+            {
+                hasAdminJoinGrant = accountId is { } memberId && adminRoomJoinRequests is not null &&
+                    await adminRoomJoinRequests.HasValidGrantAsync(memberId, regularRoom.Id, Context.ConnectionAborted);
+                return regularRoom;
+            }
+            if (accountId is not { } adminId || adminRoomJoinRequests is null) return null;
+            var restrictedRoom = await rooms.GetByCodeForPrimaryAdminAsync(code ?? "", adminId);
+            if (restrictedRoom is null ||
+                !await adminRoomJoinRequests.HasValidGrantAsync(adminId, restrictedRoom.Id, Context.ConnectionAborted))
+                return null;
+            hasAdminJoinGrant = true;
+            return restrictedRoom;
+        }
+        var hasAdminRoomAccess = () => isPrimaryAdmin || hasAdminJoinGrant;
         if (accountId is not null)
         {
             var usernameIsUnique = bool.TryParse(Context.User?.FindFirstValue("username_unique"), out var usernameUnique) &&
@@ -114,7 +133,7 @@ public sealed class RoomHub(
         }
         var room = await GetRoomForJoinAsync()
             ?? throw new HubException("Oda bulunamadı veya bu özel odaya erişim iznin yok.");
-        if (room.IsLocked && !isPrimaryAdmin)
+        if (room.IsLocked && !hasAdminRoomAccess())
             throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
         if (room.IsPublic && room.OwnerAccountId is not null && accountId is null)
             throw new HubException("Bu odaya katılmak için hesap veya misafir profili oluşturmalısın.");
@@ -137,13 +156,32 @@ public sealed class RoomHub(
             await moderation.IsAdministratorAsync(adminAccountId, Context.ConnectionAborted) &&
             await moderation.IsInvisibleModeEnabledAsync(adminAccountId, Context.ConnectionAborted);
 
-        var live = presence.GetOrCreate(room.Id, room.IsPublic, room.CanUseYouTube, room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+        var roomAllowsYouTube = room.CanUseYouTube &&
+            await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted);
+        var roomAllowsGames = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted);
+        var live = presence.GetOrCreate(room.Id, room.IsPublic, roomAllowsYouTube, room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
+            lock (live.Sync) live.RoomYouTubeEnabled = room.CanUseYouTube;
+            if (room.CanUseYouTube && await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted))
+            {
+                RoomActivity? restoredActivity = null;
+                lock (live.Sync)
+                {
+                    if (!live.CanUseYouTube)
+                    {
+                        live.CanUseYouTube = true;
+                        restoredActivity = new RoomActivity(true, live.ActiveGame, live.Playback,
+                            live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                    }
+                }
+                if (restoredActivity is not null)
+                    await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", restoredActivity);
+            }
             room = await GetRoomForJoinAsync()
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
-            if (room.IsLocked && !isPrimaryAdmin)
+            if (room.IsLocked && !hasAdminRoomAccess())
                 throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
             await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId, isPrimaryAdmin);
             var adminBackgroundChanged = false;
@@ -187,7 +225,7 @@ public sealed class RoomHub(
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
             if (accountId is { } memberAccountId && (!room.IsPublic || room.OwnerAccountId is not null) &&
-                (!isPrimaryAdmin || !room.IsOneToOne && !room.IsLocked))
+                (!hasAdminRoomAccess() || !room.IsOneToOne && !room.IsLocked))
             {
                 try { await rooms.RegisterMemberAsync(room.Id, memberAccountId); }
                 catch (UnauthorizedAccessException) { throw new HubException("Bu odaya katılma iznin yok."); }
@@ -209,8 +247,8 @@ public sealed class RoomHub(
                     presence.RequestClose(live, expiredOwner);
                     throw new HubException("Kurucu 30 saniye içinde dönmediği için oda kapatıldı.");
                 }
-                live.ActiveGame ??= room.ActiveGame;
-                if (live.IsOneToOne && live.Members.Count >= 2 && !isPrimaryAdmin &&
+                live.ActiveGame ??= roomAllowsGames ? room.ActiveGame : null;
+                if (live.IsOneToOne && live.Members.Count >= 2 && !hasAdminRoomAccess() &&
                     !live.Members.Values.Any(existing => existing.AccountId == accountId))
                     throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
             }
@@ -261,7 +299,7 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed)
                     throw new HubException("Bu oda kapatıldı.");
-                if (live.IsOneToOne && live.Members.Count >= 2 && !isPrimaryAdmin &&
+                if (live.IsOneToOne && live.Members.Count >= 2 && !hasAdminRoomAccess() &&
                     !live.Members.Values.Any(existing => existing.AccountId == accountId))
                     throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
                 if (reconnectingOwner is not null)
@@ -353,7 +391,11 @@ public sealed class RoomHub(
         if (!live.IsOneToOne || me.AccountId is not { } accountId || !RoomActivityPayments.IsKnown(activity))
             throw new HubException("Etkinlik ücreti bu odada kullanılamıyor.");
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
-        try { return await activityPayments.QuoteAsync(live.Id, activity, moderation.IsAdmin(accountId)); }
+        try
+        {
+            await EnsureActivityFeatureEnabledAsync(activity);
+            return await activityPayments.QuoteAsync(live.Id, activity, moderation.IsAdmin(accountId));
+        }
         catch (Exception exception) when (exception is InvalidOperationException or GoldWalletInsufficientFundsException or GoldTransactionConflictException)
         { throw new HubException(exception.Message); }
         finally { socialFeatures.ChangeGate.Release(); }
@@ -365,6 +407,8 @@ public sealed class RoomHub(
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
+            if (enabled && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted))
+                throw new HubException("YouTube özelliği yönetici tarafından kapatıldı.");
             if (!enabled && live.CinemaMode)
                 await SetCinemaMode(false);
 
@@ -386,6 +430,7 @@ public sealed class RoomHub(
                     restoredMembers = enabled && live.ActiveGame == "taboo" ? live.RestoreTabooVoiceSeats() : [];
                     if (!enabled) PausePlayback(live);
                     live.CanUseYouTube = enabled;
+                    live.RoomYouTubeEnabled = enabled;
                     if (enabled) { live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.TabooGame = null; live.TabooSelections.Clear(); }
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
@@ -419,6 +464,8 @@ public sealed class RoomHub(
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
+            if (game is not null && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
+                throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
             try
             {
@@ -1535,6 +1582,8 @@ public sealed class RoomHub(
     private async Task SetMediaCore(bool mic, bool cam, int? expectedVoicePrice)
     {
         var (live, me) = Current();
+        if (cam && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomCamera, Context.ConnectionAborted))
+            throw new HubException("Kamera özelliği yönetici tarafından kapatıldı.");
         if (mic && live.ListenerOnly)
             throw new HubException("Bu odada yalnızca dinleyici olarak bulunabilirsin.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -2500,12 +2549,14 @@ public sealed class RoomHub(
     public async Task Signal(string targetConnectionId, JsonElement payload)
     {
         var (live, me) = Current();
+        var sendingVideo = ContainsSendingMediaSdp(payload, "video");
+        if (sendingVideo && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomCamera, Context.ConnectionAborted))
+            throw new HubException("Kamera özelliği yönetici tarafından kapatıldı.");
         bool sameRoom;
         lock (live.Sync)
         {
             if (!live.Members.TryGetValue(me.ConnectionId, out var current) || live.IsClosed)
                 throw new HubException("Önce odaya katılmalısın.");
-            var sendingVideo = ContainsSendingMediaSdp(payload, "video");
             var sendingAudio = ContainsSendingMediaSdp(payload, "audio");
             var hasCinemaSeat = live.CanUseYouTube && live.CinemaMode && live.CinemaSeats.ContainsKey(current.ConnectionId);
             if (live.IsPublic && !live.IsGroupRoom && sendingVideo && !hasCinemaSeat)
@@ -2724,6 +2775,17 @@ public sealed class RoomHub(
     {
         if (!live.CanUseYouTube)
             throw new HubException("YouTube oynatma yalnızca Şarkı Dinle odasında kullanılabilir.");
+    }
+
+    private async Task EnsureActivityFeatureEnabledAsync(string activity)
+    {
+        var feature = activity == "youtube" ? SocialFeatureSettings.RoomYouTube : SocialFeatureSettings.RoomGames;
+        if (!await socialFeatures.IsEnabledAsync(feature, Context.ConnectionAborted))
+            throw new HubException(activity == "youtube"
+                ? "YouTube özelliği yönetici tarafından kapatıldı."
+                : "Oyunlar yönetici tarafından kapatıldı.");
+        if (activity != "youtube" && !(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(activity))
+            throw new HubException("Bu oyun şu anda kullanılamıyor.");
     }
 
     internal static bool ContainsSendingMediaSdp(JsonElement payload, string kind)

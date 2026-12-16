@@ -73,10 +73,20 @@ export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean; canPoke?: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
 export type RoomFeatureId = 'room-lock' | 'screen-share'
+export type ButtonFeatureId = 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera'
 export type NotificationFeatureId =
   | 'notify-friend-requests' | 'notify-room-invites' | 'notify-room-arrivals'
   | 'notify-friend-pokes' | 'notify-missed-calls' | 'notify-direct-messages' | 'notify-friend-public-rooms'
-export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold', boolean>
+export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold', boolean>
+export type AdminRoomJoinRequest = {
+  id: string
+  roomId: string
+  roomName: string
+  requesterName: string
+  createdAt: number
+  expiresAt: number
+}
+export type AdminRoomJoinAccess = { joinCode: string; expiresAt: number }
 export type SocialTariff = { price: number; durationMinutes: number | null }
 export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
 export type OperationTariffs = {
@@ -320,7 +330,15 @@ export const getGroupRooms = () => request<RoomSummary[]>('/api/rooms/groups')
 export const getVisiblePairRooms = () => request<RoomSummary[]>('/api/rooms/visible-pairs', { cache: 'no-store' })
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
 export const getNotifications = () =>
-  request<{ seenIds: string[]; arrivals: RoomArrivalNotification[]; friendRooms: FriendRoomOpenedNotification[] }>('/api/notifications', { cache: 'no-store' })
+  request<{ seenIds: string[]; arrivals: RoomArrivalNotification[]; friendRooms: FriendRoomOpenedNotification[]; adminRoomRequests: AdminRoomJoinRequest[] }>('/api/notifications', { cache: 'no-store' })
+export const requestAdminRoomJoin = (roomId: string) =>
+  request<AdminRoomJoinRequest>(`/api/rooms/${encodeURIComponent(roomId)}/admin-join-requests`, { method: 'POST' })
+export const getAdminRoomJoinRequests = () =>
+  request<AdminRoomJoinRequest[]>('/api/admin/room-join-requests', { cache: 'no-store' })
+export const createAdminRoomJoinAccess = (requestId: string) =>
+  request<AdminRoomJoinAccess>(`/api/admin/room-join-requests/${encodeURIComponent(requestId)}/access`, { method: 'POST' })
+export const deleteAdminRoomJoinRequest = (requestId: string) =>
+  request<void>(`/api/admin/room-join-requests/${encodeURIComponent(requestId)}`, { method: 'DELETE' })
 export const getPushConfiguration = () =>
   request<{ enabled: boolean; publicKey: string | null }>('/api/notifications/push', { cache: 'no-store' })
 export const savePushSubscription = (subscription: PushSubscriptionJSON) =>
@@ -366,7 +384,7 @@ export const setCallDuration = (durationMinutes: number | null) =>
     method: 'PUT',
     body: JSON.stringify({ durationMinutes }),
   })
-export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold', enabled: boolean) =>
+export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold', enabled: boolean) =>
   request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
     method: 'PUT',
     body: JSON.stringify({ enabled }),

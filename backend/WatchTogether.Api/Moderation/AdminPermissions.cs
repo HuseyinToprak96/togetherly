@@ -5,6 +5,6 @@ public static class AdminPermissions
     public static readonly IReadOnlySet<string> Menus = new HashSet<string>(StringComparer.Ordinal)
     {
         "overview", "members", "gold", "recovery", "ban", "bans", "reports", "new-report",
-        "moderators", "themes", "room-themes", "games", "social", "avatars", "public-rooms"
+        "moderators", "themes", "room-themes", "games", "social", "buttons", "avatars", "public-rooms"
     };
 }

@@ -36,14 +36,19 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string NotifyMissedCalls = "notify-missed-calls";
     public const string NotifyDirectMessages = "notify-direct-messages";
     public const string NotifyFriendPublicRooms = "notify-friend-public-rooms";
+    public const string AdminRoomRequests = "admin-room-requests";
+    public const string RoomGames = "room-games";
+    public const string RoomYouTube = "room-youtube";
+    public const string RoomCamera = "room-camera";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
+    private static readonly string[] ButtonFeatures = [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera];
     private static readonly string[] NotificationFeatures =
     [
         NotifyFriendRequests, NotifyRoomInvites, NotifyRoomArrivals, NotifyFriendPokes,
         NotifyMissedCalls, NotifyDirectMessages, NotifyFriendPublicRooms
     ];
     private static readonly string[] Features =
-        [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare, .. NotificationFeatures];
+        [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare, .. NotificationFeatures, .. ButtonFeatures];
     private static readonly GiftTariff[] DefaultGifts =
     [
         new("rocket", "Roket", 1500, 75), new("galaxy", "Galaksi", 1000, 50),
@@ -60,6 +65,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
     public static bool IsKnown(string feature) => Features.Contains(feature);
+    public static bool IsButtonFeature(string feature) => ButtonFeatures.Contains(feature);
     public static bool HasTariff(string feature) => TariffFeatures.Contains(feature);
     private static bool DefaultEnabled(string feature) => feature != ScreenShare;
 

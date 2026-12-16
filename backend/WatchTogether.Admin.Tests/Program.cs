@@ -108,6 +108,10 @@ var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var wallet = new GoldWalletService(database);
 var socialFeatures = new SocialFeatureSettings(database);
+var adminRoomJoinRequests = new AdminRoomJoinRequestService(database, presence, moderation, socialFeatures);
+Check(await moderation.CanAccessAdminMenuAsync(admin, "buttons") &&
+      !await moderation.CanAccessAdminMenuAsync(other, "buttons"),
+    "button settings access is limited to authorized administrators");
 var usage = new RoomUsageService(database, wallet, socialFeatures, moderation);
 var activityPayments = new RoomActivityPayments(database, wallet, socialFeatures, new RoomThemeService(database));
 var creationPayments = new RoomCreationPayments(database, wallet, rooms);
@@ -1590,7 +1594,47 @@ await privateRoomOwnerHub.JoinRoom(privatePreviewRoom.JoinCode, "Owner");
 Check(privateRoomOwnerClients.GroupEvents.Where(e => e.Method == "privateRoomParticipantJoined")
         .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewInvitee)]),
     "owner arrival is sent to the absent invitee's account group");
-var notificationsController = new NotificationsController(database, hub);
+await privateRoomOwnerHub.SetRoomLocked(true);
+var buttonAdmin = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{buttonAdmin:N}"] =
+        new FirebaseDelegatedAdminRecord(buttonAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["buttons"])
+});
+Check(await moderation.CanAccessAdminMenuAsync(buttonAdmin, "buttons"),
+    "delegated administrators can receive button-settings permissions");
+var adminRoomRequest = await adminRoomJoinRequests.CreateAsync(previewOwner, "Owner", privatePreviewRoom.Id);
+var adminRoomInbox = await adminRoomJoinRequests.GetRequestsAsync(buttonAdmin);
+Check(adminRoomInbox.Any(request => request.Id == adminRoomRequest.Request.Id),
+    "room administrator calls are delivered to button-settings administrators");
+Check((await adminRoomJoinRequests.GetRequestsAsync(other)).Length == 0,
+    "accounts without button settings cannot read administrator calls");
+var adminRoomAccess = await adminRoomJoinRequests.CreateAccessAsync(buttonAdmin, adminRoomRequest.Request.Id);
+Check(adminRoomAccess?.JoinCode == privatePreviewRoom.JoinCode,
+    "authorized administrators receive short-lived access to the called room");
+var delegatedRoomJoinClients = new TestCallerClients(hub.Proxy);
+var delegatedRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, durationPolicy, adminRoomJoinRequests: adminRoomJoinRequests)
+{
+    Context = new TestContext("buttons-admin", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, buttonAdmin.ToString()),
+        new Claim(ClaimTypes.Name, "Admin"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = delegatedRoomJoinClients,
+    Groups = hub.Groups,
+};
+var delegatedJoinSnapshot = await delegatedRoomJoinHub.JoinRoom(adminRoomAccess!.JoinCode, "Admin");
+Check(delegatedJoinSnapshot.IsOneToOne && delegatedJoinSnapshot.IsLocked &&
+      !(await database.GetAsync<FirebaseRoomRecord>($"rooms/{privatePreviewRoom.Id:N}"))!.MemberAccountIds.Contains(admin),
+    "a called administrator can join a locked two-person room without becoming a room participant");
+await delegatedRoomJoinHub.LeaveRoom();
+var notificationsController = new NotificationsController(database, hub, adminRoomJoinRequests);
+As(notificationsController, admin);
+var adminNotificationData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+Check(adminNotificationData.GetProperty("adminRoomRequests").EnumerateArray()
+        .Any(request => request.GetProperty("id").GetGuid() == adminRoomRequest.Request.Id),
+    "button administrators receive room calls in the notifications feed");
 As(notificationsController, previewOwner);
 var arrivalData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 var arrival = arrivalData.GetProperty("arrivals").EnumerateArray().Single();

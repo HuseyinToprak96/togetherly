@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -13,7 +14,10 @@ namespace WatchTogether.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/notifications")]
-public sealed class NotificationsController(FirebaseRealtimeDatabase db, IHubContext<RoomHub> hub) : ControllerBase
+public sealed class NotificationsController(
+    FirebaseRealtimeDatabase db,
+    IHubContext<RoomHub> hub,
+    AdminRoomJoinRequestService adminRoomRequests) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Get()
@@ -22,12 +26,14 @@ public sealed class NotificationsController(FirebaseRealtimeDatabase db, IHubCon
         var seenTask = db.GetAsync<Dictionary<string, string>>($"notificationSeen/{accountId:N}");
         var arrivalsTask = db.GetAsync<Dictionary<string, RoomArrivalNotification>>($"roomArrivalNotifications/{accountId:N}");
         var friendRoomsTask = db.GetAsync<Dictionary<string, FriendRoomOpenedNotification>>($"friendRoomOpenedNotifications/{accountId:N}");
-        await Task.WhenAll(seenTask, arrivalsTask, friendRoomsTask);
+        var adminRequestsTask = adminRoomRequests.GetRequestsAsync(accountId);
+        await Task.WhenAll(seenTask, arrivalsTask, friendRoomsTask, adminRequestsTask);
         return Ok(new
         {
             seenIds = (await seenTask)?.Values.ToArray() ?? [],
             arrivals = (await arrivalsTask)?.Values.OrderByDescending(item => item.CreatedAt).ToArray() ?? [],
-            friendRooms = (await friendRoomsTask)?.Values.OrderByDescending(item => item.CreatedAt).ToArray() ?? []
+            friendRooms = (await friendRoomsTask)?.Values.OrderByDescending(item => item.CreatedAt).ToArray() ?? [],
+            adminRoomRequests = await adminRequestsTask
         });
     }
 

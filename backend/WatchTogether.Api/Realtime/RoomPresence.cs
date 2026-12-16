@@ -42,6 +42,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsPublic { get; } = isPublic;
     public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
+    public bool RoomYouTubeEnabled { get; set; } = canUseYouTube;
     public bool AdminBackgroundEnabled { get; set; }
     public bool CinemaMode { get; set; }
     public bool MicrophoneLocked { get; set; }

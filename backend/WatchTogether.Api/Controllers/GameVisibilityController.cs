@@ -26,7 +26,8 @@ public sealed class GameVisibilityController(
     public async Task<IActionResult> Set(string game, GameVisibilityRequest request, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !await moderation.CanAccessAdminMenuAsync(accountId, "games", cancellationToken)) return Forbid();
+            !await moderation.CanAccessAdminMenuAsync(accountId, "games", cancellationToken) &&
+            !await moderation.CanAccessAdminMenuAsync(accountId, "buttons", cancellationToken)) return Forbid();
         if (!GameVisibilityService.IsKnown(game) || request.Visible is null)
             return BadRequest(new { detail = "Geçersiz oyun veya görünürlük değeri." });
 

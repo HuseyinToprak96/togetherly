@@ -103,6 +103,7 @@ builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
+builder.Services.AddScoped<AdminRoomJoinRequestService>();
 builder.Services.AddScoped<GameVisibilityService>();
 builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddSingleton<RoomThemeService>();

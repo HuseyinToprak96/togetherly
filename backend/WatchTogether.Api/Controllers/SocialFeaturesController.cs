@@ -173,8 +173,14 @@ public sealed class SocialFeaturesController(
     [HttpPut("api/admin/social/features/{feature}")]
     public async Task<IActionResult> Set(string feature, SocialFeatureRequest request, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
-            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Forbid();
+        var canManage = SocialFeatureSettings.IsButtonFeature(feature)
+            ? await moderation.CanAccessAdminMenuAsync(accountId, "buttons", cancellationToken)
+            : feature is SocialFeatureSettings.Calls or SocialFeatureSettings.Pokes
+                ? await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken) ||
+                    await moderation.CanAccessAdminMenuAsync(accountId, "buttons", cancellationToken)
+                : await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken);
+        if (!canManage) return Forbid();
         if (!SocialFeatureSettings.IsKnown(feature) || request.Enabled is null)
             return BadRequest(new { detail = "Geçersiz özellik veya durum." });
 
@@ -218,6 +224,14 @@ public sealed class SocialFeaturesController(
                 }
             }
             await features.SetAsync(feature, request.Enabled.Value);
+            if (request.Enabled.Value && feature == SocialFeatureSettings.RoomYouTube)
+                await EnableYouTubeInOpenRoomsAsync(cancellationToken);
+            if (!request.Enabled.Value && feature == SocialFeatureSettings.RoomYouTube)
+                await DisableYouTubeInOpenRoomsAsync(cancellationToken);
+            if (!request.Enabled.Value && feature == SocialFeatureSettings.RoomGames)
+                await DisableGamesInOpenRoomsAsync(cancellationToken);
+            if (!request.Enabled.Value && feature == SocialFeatureSettings.RoomCamera)
+                await DisableCamerasInOpenRoomsAsync(cancellationToken);
             var ended = feature == SocialFeatureSettings.Calls
                 ? calls.SetCallingEnabled(request.Enabled.Value)
                 : [];
@@ -229,6 +243,107 @@ public sealed class SocialFeaturesController(
             return Ok(await features.GetAsync());
         }
         finally { features.ChangeGate.Release(); }
+    }
+
+    private async Task DisableYouTubeInOpenRoomsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var live in presence.Rooms)
+        {
+            await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                RoomActivity? activity = null;
+                lock (live.Sync)
+                {
+                    if (live.CanUseYouTube)
+                    {
+                        live.Playback = new PlaybackState(live.Playback.ItemId, false, live.CurrentPosition(), LiveRoom.Now());
+                        live.CanUseYouTube = false;
+                        live.CinemaMode = false;
+                        live.CinemaSeats.Clear();
+                        activity = new RoomActivity(false, live.ActiveGame, live.Playback,
+                            live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                    }
+                }
+                if (activity is not null)
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("roomActivityChanged", activity, cancellationToken);
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+    }
+
+    private async Task EnableYouTubeInOpenRoomsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var live in presence.Rooms)
+        {
+            await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                RoomActivity? activity = null;
+                lock (live.Sync)
+                {
+                    if (live.RoomYouTubeEnabled && !live.CanUseYouTube)
+                    {
+                        live.CanUseYouTube = true;
+                        activity = new RoomActivity(true, live.ActiveGame, live.Playback,
+                            live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                    }
+                }
+                if (activity is not null)
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("roomActivityChanged", activity, cancellationToken);
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+    }
+
+    private async Task DisableGamesInOpenRoomsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var live in presence.Rooms)
+        {
+            await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                RoomActivity? activity = null;
+                LiveMember[] restoredMembers = [];
+                lock (live.Sync)
+                {
+                    if (live.ActiveGame is not null)
+                    {
+                        if (live.ActiveGame == "taboo") restoredMembers = live.RestoreTabooVoiceSeats();
+                        live.ActiveGame = null;
+                        live.Backgammon = null;
+                        live.MemoryMatch = null;
+                        live.TabooGame = null;
+                        live.TabooSelections.Clear();
+                        activity = new RoomActivity(live.CanUseYouTube, null, live.Playback, null, null);
+                    }
+                }
+                foreach (var member in restoredMembers)
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("memberUpdated", member, cancellationToken);
+                if (activity is not null)
+                {
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("roomActivityChanged", activity, cancellationToken);
+                    await RoomHub.BroadcastTabooAsync(live, roomHub.Clients, cancellationToken);
+                }
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+    }
+
+    private async Task DisableCamerasInOpenRoomsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var live in presence.Rooms)
+        {
+            LiveMember[] updated;
+            lock (live.Sync)
+            {
+                updated = live.Members.Values.Where(member => member.Cam)
+                    .Select(member => member with { Cam = false }).ToArray();
+                foreach (var member in updated) live.Members[member.ConnectionId] = member;
+            }
+            foreach (var member in updated)
+                await roomHub.Clients.Group($"room:{live.Id}").SendAsync("memberUpdated", member, cancellationToken);
+        }
     }
 }
 

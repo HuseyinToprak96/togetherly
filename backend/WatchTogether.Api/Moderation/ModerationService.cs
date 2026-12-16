@@ -37,6 +37,19 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
         AdminPermissions.Menus.Contains(menu) && (IsAdmin(accountId) ||
             (await GetDelegatedAdminAsync(accountId, cancellationToken))?.Menus?.Contains(menu, StringComparer.Ordinal) == true);
 
+    public async Task<Guid[]> GetAccountsWithMenuAsync(string menu, CancellationToken cancellationToken = default)
+    {
+        if (!AdminPermissions.Menus.Contains(menu)) throw new ArgumentException("Bilinmeyen yönetim menüsü.", nameof(menu));
+        var delegated = await db.GetAsync<Dictionary<string, FirebaseDelegatedAdminRecord>>("moderation/admins", cancellationToken);
+        var accountIds = _adminAccountIds.ToHashSet();
+        if (delegated is not null)
+            foreach (var (key, administrator) in delegated)
+                if (administrator is not null && Guid.TryParse(key, out var accountId) &&
+                    administrator.Menus?.Contains(menu, StringComparer.Ordinal) == true)
+                    accountIds.Add(accountId);
+        return accountIds.ToArray();
+    }
+
     public async Task<bool> IsModeratorAsync(Guid accountId, CancellationToken cancellationToken = default) =>
         await db.GetAsync<FirebaseBanModeratorRecord>($"moderation/moderators/{accountId:N}", cancellationToken) is not null;
 

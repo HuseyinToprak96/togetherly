@@ -5,7 +5,7 @@ export const ADMIN_SECTIONS = [
   ['recovery', 'Hesap kurtarma'], ['ban', 'Ban uygula'], ['bans', 'Aktif banlar'],
   ['reports', 'Raporlar'], ['new-report', 'Rapor oluştur'], ['moderators', 'Ban yetkileri'],
   ['themes', 'Mevsim temaları'], ['room-themes', 'Oda temaları'], ['games', 'Oyunlar'],
-  ['social', 'Sosyal özellikler'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
+  ['social', 'Sosyal özellikler'], ['buttons', 'Buton ayarları'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
   ['administrators', 'Admin yönetimi'],
 ] as const
 

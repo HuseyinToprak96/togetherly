@@ -46,7 +46,9 @@ public sealed class RoomThemesController(
     [HttpPut("api/admin/room-themes/enabled")]
     public async Task<IActionResult> SetEnabled(ThemeEnabledRequest request, CancellationToken cancellationToken)
     {
-        if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (!await IsAdmin(cancellationToken) &&
+            (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+             !await moderation.CanAccessAdminMenuAsync(accountId, "buttons", cancellationToken))) return Forbid();
         await themes.ChangeGate.WaitAsync(cancellationToken);
         try
         {

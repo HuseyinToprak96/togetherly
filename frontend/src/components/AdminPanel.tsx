@@ -7,6 +7,7 @@ import { AdminAvatars } from './AdminAvatars'
 import { AdminRoomThemes } from './AdminRoomThemes'
 import { AdminPublicRooms } from './AdminPublicRooms'
 import { AdminAdministrators } from './AdminAdministrators'
+import { AdminButtons } from './AdminButtons'
 import { ADMIN_SECTIONS as sections, canAccessAdminSection, type AdminSection as Section } from '../lib/adminPermissions'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
@@ -328,6 +329,10 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
+            {access.isAdmin && section === 'buttons' && <AdminButtons
+              accountName={currentAccount?.displayName ?? 'Admin'}
+              onEnterRoom={(code, name) => onEnterRoom(code, name)}
+            />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
             {access.isAdmin && section === 'room-themes' && <AdminRoomThemes />}
             {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms
