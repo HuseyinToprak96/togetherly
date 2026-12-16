@@ -5,6 +5,7 @@ namespace WatchTogether.Api.Realtime;
 public sealed record SocialTariff(int Price, int? DurationMinutes);
 public sealed record GiftTariff(string Id, string Name, int Amount, int Fee);
 public sealed record GiftPrice(int Amount, int Fee);
+public sealed record WelcomePopupSettings(bool Enabled, string Title, string Message, long Revision);
 public sealed record OperationTariffs(
     int Camera = 0,
     int CallInvitation = 0,
@@ -117,6 +118,34 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     {
         if (!ValidOperationTariffs(tariff)) throw new ArgumentException("İşlem ücret ayarları geçersiz.");
         return database.PatchRootAsync(new Dictionary<string, object?> { ["settings/operationTariffs"] = tariff });
+    }
+
+    public async Task<WelcomePopupSettings> GetWelcomePopupAsync(CancellationToken cancellationToken = default)
+    {
+        var saved = await database.GetAsync<WelcomePopupSettings>("settings/welcomePopup", cancellationToken);
+        if (saved is null)
+            return new(
+                true,
+                "Togetherly Test Uygulaması",
+                "Merhaba! Togetherly şu anda test aşamasında olan bir uygulamadır. Ticari amaçla kullanılmamaktadır. Denemeleriniz sırasında karşılaşabileceğiniz hatalar için bize geri bildirim verebilirsiniz.",
+                1);
+        if (saved.Title is null || saved.Message is null ||
+            saved.Title.Length is < 1 or > 120 ||
+            saved.Message.Length is < 1 or > 2000)
+            throw new InvalidOperationException("Açılış bilgilendirme ayarları geçersiz.");
+        return saved;
+    }
+
+    public Task SetWelcomePopupAsync(WelcomePopupSettings settings)
+    {
+        if (settings.Title is null || settings.Message is null ||
+            settings.Title.Length is < 1 or > 120 ||
+            settings.Message.Length is < 1 or > 2000)
+            throw new ArgumentException("Açılış bilgilendirme ayarları geçersiz.");
+        return database.PatchRootAsync(new Dictionary<string, object?>
+        {
+            ["settings/welcomePopup"] = settings
+        });
     }
 
     public async Task<Dictionary<string, bool>> GetAsync(CancellationToken cancellationToken = default)

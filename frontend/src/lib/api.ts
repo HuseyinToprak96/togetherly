@@ -89,6 +89,7 @@ export type AdminRoomJoinRequest = {
 export type AdminRoomJoinAccess = { joinCode: string; expiresAt: number }
 export type SocialTariff = { price: number; durationMinutes: number | null }
 export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
+export type WelcomePopupSettings = { enabled: boolean; title: string; message: string; revision: number }
 export type OperationTariffs = {
   camera: number
   callInvitation: number
@@ -360,6 +361,12 @@ export const logoutAccount = () => request<void>('/api/auth/logout', { method: '
 export const getFriends = () => request<FriendsOverview>('/api/friends')
 export const getCallHistory = () => request<FriendCallHistory[]>('/api/calls/history', { cache: 'no-store' })
 export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })
+export const getWelcomePopup = () => request<WelcomePopupSettings>('/api/welcome-popup', { cache: 'no-store' })
+export const setWelcomePopup = (settings: Omit<WelcomePopupSettings, 'revision'>) =>
+  request<WelcomePopupSettings>('/api/admin/welcome-popup', {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  })
 export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
 export const getTargetSocialTariffs = (targetId: string, roomId?: string) =>
   request<{ friendRequests: SocialTariff; pokes: SocialTariff; calls: SocialTariff; callInvitation: number }>(

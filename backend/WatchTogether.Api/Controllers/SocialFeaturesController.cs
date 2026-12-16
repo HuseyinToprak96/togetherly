@@ -19,6 +19,44 @@ public sealed class SocialFeaturesController(
     AvatarVisibilityService avatars,
     RoomPresence presence) : ControllerBase
 {
+    [HttpGet("api/welcome-popup")]
+    public async Task<IActionResult> GetWelcomePopup(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetWelcomePopupAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/welcome-popup")]
+    public async Task<IActionResult> SetWelcomePopup(WelcomePopupRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
+            return Forbid();
+        if (request.Enabled is null || request.Title is null || request.Message is null)
+            return BadRequest(new { detail = "Bilgilendirme durumu, başlık ve metin belirtilmeli." });
+        var title = request.Title.Trim();
+        var message = request.Message.Trim();
+        if (title.Length is < 1 or > 120 || message.Length is < 1 or > 2000)
+            return BadRequest(new { detail = "Başlık en fazla 120, açıklama en fazla 2000 karakter olabilir." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var current = await features.GetWelcomePopupAsync(cancellationToken);
+            var changed = current.Enabled != request.Enabled.Value ||
+                current.Title != title ||
+                current.Message != message;
+            var revision = changed
+                ? Math.Max(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), current.Revision + 1)
+                : current.Revision;
+            await features.SetWelcomePopupAsync(new WelcomePopupSettings(
+                request.Enabled.Value, title, message, revision));
+            await roomHub.Clients.All.SendAsync("welcomePopupChanged", cancellationToken);
+            return Ok(await features.GetWelcomePopupAsync(cancellationToken));
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
     [HttpGet("api/social/features")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
@@ -349,6 +387,7 @@ public sealed class SocialFeaturesController(
 
 public sealed record SocialFeatureRequest(bool? Enabled);
 public sealed record CallDurationRequest(int? DurationMinutes);
+public sealed record WelcomePopupRequest(bool? Enabled, string? Title, string? Message);
 public sealed record CallDurationResponse(int? DurationMinutes);
 public sealed record SocialTariffRequest(int? Price, int? DurationMinutes);
 public sealed record GiftTariffRequest(string? Id, string? Name, int? Amount, int? Fee);

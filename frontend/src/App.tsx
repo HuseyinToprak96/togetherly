@@ -7,6 +7,7 @@ import { AppDisplayControls } from './components/AppDisplayControls'
 import { PrivateCall } from './components/PrivateCall'
 import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
+import { WelcomePopup } from './components/WelcomePopup'
 import { MinimizedRoomBar, type MinimizedRoomSummary } from './components/MinimizedRoomBar'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
@@ -197,6 +198,7 @@ function App() {
 
   return (
     <>
+      <WelcomePopup />
       {(displayedSeason === 'winter' || displayedSeason === 'autumn') && (
         <div className={`season-weather season-weather-${displayedSeason}`} aria-hidden="true">
           {weatherParticles.map((particle) => (

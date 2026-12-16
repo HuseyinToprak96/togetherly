@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, getWelcomePopup, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -90,6 +90,96 @@ function OperationTariffSettings() {
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Ücretleri kaydet'}</button>
       {saved && <p role="status">Ücretler kaydedildi.</p>}
     </>}
+  </section>
+}
+
+function WelcomePopupSettings() {
+  const [settings, setSettings] = useState<WelcomePopupSettings | null>(null)
+  const [enabled, setEnabled] = useState(true)
+  const [title, setTitle] = useState('')
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+
+  const applySettings = (value: WelcomePopupSettings) => {
+    setSettings(value)
+    setEnabled(value.enabled)
+    setTitle(value.title)
+    setMessage(value.message)
+  }
+
+  const load = async () => {
+    setError(null)
+    try { applySettings(await getWelcomePopup()) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Açılış bilgilendirmesi alınamadı.') }
+  }
+
+  useEffect(() => { void load() }, [])
+
+  const save = async () => {
+    const cleanTitle = title.trim()
+    const cleanMessage = message.trim()
+    if (cleanTitle.length < 1 || cleanTitle.length > 120) {
+      setError('Başlık 1–120 karakter arasında olmalı.')
+      return
+    }
+    if (cleanMessage.length < 1 || cleanMessage.length > 2000) {
+      setError('Bilgilendirme metni 1–2000 karakter arasında olmalı.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      applySettings(await setWelcomePopup({ enabled, title: cleanTitle, message: cleanMessage }))
+      setSaved(true)
+      window.dispatchEvent(new Event('togetherly:welcome-popup-changed'))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Açılış bilgilendirmesi kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+
+  const remove = async () => {
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      applySettings(await setWelcomePopup({ enabled: false, title: title.trim() || 'Togetherly', message: message.trim() || 'Togetherly test uygulamasıdır.' }))
+      setSaved(true)
+      window.dispatchEvent(new Event('togetherly:welcome-popup-changed'))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Açılış bilgilendirmesi kaldırılmadı.') }
+    finally { setBusy(false) }
+  }
+
+  return <section className="admin-section">
+    <h2>Açılış bilgilendirmesi</h2>
+    <p className="account-empty">Uygulama ilk açıldığında gösterilen bilgilendirme penceresini düzenleyebilir veya kaldırabilirsin.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!settings ? (
+      error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Yükleniyor…</p>
+    ) : <div className="welcome-popup-settings">
+      <label>
+        <span>Başlık</span>
+        <input value={title} maxLength={120} disabled={busy} onChange={(event) => { setSaved(false); setTitle(event.target.value) }} />
+      </label>
+      <label>
+        <span>Bilgilendirme metni</span>
+        <textarea value={message} maxLength={2000} rows={5} disabled={busy} onChange={(event) => { setSaved(false); setMessage(event.target.value) }} />
+      </label>
+      <label className="welcome-popup-enabled">
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => { setSaved(false); setEnabled(event.target.checked) }} />
+        <span>Uygulama açılışında göster</span>
+      </label>
+      <div className="welcome-popup-actions">
+        <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>
+          {busy ? 'Kaydediliyor…' : 'Bilgilendirmeyi kaydet'}
+        </button>
+        {settings.enabled && <button type="button" className="ghost-button" disabled={busy} onClick={() => void remove()}>
+          Bilgilendirmeyi kaldır
+        </button>}
+      </div>
+      {saved && <p role="status">Açılış bilgilendirmesi kaydedildi.</p>}
+    </div>}
   </section>
 }
 
@@ -217,6 +307,7 @@ export function AdminSocialFeatures() {
   }
   return (
     <>
+    <WelcomePopupSettings />
     <section className="admin-section">
       <h2>Altın özelliği</h2>
       <p className="account-empty">Kapalıyken işlemler ücretsizdir; aşağıdaki tarifeler saklanır ve açılınca uygulanır. Geçici özel avatarlar varsayılana döner.</p>
