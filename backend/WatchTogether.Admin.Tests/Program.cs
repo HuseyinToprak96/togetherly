@@ -1943,10 +1943,12 @@ var roomThemes = new RoomThemeService(database);
 var themePayments = new RoomActivityPayments(database, wallet, socialFeatures, roomThemes);
 var themeController = new RoomThemesController(roomThemes, database, moderation, presence, hub, socialFeatures, themePayments, wallet);
 var defaultThemes = await roomThemes.GetAsync();
-Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 16 &&
+Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 21 &&
       defaultThemes.Themes.Any(theme => theme.Id == "night-lounge" && theme.Name == "Gece Salonu") &&
+      new[] { "cloud-dawn", "moonlit-lake", "ocean-depths", "lakeside-patio", "moonlit-retreat" }
+          .All(id => defaultThemes.Themes.Any(theme => theme.Id == id)) &&
       defaultThemes.Themes.All(theme => theme.Price == 0),
-    "sixteen room themes including Gece Salonu are selectable and free by default");
+    "twenty-one room themes including the new photo backgrounds are selectable and free by default");
 As(themeController, persistentFriend);
 Check(await themeController.Select(persistentRoom.Id, new("aurora", 0), default) is OkObjectResult,
     "accepted pair participant can select the room theme");

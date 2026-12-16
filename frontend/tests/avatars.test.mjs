@@ -102,6 +102,7 @@ test('photo portraits are free selectable avatars with local artwork and respect
     'dj-woman', 'dj-man', 'neon-woman', 'moon-wolf',
     'snow-leopard', 'detective-raccoon', 'space-explorer', 'night-explorer', 'night-explorer-woman', 'sun-lion', 'ocean-cat',
     'library-raven', 'city-adventurer', 'bamboo-panda', 'steam-robot', 'lantern-fox', 'sugar-beet',
+    'violet-portrait-man', 'violet-portrait-woman',
   ]) {
     assert.ok(groups.free.some((option) => option.id === id))
     assert.equal(avatarIdForDisplay(id, 'Ali'), id)

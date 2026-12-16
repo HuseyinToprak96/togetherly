@@ -58,6 +58,8 @@ export const AVATAR_OPTIONS = [
   { id: 'steam-robot', name: 'Buharlı Robot', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'lantern-fox', name: 'Fener Tilkisi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'sugar-beet', name: 'Şeker Pancarı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'violet-portrait-man', name: 'Mor Portre (Erkek)', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'violet-portrait-woman', name: 'Mor Portre (Kadın)', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'admin-gold', name: 'Altın Muhafız', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true },
   { id: 'admin-crimson', name: 'Kızıl Yönetici', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true },
   { id: 'admin-sovereign', name: 'Asıl Admin', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true, primaryAdminOnly: true },

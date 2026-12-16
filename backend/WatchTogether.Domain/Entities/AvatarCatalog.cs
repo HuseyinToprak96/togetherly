@@ -15,6 +15,7 @@ public static class AvatarCatalog
         "snow-leopard", "detective-raccoon", "space-explorer", "night-explorer", "night-explorer-woman",
         "sun-lion", "ocean-cat",
         "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
+        "violet-portrait-man", "violet-portrait-woman",
         "admin-gold", "admin-crimson", "admin-sovereign", DefaultId
     };
 

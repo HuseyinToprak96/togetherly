@@ -20,7 +20,12 @@ public sealed class RoomThemeService(FirebaseRealtimeDatabase database)
         new("rain", "Yağmurlu Gece"), new("ember", "Kor Ateşi"),
         new("midnight", "Ay Işığı"), new("mountain", "Dağ Manzarası"),
         new("sakura", "Kiraz Çiçeği"), new("artdeco", "Geometrik Zarafet"),
-        new("waves", "Mercan Dalgaları"), new("night-lounge", "Gece Salonu")
+        new("waves", "Mercan Dalgaları"), new("night-lounge", "Gece Salonu"),
+        new("cloud-dawn", "Bulutların Üstünde Şafak"),
+        new("moonlit-lake", "Ay Işığında Göl"),
+        new("ocean-depths", "Okyanus Derinlikleri"),
+        new("lakeside-patio", "Göl Kenarı Terası"),
+        new("moonlit-retreat", "Ay Işığında Lüks Villa")
     ];
 
     public async Task<RoomThemeCatalog> GetAsync(CancellationToken cancellationToken = default)

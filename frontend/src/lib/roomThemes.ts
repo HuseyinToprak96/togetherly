@@ -18,6 +18,11 @@ const backgrounds: Record<string, string> = {
   artdeco: 'repeating-linear-gradient(45deg, transparent 0 28px, #f6d79480 29px 30px, transparent 31px 58px), repeating-linear-gradient(-45deg, transparent 0 28px, #f6d79480 29px 30px, transparent 31px 58px), repeating-linear-gradient(90deg, transparent 0 56px, #f6d79438 57px 58px, transparent 59px 116px), linear-gradient(140deg, #28464a, #192e38 60%, #141e29)',
   waves: 'repeating-radial-gradient(ellipse at 0% 100%, transparent 0 20px, #ffd2bb65 21px 23px, transparent 24px 43px), repeating-radial-gradient(ellipse at 100% 0%, transparent 0 32px, #ffc8bd45 33px 35px, transparent 36px 68px), linear-gradient(140deg, #cf746c, #9a5266 54%, #443046)',
   'night-lounge': 'url("/room-themes/night-lounge.png")',
+  'cloud-dawn': 'url("/room-themes/cloud-dawn.png")',
+  'moonlit-lake': 'url("/room-themes/moonlit-lake.png")',
+  'ocean-depths': 'url("/room-themes/ocean-depths.png")',
+  'lakeside-patio': 'url("/room-themes/lakeside-patio.png")',
+  'moonlit-retreat': 'url("/room-themes/moonlit-retreat.png")',
 }
 
 export function roomThemeStyle(themeId: string | null | undefined, catalog: RoomThemeCatalog | null): CSSProperties | undefined {

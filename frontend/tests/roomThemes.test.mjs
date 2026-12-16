@@ -36,15 +36,22 @@ const previewModule = dataModule(compile(previewSource, true)
   .replace("from './PrivateRoomCard'", `from '${card}'`))
 const { AvatarPackagePreview } = await import(previewModule)
 
-const ids = ['aurora', 'sunset', 'ocean', 'forest', 'cosmos', 'rose', 'golden', 'lavender', 'rain', 'ember', 'midnight', 'mountain', 'sakura', 'artdeco', 'waves']
+const ids = ['aurora', 'sunset', 'ocean', 'forest', 'cosmos', 'rose', 'golden', 'lavender', 'rain', 'ember', 'midnight', 'mountain', 'sakura', 'artdeco', 'waves', 'night-lounge', 'cloud-dawn', 'moonlit-lake', 'ocean-depths', 'lakeside-patio', 'moonlit-retreat']
 const themes = ids.map((id) => ({ id, name: id, uploaded: false, price: 0, order: 0 }))
 
-test('all fifteen built-in themes have distinct backgrounds, including when selection is disabled', () => {
+test('all twenty-one built-in themes have distinct backgrounds, including when selection is disabled', () => {
   const catalog = { enabled: false, themes }
   const backgrounds = ids.map((id) => roomThemeStyle(id, catalog)?.backgroundImage)
-  assert.equal(new Set(backgrounds).size, 15)
+  assert.equal(new Set(backgrounds).size, 21)
   assert.ok(backgrounds.every(Boolean))
   assert.equal(roomThemeStyle('deleted', catalog), undefined)
+})
+
+test('new built-in themes resolve to their local artwork', async () => {
+  for (const id of ['cloud-dawn', 'moonlit-lake', 'ocean-depths', 'lakeside-patio', 'moonlit-retreat']) {
+    assert.match(roomThemeStyle(id, { enabled: true, themes }).backgroundImage, new RegExp(`/room-themes/${id}\\.png`))
+    assert.ok((await readFile(new URL(`../public/room-themes/${id}.png`, import.meta.url))).length > 0)
+  }
 })
 
 test('uploaded images use only validated local image paths', () => {
