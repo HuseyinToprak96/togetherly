@@ -15,12 +15,16 @@ self.addEventListener('push', (event) => {
   }
   if (typeof payload !== 'object' || payload === null) payload = {}
   const text = (value, fallback, limit) => typeof value === 'string' && value.length > 0 ? value.slice(0, limit) : fallback
-  event.waitUntil(self.registration.showNotification(text(payload.title, 'MIMO', 200), {
-    body: text(payload.body, 'Yeni bir bildirimin var.', 300),
-    icon: '/app-icon-192.png?v=mimo-2',
-    tag: text(payload.tag, 'mimo-notification', 256),
-    data: { url: notificationUrl(payload.url).href },
-  }))
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    if (windows.some((client) => client.visibilityState === 'visible')) return
+    await self.registration.showNotification(text(payload.title, 'MIMO', 200), {
+      body: text(payload.body, 'Yeni bir bildirimin var.', 300),
+      icon: '/app-icon-192.png?v=mimo-2',
+      tag: text(payload.tag, 'mimo-notification', 256),
+      data: { url: notificationUrl(payload.url).href },
+    })
+  })())
 })
 
 function notificationUrl(value) {

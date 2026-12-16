@@ -146,6 +146,22 @@ test('a server push displays a real device notification with no open app window'
   assert.equal(url.searchParams.get('senderName'), 'Ayşe')
 })
 
+test('a server push is suppressed while an app window is visible', async () => {
+  const app = worker([{ visibilityState: 'visible', focused: true }])
+  await app.dispatch('push', { data: { json: () => ({
+    title: 'MIMO · Yeni mesaj', body: 'Yeni bir mesajın var.', tag: 'message:1',
+  }) } })
+  assert.equal(app.shown.length, 0)
+})
+
+test('a server push still displays when an existing app window is hidden', async () => {
+  const app = worker([{ visibilityState: 'hidden', focused: false }])
+  await app.dispatch('push', { data: { json: () => ({
+    title: 'MIMO · Yeni mesaj', body: 'Yeni bir mesajın var.', tag: 'message:1',
+  }) } })
+  assert.equal(app.shown.length, 1)
+})
+
 test('a click focuses an existing app and opens the conversation without navigating away from a room', async () => {
   let focused = false
   let posted
