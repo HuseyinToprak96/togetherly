@@ -68,7 +68,7 @@ Bir arkadaş, karşı taraf geri dürtene veya son başarılı dürtmesinden iti
 - `POST /api/rooms` `{ "hostName": "Ayşe", "name": "Film gecesi", "isOneToOne": true, "invitedFriendAccountId": "<friend-id>" }` — seçilmiş bir arkadaşla sınırlı özel oda oluşturur
 - `GET /api/rooms/{id}`, `GET /api/rooms/by-code/{code}`
 - `GET/POST /api/rooms/{roomId}/queue`, `DELETE /api/rooms/{roomId}/queue/{itemId}`
-- `POST /api/auth/register`, `POST /api/auth/login` — üyelik ve giriş
+- `POST /api/auth/register`, `POST /api/auth/login` — üyelik ve giriş. Kayıt için 18+ beyanı (`isAdultConfirmed: true`) zorunludur; doğum tarihi istenmez veya saklanmaz.
 - `GET /api/auth/me`, `POST /api/auth/logout` — Bearer oturumu
 - `GET /api/rooms/mine`, `DELETE /api/rooms/{roomId}` — kullanıcının odaları ve oda silme. Erişilebilir özel oda özetleri kurucu bilgisi ve o an odadaki katılımcıların ad ve avatarlarını içerir.
 - `GET /api/friends`, `POST /api/friends/requests`, `POST /api/friends/requests/{accountId}/accept`, `DELETE /api/friends/{accountId}` — arkadaş kodu ve karşılıklı istek/kabul akışı

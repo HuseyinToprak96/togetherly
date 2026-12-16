@@ -29,8 +29,21 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string Gold = "gold";
     public const string RoomLock = "room-lock";
     public const string ScreenShare = "screen-share";
+    public const string NotifyFriendRequests = "notify-friend-requests";
+    public const string NotifyRoomInvites = "notify-room-invites";
+    public const string NotifyRoomArrivals = "notify-room-arrivals";
+    public const string NotifyFriendPokes = "notify-friend-pokes";
+    public const string NotifyMissedCalls = "notify-missed-calls";
+    public const string NotifyDirectMessages = "notify-direct-messages";
+    public const string NotifyFriendPublicRooms = "notify-friend-public-rooms";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
-    private static readonly string[] Features = [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare];
+    private static readonly string[] NotificationFeatures =
+    [
+        NotifyFriendRequests, NotifyRoomInvites, NotifyRoomArrivals, NotifyFriendPokes,
+        NotifyMissedCalls, NotifyDirectMessages, NotifyFriendPublicRooms
+    ];
+    private static readonly string[] Features =
+        [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare, .. NotificationFeatures];
     private static readonly GiftTariff[] DefaultGifts =
     [
         new("rocket", "Roket", 1500, 75), new("galaxy", "Galaksi", 1000, 50),

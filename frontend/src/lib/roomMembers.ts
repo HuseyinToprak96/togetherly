@@ -17,6 +17,7 @@ export function hasActiveCinemaSeat(room: PresenceRoom, member: Member, now: num
 }
 
 export function isVoiceMember(room: PresenceRoom, member: Member, now: number) {
+  if (member.isHiddenFromListeners) return false
   if (room.listenerOnly) return false
   if (room.isOneToOne) return true
   if (room.isPublic && room.seatsRequired)
@@ -27,6 +28,7 @@ export function isVoiceMember(room: PresenceRoom, member: Member, now: number) {
 }
 
 export function roomPresenceCounts(room: PresenceRoom, now: number) {
-  const voiceCount = room.members.filter((member) => isVoiceMember(room, member, now)).length
-  return { voiceCount, listenerCount: room.members.length - voiceCount + room.additionalListeners.length }
+  const visibleMembers = room.members.filter((member) => !member.isHiddenFromListeners)
+  const voiceCount = visibleMembers.filter((member) => isVoiceMember(room, member, now)).length
+  return { voiceCount, listenerCount: visibleMembers.length - voiceCount + room.additionalListeners.length }
 }

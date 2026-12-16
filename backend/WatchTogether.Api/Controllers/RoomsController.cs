@@ -6,6 +6,7 @@ using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
 
@@ -18,6 +19,7 @@ public sealed class RoomsController(
     SocialFeatureSettings features,
     ModerationService moderation,
     RoomCreationPayments creationPayments,
+    FirebaseRealtimeDatabase database,
     WebPushQueue? push = null) : ControllerBase
 {
     [Authorize]
@@ -50,11 +52,17 @@ public sealed class RoomsController(
                     price, normalized, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             }
             else room = await rooms.CreateAsync(normalized with { OperationId = null });
+            if (request.IsPublic)
+                await NotifyFriendsOfPublicRoomAsync(ownerId, request.HostName, room);
             if (request.InvitedFriendAccountId is { } friendAccountId)
             {
-                await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
-                push?.Enqueue(friendAccountId, new WebPushNotification("MIMO · Oda daveti",
-                    $"“{room.Name}” odasına davet edildin.", $"room-invite:{room.Id:N}"));
+                if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyRoomInvites, HttpContext.RequestAborted))
+                {
+                    await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
+                    push?.Enqueue(friendAccountId, new WebPushNotification("MIMO · Arkadaşın oda açtı",
+                        $"{User.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın"} “{room.Name}” odasını açtı, hadi katıl.",
+                        $"room-invite:{room.Id:N}", "/?notifications=1"));
+                }
             }
             return CreatedAtAction(nameof(Get), new { id = room.Id }, room);
         }
@@ -186,7 +194,10 @@ public sealed class RoomsController(
     public async Task<ActionResult<RoomDto>> GetByCode(string code)
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
-        return await rooms.GetByCodeAsync(code, accountId) is { } room ? Ok(room with { Members = [] }) : NotFound();
+        var room = accountId is { } adminId && moderation.IsAdmin(adminId)
+            ? await rooms.GetByCodeForPrimaryAdminAsync(code, adminId)
+            : await rooms.GetByCodeAsync(code, accountId);
+        return room is not null ? Ok(room with { Members = [] }) : NotFound();
     }
 
     [Authorize]
@@ -284,10 +295,42 @@ public sealed class RoomsController(
             return Unauthorized();
         if (!await rooms.InviteFriendAsync(roomId, accountId, request.AccountId))
             return Forbid();
-        await hub.Clients.Group(RoomHub.AccountGroup(request.AccountId)).SendAsync("roomInvitationReceived", roomId);
-        push?.Enqueue(request.AccountId, new WebPushNotification("MIMO · Oda daveti",
-            $"{User.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın"} seni odasına davet etti.", $"room-invite:{roomId:N}"));
+        if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyRoomInvites, HttpContext.RequestAborted))
+        {
+            await hub.Clients.Group(RoomHub.AccountGroup(request.AccountId)).SendAsync("roomInvitationReceived", roomId);
+            push?.Enqueue(request.AccountId, new WebPushNotification("MIMO · Oda daveti",
+                $"{User.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın"} seni odasına davet etti.",
+                $"room-invite:{roomId:N}", "/?notifications=1"));
+        }
         return NoContent();
+    }
+
+    private async Task NotifyFriendsOfPublicRoomAsync(Guid ownerId, string ownerName, RoomDto room)
+    {
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPublicRooms, HttpContext.RequestAborted))
+            return;
+
+        var friendships = await database.GetAsync<Dictionary<string, bool>>($"friendships/{ownerId:N}", HttpContext.RequestAborted);
+        var friendIds = (friendships ?? [])
+            .Where(pair => pair.Value && Guid.TryParseExact(pair.Key, "N", out _))
+            .Select(pair => Guid.ParseExact(pair.Key, "N"))
+            .Where(id => id != ownerId)
+            .ToArray();
+        var mutualFriends = await Task.WhenAll(friendIds.Select(async friendId =>
+            (FriendId: friendId, IsMutual: await database.GetAsync<bool>($"friendships/{friendId:N}/{ownerId:N}", HttpContext.RequestAborted))));
+        var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var notification = new FriendRoomOpenedNotification(room.Id, ownerId,
+            User.FindFirstValue(ClaimTypes.Name) ?? ownerName, room.Name, room.JoinCode, createdAt);
+        await Task.WhenAll(mutualFriends.Where(friend => friend.IsMutual).Select(async friend =>
+        {
+            var path = $"friendRoomOpenedNotifications/{friend.FriendId:N}/{room.Id:N}";
+            if (!await database.TryCreateAsync(path, notification, HttpContext.RequestAborted)) return;
+            await hub.Clients.Group(RoomHub.AccountGroup(friend.FriendId))
+                .SendAsync("friendRoomOpened", notification, HttpContext.RequestAborted);
+            push?.Enqueue(friend.FriendId, new WebPushNotification("MIMO · Arkadaşın oda açtı",
+                $"{notification.OwnerDisplayName} “{room.Name}” odasını açtı, hadi katıl.",
+                $"friend-room:{room.Id:N}", "/?notifications=1"));
+        }));
     }
 
     [Authorize]

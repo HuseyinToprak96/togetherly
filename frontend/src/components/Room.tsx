@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
@@ -108,6 +108,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [blockedError, setBlockedError] = useState<string | null>(null)
   const [blockedBusy, setBlockedBusy] = useState(false)
   const [activityBusy, setActivityBusy] = useState(false)
+  const [adminVisibilityBusy, setAdminVisibilityBusy] = useState(false)
   const [microphoneLockBusy, setMicrophoneLockBusy] = useState(false)
   const [cameraLockBusy, setCameraLockBusy] = useState(false)
   const [roomLockBusy, setRoomLockBusy] = useState(false)
@@ -326,8 +327,10 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = state?.activeGame === 'taboo'
   const serverNow = state ? clockNow + state.serverOffset : clockNow
+  const visibleRoomMembers = state?.members.filter((member) => !member.isHiddenFromListeners) ?? []
   const listenerMemberIds = state ? [
     ...state.members.filter((member) => {
+      if (member.isHiddenFromListeners) return false
       if (state.listenerOnly) return true
       if (member.mic || member.inTabooVoice || hasActiveCinemaSeat(state, member, serverNow))
         return false
@@ -361,12 +364,34 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const canManageSeats = canManageRoom || me?.canInvite === true
-  const adminAccess = roomAdmin?.accountId === me?.accountId ? roomAdmin?.access ?? null : null
+  const adminAccess = roomAdmin && me?.accountId && roomAdmin.accountId === me.accountId
+    ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
+    : null
   const publicAdminRoom = Boolean(state?.isPublic && !isGroupRoom)
   const canAdminSeats = publicAdminRoom && canAccessAdminSection(adminAccess, 'public-rooms')
   const canAdminBan = publicAdminRoom && adminAccess?.isAdmin === true && canAccessAdminSection(adminAccess, 'ban')
   const canAdminKick = canAdminSeats || canAdminBan
   const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest)
+  const toggleAdminVisibility = async () => {
+    if (!adminAccess?.isAdmin || adminVisibilityBusy) return
+    const invisible = !adminAccess.isInvisible
+    setAdminVisibilityBusy(true)
+    setSocialError(null)
+    try {
+      const result = await setAdminInvisibleMode(invisible)
+      setRoomAdmin((current) => {
+        if (!current || current.accountId !== me?.accountId) return current
+        return { accountId: current.accountId, access: { ...current.access, isInvisible: result.isInvisible } }
+      })
+      setSocialMessage({ text: result.isInvisible
+        ? 'Görünmez mod açıldı; dinleyiciler listesinde görünmezsin.'
+        : 'Görünmez mod kapatıldı; odalarda görünürsün.' })
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Görünmezlik ayarı değiştirilemedi.')
+    } finally {
+      setAdminVisibilityBusy(false)
+    }
+  }
   const savePublicSeats = async (event: FormEvent) => {
     event.preventDefault()
     if (!state || !canAdminSeats || publicSeatBusy || status !== 'online') return
@@ -810,12 +835,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
 
   const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly &&
     !state.canUseYouTube && !state.activeGame && !state.cinemaMode
-  const listenerMembers = state.members.filter((member) => !isVoiceMember(state, member, serverNow))
+  const listenerMembers = state.members.filter((member) => !member.isHiddenFromListeners && !isVoiceMember(state, member, serverNow))
   const listenerCount = listenerMembers.length + state.additionalListeners.length
 
   return (
     <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
-      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}>
+      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
+      data-room-one-to-one={state.isOneToOne ? '' : undefined}>
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       <div className="room-toast-stack" aria-live="polite">
         {!showRoomSettings && !showGames && settingNotice}
@@ -975,6 +1001,22 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           </header>
           {screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
           {socialError && <p className="form-error" role="alert" onClick={() => setSocialError(null)}>{socialError}</p>}
+          {adminAccess?.isAdmin && (
+            <button type="button" className="room-settings-choice" disabled={adminVisibilityBusy || status !== 'online'}
+              aria-pressed={adminAccess.isInvisible === true}
+              onClick={() => void toggleAdminVisibility()}>
+              <span className="room-choice-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  {adminAccess.isInvisible
+                    ? <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>
+                    : <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>}
+                </svg>
+              </span>
+              <span><strong>Görünmez mod</strong><small>{adminAccess.isInvisible
+                ? 'Açık · dinleyiciler listesinde görünmüyorsun'
+                : 'Kapalı · odalarda görünürsün'}</small></span>
+            </button>
+          )}
           {publicAdminRoom && adminAccessError && <p className="form-error" role="alert">
             {adminAccessError} <button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button>
           </p>}
@@ -1307,8 +1349,8 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
         visibleMembers={tabooActive
-          ? state.members.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
-          : state.isOneToOne ? undefined : state.isPublic && state.seatsRequired ? state.members.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : state.members.filter((member) => member.mic || member.cam)}
+          ? visibleRoomMembers.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
+          : state.isOneToOne ? visibleRoomMembers : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}
         cinemaSeats={state.canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         guests={listenerMembers}
         additionalGuests={state.additionalListeners}

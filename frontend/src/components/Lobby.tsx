@@ -33,6 +33,7 @@ import {
   recoverAccount,
   purchaseAvatar,
   sendFriendPoke,
+  setAdminInvisibleMode,
   startGoldCheckout,
   unlockMyRoom,
   type Account,
@@ -74,7 +75,7 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' }) {
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
@@ -90,6 +91,8 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
     rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
+    eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
+    eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -350,6 +353,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [recoveryCode, setRecoveryCode] = useState('')
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [accountName, setAccountName] = useState('')
+  const [isAdultConfirmed, setIsAdultConfirmed] = useState(false)
   const [newUsername, setNewUsername] = useState('')
   const [editingUsername, setEditingUsername] = useState(false)
   const [roomName, setRoomName] = useState('')
@@ -456,6 +460,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       .catch((e: unknown) => { if (!cancelled) setAuthError(e instanceof Error ? e.message : 'Yetkiler alınamadı.') })
     return () => { cancelled = true }
   }, [account])
+
+  useEffect(() => {
+    const updateAdminVisibility = (event: Event) => {
+      const invisible = (event as CustomEvent<unknown>).detail
+      if (typeof invisible !== 'boolean') return
+      setModerationAccess((current) => current ? { ...current, isInvisible: invisible } : current)
+    }
+    window.addEventListener('togetherly:admin-invisible-mode-changed', updateAdminVisibility)
+    return () => window.removeEventListener('togetherly:admin-invisible-mode-changed', updateAdminVisibility)
+  }, [])
 
   useEffect(() => {
     if (new URLSearchParams(location.search).has('odeme'))
@@ -834,6 +848,24 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       .finally(() => setSocialBusy(null))
   }
 
+  const toggleAdminInvisibleMode = async () => {
+    if (!moderationAccess?.isAdmin || socialBusy !== null) return
+    const invisible = moderationAccess.isInvisible !== true
+    setSocialBusy('invisible-mode')
+    setSocialError(null)
+    try {
+      const result = await setAdminInvisibleMode(invisible)
+      setModerationAccess((current) => current ? { ...current, isInvisible: result.isInvisible } : current)
+      setSocialMessage(result.isInvisible
+        ? 'Görünmez mod açıldı; dinleyiciler listesinde görünmezsin.'
+        : 'Görünmez mod kapatıldı; odalarda görünürsün.')
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Görünmezlik ayarı değiştirilemedi.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
   const selectAvatar = async (avatarId: string) => {
     if (!account || avatarBusy || account.avatarId === avatarId) return
     setAvatarBusy(true)
@@ -919,6 +951,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       setAuthError(USERNAME_VALIDATION_MESSAGE)
       return
     }
+    if (accountMode === 'register' && !isAdultConfirmed) {
+      setAuthError('Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın.')
+      return
+    }
     setAuthBusy(true)
     if (accountMode === 'recover') {
       void recoverAccount(recoveryCode.trim(), password)
@@ -934,7 +970,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       return
     }
     const action = accountMode === 'register'
-      ? registerAccount(email, password, accountName)
+      ? registerAccount(email, password, accountName, isAdultConfirmed)
       : loginAccount(email, password)
     void action
       .then(async (result) => {
@@ -1097,6 +1133,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               title={USERNAME_VALIDATION_MESSAGE} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe123" />
           </label>
         )}
+        {accountMode === 'register' && (
+          <label className="account-age-confirmation">
+            <input type="checkbox" checked={isAdultConfirmed} required
+              onChange={(event) => setIsAdultConfirmed(event.target.checked)} />
+            <span>18 yaşında veya daha büyük olduğumu onaylıyorum.</span>
+          </label>
+        )}
         {accountMode === 'recover' ? (
           <label>Kurtarma kodu          <input autoFocus={authDialogOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
         ) : (
@@ -1113,7 +1156,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
         </button>
       </form>
-      <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setAuthError(null); setAuthMessage(null); setPassword(''); setRecoveryCode('') }}>
+      <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setRecoveryCode('') }}>
         {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
       </button>
       {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
@@ -1604,6 +1647,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 )}
               </div>
               <div className="account-header-actions">
+                {moderationAccess?.isAdmin && <button type="button" className="profile-icon-button"
+                  aria-label={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
+                  title={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
+                  aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
+                  onClick={() => void toggleAdminInvisibleMode()}>
+                  <ActionIcon name={moderationAccess.isInvisible ? 'eyeOff' : 'eye'} />
+                </button>}
                 {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="profile-icon-button profile-admin-button" href="/admin"
                   aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" /></a>}
                 <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={signOut}><ActionIcon name="logout" /></button>

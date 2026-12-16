@@ -21,11 +21,13 @@ public sealed class NotificationsController(FirebaseRealtimeDatabase db, IHubCon
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
         var seenTask = db.GetAsync<Dictionary<string, string>>($"notificationSeen/{accountId:N}");
         var arrivalsTask = db.GetAsync<Dictionary<string, RoomArrivalNotification>>($"roomArrivalNotifications/{accountId:N}");
-        await Task.WhenAll(seenTask, arrivalsTask);
+        var friendRoomsTask = db.GetAsync<Dictionary<string, FriendRoomOpenedNotification>>($"friendRoomOpenedNotifications/{accountId:N}");
+        await Task.WhenAll(seenTask, arrivalsTask, friendRoomsTask);
         return Ok(new
         {
             seenIds = (await seenTask)?.Values.ToArray() ?? [],
-            arrivals = (await arrivalsTask)?.Values.OrderByDescending(item => item.CreatedAt).ToArray() ?? []
+            arrivals = (await arrivalsTask)?.Values.OrderByDescending(item => item.CreatedAt).ToArray() ?? [],
+            friendRooms = (await friendRoomsTask)?.Values.OrderByDescending(item => item.CreatedAt).ToArray() ?? []
         });
     }
 
@@ -53,6 +55,14 @@ public sealed class NotificationsController(FirebaseRealtimeDatabase db, IHubCon
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
         await db.DeleteAsync($"roomArrivalNotifications/{accountId:N}/{id:N}");
+        return NoContent();
+    }
+
+    [HttpDelete("friend-rooms/{roomId:guid}")]
+    public async Task<IActionResult> DeleteFriendRoom(Guid roomId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
+        await db.DeleteAsync($"friendRoomOpenedNotifications/{accountId:N}/{roomId:N}");
         return NoContent();
     }
 }

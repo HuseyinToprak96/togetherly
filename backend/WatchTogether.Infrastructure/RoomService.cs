@@ -33,7 +33,13 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return room is null || room.IsClosed || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
     }
 
-    public async Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null)
+    public Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null) =>
+        GetByCodeCoreAsync(code, accountId, allowPairRoomAccess: false);
+
+    public Task<RoomDto?> GetByCodeForPrimaryAdminAsync(string code, Guid adminAccountId) =>
+        GetByCodeCoreAsync(code, adminAccountId, allowPairRoomAccess: true);
+
+    private async Task<RoomDto?> GetByCodeCoreAsync(string code, Guid? accountId, bool allowPairRoomAccess)
     {
         var normalized = NormalizeCode(code);
         var roomId = await db.GetAsync<string>($"joinCodes/{normalized}");
@@ -44,7 +50,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         if (room is null ||
             room.IsClosed ||
             accountId is { } memberId && room.KickedAccountIds.Contains(memberId) ||
-            room.IsOneToOne && !CanAccess(room, accountId))
+            room.IsOneToOne && !allowPairRoomAccess && !CanAccess(room, accountId))
             return null;
         return ToDto(room, accountId);
     }

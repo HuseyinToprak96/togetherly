@@ -101,6 +101,10 @@ public sealed class RoomHub(
     private async Task<RoomSnapshot> JoinRoomCore(string code, string displayName, int? expectedVoicePrice)
     {
         var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+        var isPrimaryAdmin = accountId is { } primaryAdminAccountId && moderation.IsAdmin(primaryAdminAccountId);
+        Task<RoomDto?> GetRoomForJoinAsync() => isPrimaryAdmin
+            ? rooms.GetByCodeForPrimaryAdminAsync(code ?? "", accountId.GetValueOrDefault())
+            : rooms.GetByCodeAsync(code ?? "", accountId);
         if (accountId is not null)
         {
             var usernameIsUnique = bool.TryParse(Context.User?.FindFirstValue("username_unique"), out var usernameUnique) &&
@@ -108,9 +112,10 @@ public sealed class RoomHub(
             if (!usernameIsUnique)
                 throw new HubException("Odaya katılmadan önce benzersiz bir kullanıcı adı seç.");
         }
-        var room = await rooms.GetByCodeAsync(code ?? "", accountId)
+        var room = await GetRoomForJoinAsync()
             ?? throw new HubException("Oda bulunamadı veya bu özel odaya erişim iznin yok.");
-        if (room.IsLocked) throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
+        if (room.IsLocked && !(isPrimaryAdmin && !room.IsPublic))
+            throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
         if (room.IsPublic && room.OwnerAccountId is not null && accountId is null)
             throw new HubException("Bu odaya katılmak için hesap veya misafir profili oluşturmalısın.");
         await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
@@ -120,7 +125,6 @@ public sealed class RoomHub(
         var savedAvatar = Context.User?.FindFirstValue("avatar_id");
         if (accountId is { } avatarAccount && await avatars.GetPriceAsync(savedAvatar, Context.ConnectionAborted) > 0)
             savedAvatar = await avatars.GetAccountAvatarAsync(avatarAccount, Context.ConnectionAborted);
-
         var replacingSameRoom = false;
         if (accountId is { } joiningAccount)
             replacingSameRoom = await ReplaceAccountSessionsAsync(joiningAccount, room.Id);
@@ -129,17 +133,21 @@ public sealed class RoomHub(
             var previous = presence.Untrack(Context.ConnectionId);
             if (previous is not null) await LeaveAsync(previous, Context.ConnectionId);
         }
+        var isHiddenFromListeners = accountId is { } adminAccountId &&
+            await moderation.IsAdministratorAsync(adminAccountId, Context.ConnectionAborted) &&
+            await moderation.IsInvisibleModeEnabledAsync(adminAccountId, Context.ConnectionAborted);
 
         var live = presence.GetOrCreate(room.Id, room.IsPublic, room.CanUseYouTube, room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
-            room = await rooms.GetByCodeAsync(code ?? "", accountId)
+            room = await GetRoomForJoinAsync()
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
-            if (room.IsLocked) throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
+            if (room.IsLocked && !(isPrimaryAdmin && !room.IsPublic))
+                throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
             await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
             var adminBackgroundChanged = false;
-            if (accountId is { } primaryAdminId && moderation.IsAdmin(primaryAdminId) && !room.AdminBackgroundEnabled)
+            if (isPrimaryAdmin && !isHiddenFromListeners && !room.AdminBackgroundEnabled)
             {
                 adminBackgroundChanged = await rooms.EnableAdminRoomBackgroundAsync(room.Id);
                 if (!adminBackgroundChanged)
@@ -165,10 +173,11 @@ public sealed class RoomHub(
                 room.OwnerAccountId != moderatorId && (room.CanInvite || room.CanKick))
             {
                 await rooms.RevokeModeratorAsync(room.Id, moderatorId);
-                room = await rooms.GetByCodeAsync(code ?? "", accountId)
+                room = await GetRoomForJoinAsync()
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
-            if (accountId is { } memberAccountId && (!room.IsPublic || room.OwnerAccountId is not null))
+            if (accountId is { } memberAccountId && (!room.IsPublic || room.OwnerAccountId is not null) &&
+                (!isPrimaryAdmin || room.IsPublic || !room.IsOneToOne && !room.IsLocked))
             {
                 try { await rooms.RegisterMemberAsync(room.Id, memberAccountId); }
                 catch (UnauthorizedAccessException) { throw new HubException("Bu odaya katılma iznin yok."); }
@@ -181,6 +190,7 @@ public sealed class RoomHub(
                 if (live.IsClosed)
                     throw new HubException("Bu oda kapatıldı.");
                 live.IsLocked = room.IsLocked;
+                live.AdminBackgroundEnabled = room.AdminBackgroundEnabled;
                 live.TabooBlockedAccounts.Clear();
                 live.TabooBlockedAccounts.UnionWith(tabooBlockedAccounts);
                 if (live.IsGroupRoom && live.DisconnectedOwner is { AccountId: { } expiredOwner } &&
@@ -190,7 +200,7 @@ public sealed class RoomHub(
                     throw new HubException("Kurucu 30 saniye içinde dönmediği için oda kapatıldı.");
                 }
                 live.ActiveGame ??= room.ActiveGame;
-                if (live.IsOneToOne && live.Members.Count >= 2 &&
+                if (live.IsOneToOne && live.Members.Count >= 2 && !isPrimaryAdmin &&
                     !live.Members.Values.Any(existing => existing.AccountId == accountId))
                     throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
             }
@@ -235,13 +245,13 @@ public sealed class RoomHub(
             }
 
             LiveMember member;
-            ChatMessage notice;
+            ChatMessage? notice;
             bool otherParticipantPresent;
             lock (live.Sync)
             {
                 if (live.IsClosed)
                     throw new HubException("Bu oda kapatıldı.");
-                if (live.IsOneToOne && live.Members.Count >= 2 &&
+                if (live.IsOneToOne && live.Members.Count >= 2 && !isPrimaryAdmin &&
                     !live.Members.Values.Any(existing => existing.AccountId == accountId))
                     throw new HubException("Bu özel oda yalnızca kurucu ve seçilen arkadaşı içindir.");
                 if (reconnectingOwner is not null)
@@ -267,7 +277,8 @@ public sealed class RoomHub(
                     SeatBlocked: reconnectingOwner?.SeatBlocked ?? false,
                     IsMuted: room.IsMuted,
                     CanUseMicrophone: accountId is { } microphoneAccountId &&
-                        live.MicrophoneLockExceptions.Contains(microphoneAccountId));
+                        live.MicrophoneLockExceptions.Contains(microphoneAccountId),
+                    IsHiddenFromListeners: isHiddenFromListeners);
                 if (reconnectingVoice is { } restoredVoice)
                     member = member with { ExpiresAt = restoredVoice.ExpiresAt, SeatIndex = restoredVoice.SeatIndex, InTabooVoice = restoredVoice.InTabooVoice };
                 else if (autoSeatOwner && voiceEntryError is null)
@@ -278,16 +289,20 @@ public sealed class RoomHub(
                 live.Members[Context.ConnectionId] = member;
                 otherParticipantPresent = otherParticipantId is { } otherId &&
                     live.Members.Values.Any(existing => existing.AccountId == otherId);
-                notice = SystemMessage($"{name} odaya katıldı");
-                live.AddChat(notice);
+                notice = isHiddenFromListeners ? null : SystemMessage($"{name} odaya katıldı");
+                if (notice is not null) live.AddChat(notice);
             }
             presence.Track(Context.ConnectionId, room.Id);
             await Groups.AddToGroupAsync(Context.ConnectionId, Group(room.Id));
             if (adminBackgroundChanged)
                 await Clients.Group(Group(room.Id)).SendAsync("roomAdminBackgroundChanged", true);
-            await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
-            await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
-            if (!otherParticipantPresent && otherParticipantId is { } recipientAccountId)
+            if (!isHiddenFromListeners)
+            {
+                await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
+                if (notice is not null) await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
+            }
+            if (!isHiddenFromListeners && !otherParticipantPresent && otherParticipantId is { } recipientAccountId &&
+                await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyRoomArrivals, Context.ConnectionAborted))
             {
                 var notification = new RoomArrivalNotification(Guid.NewGuid(), room.Id, room.Name, room.JoinCode, name, LiveRoom.Now());
                 await rooms.RecordRoomArrivalAsync(recipientAccountId, notification);
@@ -1131,6 +1146,10 @@ public sealed class RoomHub(
 
     private async Task CloseOwnedRoomLockedAsync(LiveRoom live, Guid ownerAccountId, string[]? replacedConnections = null)
     {
+        bool resetAdminVisibility;
+        lock (live.Sync)
+            resetAdminVisibility = moderation.IsAdmin(ownerAccountId) &&
+                live.Members.Values.Any(member => member.AccountId == ownerAccountId && !member.IsHiddenFromListeners);
         var closure = presence.RequestClose(live, ownerAccountId);
         if (closure is null) return;
         if (!await rooms.CloseOwnedPublicRoomAsync(ownerAccountId, live.Id))
@@ -1142,6 +1161,7 @@ public sealed class RoomHub(
         foreach (var connectionId in closure.ConnectionIds)
             await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         presence.CompleteClose(live.Id);
+        if (resetAdminVisibility) await ResetPrimaryAdminVisibilityAsync(ownerAccountId);
     }
 
     public async Task LeaveRoom()
@@ -2564,7 +2584,8 @@ public sealed class RoomHub(
             if (!live.Members.Remove(connectionId, out removed)) return;
             disableAdminBackground = removed.AccountId is { } departingAccountId &&
                 moderation.IsAdmin(departingAccountId) &&
-                !live.Members.Values.Any(member =>
+                live.AdminBackgroundEnabled &&
+                !live.Members.Values.Any(member => !member.IsHiddenFromListeners &&
                     member.AccountId is { } accountId && moderation.IsAdmin(accountId));
             if (live.CinemaSeats.Remove(connectionId))
                 cinemaSeats = new Dictionary<string, int>(live.CinemaSeats);
@@ -2578,22 +2599,60 @@ public sealed class RoomHub(
                 newHost = first with { IsHost = true };
                 live.Members[first.ConnectionId] = newHost;
             }
-            notice = SystemMessage($"{removed.DisplayName} odadan ayrıldı");
-            live.AddChat(notice);
+            if (!removed.IsHiddenFromListeners)
+            {
+                notice = SystemMessage($"{removed.DisplayName} odadan ayrıldı");
+                live.AddChat(notice);
+            }
         }
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
         if (cinemaSeats is not null) await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
         if (screenShareEnded) await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);
-        await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
+        if (notice is not null) await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);
         if (tabooChanged) await BroadcastTaboo(live);
         if (disableAdminBackground)
         {
             if (!await rooms.DisableAdminRoomBackgroundAsync(live.Id))
                 throw new HubException("Oda arka planı güncellenemedi.");
+            lock (live.Sync) live.AdminBackgroundEnabled = false;
             await Clients.Group(Group(live.Id)).SendAsync("roomAdminBackgroundChanged", false);
         }
+        if (removed.AccountId is { } accountId &&
+            moderation.IsAdmin(accountId) && !removed.IsHiddenFromListeners)
+            await ResetPrimaryAdminVisibilityAsync(accountId);
+    }
+
+    private async Task ResetPrimaryAdminVisibilityAsync(Guid accountId)
+    {
+        await moderation.SetInvisibleModeAsync(accountId, true);
+        foreach (var room in presence.Rooms)
+        {
+            LiveMember[] updated;
+            bool disableAdminBackground;
+            lock (room.Sync)
+            {
+                if (room.IsClosed) continue;
+                updated = room.Members.Values
+                    .Where(member => member.AccountId == accountId && !member.IsHiddenFromListeners)
+                    .Select(member => member with { IsHiddenFromListeners = true })
+                    .ToArray();
+                foreach (var member in updated)
+                    room.Members[member.ConnectionId] = member;
+                disableAdminBackground = updated.Length > 0 && room.AdminBackgroundEnabled &&
+                    !room.Members.Values.Any(member => !member.IsHiddenFromListeners &&
+                        member.AccountId is { } adminId && moderation.IsAdmin(adminId));
+            }
+            foreach (var member in updated)
+                await Clients.Group(Group(room.Id)).SendAsync("memberUpdated", member);
+            if (!disableAdminBackground) continue;
+            if (!await rooms.DisableAdminRoomBackgroundAsync(room.Id))
+                throw new HubException("Oda arka planı güncellenemedi.");
+            lock (room.Sync) room.AdminBackgroundEnabled = false;
+            await Clients.Group(Group(room.Id)).SendAsync("roomAdminBackgroundChanged", false);
+        }
+        await Clients.Group(AccountGroup(accountId)).SendAsync("adminInvisibleModeChanged", true);
     }
 
     private async Task AdvanceAsync(LiveRoom live, Guid currentItemId, bool markPlayed)

@@ -73,7 +73,10 @@ export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean; canPoke?: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
 export type RoomFeatureId = 'room-lock' | 'screen-share'
-export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | 'gold', boolean>
+export type NotificationFeatureId =
+  | 'notify-friend-requests' | 'notify-room-invites' | 'notify-room-arrivals'
+  | 'notify-friend-pokes' | 'notify-missed-calls' | 'notify-direct-messages' | 'notify-friend-public-rooms'
+export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold', boolean>
 export type SocialTariff = { price: number; durationMinutes: number | null }
 export type SocialTariffs = Record<SocialFeatureId, SocialTariff>
 export type OperationTariffs = {
@@ -113,6 +116,14 @@ export type RoomArrivalNotification = {
   participantName: string
   createdAt: number
 }
+export type FriendRoomOpenedNotification = {
+  roomId: string
+  ownerAccountId: string
+  ownerDisplayName: string
+  roomName: string
+  joinCode: string
+  createdAt: number
+}
 export type DirectMessage = {
   id: string
   fromAccountId: string
@@ -129,7 +140,7 @@ export type DirectMessagesRead = {
   friendId: string
   receipts: { messageId: string; seenAt: number }[]
 }
-export type ModerationAccess = { isAdmin: boolean; isPrimaryAdmin: boolean; menus: string[]; canBan: boolean; maximumBanMinutes: number }
+export type ModerationAccess = { isAdmin: boolean; isPrimaryAdmin: boolean; menus: string[]; canBan: boolean; maximumBanMinutes: number; isInvisible?: boolean }
 export type DelegatedAdmin = { accountId: string; displayName: string; email: string; createdAt: number; menus: string[] }
 export type ModerationReport = {
   id: string
@@ -296,7 +307,7 @@ export const getGroupRooms = () => request<RoomSummary[]>('/api/rooms/groups')
 export const getVisiblePairRooms = () => request<RoomSummary[]>('/api/rooms/visible-pairs', { cache: 'no-store' })
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
 export const getNotifications = () =>
-  request<{ seenIds: string[]; arrivals: RoomArrivalNotification[] }>('/api/notifications', { cache: 'no-store' })
+  request<{ seenIds: string[]; arrivals: RoomArrivalNotification[]; friendRooms: FriendRoomOpenedNotification[] }>('/api/notifications', { cache: 'no-store' })
 export const getPushConfiguration = () =>
   request<{ enabled: boolean; publicKey: string | null }>('/api/notifications/push', { cache: 'no-store' })
 export const savePushSubscription = (subscription: PushSubscriptionJSON) =>
@@ -307,6 +318,8 @@ export const markNotificationsSeen = (ids: string[]) =>
   request<void>('/api/notifications/seen', { method: 'POST', body: JSON.stringify({ ids }) })
 export const deleteRoomArrivalNotification = (id: string) =>
   request<void>(`/api/notifications/arrivals/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const deleteFriendRoomOpenedNotification = (roomId: string) =>
+  request<void>(`/api/notifications/friend-rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const acceptRoomInvitation = (roomId: string) =>
   request<void>(`/api/rooms/invitations/${encodeURIComponent(roomId)}/accept`, { method: 'POST' })
 export const declineRoomInvitation = (roomId: string) =>
@@ -340,7 +353,7 @@ export const setCallDuration = (durationMinutes: number | null) =>
     method: 'PUT',
     body: JSON.stringify({ durationMinutes }),
   })
-export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | 'gold', enabled: boolean) =>
+export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold', enabled: boolean) =>
   request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
     method: 'PUT',
     body: JSON.stringify({ enabled }),
@@ -500,6 +513,14 @@ export const getRoomBlockedAccounts = (roomId: string) =>
 export const unblockRoomAccount = (roomId: string, accountId: string) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/blocked/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getModerationAccess = () => request<ModerationAccess>('/api/moderation/me')
+export const setAdminInvisibleMode = async (invisible: boolean) => {
+  const result = await request<{ isInvisible: boolean }>('/api/moderation/invisible-mode', {
+    method: 'PUT',
+    body: JSON.stringify({ invisible }),
+  })
+  window.dispatchEvent(new CustomEvent<boolean>('togetherly:admin-invisible-mode-changed', { detail: result.isInvisible }))
+  return result
+}
 export const getAdministrators = () => request<DelegatedAdmin[]>('/api/moderation/admins', { cache: 'no-store' })
 export const setAdministrator = (email: string, menus: string[]) =>
   request<void>('/api/moderation/admins', { method: 'PUT', body: JSON.stringify({ email, menus }) })
@@ -583,8 +604,8 @@ export const setBanModerator = (email: string, enabled: boolean) =>
     body: JSON.stringify({ email, enabled }),
   })
 
-export const registerAccount = (email: string, password: string, displayName: string) =>
-  request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName }) })
+export const registerAccount = (email: string, password: string, displayName: string, isAdultConfirmed: boolean) =>
+  request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName, isAdultConfirmed }) })
 
 export const changeUsername = (displayName: string) =>
   request<Account>('/api/auth/username', { method: 'PUT', body: JSON.stringify({ displayName }) })

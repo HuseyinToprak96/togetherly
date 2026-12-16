@@ -193,9 +193,12 @@ public sealed class FriendsController(
             [$"friendRequests/{targetIdResolved:N}/{accountId:N}"] = record,
             [$"sentFriendRequests/{accountId:N}/{targetIdResolved:N}"] = new FirebaseFriendRequestRecord(targetIdResolved, target.DisplayName, createdAt)
         });
-        await hub.Clients.Group(RoomHub.AccountGroup(targetIdResolved)).SendAsync("friendRequestReceived", accountId);
-        push?.Enqueue(targetIdResolved, new WebPushNotification("MIMO · Arkadaşlık isteği",
-            $"{sender.DisplayName} seninle arkadaş olmak istiyor.", $"friend:{accountId:N}:{createdAt}"));
+        if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyFriendRequests))
+        {
+            await hub.Clients.Group(RoomHub.AccountGroup(targetIdResolved)).SendAsync("friendRequestReceived", accountId);
+            push?.Enqueue(targetIdResolved, new WebPushNotification("MIMO · Arkadaşlık isteği",
+                $"{sender.DisplayName} seninle arkadaş olmak istiyor.", $"friend:{accountId:N}:{createdAt}"));
+        }
         return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
     }
 
@@ -302,9 +305,12 @@ public sealed class FriendsController(
             [$"friendPokes/{friendId:N}/{poke.Id:N}"] = poke,
             [SocialOperations.PokeStatePath(accountId, friendId)] = poke
         });
-        await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendPokeReceived");
-        push?.Enqueue(friendId, new WebPushNotification("MIMO · Dürtme",
-            $"{sender.DisplayName} seni dürttü.", $"poke:{poke.Id:N}"));
+        if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPokes))
+        {
+            await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendPokeReceived");
+            push?.Enqueue(friendId, new WebPushNotification("MIMO · Dürtme",
+                $"{sender.DisplayName} seni dürttü.", $"poke:{poke.Id:N}"));
+        }
         return NoContent();
     }
 

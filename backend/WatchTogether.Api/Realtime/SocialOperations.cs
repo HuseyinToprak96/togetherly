@@ -19,6 +19,7 @@ public sealed class SocialOperations(
     FirebaseRealtimeDatabase database,
     GoldWalletService wallet,
     IHubContext<RoomHub> hub,
+    SocialFeatureSettings features,
     WebPushQueue? push = null)
 {
     private static string QueuePath(Guid accountId, Guid id) => $"socialOperations/{accountId:N}/{id:N}";
@@ -386,22 +387,25 @@ public sealed class SocialOperations(
         await FinishAsync(operation);
     }
 
-    private Task NotifyOneTimeAsync(SocialOperation operation)
+    private async Task NotifyOneTimeAsync(SocialOperation operation)
     {
         var notification = operation.Feature == SocialFeatureSettings.Pokes ? "friendPokeReceived" : "friendRequestReceived";
         var poke = operation.Feature == SocialFeatureSettings.Pokes;
+        var feature = poke ? SocialFeatureSettings.NotifyFriendPokes : SocialFeatureSettings.NotifyFriendRequests;
+        if (!await features.IsEnabledAsync(feature)) return;
         push?.Enqueue(operation.TargetId, new WebPushNotification(poke ? "MIMO · Dürtme" : "MIMO · Arkadaşlık isteği",
             poke ? $"{operation.SenderName} seni dürttü." : $"{operation.SenderName} seninle arkadaş olmak istiyor.",
             $"{notification}:{operation.Id:N}"));
-        return hub.Clients.Group(RoomHub.AccountGroup(operation.TargetId)).SendAsync(notification, operation.AccountId);
+        await hub.Clients.Group(RoomHub.AccountGroup(operation.TargetId)).SendAsync(notification, operation.AccountId);
     }
 
-    private Task NotifyMessageAsync(DirectMessageDto message)
+    private async Task NotifyMessageAsync(DirectMessageDto message)
     {
-        push?.Enqueue(message.ToAccountId, new WebPushNotification($"MIMO · {message.FromDisplayName}",
-            "Sana yeni bir mesaj gönderdi.", $"direct-message:{message.Id}",
-            $"/?messageFrom={message.FromAccountId:D}&senderName={Uri.EscapeDataString(message.FromDisplayName)}"));
-        return Task.WhenAll(
+        if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyDirectMessages))
+            push?.Enqueue(message.ToAccountId, new WebPushNotification($"MIMO · {message.FromDisplayName}",
+                "Sana yeni bir mesaj gönderdi.", $"direct-message:{message.Id}",
+                $"/?messageFrom={message.FromAccountId:D}&senderName={Uri.EscapeDataString(message.FromDisplayName)}"));
+        await Task.WhenAll(
             hub.Clients.Group(RoomHub.AccountGroup(message.ToAccountId)).SendAsync("directMessageReceived", message),
             hub.Clients.Group(RoomHub.AccountGroup(message.FromAccountId)).SendAsync("directMessageSent", message));
     }

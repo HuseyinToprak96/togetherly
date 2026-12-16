@@ -254,6 +254,8 @@ input::placeholder { color: #5f5e66; }
 .admin-account-id code { display: inline-block; }
 .account-form { display: grid; gap: 12px; margin-top: 18px; }
 .account-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.account-form .account-age-confirmation { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.45; cursor: pointer; }
+.account-form .account-age-confirmation input { width: auto; flex: none; margin: 2px 0 0; accent-color: var(--lime); }
 .account-room-heading { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
 .account-room-heading h3 { font-size: 16px; }
 .account-room-heading > span { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 12px; color: #292a24; background: var(--lime); font-size: 11px; }
@@ -1435,6 +1437,7 @@ select:focus { outline: 1px solid #6f7450; }
 @media (prefers-reduced-motion: reduce) { .room-admin-presence { animation: none; } }
 .room-admin-background .room-person-card,
 .app-shell[data-room-themed] .room-person-card { opacity: .9; background: rgba(23,24,29,.72); }
+.app-shell[data-room-themed][data-room-one-to-one] .room-person-card { opacity: 1; }
 .room-admin-background .private-room-people .room-person-visual,
 .app-shell[data-room-themed] .private-room-people .room-person-visual,
 .room-admin-background .private-room-people .room-person-video,
@@ -1443,6 +1446,8 @@ select:focus { outline: 1px solid #6f7450; }
 .app-shell[data-room-themed] .room-person-avatar,
 .room-admin-background .room-person-video video,
 .app-shell[data-room-themed] .room-person-video video { opacity: .68; }
+.app-shell[data-room-themed][data-room-one-to-one] .room-person-avatar,
+.app-shell[data-room-themed][data-room-one-to-one] .room-person-video video { opacity: 1; }
 .room-admin-background .room-seat,
 .app-shell[data-room-themed] .room-seat { background-color: rgba(32,33,39,.72); }
 .room-admin-background .room-seat.occupied,

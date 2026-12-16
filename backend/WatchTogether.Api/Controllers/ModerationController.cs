@@ -32,9 +32,49 @@ public sealed class ModerationController(
         var delegated = isPrimaryAdmin ? null : await moderation.GetDelegatedAdminAsync(accountId, cancellationToken);
         var isAdmin = isPrimaryAdmin || delegated is not null;
         var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
+        var isInvisible = isAdmin && await moderation.IsInvisibleModeEnabledAsync(accountId, cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes,
-            isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? []));
+            isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? [], isInvisible));
+    }
+
+    [HttpPut("invisible-mode")]
+    public async Task<ActionResult<SetAdminInvisibleModeResponse>> SetInvisibleMode(
+        SetAdminInvisibleModeRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var accountId)) return Unauthorized();
+        if (!await moderation.IsAdministratorAsync(accountId, cancellationToken)) return Forbid();
+        if (request.Invisible is not bool enabled)
+            return BadRequest(new { detail = "Görünmezlik ayarı geçersiz." });
+
+        await moderation.SetInvisibleModeAsync(accountId, enabled, cancellationToken);
+        foreach (var live in presence.Rooms)
+        {
+            await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                LiveMember[] updated;
+                lock (live.Sync)
+                {
+                    updated = live.Members.Values
+                        .Where(member => member.AccountId == accountId &&
+                            member.IsHiddenFromListeners != enabled)
+                        .Select(member => member with { IsHiddenFromListeners = enabled })
+                        .ToArray();
+                    foreach (var member in updated)
+                        live.Members[member.ConnectionId] = member;
+                }
+                foreach (var member in updated)
+                    await hub.Clients.Group($"room:{live.Id}")
+                        .SendAsync("memberUpdated", member, cancellationToken);
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+
+        await hub.Clients.Group(RoomHub.AccountGroup(accountId))
+            .SendAsync("adminInvisibleModeChanged", enabled, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new SetAdminInvisibleModeResponse(enabled));
     }
 
     [HttpGet("admins")]
@@ -376,7 +416,10 @@ public sealed class ModerationController(
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));
 }
 
-public sealed record ModerationAccessDto(bool IsAdmin, bool CanBan, int MaximumBanMinutes, bool IsPrimaryAdmin, string[] Menus);
+public sealed record ModerationAccessDto(
+    bool IsAdmin, bool CanBan, int MaximumBanMinutes, bool IsPrimaryAdmin, string[] Menus, bool IsInvisible = false);
+public sealed record SetAdminInvisibleModeRequest(bool? Invisible);
+public sealed record SetAdminInvisibleModeResponse(bool IsInvisible);
 public sealed record SetAdministratorRequest(string Email, string[]? Menus);
 public sealed record ModerationReportDto(
     Guid Id, string ReporterDisplayName, Guid TargetAccountId, string TargetDisplayName,

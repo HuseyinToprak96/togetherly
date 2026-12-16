@@ -5,10 +5,20 @@ namespace WatchTogether.Api.Moderation;
 
 public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguration configuration)
 {
+    private const string InvisibleModePath = "moderation/adminInvisibleMode";
     private readonly HashSet<Guid> _adminAccountIds = ParseAdminAccountIds(
         configuration.GetSection("Moderation:AdminAccountIds").Get<string[]>() ?? []);
 
     public bool IsAdmin(Guid accountId) => accountId != Guid.Empty && _adminAccountIds.Contains(accountId);
+
+    public async Task<bool> IsInvisibleModeEnabledAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        await db.GetAsync<bool?>($"{InvisibleModePath}/{accountId:N}", cancellationToken) ?? IsAdmin(accountId);
+
+    public Task SetInvisibleModeAsync(Guid accountId, bool enabled, CancellationToken cancellationToken = default) =>
+        db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"{InvisibleModePath}/{accountId:N}"] = enabled
+        }, cancellationToken);
 
     public Task<FirebaseDelegatedAdminRecord?> GetDelegatedAdminAsync(Guid accountId, CancellationToken cancellationToken = default) =>
         db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{accountId:N}", cancellationToken);

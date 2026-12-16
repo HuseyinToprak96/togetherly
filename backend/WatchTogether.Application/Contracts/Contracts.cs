@@ -75,7 +75,7 @@ public record PlaylistTrackDto(Guid Id, string Url, string Title, string? Author
 public record PlaylistDto(Guid Id, string Name, bool IsRoomPlaylist, string CreatedBy, IReadOnlyList<PlaylistTrackDto> Tracks, long CreatedAt, long UpdatedAt);
 public record CreatePlaylistRequest(string Name);
 public record AddPlaylistTrackRequest(string Url, string? Title, string? Author, string? Provider);
-public record RegisterRequest(string Email, string Password, string DisplayName);
+public record RegisterRequest(string Email, string Password, string DisplayName, bool IsAdultConfirmed = false);
 public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
 public record ChangeAboutRequest(string? About);
@@ -96,6 +96,7 @@ public record FriendDto(Guid Id, string DisplayName, string FriendCode, string? 
 public record FriendMissedCall(Guid Id, Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public record FriendCallHistory(Guid Id, Guid FriendId, string FriendName, long CreatedAt);
 public record RoomArrivalNotification(Guid Id, Guid RoomId, string RoomName, string JoinCode, string ParticipantName, long CreatedAt);
+public record FriendRoomOpenedNotification(Guid RoomId, Guid OwnerAccountId, string OwnerDisplayName, string RoomName, string JoinCode, long CreatedAt);
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
 public record AddFriendRequest(Guid? RoomId = null, Guid? TargetAccountId = null, Guid? OperationId = null, int? ExpectedPrice = null);
@@ -123,6 +124,7 @@ public interface IRoomService
     Task RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification);
     Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null);
     Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null);
+    Task<RoomDto?> GetByCodeForPrimaryAdminAsync(string code, Guid adminAccountId);
     Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId);
     Task<RoomDto> CreateAsync(CreateRoomRequest request);
     Task<bool> RenameAsync(Guid roomId, Guid accountId, string name);

@@ -26,7 +26,8 @@ public sealed record LiveMember(
     bool SeatBlocked = false,
     bool InTabooVoice = false,
     bool IsMuted = false,
-    bool CanUseMicrophone = false);
+    bool CanUseMicrophone = false,
+    bool IsHiddenFromListeners = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null);
 public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
@@ -41,6 +42,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsPublic { get; } = isPublic;
     public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
+    public bool AdminBackgroundEnabled { get; set; }
     public bool CinemaMode { get; set; }
     public bool MicrophoneLocked { get; set; }
     public bool CameraLocked { get; set; }
@@ -248,13 +250,14 @@ public sealed class RoomPresence
     private static RoomVoicePreviewDto GetVoicePreview(LiveRoom room, long now)
     {
         if (room.IsClosed) return new(0, 0, []);
-        var voice = room.Members.Values.Where(member => room.IsInVoice(member, now)).ToArray();
+        var visibleMembers = room.Members.Values.Where(member => !member.IsHiddenFromListeners).ToArray();
+        var voice = visibleMembers.Where(member => room.IsInVoice(member, now)).ToArray();
         var ownerExpiry = room.OwnerAccountId is { } ownerId
             ? room.Members.Values.FirstOrDefault(member => member.AccountId == ownerId)?.ExpiresAt
                 ?? (room.OwnerReconnectUntil > now ? room.DisconnectedOwner?.ExpiresAt : null)
                 ?? room.BotOwnerExpiresAt
             : null;
-        return new(voice.Length + room.BotSpeakers.Length, room.Members.Count - voice.Length + room.Bots.Length,
+        return new(voice.Length + room.BotSpeakers.Length, visibleMembers.Length - voice.Length + room.Bots.Length,
             voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId))
                 .Concat(room.BotSpeakers.Select(bot => new RoomVoiceMemberDto(bot.DisplayName, bot.AvatarId))).ToArray(),
             GetPrivateRoomActivity(room), ownerExpiry > now ? ownerExpiry : null,
@@ -277,7 +280,7 @@ public sealed class RoomPresence
 
     private static IReadOnlyList<RoomCardMemberDto> GetPrivateRoomParticipants(LiveRoom room, long now) =>
         room.IsClosed || room.IsPublic && !room.IsGroupRoom ? [] :
-        room.Members.Values.Where(member => room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
+        room.Members.Values.Where(member => !member.IsHiddenFromListeners && room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
             member.DisplayName, member.AvatarId,
             room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId))
             .Concat(room.BotSpeakers.Select(bot => new RoomCardMemberDto(bot.DisplayName, bot.AvatarId,

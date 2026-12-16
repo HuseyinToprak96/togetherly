@@ -71,6 +71,7 @@ public sealed class ChatReplyLifecycleService(
     {
         using var scope = scopes.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<FirebaseRealtimeDatabase>();
+        var features = scope.ServiceProvider.GetRequiredService<SocialFeatureSettings>();
         var pendingGroups = await database.GetAsync<Dictionary<string, Dictionary<string, PendingDirectReply>>>(
             "pendingDirectReplies", cancellationToken);
         foreach (var pending in pendingGroups?.Values.SelectMany(group => group.Values) ?? [])
@@ -108,9 +109,10 @@ public sealed class ChatReplyLifecycleService(
             if (reply is not null)
             {
                 await client.SendAsync("directMessageReceived", reply, cancellationToken);
-                push?.Enqueue(pending.RecipientId, new WebPushNotification($"MIMO · {reply.FromDisplayName}",
-                    "Sana yeni bir mesaj gönderdi.", $"direct-message:{reply.Id}",
-                    $"/?messageFrom={reply.FromAccountId:D}&senderName={Uri.EscapeDataString(reply.FromDisplayName)}"));
+                if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyDirectMessages, cancellationToken))
+                    push?.Enqueue(pending.RecipientId, new WebPushNotification($"MIMO · {reply.FromDisplayName}",
+                        "Sana yeni bir mesaj gönderdi.", $"direct-message:{reply.Id}",
+                        $"/?messageFrom={reply.FromAccountId:D}&senderName={Uri.EscapeDataString(reply.FromDisplayName)}"));
                 await hub.Clients.Group(RoomHub.AccountGroup(pending.SenderId)).SendAsync("directMessageSent", reply, cancellationToken);
             }
             await client.SendAsync("directTyping", pending.SenderId, pending.OperationId.ToString("N"),

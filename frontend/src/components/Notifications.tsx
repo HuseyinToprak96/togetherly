@@ -7,6 +7,7 @@ import {
   SocialActionCancelled,
   acceptFriendRequest,
   acceptRoomInvitation,
+  deleteFriendRoomOpenedNotification,
   declineRoomInvitation,
   deleteRoomArrivalNotification,
   dismissFriendPoke,
@@ -17,7 +18,9 @@ import {
   getFriendPokes,
   getMissedCalls,
   getMessageAccess,
+  getModerationAccess,
   getNotifications,
+  getRoom,
   getRoomInvitations,
   markDirectMessagesRead,
   markNotificationsSeen,
@@ -28,6 +31,7 @@ import {
   type FriendRequest,
   type FriendPoke,
   type FriendMissedCall,
+  type FriendRoomOpenedNotification,
   type MessageAccess,
   type RoomInvite,
   type RoomArrivalNotification,
@@ -48,6 +52,7 @@ type Props = {
 type NotificationItem = { createdAt: number } & (
   | { id: string; kind: 'friend'; title: string; detail: string; request: FriendRequest }
   | { id: string; kind: 'room'; title: string; detail: string; invite: RoomInvite }
+  | { id: string; kind: 'friend-room'; title: string; detail: string; friendRoom: FriendRoomOpenedNotification }
   | { id: string; kind: 'room-arrival'; title: string; detail: string; arrival: RoomArrivalNotification }
   | { id: string; kind: 'poke'; title: string; detail: string; poke: FriendPoke }
   | { id: string; kind: 'missed-call'; title: string; detail: string; missedCall: FriendMissedCall }
@@ -74,6 +79,13 @@ function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): Dir
   return [...messages.values()].sort((left, right) => left.createdAt - right.createdAt)
 }
 
+async function ensureRoomJoinable(joinCode: string) {
+  const room = await getRoom(joinCode)
+  if (!room.isLocked) return
+  if (room.isPublic || !(await getModerationAccess()).isPrimaryAdmin)
+    throw new Error('Bu oda kilitli. Oda sahibi kilidi açana kadar katılamazsın.')
+}
+
 function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], pokes: FriendPoke[], missedCalls: FriendMissedCall[]): NotificationItem[] {
   return [
     ...missedCalls.map((missedCall): NotificationItem => ({
@@ -97,11 +109,24 @@ function createItems(incomingRequests: FriendRequest[], invites: RoomInvite[], p
       id: `room:${invite.roomId}:${invite.createdAt}`,
       createdAt: notificationTime(invite.createdAt),
       kind: 'room',
-      title: 'Oda daveti',
-      detail: `${invite.invitedBy}, seni “${invite.roomName}” odasına çağırıyor.`,
+      title: invite.requiresAcceptance ? 'Arkadaşın oda açtı' : 'Oda daveti',
+      detail: invite.requiresAcceptance
+        ? `${invite.invitedBy} “${invite.roomName}” odasını açtı, hadi katıl.`
+        : `${invite.invitedBy}, seni “${invite.roomName}” odasına çağırıyor.`,
       invite,
     })),
   ]
+}
+
+function createFriendRoomItems(friendRooms: FriendRoomOpenedNotification[]): NotificationItem[] {
+  return friendRooms.map((friendRoom) => ({
+    id: `friend-room:${friendRoom.roomId}`,
+    kind: 'friend-room',
+    title: 'Arkadaşın oda açtı',
+    detail: `${friendRoom.ownerDisplayName} “${friendRoom.roomName}” odasını açtı, hadi katıl.`,
+    createdAt: notificationTime(friendRoom.createdAt),
+    friendRoom,
+  }))
 }
 
 function createArrivalItems(arrivals: RoomArrivalNotification[]): NotificationItem[] {
@@ -117,9 +142,11 @@ function createArrivalItems(arrivals: RoomArrivalNotification[]): NotificationIt
 
 export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
   const { features } = useSocialFeatures()
+  const featuresRef = useRef(features)
   const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY))
   const hasSession = Boolean(sessionToken)
   const [items, setItems] = useState<NotificationItem[]>([])
+  const [friendRooms, setFriendRooms] = useState<FriendRoomOpenedNotification[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
   const [open, setOpen] = useState(() => new URLSearchParams(location.search).get('notifications') === '1')
   const [seenNotificationIds, setSeenNotificationIds] = useState<Set<string>>(() => new Set())
@@ -173,7 +200,22 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     () => conversation?.friendId === messageHistory.friendId ? messageHistory.messages : [],
     [conversation?.friendId, messageHistory],
   )
-  const visibleItems = useMemo(() => latestNotifications([...items, ...roomArrivals]), [items, roomArrivals])
+  const friendRoomItems = useMemo(() => createFriendRoomItems(friendRooms), [friendRooms])
+  const visibleItems = useMemo(() => latestNotifications([...items, ...roomArrivals, ...friendRoomItems].filter((item) => {
+    const settingByKind = {
+      friend: 'notify-friend-requests',
+      room: 'notify-room-invites',
+      'friend-room': 'notify-friend-public-rooms',
+      'room-arrival': 'notify-room-arrivals',
+      poke: 'notify-friend-pokes',
+      'missed-call': 'notify-missed-calls',
+    } as const
+    return features?.[settingByKind[item.kind]] !== false
+  })), [features, friendRoomItems, items, roomArrivals])
+
+  useEffect(() => {
+    featuresRef.current = features
+  }, [features])
 
   useEffect(() => {
     if (!open || !seenLoaded || seenError || markingSeen.current) return
@@ -424,6 +466,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       setSessionToken(token)
       if (token !== sessionToken) {
         setItems([])
+        setFriendRooms([])
         setRoomArrivals([])
         setSeenNotificationIds(new Set())
         setSeenLoaded(false)
@@ -511,6 +554,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         ])
         if (cancelled) return
         const nextArrivals = createArrivalItems(notifications.arrivals)
+        const nextFriendRooms = notifications.friendRooms
         const nextItems = createItems(overview.incomingRequests, invites, pokes, missedCalls)
         if (revision !== seenRevision.current && !markingSeen.current) {
           refreshRequested = true
@@ -519,6 +563,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           setSeenLoaded(true)
         }
         setRoomArrivals(nextArrivals)
+        setFriendRooms(nextFriendRooms)
         setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
         setItems(nextItems)
         setError(null)
@@ -563,18 +608,24 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     connection.on('friendRequestReceived', () => { void refresh() })
     connection.on('friendPokeReceived', () => { void refresh() })
     connection.on('roomInvitationReceived', () => { void refresh() })
+    connection.on('friendRoomOpened', () => { void refresh() })
+    connection.on('adminInvisibleModeChanged', (invisible: boolean) => {
+      window.dispatchEvent(new CustomEvent<boolean>('togetherly:admin-invisible-mode-changed', { detail: invisible }))
+    })
     connection.on('privateRoomParticipantJoined', () => { void refresh() })
     connection.on('notificationsSeen', () => { void refresh() })
     connection.on('directMessageReceived', (message: DirectMessage) => {
       unreadRevision.current++
       setUnreadSenders((current) => new Set(current).add(message.fromAccountId))
       window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
-      setMessageToast(message)
-      if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
-      messageToastTimer.current = window.setTimeout(() => {
-        setMessageToast((current) => current?.id === message.id ? null : current)
-        messageToastTimer.current = null
-      }, 5000)
+      if (featuresRef.current?.['notify-direct-messages'] !== false) {
+        setMessageToast(message)
+        if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
+        messageToastTimer.current = window.setTimeout(() => {
+          setMessageToast((current) => current?.id === message.id ? null : current)
+          messageToastTimer.current = null
+        }, 5000)
+      }
       const activeConversation = conversationRef.current
       if (activeConversation?.friendId === message.fromAccountId)
         setMessageHistory((current) => ({
@@ -667,7 +718,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       setActionId(item.id)
       setError(null)
       try {
-        if (!await onEnterRoom(item.arrival.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir')) return
+        if (!await onEnterRoom(item.arrival.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir',
+          () => ensureRoomJoinable(item.arrival.joinCode))) return
         await deleteRoomArrivalNotification(item.arrival.id)
         setRoomArrivals((current) => current.filter((arrival) => arrival.id !== item.id))
         setOpen(false)
@@ -679,14 +731,34 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       return
     }
 
+    if (item.kind === 'friend-room') {
+      setActionId(item.id)
+      setError(null)
+      try {
+        if (!await onEnterRoom(item.friendRoom.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir',
+          () => ensureRoomJoinable(item.friendRoom.joinCode))) return
+        await deleteFriendRoomOpenedNotification(item.friendRoom.roomId)
+        setFriendRooms((current) => current.filter((friendRoom) => friendRoom.roomId !== item.friendRoom.roomId))
+        setOpen(false)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Odaya katılma bildirimi işlenemedi.')
+      } finally {
+        setActionId(null)
+      }
+      return
+    }
+
     if (item.kind === 'room') {
       setActionId(item.id)
       setError(null)
       try {
-        const beforeEnter = item.invite.requiresAcceptance ? async () => {
-          await acceptRoomInvitation(item.invite.roomId)
-          await refreshRef.current?.()
-        } : undefined
+        const beforeEnter = async () => {
+          if (item.invite.requiresAcceptance) {
+            await acceptRoomInvitation(item.invite.roomId)
+            await refreshRef.current?.()
+          }
+          await ensureRoomJoinable(item.invite.joinCode)
+        }
         if (await onEnterRoom(item.invite.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Misafir', beforeEnter))
           setOpen(false)
       } catch (e) {
@@ -814,7 +886,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {seenError && <p className="form-error">{seenError}</p>}
           </section>
       </div>
-      {messageToast && createPortal(
+      {messageToast && features?.['notify-direct-messages'] !== false && createPortal(
         <button
           className="direct-message-toast"
           onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}

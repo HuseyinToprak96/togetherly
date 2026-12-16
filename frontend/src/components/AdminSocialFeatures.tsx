@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, type GiftTariff, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -11,6 +11,16 @@ const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
 const ROOM_FEATURES: { id: RoomFeatureId; name: string }[] = [
   { id: 'room-lock', name: 'Oda kilitleme' },
   { id: 'screen-share', name: 'Ekran paylaşımı' },
+]
+
+const NOTIFICATION_FEATURES: { id: NotificationFeatureId; name: string }[] = [
+  { id: 'notify-friend-requests', name: 'Arkadaşlık istekleri' },
+  { id: 'notify-room-invites', name: 'Oda davetleri ve ikili oda açılışları' },
+  { id: 'notify-friend-public-rooms', name: 'Arkadaşların herkese açık oda açması' },
+  { id: 'notify-room-arrivals', name: 'Özel odaya katılımlar' },
+  { id: 'notify-friend-pokes', name: 'Dürtmeler' },
+  { id: 'notify-missed-calls', name: 'Cevapsız aramalar' },
+  { id: 'notify-direct-messages', name: 'Yeni özel mesajlar' },
 ]
 
 const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
@@ -151,7 +161,7 @@ export function AdminSocialFeatures() {
   const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [durations, setDurations] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | 'gold' | null>(null)
+  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold' | null>(null)
   const setDrafts = (tariffs: SocialTariffs) => {
     setPrices(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, String(tariffs[id].price)])))
     setDurations(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, tariffs[id].durationMinutes?.toString() ?? ''])))
@@ -176,7 +186,7 @@ export function AdminSocialFeatures() {
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') })
     return () => { active = false }
   }, [])
-  const toggle = async (id: SocialFeatureId | RoomFeatureId | 'gold', enabled: boolean) => {
+  const toggle = async (id: SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold', enabled: boolean) => {
     setBusy(id)
     setError(null)
     try {
@@ -255,6 +265,20 @@ export function AdminSocialFeatures() {
             aria-label={`${name} ${features[id] ? 'gizle' : 'göster'}`}
             onClick={() => void toggle(id, !features[id])}>
             {busy === id ? 'Kaydediliyor…' : features[id] ? 'Gizle' : 'Göster'}
+          </button>
+        </article>
+      ))}
+    </section>
+    <section className="admin-section">
+      <h2>Bildirimler</h2>
+      <p className="account-empty">Kapalı bildirimler gönderilmez ve bildirimler alanında gösterilmez; ilgili özellikler kullanılmaya devam eder.</p>
+      {features && NOTIFICATION_FEATURES.map(({ id, name }) => (
+        <article className="admin-item" key={id}>
+          <div className="owned-room-info"><strong>{name}</strong><small>{features[id] ? 'Açık' : 'Kapalı'}</small></div>
+          <button type="button" className="secondary-button" disabled={busy !== null}
+            aria-label={`${name} bildirimini ${features[id] ? 'kapat' : 'aç'}`}
+            onClick={() => void toggle(id, !features[id])}>
+            {busy === id ? 'Kaydediliyor…' : features[id] ? 'Kapat' : 'Aç'}
           </button>
         </article>
       ))}

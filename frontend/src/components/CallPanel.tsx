@@ -348,7 +348,8 @@ export function RoomPeopleGrid({
     connectionId: guest.id, accountId: listenerAccountId(guest.id), displayName: guest.displayName, avatarId: guest.avatarId,
     mic: false, cam: false, isHost: false,
   }))
-  const selectedMember = [...members, ...additionalMembers].find((member) => member.connectionId === selectedMemberId)
+  const selectedMember = [...members, ...additionalMembers].find((member) =>
+    member.connectionId === selectedMemberId && !member.isHiddenFromListeners)
   const selectedRemainingSeconds = selectedMember?.expiresAt != null
     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
     : null

@@ -23,6 +23,7 @@ export type Member = {
   seatBlocked?: boolean
   inTabooVoice?: boolean
   isMuted?: boolean
+  isHiddenFromListeners?: boolean
 }
 
 export type QueueItem = {

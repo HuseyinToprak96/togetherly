@@ -490,6 +490,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
 
     private async Task RecordMissedCall(PrivateCall call)
     {
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.NotifyMissedCalls, Context.ConnectionAborted)) return;
         var missed = new FriendMissedCall(Guid.NewGuid(), call.CallerId, call.CallerName, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         await db.PatchRootAsync(new Dictionary<string, object?>
         {

@@ -99,6 +99,9 @@ async Task CheckWebPushSubscriptions()
 var rooms = new RoomService(database, Array.Empty<IMediaProvider>());
 var presence = new RoomPresence();
 var moderation = new ModerationService(database, config);
+Check(await moderation.IsInvisibleModeEnabledAsync(admin) && !await moderation.IsInvisibleModeEnabledAsync(other),
+    "primary admins default to invisible while other accounts default to visible");
+await moderation.SetInvisibleModeAsync(admin, false);
 var games = new GameVisibilityService(database);
 var tabooCards = new TabooCardService(database);
 var avatars = new AvatarVisibilityService(database);
@@ -133,6 +136,7 @@ var botPresence = new RoomPresence();
 var botHubContext = new TestHubContext();
 using (var botServices = new ServiceCollection()
     .AddSingleton(botDatabase)
+    .AddSingleton(new SocialFeatureSettings(botDatabase))
     .AddSingleton<IRoomService>(botRooms)
     .AddSingleton(new AvatarVisibilityService(botDatabase))
     .BuildServiceProvider())
@@ -165,7 +169,7 @@ using (var botServices = new ServiceCollection()
           botPresence.ForRoom(unrelatedPrivateRoom.Id) is null &&
           publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
         "bots have unique nicknames and avatars and count only as listeners");
-    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments);
+    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase);
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
     var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
     Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
@@ -205,7 +209,7 @@ using (var botServices = new ServiceCollection()
     var botAccount = await botDatabase.GetAsync<FirebaseAccountRecord>($"accounts/{targetBot.Id}");
     var botFeatures = new SocialFeatureSettings(botDatabase);
     var botWallet = new GoldWalletService(botDatabase);
-    var botOperations = new SocialOperations(botDatabase, botWallet, botHubContext);
+    var botOperations = new SocialOperations(botDatabase, botWallet, botHubContext, botFeatures);
     var botFriends = new FriendsController(botDatabase, botPresence, botHubContext, botFeatures,
         botOperations, privateCalls, moderation);
     As(botFriends, humanAccount);
@@ -384,7 +388,7 @@ using (var botServices = new ServiceCollection()
     var revertedAdminBackgroundRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}");
     var revertedAdminBackgroundCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
         .Single(item => item.Id == musicSnapshot.RoomId);
-    var revertedAdminBackgroundEvent = botHubContext.Proxy.Arguments.Last();
+    var revertedAdminBackgroundEvent = botHubContext.Proxy.Arguments.Last(item => item.Method == "roomAdminBackgroundChanged");
     Check(revertedAdminBackgroundRecord is { AdminBackgroundEnabled: false } &&
           !revertedAdminBackgroundCard.AdminBackgroundEnabled &&
           revertedAdminBackgroundEvent.Method == "roomAdminBackgroundChanged" &&
@@ -392,6 +396,7 @@ using (var botServices = new ServiceCollection()
           adminBackgroundCaller.GroupEvents.Count(item => item.Group == $"room:{musicSnapshot.RoomId}" &&
               item.Method == "roomAdminBackgroundChanged") == 2,
         "the shared background and room cards revert when the last primary admin leaves");
+    await moderation.SetInvisibleModeAsync(admin, false);
     var adminBackgroundGroup = await botRooms.CreateAsync(new CreateRoomRequest("Admin background group", "Owner",
         OwnerAccountId: Guid.NewGuid(), IsPublic: true, PublicSeatsRequired: false));
     await botRooms.EnableAdminRoomBackgroundAsync(adminBackgroundGroup.Id);
@@ -815,7 +820,7 @@ catch (GoldWalletInsufficientFundsException)
     Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{unfundedId:N}") is null,
         "insufficient funds cannot create a paid room");
 }
-var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
+var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database);
 void CreationAs(Guid id) => creationController.ControllerContext = new ControllerContext
 {
     HttpContext = new DefaultHttpContext
@@ -837,10 +842,14 @@ var adminCreate = new CreateRoomRequest("Admin free", "Admin", IsPublic: true, E
 Check((await creationController.Create(adminCreate)).Result is CreatedAtActionResult &&
       await wallet.GetBalanceAsync(admin) == 0, "admin can create a room for free under a paid tariff");
 var creationFriend = Guid.NewGuid();
+var nonMutualCreationFriend = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
     [$"accounts/{creationFriend:N}"] = new FirebaseAccountRecord(creationFriend, "", "", "Friend", "", 0),
-    [$"friendships/{creationOwner:N}/{creationFriend:N}"] = true
+    [$"accounts/{nonMutualCreationFriend:N}"] = new FirebaseAccountRecord(nonMutualCreationFriend, "", "", "One-way friend", "", 0),
+    [$"friendships/{creationOwner:N}/{creationFriend:N}"] = true,
+    [$"friendships/{creationFriend:N}/{creationOwner:N}"] = true,
+    [$"friendships/{creationOwner:N}/{nonMutualCreationFriend:N}"] = true
 });
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(RoomCreation: 4, PrivateRoomCreation: 2));
 CreationAs(creationOwner);
@@ -848,10 +857,26 @@ var privateCreation = new CreateRoomRequest("Private", "Creator", IsOneToOne: tr
     InvitedFriendAccountId: creationFriend, OperationId: Guid.NewGuid(), ExpectedPrice: 4);
 Check((await creationController.Create(privateCreation)).Result is ConflictObjectResult,
     "private room creation checks its separate tariff");
-Check((await creationController.Create(privateCreation with { ExpectedPrice = 2 })).Result is CreatedAtActionResult &&
+var invitationEventsBefore = hub.GroupEvents.Count;
+var privateRoomCreationResult = await creationController.Create(privateCreation with { ExpectedPrice = 2 });
+Check(privateRoomCreationResult.Result is CreatedAtActionResult &&
       await wallet.GetBalanceAsync(creationOwner) == 5,
     "private room creation charges its own confirmed tariff");
+Check(hub.GroupEvents.Skip(invitationEventsBefore)
+        .SequenceEqual([(RoomHub.AccountGroup(creationFriend), "roomInvitationReceived")]),
+    "one-to-one room creation notifies only the invited friend");
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
+CreationAs(creationOwner);
+var publicRoomNotificationResult = await creationController.Create(new CreateRoomRequest(
+    "Friend room", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0));
+var publicRoomNotification = (RoomDto)((CreatedAtActionResult)publicRoomNotificationResult.Result!).Value!;
+Check(await database.GetAsync<FriendRoomOpenedNotification>(
+          $"friendRoomOpenedNotifications/{creationFriend:N}/{publicRoomNotification.Id:N}") is not null &&
+      await database.GetAsync<FriendRoomOpenedNotification>(
+          $"friendRoomOpenedNotifications/{nonMutualCreationFriend:N}/{publicRoomNotification.Id:N}") is null &&
+      hub.GroupEvents.Contains((RoomHub.AccountGroup(creationFriend), "friendRoomOpened")) &&
+      !hub.GroupEvents.Contains((RoomHub.AccountGroup(nonMutualCreationFriend), "friendRoomOpened")),
+    "public room notifications are persisted and sent only to mutual friends");
 As(socialController, admin);
 var roomFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
 Check(await socialController.Set(SocialFeatureSettings.RoomLock, new(false), default) is OkObjectResult &&
@@ -861,6 +886,23 @@ var persistedFeatures = await new SocialFeatureSettings(database).GetAsync();
 Check(!persistedFeatures[SocialFeatureSettings.RoomLock] && persistedFeatures[SocialFeatureSettings.ScreenShare] &&
       hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == roomFeatureEvents + 2,
     "room feature visibility persists and is broadcast");
+var notificationFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
+Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, new(false), default) is OkObjectResult &&
+      !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPublicRooms),
+    "admins can disable public friend-room notifications");
+CreationAs(creationOwner);
+var publicRoomEventCount = hub.GroupEvents.Count(item => item.Method == "friendRoomOpened");
+var disabledNotificationRoomResult = await creationController.Create(new CreateRoomRequest(
+    "Notifications off", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0));
+var disabledNotificationRoom = (RoomDto)((CreatedAtActionResult)disabledNotificationRoomResult.Result!).Value!;
+Check(await database.GetAsync<FriendRoomOpenedNotification>(
+          $"friendRoomOpenedNotifications/{creationFriend:N}/{disabledNotificationRoom.Id:N}") is null &&
+      hub.GroupEvents.Count(item => item.Method == "friendRoomOpened") == publicRoomEventCount,
+    "disabled public-room notifications are neither persisted nor sent");
+Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, new(true), default) is OkObjectResult &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPublicRooms) &&
+      hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == notificationFeatureEvents + 2,
+    "admins can re-enable public friend-room notifications");
 Check(await socialController.SetTariff(SocialFeatureSettings.RoomLock, new(1, null), default) is BadRequestObjectResult &&
       await socialController.SetTariff(SocialFeatureSettings.ScreenShare, new(1, null), default) is BadRequestObjectResult,
     "room visibility features do not accept social tariffs");
@@ -1245,7 +1287,7 @@ Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the 
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
-var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
+var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database);
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
 Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
       publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
@@ -1478,6 +1520,15 @@ Check(await notificationsController.DeleteArrival(arrival.GetProperty("id").GetG
       JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value)
           .GetProperty("arrivals").GetArrayLength() == 0,
     "opening a room arrival removes only that account's notification");
+As(notificationsController, creationFriend);
+var friendRoomData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value);
+Check(friendRoomData.GetProperty("friendRooms").EnumerateArray()
+        .Any(item => item.GetProperty("roomId").GetGuid() == publicRoomNotification.Id) &&
+      await notificationsController.DeleteFriendRoom(publicRoomNotification.Id) is NoContentResult &&
+      !JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value)
+          .GetProperty("friendRooms").EnumerateArray()
+          .Any(item => item.GetProperty("roomId").GetGuid() == publicRoomNotification.Id),
+    "friend-room notifications are returned and removed only for their recipient");
 
 var persistentOwner = Guid.NewGuid();
 var persistentFriend = Guid.NewGuid();
@@ -1535,6 +1586,8 @@ Check(visiblePair.IsPairVisible && !visiblePair.CanEnter && visiblePair.JoinCode
       await rooms.GetByCodeAsync(persistentRoom.JoinCode, previewOutsider) is null &&
       await rooms.JoinAsync(persistentRoom.JoinCode, new JoinRoomRequest("Outsider"), previewOutsider) is null,
     "visible pair room does not expose its code or allow outsiders to enter");
+Check(await rooms.GetByCodeForPrimaryAdminAsync(persistentRoom.JoinCode, admin) is { IsOneToOne: true },
+    "primary admin can resolve a private pair room");
 Check(await creationController.SetPairVisibility(persistentRoom.Id, new(false)) is NoContentResult &&
       !(await rooms.GetVisiblePairRoomsAsync()).Any(room => room.Id == persistentRoom.Id),
     "founder can hide the pair room again");
@@ -1640,6 +1693,55 @@ Check((await rooms.GetOwnedRoomsAsync(persistentOwner)).Single(room => room.Id =
     "an empty two-person room retains its lock in the room list");
 try { await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner"); throw new Exception("founder entered empty locked room"); }
 catch (HubException) { }
+await moderation.SetInvisibleModeAsync(admin, true);
+var primaryAdminPrivateClients = new TestCallerClients(hub.Proxy);
+var primaryAdminPrivateHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, durationPolicy)
+{
+    Context = new TestContext("primary-admin-private", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+        new Claim(ClaimTypes.Name, "Admin"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = primaryAdminPrivateClients,
+    Groups = hub.Groups,
+};
+var primaryAdminPrivateSnapshot = await primaryAdminPrivateHub.JoinRoom(persistentRoom.JoinCode, "Admin");
+Check(primaryAdminPrivateSnapshot.IsOneToOne && primaryAdminPrivateSnapshot.IsLocked &&
+      primaryAdminPrivateSnapshot.Members.Single(member => member.AccountId == admin).IsHiddenFromListeners &&
+      !primaryAdminPrivateSnapshot.AdminBackgroundEnabled &&
+      !primaryAdminPrivateClients.OtherGroupEvents.Any(item =>
+          item.Method is "memberJoined" or "chat" or "roomAdminBackgroundChanged") &&
+      presence.GetVoicePreview(persistentRoom.Id) is { VoiceCount: 0, ListenerCount: 0 } &&
+      presence.GetPrivateRoomParticipants(persistentRoom.Id).All(member => member.DisplayName != "Admin") &&
+      !(await database.GetAsync<FirebaseRoomRecord>($"rooms/{persistentRoom.Id:N}"))!.MemberAccountIds.Contains(admin),
+    "invisible primary admin can enter a locked pair room without appearing or becoming a room participant");
+await primaryAdminPrivateHub.LeaveRoom();
+Check(!primaryAdminPrivateClients.OtherGroupEvents.Any(item => item.Method == "chat"),
+    "leaving a room while invisible does not announce the primary admin");
+await moderation.SetInvisibleModeAsync(admin, false);
+var visibleAdminClients = new TestCallerClients(hub.Proxy);
+var visibleAdminHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, durationPolicy)
+{
+    Context = new TestContext("primary-admin-visible-private", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+        new Claim(ClaimTypes.Name, "Admin"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = visibleAdminClients,
+    Groups = hub.Groups,
+};
+var visibleAdminSnapshot = await visibleAdminHub.JoinRoom(persistentRoom.JoinCode, "Admin");
+Check(!visibleAdminSnapshot.Members.Single(member => member.AccountId == admin).IsHiddenFromListeners &&
+      visibleAdminSnapshot.AdminBackgroundEnabled,
+    "primary admin can choose to be visible while in a private room");
+await visibleAdminHub.LeaveRoom();
+Check(await moderation.IsInvisibleModeEnabledAsync(admin) &&
+      visibleAdminClients.GroupEvents.Any(item =>
+          item.Group == RoomHub.AccountGroup(admin) && item.Method == "adminInvisibleModeChanged"),
+    "primary admin automatically returns to invisible mode after leaving a room");
+await moderation.SetInvisibleModeAsync(admin, false);
 CreationAs(persistentFriend);
 Check(await creationController.Unlock(persistentRoom.Id) is NoContentResult,
     "either participant can unlock an empty two-person room");
@@ -1753,7 +1855,7 @@ friendPresence.Connect(previewInvitee, "friend-presence-1");
 friendPresence.Connect(previewInvitee, "friend-presence-2");
 friendPresence.Disconnect(previewInvitee, "friend-presence-1");
 var friendsController = new FriendsController(database, presence, hub, socialFeatures,
-    new SocialOperations(database, wallet, hub), friendPresence, moderation);
+    new SocialOperations(database, wallet, hub, socialFeatures), friendPresence, moderation);
 As(friendsController, previewOwner);
 var friendOverview = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
 Check(friendOverview.Friends.Single().AvatarId == "hero-star", "friends API returns the current account avatar");
@@ -2252,7 +2354,7 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 using (var groupRecoveryServices = new ServiceCollection()
     .AddSingleton(database)
     .AddSingleton(wallet)
-    .AddSingleton(new SocialOperations(database, wallet, hub))
+    .AddSingleton(new SocialOperations(database, wallet, hub, socialFeatures))
     .BuildServiceProvider())
 {
     var restartLogger = new PaymentRecoveryTestLogger(paidInvitation, cameraPaymentId);
@@ -3136,7 +3238,7 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
-var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments);
+var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database);
 As(managedController, managedModerator);
 Check(await managedController.Rename(managedRoom.Id, new("Live room")) is OkObjectResult &&
       hub.Proxy.Events.Contains("roomNameChanged"),
@@ -3286,7 +3388,7 @@ var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, g
 };
 try { await guestIdentityHub.JoinRoom(openMicRoom.JoinCode, "Guest"); throw new Exception("guest joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS legacy guest identity cannot join"); }
-var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments)
+var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database)
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };
@@ -3533,7 +3635,7 @@ await database.PatchRootAsync(new Dictionary<string, object?>
         Messages = [new DirectMessageDto(Guid.NewGuid(), oneWayFriend, admin, "Former friend", "Private", 40)]
     }
 });
-var messagesController = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub));
+var messagesController = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub, socialFeatures));
 As(messagesController, admin);
 await socialFeatures.SetAsync(SocialFeatureSettings.Messages, false);
 Check((await messagesController.Send(other, new("blocked"))).Result is ConflictObjectResult &&
@@ -3671,10 +3773,13 @@ catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selecte
 var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars, socialFeatures, moderation);
 Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
     "guest profile creation is disabled");
-var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
-    new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123"))).Result!).Value!;
 Check((await authController.Register(new RegisterRequest(
-    "invalid-username@example.invalid", "long-test-password", "Invalid User"))).Result is BadRequestObjectResult,
+    "underage-confirmation@example.invalid", "long-test-password", "TestUser321"))).Result is BadRequestObjectResult,
+    "registration requires explicit 18+ confirmation");
+var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
+    new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123", true))).Result!).Value!;
+Check((await authController.Register(new RegisterRequest(
+    "invalid-username@example.invalid", "long-test-password", "Invalid User", true))).Result is BadRequestObjectResult,
     "registration rejects usernames with spaces");
 Check(!registeredResponse.Account.IsGuest &&
       (await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is OkObjectResult,
@@ -3682,10 +3787,28 @@ Check(!registeredResponse.Account.IsGuest &&
 {
     var delegatedId = registeredResponse.Account.Id;
     var roleController = new ModerationController(database, moderation, presence, wallet, new UsernameRegistry(database), hub);
+    var invisiblePresence = new RoomPresence();
+    var invisibleHub = new TestHubContext();
+    var invisibleController = new ModerationController(database, moderation, invisiblePresence, wallet,
+        new UsernameRegistry(database), invisibleHub);
+    var invisibleRoom = invisiblePresence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+    invisibleRoom.Members["invisible-admin"] = new LiveMember("invisible-admin", "Admin", false, false, false, admin);
+    As(invisibleController, admin);
+    Check(await invisibleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+          await moderation.IsInvisibleModeEnabledAsync(admin) &&
+          invisibleRoom.Members["invisible-admin"].IsHiddenFromListeners &&
+          invisibleHub.GroupEvents.Contains(($"room:{invisibleRoom.Id}", "memberUpdated")) &&
+          ((ModerationAccessDto)((OkObjectResult)(await invisibleController.Me(default)).Result!).Value!).IsInvisible,
+        "admin invisible mode persists and updates active room members");
+    Check(await invisibleController.SetInvisibleMode(new(false), default) is OkObjectResult &&
+          !await moderation.IsInvisibleModeEnabledAsync(admin) &&
+          !invisibleRoom.Members["invisible-admin"].IsHiddenFromListeners,
+        "turning off admin invisible mode restores visibility in active rooms");
     As(roleController, other);
-    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is ForbidResult &&
+    Check(await roleController.SetInvisibleMode(new(true), default) is ForbidResult &&
+          await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is ForbidResult &&
           await roleController.Administrators(default) is ForbidResult,
-        "non-admins cannot manage administrators");
+        "non-admins cannot change invisible mode or manage administrators");
     As(roleController, admin);
     Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["administrators"]), default) is BadRequestObjectResult,
         "admin-management permission cannot be delegated");
@@ -3702,6 +3825,10 @@ Check(!registeredResponse.Account.IsGuest &&
           await roleController.RemoveAdministrator(delegatedId, default) is ForbidResult &&
           (await roleController.Reports(default)).Result is ForbidResult,
         "delegated admins cannot elevate themselves or read unassigned sections");
+    Check(await roleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+          ((ModerationAccessDto)((OkObjectResult)(await roleController.Me(default)).Result!).Value!).IsInvisible &&
+          await roleController.SetInvisibleMode(new(false), default) is OkObjectResult,
+        "delegated administrators can control their own invisible mode");
     As(avatarController, delegatedId);
     Check(await avatarController.Add("Test avatar", null, default) is BadRequestObjectResult,
         "assigned avatar menu reaches normal request validation");
@@ -4082,7 +4209,7 @@ var expiredOperation = new SocialOperation(Guid.NewGuid(), messagePayer, expired
     2, "Payer", "", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "No consent", 180, false);
 try
 {
-    await new SocialOperations(database, wallet, hub).ExecuteAsync(expiredOperation);
+    await new SocialOperations(database, wallet, hub, socialFeatures).ExecuteAsync(expiredOperation);
     throw new Exception("expired access started a paid session without confirmation");
 }
 catch (MessageTermsChangedException)
@@ -4132,8 +4259,8 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"wallets/{concurrentA:N}"] = new FirebaseWalletRecord { Balance = 10 },
     [$"wallets/{concurrentB:N}"] = new FirebaseWalletRecord { Balance = 10 }
 });
-var concurrentControllerA = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub));
-var concurrentControllerB = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub));
+var concurrentControllerA = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub, socialFeatures));
+var concurrentControllerB = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub, socialFeatures));
 As(concurrentControllerA, concurrentA);
 As(concurrentControllerB, concurrentB);
 await socialFeatures.ChangeGate.WaitAsync();
@@ -4162,7 +4289,7 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 using (var services = new ServiceCollection()
     .AddSingleton(database)
     .AddSingleton(wallet)
-    .AddSingleton(new SocialOperations(database, wallet, hub))
+    .AddSingleton(new SocialOperations(database, wallet, hub, socialFeatures))
     .BuildServiceProvider())
 {
     var lifecycle = new SocialOperationsLifecycleService(services.GetRequiredService<IServiceScopeFactory>(),

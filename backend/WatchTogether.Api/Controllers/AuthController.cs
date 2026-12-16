@@ -32,6 +32,9 @@ public sealed class AuthController(
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request)
     {
+        if (!request.IsAdultConfirmed)
+            return BadRequest(new { detail = "Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın." });
+
         var email = request.Email.Trim().ToLowerInvariant();
         var displayName = request.DisplayName.Trim();
         if (email.Length > 254 || !new EmailAddressAttribute().IsValid(email))
