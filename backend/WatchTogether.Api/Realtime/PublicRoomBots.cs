@@ -56,6 +56,50 @@ public sealed class PublicRoomBots(
         finally { _gate.Release(); }
     }
 
+    public async Task<int> RefreshAvatarsAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var settings = await GetSettingsAsync(cancellationToken);
+            await ReconcileCoreAsync(settings, LiveRoom.Now(), cancellationToken);
+            using var scope = scopeFactory.CreateScope();
+            var removedAvatars = await scope.ServiceProvider.GetRequiredService<AvatarVisibilityService>()
+                .GetRemovedAsync(cancellationToken);
+            var available = BotProfiles.Avatars.Where(id => !removedAvatars.GetValueOrDefault(id)).ToArray();
+            if (available.Length == 0) available = [WatchTogether.Domain.Entities.AvatarCatalog.DefaultId];
+            _availableAvatars = available;
+
+            var updates = new Dictionary<string, object?>();
+            var changedBots = new Dictionary<string, RoomBot>();
+            foreach (var (id, session) in _bots)
+            {
+                var alternatives = available.Where(avatar => avatar != session.Bot.AvatarId).ToArray();
+                if (alternatives.Length == 0) continue;
+                var bot = session.Bot with { AvatarId = alternatives[Random.Shared.Next(alternatives.Length)] };
+                changedBots[id] = bot;
+                updates[$"accounts/{id}/avatarId"] = bot.AvatarId;
+                updates[$"publicRoomBotProfiles/{id}"] = bot;
+            }
+
+            if (updates.Count > 0)
+            {
+                await database.PatchRootAsync(updates, cancellationToken);
+                foreach (var (id, bot) in changedBots)
+                {
+                    var session = _bots[id];
+                    _bots[id] = session with { Bot = bot };
+                    var profileIndex = _profiles!.FindIndex(profile => profile.Id == id);
+                    if (profileIndex >= 0) _profiles[profileIndex] = bot;
+                }
+                await BroadcastBotsAsync(cancellationToken);
+            }
+
+            return changedBots.Count;
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task ReconcileAsync(long now, CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);

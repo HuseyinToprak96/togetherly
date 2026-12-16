@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
-  closePrivateBotRoom, getPrivateBotRooms, openPrivateBotRoom, setPrivateBotRoomSettings, updatePrivateBotRoom,
+  closePrivateBotRoom, getPrivateBotRooms, openPrivateBotRoom, refreshPrivateBotAvatars, setPrivateBotRoomSettings, updatePrivateBotRoom,
   type PrivateBotRoomOverview, type PrivateBotRoomSettings,
 } from '../lib/api'
 
@@ -75,7 +75,13 @@ export function AdminPrivateBotRooms() {
       </form>
       <div className="admin-bot-preview">
         <div className="account-room-heading"><h4>Açık odalar · {overview.state.rooms.length}</h4>
-          <button type="button" className="ghost-button" disabled={busy} onClick={() => void execute(() => getPrivateBotRooms(), 'Liste yenilendi.')}>Yenile</button></div>
+          <div className="account-room-actions">
+            <button type="button" className="ghost-button" disabled={busy} onClick={() => void execute(() => getPrivateBotRooms(), 'Liste yenilendi.')}>Yenile</button>
+            <button type="button" className="secondary-button" disabled={busy || overview.state.rooms.length === 0}
+              onClick={() => void execute(() => refreshPrivateBotAvatars(), 'Bot avatarları değiştirildi.')}>
+              {busy ? 'Güncelleniyor…' : 'Bot avatarlarını değiştir'}
+            </button>
+          </div></div>
         {overview.state.rooms.map((room) => {
           const draft = drafts[room.id] ?? { speakers: room.speakers.length, listeners: room.listeners.length }
           return <form className="admin-item" key={room.id} onSubmit={(event) => {

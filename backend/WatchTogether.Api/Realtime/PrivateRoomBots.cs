@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Hubs;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
@@ -24,7 +26,8 @@ public sealed class PrivateRoomBots(
     FirebaseRealtimeDatabase database,
     IServiceScopeFactory scopeFactory,
     RoomPresence presence,
-    ILogger<PrivateRoomBots> logger) : BackgroundService
+    ILogger<PrivateRoomBots> logger,
+    IHubContext<RoomHub>? hub = null) : BackgroundService
 {
     private const string SettingsPath = "settings/privateRoomBots";
     private const string StatePath = "privateRoomBotState";
@@ -179,25 +182,109 @@ public sealed class PrivateRoomBots(
         return room;
     }
 
-    private async Task CloseCoreAsync(PrivateBotRoom room, CancellationToken cancellationToken)
+    private async Task CloseCoreAsync(PrivateBotRoom room, CancellationToken cancellationToken, bool postponeNextOpen = false)
     {
-        var next = _state! with { Rooms = _state.Rooms.Where(item => item.Id != room.Id).ToArray() };
-        await database.PatchRootAsync(new Dictionary<string, object?>
+        var next = _state! with
         {
-            [$"rooms/{room.Id:N}/isClosed"] = true,
-            [StatePath] = next
-        }, cancellationToken);
-        _state = next;
-        if (presence.ForRoom(room.Id) is { } live)
+            Rooms = _state.Rooms.Where(item => item.Id != room.Id).ToArray(),
+            NextOpenAt = postponeNextOpen ? NextInterval(LiveRoom.Now(), _settings!) : _state.NextOpenAt
+        };
+        var live = presence.ForRoom(room.Id);
+        var activityLocked = false;
+        var closeStarted = false;
+        try
         {
-            lock (live.Sync) { live.IsClosed = true; live.BotSpeakers = []; live.Bots = []; }
+            if (live is not null)
+            {
+                await live.ActivityChange.WaitAsync(cancellationToken);
+                activityLocked = true;
+                closeStarted = presence.BeginAdminClose(live);
+                if (!closeStarted) throw new InvalidOperationException("Özel bot odası zaten kapanıyor.");
+            }
+
+            var ownerId = Guid.ParseExact(room.Speakers[0], "N");
+            try
+            {
+                await database.PatchRootAsync(new Dictionary<string, object?>
+                {
+                    [$"rooms/{room.Id:N}/isClosed"] = true,
+                    [$"joinCodes/{room.JoinCode}"] = null,
+                    [$"ownerRooms/{ownerId:N}/{room.Id:N}"] = null,
+                    [StatePath] = next
+                }, cancellationToken);
+                _state = next;
+            }
+            catch
+            {
+                if (closeStarted) presence.ReopenAfterAdminClose(live!);
+                throw;
+            }
+
+            if (live is not null)
+            {
+                lock (live.Sync) { live.BotSpeakers = []; live.Bots = []; }
+                var connections = presence.FinishAdminClose(live);
+                try
+                {
+                    if (hub is not null)
+                        await hub.Clients.Group($"room:{room.Id}").SendAsync("roomClosed", cancellationToken);
+                }
+                finally
+                {
+                    if (hub is not null)
+                        await Task.WhenAll(connections.Select(connection =>
+                            hub.Groups.RemoveFromGroupAsync(connection, $"room:{room.Id}", cancellationToken)));
+                }
+            }
         }
+        finally { if (activityLocked) live!.ActivityChange.Release(); }
     }
 
     public async Task<PrivateBotRoomOverview> GetAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try { await LoadAsync(LiveRoom.Now(), cancellationToken); return new(_settings!, _state!); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<int> RefreshAvatarsAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await LoadAsync(LiveRoom.Now(), cancellationToken);
+            var ids = _state!.Rooms.SelectMany(room => room.Speakers.Concat(room.Listeners)).Distinct().ToArray();
+            var available = await AvailableAvatarsAsync(cancellationToken);
+            var updates = new Dictionary<string, object?>();
+            var changedProfiles = new Dictionary<string, RoomBot>();
+            foreach (var id in ids)
+            {
+                var profile = _profiles![id];
+                var alternatives = available.Where(avatar => avatar != profile.AvatarId).ToArray();
+                if (alternatives.Length == 0) continue;
+                var changed = profile with { AvatarId = alternatives[Random.Shared.Next(alternatives.Length)] };
+                changedProfiles[id] = changed;
+                updates[$"accounts/{id}/avatarId"] = changed.AvatarId;
+                updates[$"{ProfilesPath}/{id}"] = changed;
+            }
+
+            if (updates.Count > 0)
+            {
+                await database.PatchRootAsync(updates, cancellationToken);
+                foreach (var (id, profile) in changedProfiles) _profiles![id] = profile;
+                foreach (var room in _state.Rooms)
+                {
+                    ApplyPresence(room, Guid.ParseExact(room.Speakers[0], "N"), _profiles!);
+                    if (hub is not null && room.Speakers.Concat(room.Listeners).Any(changedProfiles.ContainsKey))
+                    {
+                        var listeners = room.Listeners.Select(id => _profiles![id]).ToArray();
+                        await hub.Clients.Group($"room:{room.Id}").SendAsync("roomListenersChanged", listeners, cancellationToken);
+                    }
+                }
+            }
+
+            return changedProfiles.Count;
+        }
         finally { _gate.Release(); }
     }
 
@@ -247,12 +334,20 @@ public sealed class PrivateRoomBots(
 
     public async Task CloseAsync(Guid id, CancellationToken cancellationToken = default)
     {
+        if (!await TryCloseAsync(id, cancellationToken))
+            throw new KeyNotFoundException("Oda bulunamadı.");
+    }
+
+    public async Task<bool> TryCloseAsync(Guid id, CancellationToken cancellationToken = default)
+    {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             await LoadAsync(LiveRoom.Now(), cancellationToken);
-            var room = _state!.Rooms.FirstOrDefault(item => item.Id == id) ?? throw new KeyNotFoundException("Oda bulunamadı.");
-            await CloseCoreAsync(room, cancellationToken);
+            var room = _state!.Rooms.FirstOrDefault(item => item.Id == id);
+            if (room is null) return false;
+            await CloseCoreAsync(room, cancellationToken, postponeNextOpen: true);
+            return true;
         }
         finally { _gate.Release(); }
     }

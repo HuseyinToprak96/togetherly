@@ -209,9 +209,14 @@ public sealed class RoomsController(
             return Unauthorized(new { detail = "Odaya katılmak için üye ol veya giriş yap." });
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Odaya katılmadan önce benzersiz bir kullanıcı adı seç." });
-        var existing = await rooms.GetByCodeAsync(code, accountId);
+        var isPrimaryAdmin = moderation.IsAdmin(accountId);
+        var existing = isPrimaryAdmin
+            ? await rooms.GetByCodeForPrimaryAdminAsync(code, accountId)
+            : await rooms.GetByCodeAsync(code, accountId);
         if (existing is null) return NotFound();
-        if (existing.IsLocked) return Conflict(new { detail = "Oda kilitli; yeni katılımcı kabul edilmiyor." });
+        if (existing.IsLocked && !isPrimaryAdmin)
+            return Conflict(new { detail = "Oda kilitli; yeni katılımcı kabul edilmiyor." });
+        if (isPrimaryAdmin) return Ok(existing with { Members = [] });
         return await rooms.JoinAsync(code, request, accountId) is { } room ? Ok(room with { Members = [] }) : NotFound();
     }
 

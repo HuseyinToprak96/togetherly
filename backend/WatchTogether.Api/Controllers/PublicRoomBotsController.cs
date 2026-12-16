@@ -33,6 +33,15 @@ public sealed class PublicRoomBotsController(PublicRoomBots bots, ModerationServ
         await bots.SetSettingsAsync(settings, cancellationToken);
         return Ok(await bots.GetOverviewAsync(cancellationToken));
     }
+
+    [HttpPost("avatars")]
+    public async Task<IActionResult> RefreshAvatars(CancellationToken cancellationToken)
+    {
+        if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (await bots.RefreshAvatarsAsync(cancellationToken) == 0)
+            return Conflict(new { detail = "Aktif botlar için değiştirilebilecek farklı avatar yok." });
+        return Ok(await bots.GetOverviewAsync(cancellationToken));
+    }
 }
 
 public sealed record PublicRoomBotSettingsRequest(bool? Enabled, int? Count);

@@ -38,6 +38,15 @@ public sealed class PrivateRoomBotsController(PrivateRoomBots bots, ModerationSe
         return Ok(await bots.GetAsync(cancellationToken));
     }
 
+    [HttpPost("avatars")]
+    public async Task<IActionResult> RefreshAvatars(CancellationToken cancellationToken)
+    {
+        if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (await bots.RefreshAvatarsAsync(cancellationToken) == 0)
+            return Conflict(new { detail = "Aktif botlar için değiştirilebilecek farklı avatar yok." });
+        return Ok(await bots.GetAsync(cancellationToken));
+    }
+
     [HttpPost("rooms")]
     public async Task<IActionResult> Open(PrivateBotRoomCountsRequest request, CancellationToken cancellationToken)
     {

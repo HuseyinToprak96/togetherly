@@ -114,11 +114,11 @@ public sealed class RoomHub(
         }
         var room = await GetRoomForJoinAsync()
             ?? throw new HubException("Oda bulunamadı veya bu özel odaya erişim iznin yok.");
-        if (room.IsLocked && !(isPrimaryAdmin && !room.IsPublic))
+        if (room.IsLocked && !isPrimaryAdmin)
             throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
         if (room.IsPublic && room.OwnerAccountId is not null && accountId is null)
             throw new HubException("Bu odaya katılmak için hesap veya misafir profili oluşturmalısın.");
-        await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
+        await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId, isPrimaryAdmin);
         var authenticatedName = Context.User?.FindFirstValue(ClaimTypes.Name);
         var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
         var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
@@ -143,9 +143,9 @@ public sealed class RoomHub(
         {
             room = await GetRoomForJoinAsync()
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
-            if (room.IsLocked && !(isPrimaryAdmin && !room.IsPublic))
+            if (room.IsLocked && !isPrimaryAdmin)
                 throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
-            await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId);
+            await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId, isPrimaryAdmin);
             var adminBackgroundChanged = false;
             bool visiblePrimaryAdminAlreadyPresent;
             lock (live.Sync)
@@ -187,7 +187,7 @@ public sealed class RoomHub(
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
             if (accountId is { } memberAccountId && (!room.IsPublic || room.OwnerAccountId is not null) &&
-                (!isPrimaryAdmin || room.IsPublic || !room.IsOneToOne && !room.IsLocked))
+                (!isPrimaryAdmin || !room.IsOneToOne && !room.IsLocked))
             {
                 try { await rooms.RegisterMemberAsync(room.Id, memberAccountId); }
                 catch (UnauthorizedAccessException) { throw new HubException("Bu odaya katılma iznin yok."); }
@@ -2427,9 +2427,10 @@ public sealed class RoomHub(
         return ban.ExpiresAt;
     }
 
-    private async Task EnsurePublicAccountAllowedAsync(bool isPublic, Guid? accountId)
+    private async Task EnsurePublicAccountAllowedAsync(bool isPublic, Guid? accountId, bool isPrimaryAdmin)
     {
-        if (isPublic && accountId is { } id && await moderation.IsBannedAsync(id, Context.ConnectionAborted))
+        if (isPublic && !isPrimaryAdmin && accountId is { } id &&
+            await moderation.IsBannedAsync(id, Context.ConnectionAborted))
             throw new HubException("Bu hesabın public odalara erişimi geçici olarak kısıtlandı.");
     }
 

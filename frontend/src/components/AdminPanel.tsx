@@ -32,6 +32,7 @@ import {
 
 type Props = {
   onClose: () => void
+  onEnterRoom: (code: string, name: string) => Promise<boolean>
   seasonPreview: Season | null
   onSeasonPreviewChange: (season: Season | null) => void
   notificationHostRef: RefCallback<HTMLDivElement>
@@ -43,7 +44,7 @@ const getSection = (): Section => {
 
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
-export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, notificationHostRef }: Props) {
+export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPreviewChange, notificationHostRef }: Props) {
   const { features } = useSocialFeatures()
   const goldEnabled = features?.gold === true
   const [access, setAccess] = useState<ModerationAccess | null>(null)
@@ -329,7 +330,10 @@ export function AdminPanel({ onClose, seasonPreview, onSeasonPreviewChange, noti
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
             {access.isAdmin && section === 'room-themes' && <AdminRoomThemes />}
-            {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms />}
+            {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms
+              isPrimaryAdmin={access.isPrimaryAdmin}
+              onEnterRoom={(code) => onEnterRoom(code, currentAccount?.displayName ?? 'Asıl Admin')}
+            />}
             {access.isAdmin && section === 'themes' && (
               <section className="admin-section">
                 <h2>Mevsim temaları</h2>

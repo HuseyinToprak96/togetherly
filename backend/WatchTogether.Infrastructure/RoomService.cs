@@ -34,12 +34,12 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     }
 
     public Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null) =>
-        GetByCodeCoreAsync(code, accountId, allowPairRoomAccess: false);
+        GetByCodeCoreAsync(code, accountId, allowPrimaryAdminAccess: false);
 
     public Task<RoomDto?> GetByCodeForPrimaryAdminAsync(string code, Guid adminAccountId) =>
-        GetByCodeCoreAsync(code, adminAccountId, allowPairRoomAccess: true);
+        GetByCodeCoreAsync(code, adminAccountId, allowPrimaryAdminAccess: true);
 
-    private async Task<RoomDto?> GetByCodeCoreAsync(string code, Guid? accountId, bool allowPairRoomAccess)
+    private async Task<RoomDto?> GetByCodeCoreAsync(string code, Guid? accountId, bool allowPrimaryAdminAccess)
     {
         var normalized = NormalizeCode(code);
         var roomId = await db.GetAsync<string>($"joinCodes/{normalized}");
@@ -49,8 +49,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
         if (room is null ||
             room.IsClosed ||
-            accountId is { } memberId && room.KickedAccountIds.Contains(memberId) ||
-            room.IsOneToOne && !allowPairRoomAccess && !CanAccess(room, accountId))
+            accountId is { } memberId && !allowPrimaryAdminAccess && room.KickedAccountIds.Contains(memberId) ||
+            room.IsOneToOne && !allowPrimaryAdminAccess && !CanAccess(room, accountId))
             return null;
         return ToDto(room, accountId);
     }
@@ -918,6 +918,24 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             [$"ownerRooms/{accountId:N}/{roomId:N}"] = null
         });
         return true;
+    }
+
+    public async Task<bool> CloseRoomAsAdminAsync(Guid roomId)
+    {
+        var closed = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), current =>
+            {
+                if (current.IsClosed) return current;
+                current.IsClosed = true;
+                current.ClosedByAdmin = true;
+                closed = true;
+                return current;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return closed;
     }
 
     public async Task<IReadOnlyList<QueueItemDto>> GetQueueAsync(Guid roomId)

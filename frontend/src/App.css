@@ -257,6 +257,7 @@ input::placeholder { color: #5f5e66; }
 .account-form .account-age-confirmation { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.45; cursor: pointer; }
 .account-form .account-age-confirmation input { width: auto; flex: none; margin: 2px 0 0; accent-color: var(--lime); }
 .account-room-heading { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
+.account-room-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .account-room-heading h3 { font-size: 16px; }
 .account-room-heading > span { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 12px; color: #292a24; background: var(--lime); font-size: 11px; }
 .account-empty { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -1477,8 +1478,12 @@ select:focus { outline: 1px solid #6f7450; }
 .public-room-themed .room-seat.occupied .room-seat-avatar,
 .public-room-themed .room-seat.occupied .room-seat-avatar-wrap video,
 .public-room-themed .cinema-seat-avatar { opacity: .35; }
+.room-admin-background .room-person-card { opacity: 1; }
+.room-admin-background .room-person-avatar,
+.room-admin-background .room-person-video video,
 .room-admin-background .room-seat.occupied .room-seat-avatar,
-.room-admin-background .room-seat.occupied .room-seat-avatar-wrap video { opacity: 1; }
+.room-admin-background .room-seat.occupied .room-seat-avatar-wrap video,
+.room-admin-background .cinema-seat-avatar { opacity: 1; }
 :root[data-app-theme="day"] .public-room-themed .room-seat,
 :root[data-app-theme="day"] .public-room-themed .cinema-seat { background-color: rgba(232,229,224,.46); }
 :root[data-app-theme="day"] .public-room-themed .room-seat.occupied {

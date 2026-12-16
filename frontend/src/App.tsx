@@ -169,6 +169,8 @@ function App() {
     try {
       await beforeEnter?.()
       if (sameRoom) {
+        if (codeFromUrl() !== code) history.pushState(null, '', `/?oda=${code}`)
+        setAdminPage(false)
         setRoomMinimized(false)
         return true
       }
@@ -222,6 +224,7 @@ function App() {
       {adminPage ? (
         <AdminPanel
           notificationHostRef={registerAdminNotificationHost}
+          onEnterRoom={enterRoom}
           seasonPreview={seasonPreview}
           onSeasonPreviewChange={setSeasonPreview}
           onClose={() => {

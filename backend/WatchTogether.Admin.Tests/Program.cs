@@ -114,6 +114,10 @@ var creationPayments = new RoomCreationPayments(database, wallet, rooms);
 var privateCalls = new PrivateCallRegistry();
 var callTestPresence = new RoomPresence();
 var hub = new TestHubContext();
+using var adminRoomServices = new ServiceCollection().BuildServiceProvider();
+var adminPrivateBots = new PrivateRoomBots(database, adminRoomServices.GetRequiredService<IServiceScopeFactory>(),
+    presence, NullLogger<PrivateRoomBots>.Instance, hub);
+var adminRoomsController = new AdminRoomsController(rooms, database, moderation, presence, hub, adminPrivateBots);
 using (var moderationControllerServices = new ServiceCollection()
            .AddSingleton<FirebaseRealtimeDatabase>(database)
            .AddSingleton<IRoomService>(rooms)
@@ -158,7 +162,8 @@ using (var botServices = new ServiceCollection()
     var botController = new PublicRoomBotsController(botService, moderation);
     As(botController, other);
     Check(await botController.Get(default) is ForbidResult &&
-          await botController.Set(new(true, 20), default) is ForbidResult,
+          await botController.Set(new(true, 20), default) is ForbidResult &&
+          await botController.RefreshAvatars(default) is ForbidResult,
         "only admins can inspect or change public room bots");
     As(botController, admin);
     Check(await botService.GetSettingsAsync() == new PublicRoomBotSettings(true, 20),
@@ -171,6 +176,20 @@ using (var botServices = new ServiceCollection()
     var start = LiveRoom.Now();
     await botService.ReconcileAsync(start);
     var botOverview = await botService.GetOverviewAsync();
+    var originalPublicAvatars = botOverview.Bots.ToDictionary(bot => bot.Id, bot => bot.AvatarId);
+    var refreshedPublicOverview = (PublicRoomBotOverview)((OkObjectResult)
+        (await botController.RefreshAvatars(default))).Value!;
+    var refreshedPublicProfiles = await botDatabase.GetAsync<Dictionary<string, RoomBot>>("publicRoomBotProfiles");
+    var refreshedPublicAccountAvatars = new Dictionary<string, string?>();
+    foreach (var bot in refreshedPublicOverview.Bots)
+        refreshedPublicAccountAvatars[bot.Id] = (await botDatabase.GetAsync<FirebaseAccountRecord>($"accounts/{bot.Id}"))?.AvatarId;
+    Check(refreshedPublicOverview.Bots.All(bot => bot.AvatarId != originalPublicAvatars[bot.Id] &&
+              refreshedPublicProfiles![bot.Id].AvatarId == bot.AvatarId) &&
+          refreshedPublicOverview.Bots.All(bot => refreshedPublicAccountAvatars[bot.Id] == bot.AvatarId) &&
+          botPresence.Rooms.SelectMany(room => room.Bots).All(bot =>
+              refreshedPublicOverview.Bots.Single(updated => updated.Id == bot.Id).AvatarId == bot.AvatarId),
+        "admin avatar refresh rotates, persists and broadcasts public bot avatars");
+    botOverview = refreshedPublicOverview;
     var publicBotRooms = botPresence.Rooms.Where(room => room.IsPublic && room.OwnerAccountId is null).ToArray();
     var firstLocations = publicBotRooms.SelectMany(room => room.Bots.Select(bot => (BotId: bot.Id, RoomId: room.Id)))
         .ToDictionary(item => item.BotId, item => item.RoomId);
@@ -603,11 +622,12 @@ using (var botServices = new ServiceCollection()
         "bot identities survive service restarts");
 
     var privateBots = new PrivateRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
-        botPresence, NullLogger<PrivateRoomBots>.Instance);
+        botPresence, NullLogger<PrivateRoomBots>.Instance, botHubContext);
     var privateBotsController = new PrivateRoomBotsController(privateBots, moderation);
     As(privateBotsController, other);
     Check(await privateBotsController.Get(default) is ForbidResult &&
-          await privateBotsController.Open(new(8, 2), default) is ForbidResult,
+          await privateBotsController.Open(new(8, 2), default) is ForbidResult &&
+          await privateBotsController.RefreshAvatars(default) is ForbidResult,
         "only admins can manage private bot rooms");
     As(privateBotsController, admin);
     var privateDefaults = await privateBots.GetAsync();
@@ -639,6 +659,23 @@ using (var botServices = new ServiceCollection()
     Check(botPresence.GetVoicePreview(botPrivateRoom.Id) is { VoiceCount: 20, ListenerCount: 10 } &&
           (await privateBots.GetAsync()).State.Rooms.Single().Speakers[0] == botPrivateRoom.Speakers[0],
         "admin can update private bot counts without changing the owner");
+    privateProfiles = await botDatabase.GetAsync<Dictionary<string, RoomBot>>("privateRoomBotProfiles");
+    var activePrivateBotIds = (await privateBots.GetAsync()).State.Rooms.Single().Speakers
+        .Concat((await privateBots.GetAsync()).State.Rooms.Single().Listeners).ToArray();
+    var originalPrivateAvatars = activePrivateBotIds.ToDictionary(id => id, id => privateProfiles![id].AvatarId);
+    var refreshedPrivateOverview = (PrivateBotRoomOverview)((OkObjectResult)
+        (await privateBotsController.RefreshAvatars(default))).Value!;
+    privateProfiles = await botDatabase.GetAsync<Dictionary<string, RoomBot>>("privateRoomBotProfiles");
+    var refreshedPrivateAccountAvatars = new Dictionary<string, string?>();
+    foreach (var id in activePrivateBotIds)
+        refreshedPrivateAccountAvatars[id] = (await botDatabase.GetAsync<FirebaseAccountRecord>($"accounts/{id}"))?.AvatarId;
+    var activePrivateRoom = refreshedPrivateOverview.State.Rooms.Single();
+    var livePrivateRoom = botPresence.ForRoom(activePrivateRoom.Id)!;
+    Check(activePrivateBotIds.All(id => privateProfiles![id].AvatarId != originalPrivateAvatars[id]) &&
+          activePrivateBotIds.All(id => refreshedPrivateAccountAvatars[id] == privateProfiles![id].AvatarId) &&
+          livePrivateRoom.BotSpeakers.Concat(livePrivateRoom.Bots).All(bot => bot.AvatarId == privateProfiles![bot.Id].AvatarId) &&
+          botHubContext.GroupEvents.Any(item => item.Group == $"room:{activePrivateRoom.Id}" && item.Method == "roomListenersChanged"),
+        "admin avatar refresh rotates, persists and broadcasts private bot avatars");
     var restoredPrivatePresence = new RoomPresence();
     var restoredPrivateBots = new PrivateRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
         restoredPrivatePresence, NullLogger<PrivateRoomBots>.Instance);
@@ -647,10 +684,15 @@ using (var botServices = new ServiceCollection()
         "private bot room state survives restart");
     await privateBots.ReconcileAsync(botPrivateRoom.OpenedAt + 59 * 60_000L);
     Check((await privateBots.GetAsync()).State.Rooms.Length == 1, "private bot room stays open at least one hour");
-    await privateBots.CloseAsync(botPrivateRoom.Id);
-    Check((await privateBots.GetAsync()).State.Rooms.Length == 0 &&
-          (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{botPrivateRoom.Id:N}"))!.IsClosed,
-        "admin can close a private bot room early");
+    var botAdminRoomsController = new AdminRoomsController(botRooms, botDatabase, moderation, botPresence, botHubContext, privateBots);
+    As(botAdminRoomsController, admin);
+    var visibleBotRooms = (AdminManagedRoom[])((OkObjectResult)await botAdminRoomsController.List(default)).Value!;
+    Check(visibleBotRooms.Single(room => room.Id == botPrivateRoom.Id) is { RoomType: "bot", OwnerIsBot: true } &&
+          await botAdminRoomsController.Close(botPrivateRoom.Id, default) is NoContentResult &&
+          (await privateBots.GetAsync()).State.Rooms.Length == 0 &&
+          (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{botPrivateRoom.Id:N}"))!.IsClosed &&
+          botHubContext.GroupEvents.Any(item => item.Group == $"room:{botPrivateRoom.Id}" && item.Method == "roomClosed"),
+        "primary admin can find and close a private bot room from the all-rooms panel");
     await privateBots.SetAsync(new(true, 3, 1, 1, 360, 360));
     for (var attempt = 0; attempt < 4; attempt++)
         await privateBots.ReconcileAsync((await privateBots.GetAsync()).State.NextOpenAt);
@@ -1102,6 +1144,30 @@ Check(await roomsController.SetDetails(openMicRoom.Id, new(" ", "Müzik"), defau
 var privateDetailsRoom = await rooms.CreateAsync(new CreateRoomRequest("Private details", "Host"));
 Check(await roomsController.SetDetails(privateDetailsRoom.Id, new("Changed", null), default) is NotFoundResult,
     "admin public room editing cannot modify private rooms");
+var managedPrivateOwner = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{managedPrivateOwner:N}",
+    new FirebaseAccountRecord(managedPrivateOwner, "", "", "Private owner", "", 0));
+var managedPrivateRoom = await rooms.CreateAsync(new CreateRoomRequest(
+    "Admin managed private room", "Private owner", OwnerAccountId: managedPrivateOwner));
+var managedPrivateLive = presence.GetOrCreate(managedPrivateRoom.Id, false, false, managedPrivateOwner, false);
+managedPrivateLive.Members["admin-room-visitor"] = new LiveMember("admin-room-visitor", "Visitor", false, false, false);
+presence.Track("admin-room-visitor", managedPrivateRoom.Id);
+As(adminRoomsController, admin);
+var managedRooms = (AdminManagedRoom[])((OkObjectResult)await adminRoomsController.List(default)).Value!;
+Check(managedRooms.Single(room => room.Id == managedPrivateRoom.Id) is
+      { RoomType: "private", OwnerDisplayName: "Private owner" },
+    "primary admin can see personally owned private rooms in the all-rooms panel");
+As(adminRoomsController, other);
+Check(await adminRoomsController.List(default) is ForbidResult &&
+      await adminRoomsController.Close(managedPrivateRoom.Id, default) is ForbidResult,
+    "only the primary admin can view and close every room type");
+As(adminRoomsController, admin);
+Check(await adminRoomsController.Close(managedPrivateRoom.Id, default) is NoContentResult &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{managedPrivateRoom.Id:N}")) is { IsClosed: true, ClosedByAdmin: true } &&
+      await rooms.GetByCodeAsync(managedPrivateRoom.JoinCode) is null &&
+      presence.ForConnection("admin-room-visitor") is null &&
+      hub.GroupEvents.Any(item => item.Group == $"room:{managedPrivateRoom.Id}" && item.Method == "roomClosed"),
+    "primary admin can close a private room, invalidate its code, and remove its occupants");
 Check(await roomsController.SetClosed(openMicRoom.Id, new(true), default) is NoContentResult &&
       await roomsController.SetDetails(openMicRoom.Id, new("Closed room", null), default) is NoContentResult &&
       (await database.GetAsync<FirebaseRoomRecord>($"rooms/{openMicRoom.Id:N}")) is { Name: "Closed room", Category: null, IsClosed: true } &&
@@ -3119,6 +3185,13 @@ await controlModHub.SetRoomLocked(true);
 Check((await new RoomService(database, Array.Empty<IMediaProvider>()).GetAsync(controlRoom.Id, controlOwner))!.IsLocked &&
       (await rooms.GetGroupRoomsAsync(controlOwner)).Single(room => room.Id == controlRoom.Id).IsLocked,
     "moderator locks room persistently and the lobby reports it");
+var lockedRoomPrimaryAdmin = ManagedHub("control-primary-admin", admin);
+var lockedRoomAdminSnapshot = await lockedRoomPrimaryAdmin.JoinRoom(controlRoom.JoinCode, "Admin");
+CreationAs(admin);
+Check(lockedRoomAdminSnapshot.IsLocked &&
+      (await creationController.Join(controlRoom.JoinCode, new JoinRoomRequest("Admin"))).Result is OkObjectResult,
+    "primary admin can enter a locked public group room through SignalR and REST");
+await lockedRoomPrimaryAdmin.LeaveRoom();
 var lockedReplacement = ManagedHub("control-owner-locked-replacement", controlOwner);
 try { await lockedReplacement.JoinRoom(controlRoom.JoinCode, "Owner"); throw new Exception("founder entered locked room"); }
 catch (HubException) { }

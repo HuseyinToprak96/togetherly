@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/avatars'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
 import { AdminPrivateBotRooms } from './AdminPrivateBotRooms'
+import { AdminAllRooms } from './AdminAllRooms'
 import { PUBLIC_ROOM_THEMES, publicRoomTheme } from '../lib/publicRoomThemes'
 
 function CategoryPicker({ value, onChange, disabled, roomId }: { value: string; onChange: (value: string) => void; disabled: boolean; roomId?: string }) {
@@ -28,6 +29,7 @@ function PublicRoomBotSettings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const [avatarsUpdated, setAvatarsUpdated] = useState(false)
   const load = async () => {
     setError(null)
     try {
@@ -51,6 +53,16 @@ function PublicRoomBotSettings() {
     setError(null)
     try { setSettings(await getPublicRoomBots()) }
     catch (e) { setError(e instanceof Error ? e.message : 'Bot önizlemesi alınamadı.') }
+  }
+  const refreshAvatars = async () => {
+    setBusy(true)
+    setError(null)
+    setAvatarsUpdated(false)
+    try {
+      setSettings(await refreshPublicRoomBotAvatars())
+      setAvatarsUpdated(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Bot avatarları değiştirilemedi.') }
+    finally { setBusy(false) }
   }
   const save = async (event: FormEvent) => {
     event.preventDefault()
@@ -79,9 +91,15 @@ function PublicRoomBotSettings() {
         <button className="secondary-button" disabled={busy}>{busy ? 'Kaydediliyor…' : 'Bot ayarlarını kaydet'}</button>
       </form>
       {saved && <p role="status">Bot ayarları kaydedildi.</p>}
+      {avatarsUpdated && <p className="social-message" role="status">Bot avatarları değiştirildi.</p>}
       <div className="admin-bot-preview">
         <div className="account-room-heading"><h4>Aktif botlar · {settings.bots.length}</h4>
-          <button type="button" className="ghost-button" disabled={busy} onClick={() => void refreshPreview()}>Önizlemeyi yenile</button></div>
+          <div className="account-room-actions">
+            <button type="button" className="ghost-button" disabled={busy} onClick={() => void refreshPreview()}>Önizlemeyi yenile</button>
+            <button type="button" className="secondary-button" disabled={busy || settings.bots.length === 0} onClick={() => void refreshAvatars()}>
+              {busy ? 'İşleniyor…' : 'Bot avatarlarını değiştir'}
+            </button>
+          </div></div>
         {settings.bots.length === 0 ? <p className="account-empty">Aktif bot yok.</p> : <div className="admin-bot-list">
           {settings.bots.map((bot) => <div className="admin-bot" key={bot.id}>
             <Avatar avatarId={bot.avatarId} name={bot.displayName} /><span>{bot.displayName}</span>
@@ -92,7 +110,12 @@ function PublicRoomBotSettings() {
   </section>
 }
 
-export function AdminPublicRooms() {
+type Props = {
+  isPrimaryAdmin: boolean
+  onEnterRoom: (joinCode: string) => Promise<boolean>
+}
+
+export function AdminPublicRooms({ isPrimaryAdmin, onEnterRoom }: Props) {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
@@ -232,6 +255,7 @@ export function AdminPublicRooms() {
     <section className="admin-section admin-public-rooms">
       <h2>Public odalar</h2>
       <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
+      {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}
       <div className="admin-public-room-create">
       <h3>Yeni public oda</h3>
       {!preview ? (

@@ -135,6 +135,7 @@ public interface IRoomService
     Task<IReadOnlyList<RoomSummaryDto>> GetOwnedRoomsAsync(Guid accountId);
     Task<bool> DeleteOwnedAsync(Guid accountId, Guid roomId);
     Task<bool> CloseOwnedPublicRoomAsync(Guid accountId, Guid roomId);
+    Task<bool> CloseRoomAsAdminAsync(Guid roomId);
     Task<IReadOnlyList<RoomInviteDto>> GetInvitationsAsync(Guid accountId);
     Task<bool> InviteFriendAsync(Guid roomId, Guid inviterAccountId, Guid friendAccountId);
     Task<bool> AcceptInvitationAsync(Guid roomId, Guid accountId);
