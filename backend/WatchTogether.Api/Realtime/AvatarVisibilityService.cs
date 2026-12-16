@@ -17,8 +17,13 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
         return groups;
     }
 
-    public async Task<Dictionary<string, AvatarPresentationOptions>> GetOptionsAsync(CancellationToken cancellationToken = default) =>
-        await database.GetAsync<Dictionary<string, AvatarPresentationOptions>>("settings/avatarOptions", cancellationToken) ?? new();
+    public async Task<Dictionary<string, AvatarPresentationOptions>> GetOptionsAsync(CancellationToken cancellationToken = default)
+    {
+        var options = await database.GetAsync<Dictionary<string, AvatarPresentationOptions>>("settings/avatarOptions", cancellationToken) ?? new();
+        foreach (var id in new[] { "night-explorer", "night-explorer-woman" })
+            options.TryAdd(id, AvatarPresentationOptions.DefaultFor(id));
+        return options;
+    }
 
     public async Task<int> GetPriceAsync(string? avatarId, CancellationToken cancellationToken = default) =>
         avatarId is null ? 0 : (await GetOptionsAsync(cancellationToken)).GetValueOrDefault(avatarId)?.Price ?? 0;

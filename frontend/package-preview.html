@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Avatar paketi ön izlemesi</title>
+    <style>
+      html, body { height: auto; overflow-y: auto; }
+      .package-demo { width: min(950px, calc(100% - 32px)); margin: 28px auto; }
+      .package-demo > header { margin-bottom: 20px; }
+      .package-demo h1 { font-size: 24px; }
+      .package-demo p { color: var(--muted); font-size: 13px; }
+      .package-demo select { margin-top: 8px; padding: 10px; }
+      .package-demo-columns { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
+      .package-demo-form { position: static; width: 100%; max-height: none; }
+      .package-demo-room { min-height: 500px; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; }
+      .package-demo-room header { padding: 18px; border-bottom: 1px solid #ffffff25; background: #10131a99; }
+      .package-demo-room header strong { color: #fff; }
+      .package-demo-people { display: flex; justify-content: center; gap: 18px; padding: 85px 20px; }
+      .package-demo-person { display: grid; justify-items: center; gap: 8px; color: white; }
+      .package-demo-person .avatar-art { width: 100px; height: 100px; border: 3px solid #ffffffaa; }
+      .package-demo-person span { padding: 5px 10px; border-radius: 8px; background: #10131acc; }
+      @media (max-width: 720px) { .package-demo-columns { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <div id="preview-root"></div>
+    <script type="module">
+      import { createElement as h, useState } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { Avatar } from './src/lib/avatars'
+      import { roomThemeStyle } from './src/lib/roomThemes'
+      import { AvatarPackagePreview } from './src/components/AvatarPackagePreview'
+      import './src/index.css'
+      import './src/App.css'
+
+      const catalog = { enabled: true, themes: [{ id: 'night-lounge', name: 'Gece Salonu', uploaded: false, price: 0, order: 0 }] }
+      const friend = { id: 'example-friend', displayName: 'Deniz', avatarId: 'night-explorer-woman', isOnline: true }
+
+      function Preview() {
+        const [avatarId, setAvatarId] = useState('night-explorer')
+        const account = { id: 'example-owner', displayName: 'Efe', avatarId }
+        return h('main', { className: 'package-demo' },
+          h('header', null,
+            h('h1', null, 'Gece Kâşifi paketi'),
+            h('p', null, 'Örnek verilerle ön izleme; gerçek hesap veya oda oluşturulmaz. Oda görünümü temsilidir.'),
+            h('label', null, 'Seçili avatar ',
+              h('select', { value: avatarId, onChange: (event) => setAvatarId(event.target.value) },
+                h('option', { value: 'night-explorer' }, 'Gece Kâşifi'),
+                h('option', { value: 'night-explorer-woman' }, 'Gece Kâşifi (Kadın)'),
+              ),
+            ),
+          ),
+          h('div', { className: 'package-demo-columns' },
+            h('section', { className: 'room-create-form package-demo-form' },
+              h('h2', null, 'Oda oluştur'),
+              h(AvatarPackagePreview, { account, friend, name: 'Gece Sohbeti', isOneToOne: true,
+                roomIcon: 'friends', seatCount: 2, themeId: 'night-lounge', catalog }),
+            ),
+            h('section', { className: 'package-demo-room', style: roomThemeStyle('night-lounge', catalog) },
+              h('header', null, h('strong', null, 'Gece Sohbeti · Oda görünümü')),
+              h('div', { className: 'package-demo-people' },
+                ...[account, friend].map((person) => h('div', { className: 'package-demo-person', key: person.id },
+                  h(Avatar, { avatarId: person.avatarId, name: person.displayName }),
+                  h('span', null, person.displayName),
+                )),
+              ),
+            ),
+          ),
+        )
+      }
+
+      createRoot(document.getElementById('preview-root')).render(h(Preview))
+    </script>
+  </body>
+</html>

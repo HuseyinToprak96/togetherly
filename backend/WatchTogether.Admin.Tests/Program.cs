@@ -1115,7 +1115,8 @@ Check(AvatarCatalog.IsSelectable("neon-woman") && AvatarCatalog.IsSelectable("mo
     "new photo portraits are valid free avatars");
 foreach (var avatarId in new[]
 {
-    "snow-leopard", "detective-raccoon", "space-explorer", "sun-lion", "ocean-cat",
+    "snow-leopard", "detective-raccoon", "space-explorer", "night-explorer",
+    "night-explorer-woman", "sun-lion", "ocean-cat",
     "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet"
 })
 {
@@ -1942,8 +1943,10 @@ var roomThemes = new RoomThemeService(database);
 var themePayments = new RoomActivityPayments(database, wallet, socialFeatures, roomThemes);
 var themeController = new RoomThemesController(roomThemes, database, moderation, presence, hub, socialFeatures, themePayments, wallet);
 var defaultThemes = await roomThemes.GetAsync();
-Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 15 && defaultThemes.Themes.All(theme => theme.Price == 0),
-    "fifteen room themes are selectable and free by default");
+Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 16 &&
+      defaultThemes.Themes.Any(theme => theme.Id == "night-lounge" && theme.Name == "Gece Salonu") &&
+      defaultThemes.Themes.All(theme => theme.Price == 0),
+    "sixteen room themes including Gece Salonu are selectable and free by default");
 As(themeController, persistentFriend);
 Check(await themeController.Select(persistentRoom.Id, new("aurora", 0), default) is OkObjectResult,
     "accepted pair participant can select the room theme");
@@ -3871,7 +3874,7 @@ Check(latestPage.Messages.Count == 10 && latestPage.Messages[0].Text == "Page 12
 Check((await messagesController.Get(other, Guid.NewGuid())).Result is NotFoundObjectResult,
     "an unknown history cursor is rejected");
 
-var avatarController = new AvatarVisibilityController(avatars, moderation, hub, socialFeatures);
+var avatarController = new AvatarVisibilityController(avatars, moderation, hub, socialFeatures, roomThemes);
 As(avatarController, other);
 Check(await avatarController.Remove("mushroom", default) is ForbidResult,
     "non-admin cannot remove avatars");
@@ -3880,9 +3883,10 @@ Check(await avatarController.AddGroup(new("Unauthorized"), default) is ForbidRes
     "non-admin cannot change avatar groups or prices");
 As(avatarController, admin);
 Check((await avatars.GetGroupsAsync()).Single() is { Key: "general", Value: "Genel" } &&
-      (await avatars.GetOptionsAsync()).Count == 0 &&
+      (await avatars.GetOptionsAsync())["night-explorer"].ThemeId == "night-lounge" &&
+      (await avatars.GetOptionsAsync())["night-explorer-woman"].ThemeId == "night-lounge" &&
       await avatars.GetPriceAsync("aurora-fox") == 0,
-    "the initial catalog has one General group and all avatars including featured ones are free");
+    "the initial catalog has free avatars and both night explorer packages");
 var addedAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Koleksiyon"), default);
 var avatarGroupId = JsonSerializer.SerializeToElement(addedAvatarGroup.Value).GetProperty("id").GetString()!;
 Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon"), default) is OkObjectResult &&
@@ -3893,8 +3897,36 @@ Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon"),
 Check(await avatarController.SetOptions("bee", new("missing", 3), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("bee", new("general", -1), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("bee", new("general", 1000001), default) is BadRequestObjectResult &&
+      await avatarController.SetOptions("bee", new("general", 3, "missing"), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("unknown", new("general", 3), default) is BadRequestObjectResult,
-    "avatar settings reject unknown groups, avatars and invalid prices");
+    "avatar settings reject unknown groups, themes, avatars and invalid prices");
+var packageOwner = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{packageOwner:N}", new FirebaseAccountRecord(
+    packageOwner, "", "", "Package owner", "", 0, AvatarId: "night-explorer"));
+As(themeController, admin);
+await themeController.SetOptions("night-lounge", new(20, 1), default);
+var packageRoom = await rooms.CreateAsync(new CreateRoomRequest("Package", "Package owner", packageOwner));
+Check(packageRoom.ThemeId == "night-lounge" &&
+      (await rooms.GetAsync(packageRoom.Id, packageOwner))!.ThemeId == "night-lounge" &&
+      await themePayments.QuoteAsync(packageRoom.Id, "theme-night-lounge", false) == 0,
+    "a selected package avatar applies its theme to the persisted room without a separate charge");
+await database.UpdateAsync<FirebaseAccountRecord>($"accounts/{packageOwner:N}", account => account with { AvatarId = "night-explorer-woman" });
+var publicPackageRoom = await rooms.CreateAsync(new CreateRoomRequest("Public package", "Package owner", packageOwner, IsPublic: true));
+Check(publicPackageRoom.ThemeId == "night-lounge", "both package avatars apply their theme to user-owned public rooms");
+Check(await avatarController.SetOptions("night-explorer-woman", new("general", 5, "aurora"), default) is OkObjectResult,
+    "an admin can change an avatar's package theme");
+var changedPackageRoom = await rooms.CreateAsync(new CreateRoomRequest("Changed package", "Package owner", packageOwner));
+Check(changedPackageRoom.ThemeId == "aurora", "new rooms use the admin's updated package mapping");
+Check(await avatarController.SetOptions("night-explorer-woman", new("general", 5), default) is OkObjectResult,
+    "an admin can remove an avatar's package theme");
+var noPackageRoom = await rooms.CreateAsync(new CreateRoomRequest("No package", "Package owner", packageOwner));
+Check(noPackageRoom.ThemeId is null, "an explicitly removed mapping does not restore the default");
+await avatarController.SetOptions("night-explorer-woman", new("general", 0, "night-lounge"), default);
+await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/roomThemes/removed/night-lounge"] = true });
+var removedPackageRoom = await rooms.CreateAsync(new CreateRoomRequest("Removed theme", "Package owner", packageOwner));
+Check(removedPackageRoom.ThemeId is null, "removed themes are not applied to new rooms");
+await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/roomThemes/removed/night-lounge"] = null });
+await themeController.SetOptions("night-lounge", new(0, 15), default);
 var validPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=");
 Check(AvatarImageValidator.TryGetContentType(validPng, out var avatarContentType) && avatarContentType == "image/png" &&
       !AvatarImageValidator.TryGetContentType(Encoding.UTF8.GetBytes("<svg/>"), out _),

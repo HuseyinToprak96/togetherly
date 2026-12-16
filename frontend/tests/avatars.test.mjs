@@ -53,6 +53,17 @@ test('individual prices and groups apply to regular, photo, featured and uploade
   assert.ok(groups.paid.every((option) => option.groupId === 'collection'))
 })
 
+test('avatar package mappings follow the catalog for free, owned and paid avatars', () => {
+  const settings = {
+    'night-explorer': { groupId: 'general', price: 4, themeId: 'night-lounge' },
+    'night-explorer-woman': { groupId: 'general', price: 0, themeId: 'night-lounge' },
+  }
+  const groups = groupAvatars('fox', { 'night-explorer': 1 }, {}, [], false, false, settings)
+  assert.equal(groups.owned.find((avatar) => avatar.id === 'night-explorer').themeId, 'night-lounge')
+  assert.equal(groups.free.find((avatar) => avatar.id === 'night-explorer-woman').themeId, 'night-lounge')
+  assert.equal(groups.free.find((avatar) => avatar.id === 'bee').themeId, null)
+})
+
 test('tabs omit empty, removed and role-inaccessible groups, including owned or current restricted avatars', () => {
   const catalogGroups = [{ id: 'general', name: 'Genel' }, { id: 'admins', name: 'Yönetim' },
     { id: 'root', name: 'Asıl Admin' }, { id: 'empty', name: 'Boş' }, { id: 'removed', name: 'Kaldırılan' }]
@@ -89,7 +100,7 @@ test('photo portraits are free selectable avatars with local artwork and respect
   const groups = groupAvatars('fox', {}, {}, [])
   for (const id of [
     'dj-woman', 'dj-man', 'neon-woman', 'moon-wolf',
-    'snow-leopard', 'detective-raccoon', 'space-explorer', 'sun-lion', 'ocean-cat',
+    'snow-leopard', 'detective-raccoon', 'space-explorer', 'night-explorer', 'night-explorer-woman', 'sun-lion', 'ocean-cat',
     'library-raven', 'city-adventurer', 'bamboo-panda', 'steam-robot', 'lantern-fox', 'sugar-beet',
   ]) {
     assert.ok(groups.free.some((option) => option.id === id))

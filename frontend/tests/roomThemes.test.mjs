@@ -24,6 +24,17 @@ const pickerModule = dataModule(compile(pickerSource, true)
   .replace("from '../lib/roomThemes'", `from '${themeModule}'`)
   .replace("from './SocialFeaturesProvider'", `from '${features}'`))
 const { RoomThemePicker } = await import(pickerModule)
+const avatar = dataModule(`import { jsx } from "${import.meta.resolve('react/jsx-runtime')}";
+  export function Avatar({ avatarId }) { return jsx("span", { "data-avatar": avatarId }) }`)
+const card = dataModule(`import { jsx } from "${import.meta.resolve('react/jsx-runtime')}";
+  export function PrivateRoomCard({ room, style }) { return jsx("div", { style, "data-theme": room.themeId, children: room.name }) }`)
+const previewSource = await readFile(new URL('../src/components/AvatarPackagePreview.tsx', import.meta.url), 'utf8')
+const previewModule = dataModule(compile(previewSource, true)
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from '../lib/avatars'", `from '${avatar}'`)
+  .replace("from '../lib/roomThemes'", `from '${themeModule}'`)
+  .replace("from './PrivateRoomCard'", `from '${card}'`))
+const { AvatarPackagePreview } = await import(previewModule)
 
 const ids = ['aurora', 'sunset', 'ocean', 'forest', 'cosmos', 'rose', 'golden', 'lavender', 'rain', 'ember', 'midnight', 'mountain', 'sakura', 'artdeco', 'waves']
 const themes = ids.map((id) => ({ id, name: id, uploaded: false, price: 0, order: 0 }))
@@ -41,6 +52,20 @@ test('uploaded images use only validated local image paths', () => {
   const catalog = { enabled: true, themes: [{ id, uploaded: true }] }
   assert.match(roomThemeStyle(id, catalog).backgroundImage, new RegExp(`/api/room-themes/${id}/image`))
   assert.equal(roomThemeStyle('upload-invalid', { enabled: true, themes: [{ id: 'upload-invalid', uploaded: true }] }), undefined)
+})
+
+test('creation preview shows the selected package background and room card, but not removed or unmapped themes', () => {
+  const props = { account: { displayName: 'Ada', avatarId: 'night-explorer' }, name: 'Sohbet', isOneToOne: false,
+    roomIcon: 'friends', seatCount: 10, themeId: 'night-lounge',
+    catalog: { enabled: true, themes: [{ id: 'night-lounge', name: 'Gece Salonu' }] } }
+  const markup = renderToStaticMarkup(createElement(AvatarPackagePreview, props))
+  assert.match(markup, /Gece Salonu/)
+  assert.match(markup, /data-avatar="night-explorer"/)
+  assert.match(markup, /data-theme="night-lounge"/)
+  assert.match(markup, /Sohbet/)
+  assert.equal((markup.match(/night-lounge\.png/g) ?? []).length, 2)
+  assert.equal(renderToStaticMarkup(createElement(AvatarPackagePreview, { ...props, themeId: null })), '')
+  assert.equal(renderToStaticMarkup(createElement(AvatarPackagePreview, { ...props, catalog: { themes: [] } })), '')
 })
 
 test('theme picker shows previews and hides selection when disabled', () => {

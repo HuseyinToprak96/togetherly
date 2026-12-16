@@ -53,9 +53,9 @@ Engel mevcut `moderation/bans/{accountId}` kaydına yazılır; daha uzun mevcut 
 
 ### Avatar grupları ve fiyatları
 
-`GET /api/avatars/catalog`, `removed`, `customAvatars`, `groups` (`id`, `name`) ve `options` (avatar kimliğine göre `groupId`, `price`) döndürür. Ayarı bulunmayan bütün avatarlar `general` (Genel) grubunda ve 0 altındır; görsel türü fiyatı belirlemez. Firebase kayıtları `settings/avatarGroups` ve `settings/avatarOptions` altındadır.
+`GET /api/avatars/catalog`, `removed`, `customAvatars`, `groups` (`id`, `name`) ve `options` (avatar kimliğine göre `groupId`, `price`, `themeId`) döndürür. Ayarı bulunmayan bütün avatarlar `general` (Genel) grubunda ve 0 altındır; Gece Kâşifi avatarlarının varsayılan paket teması `night-lounge` olur. Firebase kayıtları `settings/avatarGroups` ve `settings/avatarOptions` altındadır.
 
-`avatars` menü yetkisiyle `POST /api/admin/avatar-groups` ve `PUT /api/admin/avatar-groups/{id}` isteklerinin `{ "name": "Koleksiyon" }` gövdesiyle gruplar oluşturulur veya yeniden adlandırılır. `PUT /api/admin/avatars/{avatarId}/settings`, `{ "groupId": "general", "price": 0 }` ile avatarın grubunu ve 0–1.000.000 arası tam sayı altın fiyatını kaydeder. Gruplar rol kısıtlarını değiştirmez.
+`avatars` menü yetkisiyle `POST /api/admin/avatar-groups` ve `PUT /api/admin/avatar-groups/{id}` isteklerinin `{ "name": "Koleksiyon" }` gövdesiyle gruplar oluşturulur veya yeniden adlandırılır. `PUT /api/admin/avatars/{avatarId}/settings`, `{ "groupId": "general", "price": 0, "themeId": "night-lounge" }` ile avatarın grubunu, fiyatını ve isteğe bağlı paket temasını kaydeder. `themeId: null` eşleşmeyi kaldırır; geçersiz veya kaldırılmış temalar reddedilir. Seçili avatarın kullanılabilir paket teması yeni odanın temasına ve ücretsiz oda etkinliklerine kaydedilir. Gruplar rol kısıtlarını değiştirmez.
 
 Satın alma isteği `POST /api/auth/avatars/{avatarId}/purchase?expectedPrice=13` biçiminde onaylanan fiyatı gönderir. Güncel fiyat farklıysa 409 döner ve tahsilat yapılmaz; sahip olunan avatarlar tekrar ücretlendirilmez. Ücretsiz seçilen avatarların sahipliği de kaydedilir. Altın tekrar açıldığında artık ücretsiz olan geçici avatarlar sıfırlanmaz.
 

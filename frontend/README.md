@@ -55,6 +55,8 @@ Asıl Admin yalnızca `admin-gold`, `admin-crimson` ve `admin-sovereign` avatarl
 
 Avatarlar başlangıçta tek **Genel** grubunda ve ücretsizdir. Avatarlar menüsüne erişimi olan adminler grup oluşturabilir, adını değiştirebilir ve her avatara ayrı grup/altın fiyatı atayabilir; 0 altın ücretsizdir. Yüklenen görseller de aynı ayarları destekler. Avatar seçiminde yalnızca kullanıcının rolüne uygun, kaldırılmamış avatar içeren gruplar sekme olarak gösterilir. Önceden edinilen avatarlar sonradan ücretlense de yeniden satın alınmaz.
 
+Avatar ayarlarında bir oda teması paket olarak eşleştirilebilir. Paket, avatar seçiminde gösterilir; seçili avatarla oda oluşturulurken arka plan ve oda kartı önizlenir. Arka plan otomatik uygulanır ve oda için ayrıca ücret alınmaz. Kaldırılan temalar uygulanmaz.
+
 Yönetim paneli yalnızca izin verilen menüleri yükler ve gösterir. Asıl Admin, **Admin yönetimi** bölümünden üye e-postasıyla admin atar; menü kutularıyla yetkileri günceller veya adminliği kaldırır. Atanan adminler admin yönetimine erişemez.
 
 Normal public odalarda `public-rooms` yetkili admin, **Oda ayarları → Koltuk sayısı** üzerinden 2–20 koltuk seçebilir; dolu koltukların altına inilemez. `public-rooms` veya `ban` menü yetkili admin kişinin profilinden odadan çıkarabilir. `ban` yetkili admin ayrıca **Public oda engeli** ile 1/3/6/12 saat veya serbest pozitif tam gün sayısı belirleyerek hesabı çıkarıp tüm public odalara girişini engeller. Gün seçeneği aylık/uzun süreler için de kullanılabilir; politika gün üst sınırı yoktur. Özel odalar ve aynı interneti kullanan diğer hesaplar etkilenmez; IP engeli uygulanmaz. Engeller mevcut **Aktif banlar** listesinden kaldırılır. Sıradan oda moderatörleri bu global admin yetkilerini kazanmaz.

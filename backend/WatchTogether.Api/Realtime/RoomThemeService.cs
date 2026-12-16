@@ -20,7 +20,7 @@ public sealed class RoomThemeService(FirebaseRealtimeDatabase database)
         new("rain", "Yağmurlu Gece"), new("ember", "Kor Ateşi"),
         new("midnight", "Ay Işığı"), new("mountain", "Dağ Manzarası"),
         new("sakura", "Kiraz Çiçeği"), new("artdeco", "Geometrik Zarafet"),
-        new("waves", "Mercan Dalgaları")
+        new("waves", "Mercan Dalgaları"), new("night-lounge", "Gece Salonu")
     ];
 
     public async Task<RoomThemeCatalog> GetAsync(CancellationToken cancellationToken = default)

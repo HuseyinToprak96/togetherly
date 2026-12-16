@@ -192,7 +192,7 @@ export type AvatarCatalog = {
   options: Record<string, AvatarPresentationOptions>
 }
 export type AvatarGroup = { id: string; name: string }
-export type AvatarPresentationOptions = { groupId: string; price: number }
+export type AvatarPresentationOptions = { groupId: string; price: number; themeId: string | null }
 export type AdminAnalytics = {
   generatedAt: number
   registeredMembers: number
@@ -298,9 +298,9 @@ export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catal
 export const saveAvatarGroup = (name: string, id?: string) =>
   request<AvatarGroup>(id ? `/api/admin/avatar-groups/${encodeURIComponent(id)}` : '/api/admin/avatar-groups',
     { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name }) })
-export const setAvatarOptions = (avatarId: string, groupId: string, price: number) =>
+export const setAvatarOptions = (avatarId: string, groupId: string, price: number, themeId: string | null) =>
   request<AvatarPresentationOptions>(`/api/admin/avatars/${encodeURIComponent(avatarId)}/settings`,
-    { method: 'PUT', body: JSON.stringify({ groupId, price }) })
+    { method: 'PUT', body: JSON.stringify({ groupId, price, themeId }) })
 export const removeAdminAvatar = (avatarId: string) =>
   request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
 export const uploadAdminAvatar = (name: string, image: File) => {

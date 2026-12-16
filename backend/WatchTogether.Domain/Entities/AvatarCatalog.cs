@@ -12,7 +12,8 @@ public static class AvatarCatalog
         "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon",
         "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny",
         "dj-woman", "dj-man", "neon-woman", "moon-wolf",
-        "snow-leopard", "detective-raccoon", "space-explorer", "sun-lion", "ocean-cat",
+        "snow-leopard", "detective-raccoon", "space-explorer", "night-explorer", "night-explorer-woman",
+        "sun-lion", "ocean-cat",
         "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
         "admin-gold", "admin-crimson", "admin-sovereign", DefaultId
     };

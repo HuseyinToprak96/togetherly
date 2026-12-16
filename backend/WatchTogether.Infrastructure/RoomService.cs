@@ -1,4 +1,5 @@
-﻿using WatchTogether.Application.Contracts;
+﻿using System.Text.Json;
+using WatchTogether.Application.Contracts;
 using WatchTogether.Application.Providers;
 using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
@@ -160,6 +161,19 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         if (!request.IsPublic && request.OwnerAccountId is { } ownerAccountId && inviter is null)
             inviter = await db.GetAsync<FirebaseAccountRecord>($"accounts/{ownerAccountId:N}")
                 ?? throw new UnauthorizedAccessException("Oda kurucusu bulunamadı.");
+        if (request.IsPublic && request.OwnerAccountId is { } publicOwnerId)
+            inviter = await db.GetAsync<FirebaseAccountRecord>($"accounts/{publicOwnerId:N}");
+        string? themeId = null;
+        if (inviter?.AvatarId is { } avatarId)
+        {
+            var options = await db.GetAsync<AvatarPresentationOptions>($"settings/avatarOptions/{avatarId}")
+                ?? AvatarPresentationOptions.DefaultFor(avatarId);
+            if (options.ThemeId is { } selectedTheme &&
+                await db.GetAsync<bool?>($"settings/roomThemes/removed/{selectedTheme}") != true &&
+                (!selectedTheme.StartsWith("upload-", StringComparison.Ordinal) ||
+                 await db.GetAsync<JsonElement?>($"settings/roomThemes/uploads/{selectedTheme}") is not null))
+                themeId = selectedTheme;
+        }
         var host = Clean(!request.IsPublic ? inviter?.DisplayName ?? request.HostName : request.HostName, 30, "Misafir");
         var room = new FirebaseRoomRecord
         {
@@ -174,11 +188,13 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             SeatsRequired = request.PublicSeatsRequired ?? true,
             ActiveGame = request.ActiveGame,
             YouTubeEnabled = request.PublicYouTubeEnabled,
+            ThemeId = themeId,
             PrivateAccessOnly = !request.IsPublic,
             InvitedAccountIds = request.InvitedFriendAccountId is { } invitedId ? [invitedId] : [],
             MemberAccountIds = request.OwnerAccountId is { } accountId ? [accountId] : [],
             Members = [new RoomMemberDto(Guid.NewGuid(), host)]
         };
+        if (themeId is not null) room.PurchasedActivities[$"theme-{themeId}"] = true;
 
         while (true)
         {

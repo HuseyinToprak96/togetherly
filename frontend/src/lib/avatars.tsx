@@ -48,6 +48,8 @@ export const AVATAR_OPTIONS = [
   { id: 'snow-leopard', name: 'Kar Leoparı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'detective-raccoon', name: 'Dedektif Rakun', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'space-explorer', name: 'Uzay Kâşifi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'night-explorer', name: 'Gece Kâşifi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'night-explorer-woman', name: 'Gece Kâşifi (Kadın)', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'sun-lion', name: 'Güneş Aslanı', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'ocean-cat', name: 'Okyanus Kedisi', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'library-raven', name: 'Kütüphane Kuzgunu', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
@@ -65,7 +67,7 @@ export const AVATAR_OPTIONS = [
 export type AvatarId = typeof AVATAR_OPTIONS[number]['id'] | `upload-${string}`
 export const DEFAULT_AVATAR_ID: AvatarId = 'default-profile'
 export type UploadedAvatar = { id: `upload-${string}`; name: string; imageUrl: string }
-type AvatarChoice = { id: string; name: string; shape?: string; groupId: string; price: number }
+type AvatarChoice = { id: string; name: string; shape?: string; groupId: string; price: number; themeId: string | null }
 
 export function groupAvatars(
   currentId: string,
@@ -84,7 +86,8 @@ export function groupAvatars(
         : !('adminOnly' in option)) &&
       option.id !== DEFAULT_AVATAR_ID && !removed[option.id]),
     ...(administrator ? [] : customAvatars),
-  ].map((option) => ({ ...option, groupId: settings[option.id]?.groupId ?? 'general', price: settings[option.id]?.price ?? 0 }))
+  ].map((option) => ({ ...option, groupId: settings[option.id]?.groupId ?? 'general', price: settings[option.id]?.price ?? 0,
+    themeId: settings[option.id]?.themeId ?? null }))
   return {
     owned: options.filter((option) => option.id === currentId || option.id in owned)
       .sort((a, b) => a.id === currentId ? -1 : b.id === currentId ? 1 : (owned[b.id] ?? 0) - (owned[a.id] ?? 0)),

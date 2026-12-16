@@ -1,17 +1,19 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { removeAdminAvatar, saveAvatarGroup, setAvatarOptions, uploadAdminAvatar, type AvatarGroup } from '../lib/api'
+import { removeAdminAvatar, saveAvatarGroup, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
+import { useRoomThemes } from '../lib/roomThemes'
 
-function AvatarOptionsEditor({ id, name, groupId, price, groups, disabled, onSave }: {
-  id: string; name: string; groupId: string; price: number; groups: AvatarGroup[]; disabled: boolean
-  onSave: (id: string, groupId: string, price: number) => Promise<void>
+function AvatarOptionsEditor({ id, name, groupId, price, themeId, themes, groups, disabled, onSave }: {
+  id: string; name: string; groupId: string; price: number; themeId: string | null; themes: RoomTheme[]; groups: AvatarGroup[]; disabled: boolean
+  onSave: (id: string, groupId: string, price: number, themeId: string | null) => Promise<void>
 }) {
   const [selectedGroup, setSelectedGroup] = useState(groupId)
   const [selectedPrice, setSelectedPrice] = useState(String(price))
+  const [selectedTheme, setSelectedTheme] = useState(themeId ?? '')
   return (
     <form className="admin-avatar-options" aria-label={`${name} ayarları`} onSubmit={(event) => {
       event.preventDefault()
-      void onSave(id, selectedGroup, Number(selectedPrice))
+      void onSave(id, selectedGroup, Number(selectedPrice), selectedTheme || null)
     }}>
       <label><span>Grup</span><select aria-label={`${name} grubu`} value={selectedGroup} disabled={disabled}
         onChange={(event) => setSelectedGroup(event.target.value)}>
@@ -19,6 +21,12 @@ function AvatarOptionsEditor({ id, name, groupId, price, groups, disabled, onSav
       </select></label>
       <label><span>Fiyat (altın)</span><input aria-label={`${name} fiyatı`} type="number" min={0} max={1000000} step={1} required
         value={selectedPrice} disabled={disabled} onChange={(event) => setSelectedPrice(event.target.value)} /></label>
+      <label><span>Paket oda arka planı</span><select aria-label={`${name} paket oda arka planı`} value={selectedTheme} disabled={disabled}
+        onChange={(event) => setSelectedTheme(event.target.value)}>
+        <option value="">Paket yok</option>
+        {selectedTheme && !themes.some((theme) => theme.id === selectedTheme) && <option value={selectedTheme}>Kaldırılmış tema</option>}
+        {themes.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+      </select></label>
       <button className="secondary-button" type="submit" disabled={disabled}>Kaydet</button>
     </form>
   )
@@ -26,6 +34,7 @@ function AvatarOptionsEditor({ id, name, groupId, price, groups, disabled, onSav
 
 export function AdminAvatars() {
   const { removed, customAvatars, groups, options, error: settingsError } = useAvatarSettings()
+  const { catalog: themes, error: themesError, refresh: refreshThemes } = useRoomThemes()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -53,7 +62,7 @@ export function AdminAvatars() {
     }
   }
 
-  const saveOptions = async (id: string, groupId: string, price: number) => {
+  const saveOptions = async (id: string, groupId: string, price: number, themeId: string | null) => {
     if (!Number.isSafeInteger(price) || price < 0 || price > 1000000) {
       setError('Avatar fiyatı 0 ile 1.000.000 arasında bir tam sayı olmalı.')
       return
@@ -62,8 +71,8 @@ export function AdminAvatars() {
     setError(null)
     setMessage(null)
     try {
-      await setAvatarOptions(id, groupId, price)
-      setMessage('Avatar grubu ve fiyatı güncellendi.')
+      await setAvatarOptions(id, groupId, price, themeId)
+      setMessage('Avatar ayarları güncellendi.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Avatar ayarları kaydedilemedi.')
     } finally {
@@ -73,9 +82,10 @@ export function AdminAvatars() {
   }
 
   const renderOptions = (id: string, name: string) => <AvatarOptionsEditor
-    key={`${id}:${options[id]?.groupId}:${options[id]?.price}`}
+    key={`${id}:${options[id]?.groupId}:${options[id]?.price}:${options[id]?.themeId}`}
     id={id} name={name} groupId={options[id]?.groupId ?? 'general'} price={options[id]?.price ?? 0}
-    groups={groups} disabled={busy !== null || !removed || !!settingsError} onSave={saveOptions}
+    themeId={options[id]?.themeId ?? null} themes={themes?.themes ?? []}
+    groups={groups} disabled={busy !== null || !removed || !!settingsError || !themes || !!themesError} onSave={saveOptions}
   />
 
   const remove = async (id: string, name: string) => {
@@ -126,6 +136,8 @@ export function AdminAvatars() {
     <section className="admin-section">
       <h2>Avatarlar</h2>
       <p className="account-empty">Yüklenen avatarlar hesap seçicisinde ve odalarda kullanılabilir. Kaldırılan avatarı kullanan hesaplar sistem varsayılanına döner.</p>
+      <p className="account-empty">Paket arka planı avatar fiyatına dahildir ve seçili avatarla açılan odalara otomatik uygulanır.</p>
+      {themesError && <p className="form-error" role="alert">Oda temaları yüklenemedi: {themesError} <button type="button" onClick={refreshThemes}>Tekrar dene</button></p>}
       <form className="admin-avatar-upload" onSubmit={(event) => void saveGroup(event)}>
         <h3>Avatar grupları</h3>
         <label><span>Düzenlenecek grup</span><select value={editingGroup} disabled={busy !== null || !removed || !!settingsError} onChange={(event) => {

@@ -53,6 +53,7 @@ import {
 import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { PrivateRoomCard } from './PrivateRoomCard'
+import { AvatarPackagePreview } from './AvatarPackagePreview'
 import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
@@ -897,21 +898,23 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
-  const renderAvatarChoice = (option: { id: string; name: string; shape?: string; price: number }, selectedAvatarId: string | null | undefined) => {
+  const renderAvatarChoice = (option: { id: string; name: string; shape?: string; price: number; themeId: string | null }, selectedAvatarId: string | null | undefined) => {
     const selected = avatarIdForDisplay(selectedAvatarId, account?.displayName ?? '') === option.id
     const paid = goldEnabled && option.price > 0 && !(option.id in (ownedAvatars ?? {}))
+    const packageTheme = roomThemes?.themes.find((theme) => theme.id === option.themeId)
     return (
       <button
         key={option.id}
         type="button"
         aria-pressed={selected}
-        aria-label={`${option.name} avatarı${paid ? `, ${option.price} altın` : ''}`}
+        aria-label={`${option.name} avatarı${packageTheme ? `, ${packageTheme.name} oda arka planı dahil` : ''}${paid ? `, ${option.price} altın` : ''}`}
         className={`avatar-choice${selected ? ' selected' : ''}${option.shape === 'featured' ? ' featured-avatar-choice' : ''}`}
         disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || (option.price > 0 && !socialFeatures)}
         onClick={() => void selectAvatar(option.id)}
       >
         <Avatar avatarId={option.id} name={option.name} />
         <span>{option.name}</span>
+        {packageTheme && <><span className="avatar-package-preview" style={roomThemeStyle(packageTheme.id, roomThemes)} /><small>Paket · {packageTheme.name}</small></>}
         {paid && <strong>{option.price} altın</strong>}
       </button>
     )
@@ -1358,6 +1361,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       Oda adı <span>(isteğe bağlı)</span>
                       <input value={roomName} maxLength={60} onChange={(e) => setRoomName(e.target.value)} placeholder="ör. Cuma film gecesi" />
                     </label>
+                    <AvatarPackagePreview account={account} friend={friends.find((friend) => friend.id === selectedFriendId)}
+                      name={roomName} isOneToOne={createType === 'oneToOne'} roomIcon={roomIcon} seatCount={publicSeatCount}
+                      themeId={account.avatarId ? avatarOptions[account.avatarId]?.themeId ?? null : null} catalog={roomThemes} />
                     <p className="room-create-note">
                       {createType === 'open'
                         ? 'Herkes Özel Odalar sekmesinden katılabilir. Günlük ücretsiz haklardan sonraki ücretler yönetim tarafından belirlenir.'

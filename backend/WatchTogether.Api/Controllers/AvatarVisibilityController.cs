@@ -15,7 +15,8 @@ public sealed class AvatarVisibilityController(
     AvatarVisibilityService avatars,
     ModerationService moderation,
     IHubContext<RoomHub> hub,
-    SocialFeatureSettings features) : ControllerBase
+    SocialFeatureSettings features,
+    RoomThemeService themes) : ControllerBase
 {
     private const int MaximumUploadBytes = 256 * 1024;
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
@@ -89,6 +90,8 @@ public sealed class AvatarVisibilityController(
                 return BadRequest(new { detail = "Seçilen avatar geçersiz veya kaldırılmış." });
             if (request.GroupId is null || !(await avatars.GetGroupsAsync(cancellationToken)).ContainsKey(request.GroupId))
                 return BadRequest(new { detail = "Geçerli bir avatar grubu seç." });
+            if (request.ThemeId is not null && !(await themes.GetAsync(cancellationToken)).Themes.Any(theme => theme.Id == request.ThemeId))
+                return BadRequest(new { detail = "Geçerli bir oda teması seç." });
             await avatars.SaveOptionsAsync(avatarId, request, cancellationToken);
             return Ok(request);
         }
