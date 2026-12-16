@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
 import {
   AUTH_TOKEN_KEY,
   ApiError,
@@ -50,7 +50,7 @@ import {
   type WalletOverview,
   type WalletTransaction,
 } from '../lib/api'
-import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
+import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { PrivateRoomCard } from './PrivateRoomCard'
 import { AvatarPackagePreview } from './AvatarPackagePreview'
@@ -345,6 +345,34 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
+  const profileAvatarCardStyle = (() => {
+    if (!account) return undefined
+    const resolvedId = avatarIdForDisplay(account.avatarId, account.displayName)
+    const displayId = removedAvatars?.[resolvedId] ? DEFAULT_AVATAR_ID : resolvedId
+    const customAvatar = customAvatars.find((avatar) => avatar.id === displayId)
+    if (customAvatar) {
+      return {
+        backgroundImage: `linear-gradient(rgba(22,23,28,.76), rgba(22,23,28,.94)), url("${customAvatar.imageUrl}")`,
+        backgroundPosition: 'center',
+        backgroundSize: 'cover',
+      } satisfies CSSProperties
+    }
+    const option = AVATAR_OPTIONS.find((avatar) => avatar.id === displayId)
+    if (!option) return undefined
+    if (option.shape === 'photo') {
+      return {
+        backgroundImage: `linear-gradient(rgba(22,23,28,.72), rgba(22,23,28,.94)), url("/avatars/${option.id}.png")`,
+        backgroundPosition: 'center',
+        backgroundSize: 'cover',
+      } satisfies CSSProperties
+    }
+    return {
+      backgroundColor: '#16171c',
+      backgroundImage: `radial-gradient(circle at 18% 20%, ${option.background}66 0, ${option.background}28 24%, transparent 58%), linear-gradient(135deg, ${option.background}26 0%, #16171c 72%)`,
+      backgroundPosition: 'center',
+      backgroundSize: 'cover',
+    } satisfies CSSProperties
+  })()
   const [authDialogOpen, setAuthDialogOpen] = useState(false)
   const [pendingRoom, setPendingRoom] = useState<RoomInfo | null>(null)
   const pendingRoomRef = useRef<RoomInfo | null>(null)
@@ -1555,7 +1583,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
 
-      <section className="account-card">
+      <section className={`account-card${visibleProfileSubtab === 'profile' ? ' profile-avatar-card' : ''}`}
+        style={visibleProfileSubtab === 'profile' ? profileAvatarCardStyle : undefined}>
         {accountLoading ? (
           <p className="lobby-sub">Hesap kontrol ediliyor…</p>
         ) : account ? (
