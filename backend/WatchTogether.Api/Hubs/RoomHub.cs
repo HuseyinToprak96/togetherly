@@ -1335,6 +1335,49 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
+    public async Task EditChat(string messageId, string text)
+    {
+        var (live, me) = Current();
+        text = (text ?? "").Trim();
+        if (text.Length == 0) return;
+        text = text.Length > 500 ? text[..500] : text;
+        ChatMessage? edited = null;
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                    throw new HubException("Önce odaya katılmalısın.");
+                var index = live.Chat.FindIndex(message => message.Id == messageId && message.ConnectionId == me.ConnectionId && !message.System);
+                if (index < 0) throw new HubException("Mesaj bulunamadı veya düzenleme yetkin yok.");
+                edited = live.Chat[index] with { Text = text };
+                live.Chat[index] = edited;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("chatEdited", edited);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task DeleteChat(string messageId)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                    throw new HubException("Önce odaya katılmalısın.");
+                var index = live.Chat.FindIndex(message => message.Id == messageId && message.ConnectionId == me.ConnectionId && !message.System);
+                if (index < 0) throw new HubException("Mesaj bulunamadı veya silme yetkin yok.");
+                live.Chat.RemoveAt(index);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("chatDeleted", messageId);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
     public async Task SetChatTyping(bool typing)
     {
         var (live, me) = Current();

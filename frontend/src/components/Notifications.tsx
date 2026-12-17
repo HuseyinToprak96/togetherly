@@ -27,6 +27,8 @@ import {
   markDirectMessagesRead,
   markNotificationsSeen,
   sendDirectMessage,
+  editDirectMessage,
+  deleteDirectMessage,
   setDirectTyping,
   type DirectMessage,
   type DirectMessagesRead,
@@ -175,6 +177,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [conversation, setConversation] = useState<Conversation | null>(null)
   const [friendAvatars, setFriendAvatars] = useState<Record<string, string | null | undefined>>({})
   const [messageDraft, setMessageDraft] = useState('')
+  const [directMessageMenuId, setDirectMessageMenuId] = useState<string | null>(null)
+  const [editingDirectMessageId, setEditingDirectMessageId] = useState<string | null>(null)
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
   const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
@@ -671,6 +675,18 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           hasMore: current.friendId === active.friendId ? current.hasMore : false,
         }))
     })
+    connection.on('directMessageEdited', (message: DirectMessage) => {
+      setMessageHistory((current) => ({
+        ...current,
+        messages: current.messages.map((item) => item.id === message.id ? message : item),
+      }))
+    })
+    connection.on('directMessageDeleted', (detail: { messageId: string }) => {
+      setMessageHistory((current) => ({
+        ...current,
+        messages: current.messages.filter((item) => item.id !== detail.messageId),
+      }))
+    })
     connection.on('directMessagesRead', (result: DirectMessagesRead) => {
       const receipts = new Map(result.receipts.map((receipt) => [receipt.messageId, receipt.seenAt]))
       const active = conversationRef.current
@@ -852,13 +868,22 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setMessageBusy(true)
     setMessageError(null)
     try {
-      const message = await sendDirectMessage(conversation.friendId, messageDraft.trim())
-      window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
-      setMessageHistory((current) => ({
-        friendId: conversation.friendId,
-        messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], [message]),
-        hasMore: current.friendId === conversation.friendId ? current.hasMore : false,
-      }))
+      if (editingDirectMessageId) {
+        const message = await editDirectMessage(conversation.friendId, editingDirectMessageId, messageDraft.trim())
+        setMessageHistory((current) => ({
+          ...current,
+          messages: current.messages.map((item) => item.id === message.id ? message : item),
+        }))
+        setEditingDirectMessageId(null)
+      } else {
+        const message = await sendDirectMessage(conversation.friendId, messageDraft.trim())
+        window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
+        setMessageHistory((current) => ({
+          friendId: conversation.friendId,
+          messages: mergeMessages(current.friendId === conversation.friendId ? current.messages : [], [message]),
+          hasMore: current.friendId === conversation.friendId ? current.hasMore : false,
+        }))
+      }
       setMessageDraft('')
       void getMessageAccess(conversation.friendId).then(setMessageAccess)
         .catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.'))
@@ -992,11 +1017,27 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
                 return (
-                  <article className={`direct-message${ownMessage ? ' own' : ''}`} key={message.id}>
+                  <article className={`direct-message${ownMessage ? ' own' : ''}`} key={message.id}
+                    onClick={() => setDirectMessageMenuId((current) => current === message.id ? null : message.id)}>
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
                     <p>{message.text}</p>
                     <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
                     {ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
+                    {directMessageMenuId === message.id && (
+                      <div className="direct-message-actions" onClick={(event) => event.stopPropagation()}>
+                        {!ownMessage && <button type="button" onClick={() => { setMessageDraft(`${messageDraft ? `${messageDraft} ` : ''}@${message.fromDisplayName} `); setDirectMessageMenuId(null) }}>Cevapla</button>}
+                        {ownMessage && <>
+                          <button type="button" onClick={() => { setEditingDirectMessageId(message.id); setMessageDraft(message.text); setDirectMessageMenuId(null) }}>Düzenle</button>
+                          <button type="button" className="danger" onClick={() => {
+                            if (!window.confirm('Mesaj herkesten silinsin mi?')) return
+                            void deleteDirectMessage(conversation.friendId, message.id).then(() => {
+                              setMessageHistory((current) => ({ ...current, messages: current.messages.filter((item) => item.id !== message.id) }))
+                            }).catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesaj silinemedi.'))
+                            setDirectMessageMenuId(null)
+                          }}>Herkesten sil</button>
+                        </>}
+                      </div>
+                    )}
                   </article>
                 )
               })}
@@ -1027,8 +1068,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 autoComplete="off"
                 disabled={!features?.['direct-messages']}
               />
+              {editingDirectMessageId && <button type="button" className="secondary-button" disabled={messageBusy} onClick={() => { setEditingDirectMessageId(null); setMessageDraft(''); }}>İptal</button>}
               <button className="primary-button" disabled={!features?.['direct-messages'] || messageBusy || !messageDraft.trim()}>
-                {messageBusy ? '…' : 'Gönder'}
+                {messageBusy ? '…' : editingDirectMessageId ? 'Kaydet' : 'Gönder'}
               </button>
             </form>
           </section>

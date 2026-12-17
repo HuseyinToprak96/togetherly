@@ -17,6 +17,9 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
         return groups;
     }
 
+    public async Task<Dictionary<string, bool>> GetHiddenGroupsAsync(CancellationToken cancellationToken = default) =>
+        await database.GetAsync<Dictionary<string, bool>>("settings/hiddenAvatarGroups", cancellationToken) ?? new();
+
     public async Task<Dictionary<string, AvatarPresentationOptions>> GetOptionsAsync(CancellationToken cancellationToken = default)
     {
         var options = await database.GetAsync<Dictionary<string, AvatarPresentationOptions>>("settings/avatarOptions", cancellationToken) ?? new();
@@ -30,6 +33,9 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
 
     public Task SaveGroupAsync(string id, string name, CancellationToken cancellationToken = default) =>
         database.PatchRootAsync(new Dictionary<string, object?> { [$"settings/avatarGroups/{id}"] = name }, cancellationToken);
+
+    public Task SaveGroupHiddenAsync(string id, bool hidden, CancellationToken cancellationToken = default) =>
+        database.PatchRootAsync(new Dictionary<string, object?> { [$"settings/hiddenAvatarGroups/{id}"] = hidden }, cancellationToken);
 
     public Task SaveOptionsAsync(string avatarId, AvatarPresentationOptions options, CancellationToken cancellationToken = default) =>
         database.PatchRootAsync(new Dictionary<string, object?> { [$"settings/avatarOptions/{avatarId}"] = options }, cancellationToken);

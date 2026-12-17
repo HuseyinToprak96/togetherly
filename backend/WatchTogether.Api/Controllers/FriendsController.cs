@@ -97,12 +97,14 @@ public sealed class FriendsController(
     }
 
     [HttpGet("/api/calls/history")]
-    public async Task<ActionResult<FriendCallHistory[]>> GetCallHistory()
+    public async Task<ActionResult<FriendCallHistory[]>> GetCallHistory([FromQuery] int skip = 0, [FromQuery] int take = 10)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (skip < 0 || take is < 1 or > 10)
+            return BadRequest(new { detail = "Geçersiz arama geçmişi sayfalama değerleri." });
         Response.Headers.CacheControl = "no-store";
         var records = await db.GetAsync<Dictionary<string, FriendCallHistory>>($"callHistory/{accountId:N}");
-        return Ok(records?.Values.OrderByDescending(record => record.CreatedAt).ToArray() ?? []);
+        return Ok(records?.Values.OrderByDescending(record => record.CreatedAt).Skip(skip).Take(take).ToArray() ?? []);
     }
 
     [HttpPost("requests")]

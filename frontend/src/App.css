@@ -483,6 +483,11 @@ textarea::placeholder { color: #5f5e66; }
 .direct-message-seen { display: block; margin-top: 3px; color: var(--lime); font-size: 10px; text-align: right; }
 .direct-message p { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .direct-message time { display: block; margin-top: 5px; color: var(--muted); font-size: 9px; text-align: right; }
+.direct-message-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.direct-message-actions button,
+.chat-message-actions button { min-height: 28px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: #17181d; font-size: 10px; cursor: pointer; }
+.direct-message-actions button.danger,
+.chat-message-actions button.danger { color: #ff9a9a; border-color: rgba(255,107,107,.25); }
 .direct-message-form { display: flex; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .direct-message-form input { flex: 1; padding: 11px 12px; }
 .direct-message-form .primary-button { padding: 9px 13px; }
@@ -1040,6 +1045,9 @@ select:focus { outline: 1px solid #6f7450; }
 .chat-message.mine strong { color: var(--lime); }
 .chat-message small { color: #5f5e64; font-size: 10px; }
 .chat-message p { margin: 3px 0 0; color: #b4b3b9; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.chat-message { cursor: pointer; position: relative; }
+.chat-message-content { position: relative; }
+.chat-message-actions { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .chat-input { display: flex; gap: 6px; padding-top: 12px; }
 .chat-input input { flex: 1; padding: 12px; font-size: 14px; }
 .chat-input button { width: 44px; border: 0; border-radius: 9px; color: #292b20; background: var(--lime); font-size: 16px; font-weight: 700; }

@@ -301,13 +301,40 @@ function WalletHistory({ id, labelledBy }: { id: string; labelledBy: string }) {
 function CallHistory() {
   const [history, setHistory] = useState<FriendCallHistory[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(true)
+  const loaderRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let cancelled = false
-    getCallHistory()
-      .then((records) => { if (!cancelled) setHistory(records) })
+    getCallHistory(0, 10)
+      .then((records) => {
+        if (!cancelled) {
+          setHistory(records)
+          setHasMore(records.length === 10)
+        }
+      })
       .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Arama geçmişi alınamadı.') })
     return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    if (!hasMore || loadingMore || history === null) return
+    const loader = loaderRef.current
+    if (!loader) return
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      setLoadingMore(true)
+      getCallHistory(history.length, 10)
+        .then((records) => {
+          setHistory((current) => current ? [...current, ...records] : records)
+          setHasMore(records.length === 10)
+        })
+        .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Arama geçmişi alınamadı.'))
+        .finally(() => setLoadingMore(false))
+    }, { rootMargin: '120px 0px' })
+    observer.observe(loader)
+    return () => observer.disconnect()
+  }, [hasMore, loadingMore, history])
   return (
     <section id="account-calls-panel" role="tabpanel" aria-labelledby="account-calls-tab">
       <div className="account-room-heading"><h3>Arama geçmişi</h3></div>
@@ -316,13 +343,18 @@ function CallHistory() {
       ) : history.length === 0 ? (
         <p className="account-empty">Henüz arama geçmişi yok.</p>
       ) : (
-        <ul className="wallet-history-list">
-          {history.map((item) => (
-            <li key={item.id}>
-              <span>{item.friendName}<small>{new Date(item.createdAt).toLocaleString('tr-TR')}</small></span>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="wallet-history-list">
+            {history.map((item) => (
+              <li key={item.id}>
+                <span>{item.friendName}<small>{new Date(item.createdAt).toLocaleString('tr-TR')}</small></span>
+              </li>
+            ))}
+          </ul>
+          {hasMore && <div ref={loaderRef} className="history-load-more" aria-label="Daha fazla arama geçmişi yükleniyor">
+            {loadingMore && <p className="account-empty">Yükleniyor…</p>}
+          </div>}
+        </>
       )}
     </section>
   )

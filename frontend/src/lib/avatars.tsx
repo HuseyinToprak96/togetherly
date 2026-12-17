@@ -99,7 +99,7 @@ export function groupAvatars(
 }
 
 export function avatarGroupTabs(groups: AvatarGroup[], choices: AvatarChoice[]) {
-  return groups.map((group) => ({ ...group, avatars: choices.filter((choice) => choice.groupId === group.id) }))
+  return groups.filter((group) => !group.hidden).map((group) => ({ ...group, avatars: choices.filter((choice) => choice.groupId === group.id) }))
     .filter((group) => group.avatars.length > 0)
 }
 

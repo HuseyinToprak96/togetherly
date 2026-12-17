@@ -1428,7 +1428,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             </svg>
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
         {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}

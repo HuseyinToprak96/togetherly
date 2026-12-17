@@ -42,6 +42,7 @@ export function AdminAvatars() {
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const [editingGroup, setEditingGroup] = useState('')
   const [groupName, setGroupName] = useState('')
+  const [groupHidden, setGroupHidden] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   const saveGroup = async (event: FormEvent) => {
@@ -50,10 +51,11 @@ export function AdminAvatars() {
     setError(null)
     setMessage(null)
     try {
-      await saveAvatarGroup(groupName.trim(), editingGroup || undefined)
+      await saveAvatarGroup(groupName.trim(), editingGroup || undefined, groupHidden)
       setMessage(editingGroup ? 'Avatar grubu güncellendi.' : 'Avatar grubu oluşturuldu.')
       setEditingGroup('')
       setGroupName('')
+      setGroupHidden(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Avatar grubu kaydedilemedi.')
     } finally {
@@ -142,13 +144,17 @@ export function AdminAvatars() {
         <h3>Avatar grupları</h3>
         <label><span>Düzenlenecek grup</span><select value={editingGroup} disabled={busy !== null || !removed || !!settingsError} onChange={(event) => {
           setEditingGroup(event.target.value)
-          setGroupName(groups.find((group) => group.id === event.target.value)?.name ?? '')
+          const selectedGroup = groups.find((group) => group.id === event.target.value)
+          setGroupName(selectedGroup?.name ?? '')
+          setGroupHidden(selectedGroup?.hidden ?? false)
         }}>
           <option value="">Yeni grup oluştur</option>
           {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
         </select></label>
         <label><span>Grup adı</span><input value={groupName} minLength={2} maxLength={30} required
           onChange={(event) => setGroupName(event.target.value)} /></label>
+        <label><input type="checkbox" checked={groupHidden} disabled={busy !== null || !removed || !!settingsError}
+          onChange={(event) => setGroupHidden(event.target.checked)} /> <span>Grubu avatar seçiminde gizle</span></label>
         <small>Boş gruplar avatar seçiminde gösterilmez. Her avatar başlangıçta Genel grubunda ve ücretsizdir; ücretsiz bırakmak için fiyatını 0 tut.</small>
         <button className="primary-button" type="submit" disabled={busy !== null || !removed || !!settingsError || groupName.trim().length < 2}>
           {busy === 'group' ? 'Kaydediliyor…' : editingGroup ? 'Grup adını güncelle' : 'Grup oluştur'}

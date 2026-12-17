@@ -20,7 +20,7 @@ public sealed class AvatarVisibilityController(
 {
     private const int MaximumUploadBytes = 256 * 1024;
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
-    public sealed record AvatarGroupRequest(string? Name);
+    public sealed record AvatarGroupRequest(string? Name, bool? Hidden);
 
     [HttpGet("api/avatars/removed")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -34,13 +34,14 @@ public sealed class AvatarVisibilityController(
     {
         Response.Headers.CacheControl = "no-store";
         var customAvatars = await avatars.GetCustomAvatarsAsync(cancellationToken);
+        var hiddenGroups = await avatars.GetHiddenGroupsAsync(cancellationToken);
         return Ok(new
         {
             removed = await avatars.GetRemovedAsync(cancellationToken),
             customAvatars = customAvatars.Values,
             groups = (await avatars.GetGroupsAsync(cancellationToken))
                 .OrderBy(group => group.Key == "general" ? 0 : 1).ThenBy(group => group.Value)
-                .Select(group => new { id = group.Key, name = group.Value }),
+                .Select(group => new { id = group.Key, name = group.Value, hidden = hiddenGroups.GetValueOrDefault(group.Key) }),
             options = await avatars.GetOptionsAsync(cancellationToken)
         });
     }
@@ -70,7 +71,9 @@ public sealed class AvatarVisibilityController(
             if (groups.Any(group => group.Key != id && string.Equals(group.Value, name, StringComparison.OrdinalIgnoreCase)))
                 return Conflict(new { detail = "Bu isimde bir avatar grubu zaten var." });
             await avatars.SaveGroupAsync(id, name, cancellationToken);
-            return Ok(new { id, name });
+            var hidden = request.Hidden ?? false;
+            await avatars.SaveGroupHiddenAsync(id, hidden, cancellationToken);
+            return Ok(new { id, name, hidden });
         }
         finally { features.ChangeGate.Release(); }
     }

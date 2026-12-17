@@ -192,7 +192,7 @@ export type AvatarCatalog = {
   groups: AvatarGroup[]
   options: Record<string, AvatarPresentationOptions>
 }
-export type AvatarGroup = { id: string; name: string }
+export type AvatarGroup = { id: string; name: string; hidden?: boolean }
 export type AvatarPresentationOptions = { groupId: string; price: number; themeId: string | null }
 export type AdminAnalytics = {
   generatedAt: number
@@ -296,9 +296,9 @@ export const uploadRoomTheme = (name: string, image: File) => {
 }
 export const getRemovedAvatars = () => request<Record<string, boolean>>('/api/avatars/removed')
 export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catalog', { cache: 'no-store' })
-export const saveAvatarGroup = (name: string, id?: string) =>
+export const saveAvatarGroup = (name: string, id?: string, hidden = false) =>
   request<AvatarGroup>(id ? `/api/admin/avatar-groups/${encodeURIComponent(id)}` : '/api/admin/avatar-groups',
-    { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name }) })
+  { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name, hidden }) })
 export const setAvatarOptions = (avatarId: string, groupId: string, price: number, themeId: string | null) =>
   request<AvatarPresentationOptions>(`/api/admin/avatars/${encodeURIComponent(avatarId)}/settings`,
     { method: 'PUT', body: JSON.stringify({ groupId, price, themeId }) })
@@ -359,7 +359,8 @@ export const declineRoomInvitation = (roomId: string) =>
 export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
 export const getFriends = () => request<FriendsOverview>('/api/friends')
-export const getCallHistory = () => request<FriendCallHistory[]>('/api/calls/history', { cache: 'no-store' })
+export const getCallHistory = (skip = 0, take = 10) =>
+  request<FriendCallHistory[]>(`/api/calls/history?skip=${skip}&take=${take}`, { cache: 'no-store' })
 export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })
 export const getWelcomePopup = () => request<WelcomePopupSettings>('/api/welcome-popup', { cache: 'no-store' })
 export const setWelcomePopup = (settings: Omit<WelcomePopupSettings, 'revision'>) =>
@@ -521,6 +522,15 @@ export async function sendDirectMessage(friendId: string, text: string) {
       body: JSON.stringify({ text, ...terms }),
     }))
 }
+export const editDirectMessage = (friendId: string, messageId: string, text: string) =>
+  request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}/${encodeURIComponent(messageId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ text }),
+  })
+export const deleteDirectMessage = (friendId: string, messageId: string) =>
+  request<void>(`/api/messages/${encodeURIComponent(friendId)}/${encodeURIComponent(messageId)}`, {
+    method: 'DELETE',
+  })
 export const inviteFriendToRoom = (roomId: string, accountId: string) =>
   request<void>(`/api/rooms/${encodeURIComponent(roomId)}/invitations`, { method: 'POST', body: JSON.stringify({ accountId }) })
 export const renameRoom = (roomId: string, name: string) =>

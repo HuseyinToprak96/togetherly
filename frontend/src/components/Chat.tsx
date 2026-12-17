@@ -4,8 +4,15 @@ import { formatTime } from '../lib/people'
 import type { ChatMessage } from '../lib/types'
 import { useTypingSender } from '../lib/useTyping'
 
-export function Chat({ messages, me, onSend, onTyping, typingNames, visible = true }: { messages: ChatMessage[]; me: string; onSend: (text: string) => void; onTyping: (active: boolean) => Promise<unknown>; typingNames: string[]; visible?: boolean }) {
+export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingNames, visible = true }: {
+  messages: ChatMessage[]; me: string; onSend: (text: string) => void;
+  onEdit?: (messageId: string, text: string) => Promise<unknown> | void;
+  onDelete?: (messageId: string) => Promise<unknown> | void;
+  onTyping: (active: boolean) => Promise<unknown>; typingNames: string[]; visible?: boolean
+}) {
   const [text, setText] = useState('')
+  const [menuMessageId, setMenuMessageId] = useState<string | null>(null)
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [typingError, setTypingError] = useState<string | null>(null)
   const { change: changeTyping, stop: stopTyping } = useTypingSender(onTyping, (error) => setTypingError(error instanceof Error ? error.message : 'Yazma durumu gönderilemedi.'))
   const listRef = useRef<HTMLDivElement>(null)
@@ -17,7 +24,12 @@ export function Chat({ messages, me, onSend, onTyping, typingNames, visible = tr
 
   const send = () => {
     if (!text.trim()) return
-    onSend(text.trim())
+    if (editingMessageId) {
+      onEdit?.(editingMessageId, text.trim())
+      setEditingMessageId(null)
+    } else {
+      onSend(text.trim())
+    }
     setText('')
     stopTyping()
   }
@@ -32,11 +44,21 @@ export function Chat({ messages, me, onSend, onTyping, typingNames, visible = tr
               {m.text}
             </p>
           ) : (
-            <div className={`chat-message ${m.connectionId === me ? 'mine' : ''}`} key={m.id}>
+            <div className={`chat-message ${m.connectionId === me ? 'mine' : ''}`} key={m.id}
+              onClick={() => setMenuMessageId((current) => current === m.id ? null : m.id)}>
               <Avatar avatarId={m.avatarId} name={m.displayName} className="chat-avatar" />
-              <div>
+              <div className="chat-message-content">
                 <strong>{m.displayName}</strong> <small>{formatTime(m.sentAt)}</small>
                 <p>{m.text}</p>
+                {menuMessageId === m.id && (
+                  <div className="chat-message-actions" onClick={(event) => event.stopPropagation()}>
+                    {m.connectionId !== me && <button type="button" onClick={() => { setText(`${text ? `${text} ` : ''}@${m.displayName} `); setMenuMessageId(null) }}>Cevapla</button>}
+                    {m.connectionId === me && <>
+                      <button type="button" onClick={() => { setEditingMessageId(m.id); setText(m.text); setMenuMessageId(null) }}>Düzenle</button>
+                      <button type="button" className="danger" onClick={() => { if (window.confirm('Mesaj herkesten silinsin mi?')) onDelete?.(m.id); setMenuMessageId(null) }}>Herkesten sil</button>
+                    </>}
+                  </div>
+                )}
               </div>
             </div>
           ),

@@ -152,6 +152,12 @@ export function useRoom(code: string, displayName: string) {
         visible: chatOpen.current && document.visibilityState === 'visible' && document.hasFocus(),
       })
     })
+    connection.on('chatEdited', (message: ChatMessage) => {
+      update((r) => ({ ...r, chat: r.chat.map((item) => item.id === message.id ? message : item) }))
+    })
+    connection.on('chatDeleted', (messageId: string) => {
+      update((r) => ({ ...r, chat: r.chat.filter((item) => item.id !== messageId) }))
+    })
     connection.on('roomTyping', (id: string, name: string, active: boolean) => updateTyping(id, name, active))
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
@@ -407,6 +413,8 @@ export function useRoom(code: string, displayName: string) {
   const actions = useMemo(
     () => ({
       sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
+      editChat: (messageId: string, text: string) => invoke('EditChat', messageId, text).catch(() => undefined),
+      deleteChat: (messageId: string) => invoke('DeleteChat', messageId).catch(() => undefined),
       setChatTyping: async (typing: boolean) => {
         const connection = connectionRef.current
         if (!connection || connection.state !== HubConnectionState.Connected) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')

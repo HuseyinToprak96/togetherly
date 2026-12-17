@@ -89,6 +89,64 @@ public sealed class MessagesController(
         return NoContent();
     }
 
+    [HttpPut("{friendId:guid}/{messageId:guid}")]
+    public async Task<IActionResult> Edit(Guid friendId, Guid messageId, EditDirectMessageRequest request)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        var text = request.Text?.Trim() ?? "";
+        if (text.Length is < 1 or > 2000)
+            return BadRequest(new { detail = "Mesaj 1-2000 karakter arasında olmalı." });
+        var path = ConversationPath(accountId, friendId);
+        DirectMessageDto? edited = null;
+        try
+        {
+            await db.UpdateAsync<FirebaseDirectConversationRecord>(path, conversation =>
+            {
+                var index = conversation.Messages.FindIndex(message => message.Id == messageId && message.FromAccountId == accountId);
+                if (index < 0) throw new KeyNotFoundException("Mesaj bulunamadı.");
+                edited = conversation.Messages[index] with { Text = text };
+                conversation.Messages[index] = edited;
+                return conversation;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(new { detail = "Mesaj bulunamadı veya düzenleme yetkin yok." });
+        }
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageEdited", edited),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageEdited", edited));
+        return Ok(edited);
+    }
+
+    [HttpDelete("{friendId:guid}/{messageId:guid}")]
+    public async Task<IActionResult> Delete(Guid friendId, Guid messageId)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        var path = ConversationPath(accountId, friendId);
+        try
+        {
+            await db.UpdateAsync<FirebaseDirectConversationRecord>(path, conversation =>
+            {
+                var index = conversation.Messages.FindIndex(message => message.Id == messageId && message.FromAccountId == accountId);
+                if (index < 0) throw new KeyNotFoundException("Mesaj bulunamadı.");
+                conversation.Messages.RemoveAt(index);
+                return conversation;
+            });
+        }
+        catch (KeyNotFoundException)
+        {
+            return NotFound(new { detail = "Mesaj bulunamadı veya silme yetkin yok." });
+        }
+        var detail = new { messageId, friendId };
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageDeleted", detail),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageDeleted", detail));
+        return NoContent();
+    }
+
     [HttpGet("{friendId:guid}/access")]
     public async Task<IActionResult> Access(Guid friendId)
     {
@@ -236,4 +294,5 @@ public sealed record MarkDirectMessagesReadRequest(Guid ThroughMessageId);
 public sealed record DirectMessageReceipt(Guid MessageId, long SeenAt);
 public sealed record DirectMessagesRead(Guid ReaderAccountId, Guid FriendId, DirectMessageReceipt[] Receipts);
 public sealed record MessageAccess(bool Active, long? ExpiresAt, int Price, int? DurationMinutes);
+public sealed record EditDirectMessageRequest(string? Text);
 public sealed record DirectTypingRequest(bool? Typing);
