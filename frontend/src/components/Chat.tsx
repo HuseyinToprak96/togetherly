@@ -3,9 +3,11 @@ import { Avatar } from '../lib/avatars'
 import { formatTime } from '../lib/people'
 import type { ChatMessage } from '../lib/types'
 import { useTypingSender } from '../lib/useTyping'
+import { MessageActionIcons } from './MessageActionIcons'
+import { MessageReplyQuote } from './MessageReplyQuote'
 
 export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingNames, visible = true }: {
-  messages: ChatMessage[]; me: string; onSend: (text: string) => void;
+  messages: ChatMessage[]; me: string; onSend: (text: string, replyToMessageId?: string) => void;
   onEdit?: (messageId: string, text: string) => Promise<unknown> | void;
   onDelete?: (messageId: string) => Promise<unknown> | void;
   onTyping: (active: boolean) => Promise<unknown>; typingNames: string[]; visible?: boolean
@@ -13,10 +15,18 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
   const [text, setText] = useState('')
   const [menuMessageId, setMenuMessageId] = useState<string | null>(null)
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
+  const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null)
   const [typingError, setTypingError] = useState<string | null>(null)
   const { change: changeTyping, stop: stopTyping } = useTypingSender(onTyping, (error) => setTypingError(error instanceof Error ? error.message : 'Yazma durumu gönderilemedi.'))
   const listRef = useRef<HTMLDivElement>(null)
+  const longPressTimer = useRef<number | null>(null)
 
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current)
+    longPressTimer.current = null
+  }
+
+  useEffect(() => cancelLongPress, [])
   useEffect(() => { if (!visible) stopTyping() }, [visible, stopTyping])
   useEffect(() => {
     if (visible) listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
@@ -28,9 +38,10 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
       onEdit?.(editingMessageId, text.trim())
       setEditingMessageId(null)
     } else {
-      onSend(text.trim())
+      onSend(text.trim(), replyTarget?.id)
     }
     setText('')
+    setReplyTarget(null)
     stopTyping()
   }
 
@@ -44,20 +55,30 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
               {m.text}
             </p>
           ) : (
-            <div className={`chat-message ${m.connectionId === me ? 'mine' : ''}`} key={m.id}
-              onClick={() => setMenuMessageId((current) => current === m.id ? null : m.id)}>
+            <div className={`chat-message ${m.connectionId === me ? 'mine' : ''}${menuMessageId === m.id ? ' actions-open' : ''}`} key={m.id}
+              onPointerDown={() => {
+                cancelLongPress()
+                setMenuMessageId(null)
+                longPressTimer.current = window.setTimeout(() => {
+                  setMenuMessageId(m.id)
+                }, 500)
+              }}
+              onPointerUp={cancelLongPress}
+              onPointerLeave={cancelLongPress}
+              onPointerCancel={cancelLongPress}
+              onContextMenu={(event) => event.preventDefault()}>
               <Avatar avatarId={m.avatarId} name={m.displayName} className="chat-avatar" />
               <div className="chat-message-content">
                 <strong>{m.displayName}</strong> <small>{formatTime(m.sentAt)}</small>
+                {m.replyToMessageId && m.replyToDisplayName && m.replyToText && (
+                  <MessageReplyQuote author={m.replyToDisplayName} text={m.replyToText} />
+                )}
                 <p>{m.text}</p>
                 {menuMessageId === m.id && (
-                  <div className="chat-message-actions" onClick={(event) => event.stopPropagation()}>
-                    {m.connectionId !== me && <button type="button" onClick={() => { setText(`${text ? `${text} ` : ''}@${m.displayName} `); setMenuMessageId(null) }}>Cevapla</button>}
-                    {m.connectionId === me && <>
-                      <button type="button" onClick={() => { setEditingMessageId(m.id); setText(m.text); setMenuMessageId(null) }}>Düzenle</button>
-                      <button type="button" className="danger" onClick={() => { if (window.confirm('Mesaj herkesten silinsin mi?')) onDelete?.(m.id); setMenuMessageId(null) }}>Herkesten sil</button>
-                    </>}
-                  </div>
+                  <MessageActionIcons own={m.connectionId === me}
+                    onReply={() => { setEditingMessageId(null); setReplyTarget(m); setMenuMessageId(null) }}
+                    onEdit={() => { setReplyTarget(null); setEditingMessageId(m.id); setText(m.text); setMenuMessageId(null) }}
+                    onDelete={() => { if (window.confirm('Mesaj herkesten silinsin mi?')) onDelete?.(m.id); setMenuMessageId(null) }} />
                 )}
               </div>
             </div>
@@ -66,6 +87,13 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
       </div>
       {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
       {typingError && <p className="form-error small">{typingError}</p>}
+      {replyTarget && <div className="message-reply-composer">
+        <MessageReplyQuote author={replyTarget.displayName} text={replyTarget.text} />
+        <button type="button" aria-label="Yanıtı iptal et" onClick={() => setReplyTarget(null)}>×</button>
+      </div>}
+      {editingMessageId && <div className="message-reply-composer"><span>Mesaj düzenleniyor</span>
+        <button type="button" aria-label="Düzenlemeyi iptal et" onClick={() => { setEditingMessageId(null); setText('') }}>×</button>
+      </div>}
       <div className="chat-input">
         <input value={text} maxLength={500} onChange={(e) => { setText(e.target.value); changeTyping(Boolean(e.target.value.trim())) }} onBlur={stopTyping} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Mesaj yaz…" />
         <button onClick={send} aria-label="Gönder">

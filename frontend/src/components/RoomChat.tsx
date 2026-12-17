@@ -6,7 +6,7 @@ import { Chat } from './Chat'
 type Props = {
   messages: ChatMessage[]
   me: string
-  onSend: (text: string) => void
+  onSend: (text: string, replyToMessageId?: string) => void
   onTyping: (active: boolean) => Promise<unknown>
   typingNames: string[]
   portalContainer: Element

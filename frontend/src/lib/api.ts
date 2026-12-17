@@ -143,6 +143,9 @@ export type DirectMessage = {
   text: string
   createdAt: number
   seenAt?: number | null
+  replyToMessageId?: string | null
+  replyToDisplayName?: string | null
+  replyToText?: string | null
 }
 export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }
@@ -514,12 +517,12 @@ export const markDirectMessagesRead = (friendId: string, throughMessageId: strin
   })
 export const getMessageAccess = (friendId: string) =>
   request<MessageAccess>(`/api/messages/${encodeURIComponent(friendId)}/access`, { cache: 'no-store' })
-export async function sendDirectMessage(friendId: string, text: string) {
+export async function sendDirectMessage(friendId: string, text: string, replyToMessageId?: string) {
   const access = await getMessageAccess(friendId)
   return socialAction('direct-messages', friendId, text, access, !access.active && access.price > 0,
     (terms) => request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
       method: 'POST',
-      body: JSON.stringify({ text, ...terms }),
+      body: JSON.stringify({ text, ...terms, replyToMessageId }),
     }))
 }
 export const editDirectMessage = (friendId: string, messageId: string, text: string) =>

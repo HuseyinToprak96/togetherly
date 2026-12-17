@@ -46,6 +46,8 @@ import { latestNotifications, notificationTime, unreadNotificationIds } from '..
 import { Avatar } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { useTypingSender, useTypingState } from '../lib/useTyping'
+import { MessageActionIcons } from './MessageActionIcons'
+import { MessageReplyQuote } from './MessageReplyQuote'
 
 type Props = {
   host: HTMLElement | null
@@ -179,6 +181,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [messageDraft, setMessageDraft] = useState('')
   const [directMessageMenuId, setDirectMessageMenuId] = useState<string | null>(null)
   const [editingDirectMessageId, setEditingDirectMessageId] = useState<string | null>(null)
+  const [directReplyTarget, setDirectReplyTarget] = useState<DirectMessage | null>(null)
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
   const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
@@ -213,6 +216,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     (error) => setMessageError(error instanceof Error ? error.message : 'Yazma durumu gönderilemedi.'),
   )
   const messageToastTimer = useRef<number | null>(null)
+  const directMessageLongPressTimer = useRef<number | null>(null)
   const messageListRef = useRef<HTMLDivElement>(null)
   const scrollPositionAfterPrepend = useRef<{ friendId: string; scrollHeight: number; scrollTop: number } | null>(null)
   const lastMessageId = useRef<string | null>(null)
@@ -220,6 +224,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     () => conversation?.friendId === messageHistory.friendId ? messageHistory.messages : [],
     [conversation?.friendId, messageHistory],
   )
+  useEffect(() => () => {
+    if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
+  }, [])
   const friendRoomItems = useMemo(() => createFriendRoomItems(friendRooms), [friendRooms])
   const visibleItems = useMemo(() => latestNotifications([...items, ...roomArrivals, ...friendRoomItems, ...adminRoomRequests].filter((item) => {
     if (item.kind === 'admin-room') return features?.['admin-room-requests'] !== false
@@ -273,6 +280,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setMessageError(null)
     setReadError(null)
     setMessageDraft('')
+    setDirectReplyTarget(null)
+    setEditingDirectMessageId(null)
     setMessageAccess(null)
     setMessageHistory({ friendId, messages: [], hasMore: false })
     setOlderMessagesLoading(false)
@@ -876,7 +885,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         }))
         setEditingDirectMessageId(null)
       } else {
-        const message = await sendDirectMessage(conversation.friendId, messageDraft.trim())
+        const message = await sendDirectMessage(conversation.friendId, messageDraft.trim(), directReplyTarget?.id)
         window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
         setMessageHistory((current) => ({
           friendId: conversation.friendId,
@@ -885,6 +894,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         }))
       }
       setMessageDraft('')
+      setDirectReplyTarget(null)
       void getMessageAccess(conversation.friendId).then(setMessageAccess)
         .catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.'))
     } catch (e) {
@@ -1017,26 +1027,43 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
                 return (
-                  <article className={`direct-message${ownMessage ? ' own' : ''}`} key={message.id}
-                    onClick={() => setDirectMessageMenuId((current) => current === message.id ? null : message.id)}>
+                  <article className={`direct-message${ownMessage ? ' own' : ''}${directMessageMenuId === message.id ? ' actions-open' : ''}`} key={message.id}
+                    onPointerDown={() => {
+                      if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
+                      setDirectMessageMenuId(null)
+                      directMessageLongPressTimer.current = window.setTimeout(() => setDirectMessageMenuId(message.id), 500)
+                    }}
+                    onPointerUp={() => {
+                      if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
+                      directMessageLongPressTimer.current = null
+                    }}
+                    onPointerLeave={() => {
+                      if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
+                      directMessageLongPressTimer.current = null
+                    }}
+                    onPointerCancel={() => {
+                      if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
+                      directMessageLongPressTimer.current = null
+                    }}
+                    onContextMenu={(event) => event.preventDefault()}>
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
+                    {message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
+                      <MessageReplyQuote author={message.replyToDisplayName} text={message.replyToText} />
+                    )}
                     <p>{message.text}</p>
                     <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
                     {ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
                     {directMessageMenuId === message.id && (
-                      <div className="direct-message-actions" onClick={(event) => event.stopPropagation()}>
-                        {!ownMessage && <button type="button" onClick={() => { setMessageDraft(`${messageDraft ? `${messageDraft} ` : ''}@${message.fromDisplayName} `); setDirectMessageMenuId(null) }}>Cevapla</button>}
-                        {ownMessage && <>
-                          <button type="button" onClick={() => { setEditingDirectMessageId(message.id); setMessageDraft(message.text); setDirectMessageMenuId(null) }}>Düzenle</button>
-                          <button type="button" className="danger" onClick={() => {
-                            if (!window.confirm('Mesaj herkesten silinsin mi?')) return
-                            void deleteDirectMessage(conversation.friendId, message.id).then(() => {
-                              setMessageHistory((current) => ({ ...current, messages: current.messages.filter((item) => item.id !== message.id) }))
-                            }).catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesaj silinemedi.'))
-                            setDirectMessageMenuId(null)
-                          }}>Herkesten sil</button>
-                        </>}
-                      </div>
+                      <MessageActionIcons own={ownMessage}
+                        onReply={() => { setEditingDirectMessageId(null); setDirectReplyTarget(message); setDirectMessageMenuId(null) }}
+                        onEdit={() => { setDirectReplyTarget(null); setEditingDirectMessageId(message.id); setMessageDraft(message.text); setDirectMessageMenuId(null) }}
+                        onDelete={() => {
+                          if (!window.confirm('Mesaj herkesten silinsin mi?')) return
+                          void deleteDirectMessage(conversation.friendId, message.id).then(() => {
+                            setMessageHistory((current) => ({ ...current, messages: current.messages.filter((item) => item.id !== message.id) }))
+                          }).catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesaj silinemedi.'))
+                          setDirectMessageMenuId(null)
+                        }} />
                     )}
                   </article>
                 )
@@ -1058,6 +1085,13 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               : `Mesajlaşma: ${!features?.gold || messageAccess.price === 0 ? 'ücretsiz' : `${messageAccess.price} altın`} · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>}
             {!features?.['direct-messages'] && <p className="account-empty">{features ? 'Mesaj gönderme yönetici tarafından kapatıldı.' : 'Mesaj ayarları yüklenemedi.'}</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
+              {directReplyTarget && <div className="message-reply-composer">
+                <MessageReplyQuote author={directReplyTarget.fromDisplayName} text={directReplyTarget.text} />
+                <button type="button" aria-label="Yanıtı iptal et" onClick={() => setDirectReplyTarget(null)}>×</button>
+              </div>}
+              {editingDirectMessageId && <div className="message-reply-composer"><span>Mesaj düzenleniyor</span>
+                <button type="button" aria-label="Düzenlemeyi iptal et" onClick={() => { setEditingDirectMessageId(null); setMessageDraft('') }}>×</button>
+              </div>}
               <input
                 value={messageDraft}
                 maxLength={2000}

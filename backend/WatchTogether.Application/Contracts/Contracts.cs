@@ -108,9 +108,11 @@ public record RoomInviteDto(
     DateTime CreatedAt,
     bool RequiresAcceptance = false,
     RoomVoicePreviewDto? VoicePreview = null);
-public record DirectMessageDto(Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt, long? SeenAt = null);
+public record DirectMessageDto(
+    Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt, long? SeenAt = null,
+    Guid? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null);
 public record SendDirectMessageRequest(string Text, Guid? OperationId = null, int? ExpectedPrice = null,
-    int? ExpectedDurationMinutes = null, bool ConfirmStart = false);
+    int? ExpectedDurationMinutes = null, bool ConfirmStart = false, Guid? ReplyToMessageId = null);
 public record InviteFriendRequest(Guid AccountId);
 public record SetRoomPermissionsRequest(Guid AccountId, bool CanInvite, bool CanKick);
 public record RoomBlockedAccountDto(Guid AccountId, string DisplayName, string? AvatarId);

@@ -42,7 +42,10 @@ export type QueueItem = {
 /** `source: 'local'` marks optimistic updates made by this tab so the player does not re-apply them. */
 export type Playback = { itemId: string | null; playing: boolean; position: number; updatedAt: number; source?: 'local' }
 
-export type ChatMessage = { id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null }
+export type ChatMessage = {
+  id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null
+  replyToMessageId?: string | null; replyToDisplayName?: string | null; replyToText?: string | null
+}
 export type ScreenShare = { connectionId: string; shareId: string }
 export type RoomListener = { id: string; displayName: string; avatarId: string }
 

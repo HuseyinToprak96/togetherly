@@ -1305,26 +1305,34 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task SendChat(string text)
+    public async Task SendChat(string text, string? replyToMessageId = null)
     {
         var (live, me) = Current();
         text = (text ?? "").Trim();
         if (text.Length == 0) return;
-        var message = new ChatMessage(
-            Guid.NewGuid().ToString("N"),
-            me.ConnectionId,
-            me.DisplayName,
-            text.Length > 500 ? text[..500] : text,
-            LiveRoom.Now(),
-            AvatarId: me.AvatarId);
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
             ChatMessage? reply;
+            ChatMessage message;
             lock (live.Sync)
             {
                 if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
                     throw new HubException("Önce odaya katılmalısın.");
+                var repliedTo = replyToMessageId is null ? null : live.Chat.FirstOrDefault(item =>
+                    item.Id == replyToMessageId && !item.System);
+                if (replyToMessageId is not null && repliedTo is null)
+                    throw new HubException("Yanıtlanacak mesaj bulunamadı.");
+                message = new ChatMessage(
+                    Guid.NewGuid().ToString("N"),
+                    me.ConnectionId,
+                    me.DisplayName,
+                    text.Length > 500 ? text[..500] : text,
+                    LiveRoom.Now(),
+                    AvatarId: me.AvatarId,
+                    ReplyToMessageId: repliedTo?.Id,
+                    ReplyToDisplayName: repliedTo?.DisplayName,
+                    ReplyToText: repliedTo?.Text);
                 live.AddChat(message);
                 reply = live.ReplyToGreeting(message.Text);
                 if (reply is not null) live.PendingReplies.Add(new PendingRoomReply(reply, LiveRoom.Now() + 5_000));

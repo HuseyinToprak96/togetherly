@@ -180,12 +180,19 @@ public sealed class MessagesController(
         var text = request.Text?.Trim() ?? "";
         if (text.Length == 0 || text.Length > 2000)
             return BadRequest(new { detail = "Mesaj 1-2000 karakter arasında olmalı." });
+        DirectMessageDto? replyTarget = null;
+        if (request.ReplyToMessageId is { } replyToMessageId)
+        {
+            var existingConversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
+            replyTarget = existingConversation?.Messages.SingleOrDefault(message => message.Id == replyToMessageId);
+            if (replyTarget is null) return NotFound(new { detail = "Yanıtlanacak mesaj bulunamadı." });
+        }
 
         try
         {
             if (request.OperationId is Guid priorId && priorId != Guid.Empty &&
                 await operations.ResumeMessageAsync(accountId, friendId, priorId, text) is { } priorMessage)
-                return Ok(priorMessage);
+                return Ok(await AttachReplyAsync(accountId, friendId, priorMessage, replyTarget));
         }
         catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
         catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
@@ -224,7 +231,31 @@ public sealed class MessagesController(
         var stored = await db.GetAsync<FirebaseDirectConversationRecord>(SocialOperations.ConversationPath(accountId, friendId));
         var message = stored?.Messages.SingleOrDefault(item => item.Id == operationId);
         if (message is null) throw new InvalidOperationException("Gönderilen mesaj bulunamadı.");
-        return Ok(message);
+        return Ok(await AttachReplyAsync(accountId, friendId, message, replyTarget));
+    }
+
+    private async Task<DirectMessageDto> AttachReplyAsync(
+        Guid senderId, Guid friendId, DirectMessageDto message, DirectMessageDto? replyTarget)
+    {
+        if (replyTarget is null) return message;
+        DirectMessageDto? updated = null;
+        await db.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(senderId, friendId), conversation =>
+        {
+            var index = conversation.Messages.FindIndex(item => item.Id == message.Id);
+            if (index < 0) throw new InvalidOperationException("Gönderilen mesaj bulunamadı.");
+            updated = conversation.Messages[index] with
+            {
+                ReplyToMessageId = replyTarget.Id,
+                ReplyToDisplayName = replyTarget.FromDisplayName,
+                ReplyToText = replyTarget.Text,
+            };
+            conversation.Messages[index] = updated;
+            return conversation;
+        });
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(senderId)).SendAsync("directMessageEdited", updated),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageEdited", updated));
+        return updated ?? throw new InvalidOperationException("Yanıt mesajı kaydedilemedi.");
     }
 
     [HttpPost("{friendId:guid}/read")]

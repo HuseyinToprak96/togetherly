@@ -412,7 +412,7 @@ export function useRoom(code: string, displayName: string) {
 
   const actions = useMemo(
     () => ({
-      sendChat: (text: string) => invoke('SendChat', text).catch(() => undefined),
+      sendChat: (text: string, replyToMessageId?: string) => invoke('SendChat', text, replyToMessageId ?? null).catch(() => undefined),
       editChat: (messageId: string, text: string) => invoke('EditChat', messageId, text).catch(() => undefined),
       deleteChat: (messageId: string) => invoke('DeleteChat', messageId).catch(() => undefined),
       setChatTyping: async (typing: boolean) => {
