@@ -91,6 +91,24 @@ public sealed class FirebaseRoomRecord
          InvitedAccountIds.Contains(accountId) && AcceptedAccountIds.Contains(accountId));
 }
 
+public sealed class FirebaseRoomChatRecord
+{
+    public List<FirebaseRoomChatMessageRecord> Messages { get; set; } = [];
+}
+
+public sealed record FirebaseRoomChatMessageRecord(
+    string Id,
+    string ConnectionId,
+    string DisplayName,
+    string Text,
+    long SentAt,
+    bool System = false,
+    string? AvatarId = null,
+    string? ReplyToMessageId = null,
+    string? ReplyToDisplayName = null,
+    string? ReplyToText = null,
+    bool IsDeleted = false);
+
 public sealed class FirebasePlaylistRecord
 {
     public Guid Id { get; set; }

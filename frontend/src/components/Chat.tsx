@@ -6,6 +6,7 @@ import type { ChatMessage } from '../lib/types'
 import { useTypingSender } from '../lib/useTyping'
 import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
+import { DeletedMessageMarker } from './DeletedMessageMarker'
 
 export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingNames, visible = true }: {
   messages: ChatMessage[]; me: string; onSend: (text: string, replyToMessageId?: string) => void;
@@ -60,6 +61,7 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
               onPointerDown={() => {
                 cancelLongPress()
                 setMenuMessageId(null)
+                if (m.isDeleted) return
                 longPressTimer.current = window.setTimeout(() => {
                   setMenuMessageId(m.id)
                 }, 500)
@@ -74,8 +76,11 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
                 {m.replyToMessageId && m.replyToDisplayName && m.replyToText && (
                   <MessageReplyQuote author={m.replyToDisplayName} text={m.replyToText} />
                 )}
-                <p>{m.text}</p>
-                {menuMessageId === m.id && (
+                {m.isDeleted ? m.text
+                  ? <p>{m.text}<DeletedMessageMarker /></p>
+                  : <p className="message-deleted-placeholder">Mesaj silindi</p>
+                  : <p>{m.text}</p>}
+                {!m.isDeleted && menuMessageId === m.id && (
                   <MessageActionIcons own={m.connectionId === me}
                     onReply={() => { setEditingMessageId(null); setReplyTarget(m); setMenuMessageId(null) }}
                     onEdit={() => { setReplyTarget(null); setEditingMessageId(m.id); setText(m.text); setMenuMessageId(null) }}

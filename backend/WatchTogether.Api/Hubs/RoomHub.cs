@@ -79,10 +79,12 @@ public sealed class RoomHub(
     Okey101MatchmakingService okey101Matchmaking,
     YouTubeDurationPolicy youTubeDurationPolicy,
     WebPushQueue? push = null,
-    AdminRoomJoinRequestService? adminRoomJoinRequests = null) : Hub
+    AdminRoomJoinRequestService? adminRoomJoinRequests = null,
+    FirebaseRealtimeDatabase? database = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
+    private const long RoomChatHistoryMilliseconds = 15 * 60 * 1000L;
 
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
@@ -251,6 +253,11 @@ public sealed class RoomHub(
                 try { await rooms.RegisterMemberAsync(room.Id, memberAccountId); }
                 catch (UnauthorizedAccessException) { throw new HubException("Bu odaya katılma iznin yok."); }
             }
+            var isAdministrator = accountId is { } viewerAccountId &&
+                await moderation.IsAdministratorAsync(viewerAccountId, Context.ConnectionAborted);
+            IReadOnlyList<ChatMessage> chatHistory = isAdministrator
+                ? await GetRoomChatHistoryAsync(live.Id, Context.ConnectionAborted)
+                : [];
             IReadOnlyList<Guid> tabooBlockedAccounts = live.OwnerAccountId is not null
                 ? await rooms.GetTabooBlockedAccountsAsync(live.Id)
                 : [];
@@ -409,9 +416,10 @@ public sealed class RoomHub(
                 var teamGameTablePeersForSnapshot = member.AccountId is { } teamGamePeersAccountId &&
                     teamGameTableForSnapshot is not null
                     ? okey101Matchmaking.GetTeamGameTablePeers(teamGamePeersAccountId) : [];
+                IReadOnlyList<ChatMessage> roomChat = isAdministrator ? MergeChatHistory(chatHistory, live.Chat) : [];
                 return new RoomSnapshot(
                     room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
-                    room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
+                    room.Queue, live.CurrentItem, live.Playback, roomChat, LiveRoom.Now(),
                     room.IsPublic, live.CanUseYouTube, room.Category, room.OwnerAccountId, room.CanInvite, room.CanKick,
                     room.IsOneToOne, live.MicrophoneSeats, live.SeatsRequired, live.ActiveGame,
                     live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot(), voiceEntryError,
@@ -1936,6 +1944,7 @@ public sealed class RoomHub(
                 reply = live.ReplyToGreeting(message.Text);
                 if (reply is not null) live.PendingReplies.Add(new PendingRoomReply(reply, LiveRoom.Now() + 5_000));
             }
+            await SaveRoomChatMessageAsync(live.Id, message, Context.ConnectionAborted);
             await Clients.Group(Group(live.Id)).SendAsync("chat", message);
             if (reply is not null) await Clients.Group(Group(live.Id)).SendAsync("roomTyping", reply.Id, reply.DisplayName, true);
         }
@@ -1958,9 +1967,12 @@ public sealed class RoomHub(
                     throw new HubException("Önce odaya katılmalısın.");
                 var index = live.Chat.FindIndex(message => message.Id == messageId && message.ConnectionId == me.ConnectionId && !message.System);
                 if (index < 0) throw new HubException("Mesaj bulunamadı veya düzenleme yetkin yok.");
+                if (live.Chat[index].IsDeleted) throw new HubException("Silinen mesaj düzenlenemez.");
                 edited = live.Chat[index] with { Text = text };
                 live.Chat[index] = edited;
             }
+            if (edited is null) throw new InvalidOperationException("Düzenlenen mesaj bulunamadı.");
+            await UpdateRoomChatMessageAsync(live.Id, edited, Context.ConnectionAborted);
             await Clients.Group(Group(live.Id)).SendAsync("chatEdited", edited);
         }
         finally { live.ActivityChange.Release(); }
@@ -1970,6 +1982,8 @@ public sealed class RoomHub(
     {
         var (live, me) = Current();
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        ChatMessage deleted;
+        Guid[] administratorIds;
         try
         {
             lock (live.Sync)
@@ -1978,12 +1992,102 @@ public sealed class RoomHub(
                     throw new HubException("Önce odaya katılmalısın.");
                 var index = live.Chat.FindIndex(message => message.Id == messageId && message.ConnectionId == me.ConnectionId && !message.System);
                 if (index < 0) throw new HubException("Mesaj bulunamadı veya silme yetkin yok.");
-                live.Chat.RemoveAt(index);
+                if (live.Chat[index].IsDeleted) return;
+                deleted = live.Chat[index] with { IsDeleted = true };
+                live.Chat[index] = deleted;
+                administratorIds = live.Members.Values
+                    .Where(member => member.AccountId is not null)
+                    .Select(member => member.AccountId!.Value)
+                    .Distinct()
+                    .ToArray();
             }
+            await UpdateRoomChatMessageAsync(live.Id, deleted, Context.ConnectionAborted);
             await Clients.Group(Group(live.Id)).SendAsync("chatDeleted", messageId);
+            var visibleAdministrators = new List<Guid>();
+            foreach (var administratorId in administratorIds)
+                if (await moderation.IsAdministratorAsync(administratorId, Context.ConnectionAborted))
+                    visibleAdministrators.Add(administratorId);
+            await Task.WhenAll(visibleAdministrators.Select(administratorId =>
+                Clients.Group(AccountGroup(administratorId)).SendAsync("chatEdited", deleted)));
         }
         finally { live.ActivityChange.Release(); }
     }
+
+    private async Task<IReadOnlyList<ChatMessage>> GetRoomChatHistoryAsync(Guid roomId, CancellationToken cancellationToken)
+    {
+       if (database is null) return [];
+       var path = $"roomChats/{roomId:N}";
+       var record = await database.GetAsync<FirebaseRoomChatRecord>(path, cancellationToken);
+       if (record is null) return [];
+       var cutoff = LiveRoom.Now() - RoomChatHistoryMilliseconds;
+       var recent = record.Messages.Where(message => message.SentAt >= cutoff).OrderBy(message => message.SentAt)
+           .Select(ToChatMessage).ToList();
+       if (recent.Count != record.Messages.Count)
+           await database.UpdateAsync<FirebaseRoomChatRecord>(path, current =>
+           {
+               current.Messages = current.Messages.Where(message => message.SentAt >= cutoff).ToList();
+               return current;
+           }, cancellationToken);
+       return recent;
+    }
+
+    private async Task SaveRoomChatMessageAsync(Guid roomId, ChatMessage message, CancellationToken cancellationToken)
+    {
+       if (database is null) return;
+       var path = $"roomChats/{roomId:N}";
+       try
+       {
+           await database.UpdateAsync<FirebaseRoomChatRecord>(path, current =>
+           {
+               var cutoff = LiveRoom.Now() - RoomChatHistoryMilliseconds;
+               current.Messages = current.Messages.Where(item => item.SentAt >= cutoff).Append(ToStoredChatMessage(message)).ToList();
+               return current;
+           }, cancellationToken);
+       }
+       catch (KeyNotFoundException)
+       {
+           if (!await database.TryCreateAsync(path, new FirebaseRoomChatRecord { Messages = [ToStoredChatMessage(message)] }, cancellationToken))
+               await database.UpdateAsync<FirebaseRoomChatRecord>(path, current =>
+               {
+                   var cutoff = LiveRoom.Now() - RoomChatHistoryMilliseconds;
+                   current.Messages = current.Messages.Where(item => item.SentAt >= cutoff).Append(ToStoredChatMessage(message)).ToList();
+                   return current;
+               }, cancellationToken);
+       }
+    }
+
+    private async Task UpdateRoomChatMessageAsync(Guid roomId, ChatMessage message, CancellationToken cancellationToken)
+    {
+       if (database is null) return;
+       await database.UpdateAsync<FirebaseRoomChatRecord>($"roomChats/{roomId:N}", current =>
+       {
+           var index = current.Messages.FindIndex(item => item.Id == message.Id);
+           if (index >= 0) current.Messages[index] = ToStoredChatMessage(message);
+           return current;
+       }, cancellationToken);
+    }
+
+    private static IReadOnlyList<ChatMessage> MergeChatHistory(
+       IReadOnlyList<ChatMessage> persisted, IReadOnlyList<ChatMessage> live)
+    {
+       var messages = persisted.ToDictionary(message => message.Id);
+       foreach (var message in live) messages[message.Id] = message;
+       var ordered = messages.Values.OrderBy(message => message.SentAt).ToArray();
+       var deletedIds = ordered.Where(message => message.IsDeleted).Select(message => message.Id).ToHashSet();
+       return ordered.Select(message => message.ReplyToMessageId is { } replyId && deletedIds.Contains(replyId)
+           ? message with { ReplyToText = ordered.FirstOrDefault(target => target.Id == replyId)?.Text ?? "Mesaj silindi" }
+           : message).ToArray();
+    }
+
+    private static ChatMessage ToChatMessage(FirebaseRoomChatMessageRecord message) => new(
+        message.Id, message.ConnectionId, message.DisplayName, message.Text, message.SentAt,
+        message.System, message.AvatarId, message.ReplyToMessageId, message.ReplyToDisplayName,
+        message.ReplyToText, message.IsDeleted);
+
+    private static FirebaseRoomChatMessageRecord ToStoredChatMessage(ChatMessage message) => new(
+        message.Id, message.ConnectionId, message.DisplayName, message.Text, message.SentAt,
+        message.System, message.AvatarId, message.ReplyToMessageId, message.ReplyToDisplayName,
+        message.ReplyToText, message.IsDeleted);
 
     public async Task SetChatTyping(bool typing)
     {

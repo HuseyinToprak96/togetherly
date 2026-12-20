@@ -31,7 +31,7 @@ public sealed record LiveMember(
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(
     string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null,
-    string? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null);
+    string? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false);
 public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
 public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
 public sealed record RoomBot(string Id, string DisplayName, string AvatarId);

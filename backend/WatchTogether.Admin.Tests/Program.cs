@@ -3911,7 +3911,8 @@ await database.PatchRootAsync(new Dictionary<string, object?>
         Messages = [new DirectMessageDto(Guid.NewGuid(), oneWayFriend, admin, "Former friend", "Private", 40)]
     }
 });
-var messagesController = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub, socialFeatures));
+var messagesController = new MessagesController(database, hub, socialFeatures,
+    new SocialOperations(database, wallet, hub, socialFeatures), moderation);
 As(messagesController, admin);
 await socialFeatures.SetAsync(SocialFeatureSettings.Messages, false);
 Check((await messagesController.Send(other, new("blocked"))).Result is ConflictObjectResult &&
@@ -3970,6 +3971,20 @@ Check(latestPage.Messages.Count == 10 && latestPage.Messages[0].Text == "Page 12
     "direct-message history returns the latest ten messages and stable ten-message older pages");
 Check((await messagesController.Get(other, Guid.NewGuid())).Result is NotFoundObjectResult,
     "an unknown history cursor is rejected");
+Check(await messagesController.Delete(other, sentMessage.Id) is NoContentResult,
+    "a sender can soft-delete their own direct message");
+var storedDeletedMessage = (await database.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(admin, other)))!
+    .Messages.Single(message => message.Id == sentMessage.Id);
+As(messagesController, other);
+var deletedMessageForUser = ((DirectMessagesPage)((OkObjectResult)(await messagesController.Get(admin)).Result!).Value!)
+    .Messages.Single(message => message.Id == sentMessage.Id);
+As(messagesController, admin);
+var deletedMessageForAdmin = ((DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other)).Result!).Value!)
+    .Messages.Single(message => message.Id == sentMessage.Id);
+Check(storedDeletedMessage is { IsDeleted: true, Text: "Latest" } &&
+      deletedMessageForUser is { IsDeleted: true, Text: "" } &&
+      deletedMessageForAdmin is { IsDeleted: true, Text: "Latest" },
+    "deleted direct messages remain visible to admins while other users receive a tombstone");
 
 var avatarController = new AvatarVisibilityController(avatars, moderation, hub, socialFeatures, roomThemes);
 As(avatarController, other);

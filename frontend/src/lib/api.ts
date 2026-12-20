@@ -184,6 +184,7 @@ export type DirectMessage = {
   replyToMessageId?: string | null
   replyToDisplayName?: string | null
   replyToText?: string | null
+  isDeleted?: boolean
 }
 export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }

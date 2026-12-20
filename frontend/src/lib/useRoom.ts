@@ -153,10 +153,18 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       })
     })
     connection.on('chatEdited', (message: ChatMessage) => {
-      update((r) => ({ ...r, chat: r.chat.map((item) => item.id === message.id ? message : item) }))
+      update((r) => ({ ...r, chat: r.chat.map((item) => item.id === message.id
+        ? message
+        : item.replyToMessageId === message.id && message.isDeleted
+          ? { ...item, replyToText: message.text || 'Mesaj silindi' }
+          : item) }))
     })
     connection.on('chatDeleted', (messageId: string) => {
-      update((r) => ({ ...r, chat: r.chat.filter((item) => item.id !== messageId) }))
+      update((r) => ({ ...r, chat: r.chat.map((item) => item.id === messageId
+        ? { ...item, isDeleted: true, text: '' }
+        : item.replyToMessageId === messageId
+          ? { ...item, replyToText: 'Mesaj silindi' }
+          : item) }))
     })
     connection.on('roomTyping', (id: string, name: string, active: boolean) => updateTyping(id, name, active))
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))

@@ -54,6 +54,7 @@ import { useTypingSender, useTypingState } from '../lib/useTyping'
 import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
 import { GAMES } from '../lib/games'
+import { DeletedMessageMarker } from './DeletedMessageMarker'
 
 type Props = {
   host: HTMLElement | null
@@ -695,13 +696,21 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     connection.on('directMessageEdited', (message: DirectMessage) => {
       setMessageHistory((current) => ({
         ...current,
-        messages: current.messages.map((item) => item.id === message.id ? message : item),
+        messages: current.messages.map((item) => item.id === message.id
+          ? message
+          : item.replyToMessageId === message.id && message.isDeleted
+            ? { ...item, replyToText: message.text || 'Mesaj silindi' }
+            : item),
       }))
     })
     connection.on('directMessageDeleted', (detail: { messageId: string }) => {
       setMessageHistory((current) => ({
         ...current,
-        messages: current.messages.filter((item) => item.id !== detail.messageId),
+        messages: current.messages.map((item) => item.id === detail.messageId
+          ? { ...item, isDeleted: true, text: '' }
+          : item.replyToMessageId === detail.messageId
+            ? { ...item, replyToText: 'Mesaj silindi' }
+            : item),
       }))
     })
     connection.on('directMessagesRead', (result: DirectMessagesRead) => {
@@ -1041,6 +1050,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                     onPointerDown={() => {
                       if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
                       setDirectMessageMenuId(null)
+                      if (message.isDeleted) return
                       directMessageLongPressTimer.current = window.setTimeout(() => setDirectMessageMenuId(message.id), 500)
                     }}
                     onPointerUp={() => {
@@ -1060,18 +1070,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                     {message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
                       <MessageReplyQuote author={message.replyToDisplayName} text={message.replyToText} />
                     )}
-                    <p>{message.text}</p>
+                    {message.isDeleted ? message.text
+                      ? <p>{message.text}<DeletedMessageMarker /></p>
+                      : <p className="message-deleted-placeholder">Mesaj silindi</p>
+                      : <p>{message.text}</p>}
                     <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
                     {ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
-                    {directMessageMenuId === message.id && (
+                    {!message.isDeleted && directMessageMenuId === message.id && (
                       <MessageActionIcons own={ownMessage}
                         onReply={() => { setEditingDirectMessageId(null); setDirectReplyTarget(message); setDirectMessageMenuId(null) }}
                         onEdit={() => { setDirectReplyTarget(null); setEditingDirectMessageId(message.id); setMessageDraft(message.text); setDirectMessageMenuId(null) }}
                         onDelete={() => {
                           if (!window.confirm('Mesaj herkesten silinsin mi?')) return
-                          void deleteDirectMessage(conversation.friendId, message.id).then(() => {
-                            setMessageHistory((current) => ({ ...current, messages: current.messages.filter((item) => item.id !== message.id) }))
-                          }).catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesaj silinemedi.'))
+                          void deleteDirectMessage(conversation.friendId, message.id)
+                            .catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesaj silinemedi.'))
                           setDirectMessageMenuId(null)
                         }} />
                     )}

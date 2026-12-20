@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
@@ -16,7 +17,8 @@ public sealed class MessagesController(
     FirebaseRealtimeDatabase db,
     IHubContext<RoomHub> hub,
     SocialFeatureSettings features,
-    SocialOperations operations) : ControllerBase
+    SocialOperations operations,
+    ModerationService? moderation = null) : ControllerBase
 {
     private const int MessagePageSize = 10;
 
@@ -24,6 +26,8 @@ public sealed class MessagesController(
     public async Task<ActionResult<IReadOnlyList<DirectConversationSummary>>> List()
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        var isAdministrator = moderation is not null &&
+            await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
         var friendships = await db.GetAsync<Dictionary<string, bool>>($"friendships/{accountId:N}");
         var friendIds = (friendships ?? [])
             .Where(pair => pair.Value && Guid.TryParseExact(pair.Key, "N", out _))
@@ -35,7 +39,8 @@ public sealed class MessagesController(
             if (!await db.GetAsync<bool>($"friendships/{friendId:N}/{accountId:N}")) return null;
             var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
             var last = conversation?.Messages.OrderBy(message => message.CreatedAt).LastOrDefault();
-            return last is null ? null : new DirectConversationSummary(friendId, last,
+            return last is null ? null : new DirectConversationSummary(friendId,
+                ProjectMessages(conversation!.Messages, isAdministrator).Last(),
                 conversation!.Messages.Any(message => message.ToAccountId == accountId && message.SeenAt is null));
         }));
         return Ok(summaries.OfType<DirectConversationSummary>()
@@ -49,6 +54,8 @@ public sealed class MessagesController(
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        var isAdministrator = moderation is not null &&
+            await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
 
         var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
         var messages = (conversation?.Messages ?? [])
@@ -62,7 +69,7 @@ public sealed class MessagesController(
         }
 
         var startIndex = Math.Max(0, endIndex - MessagePageSize);
-        var page = messages[startIndex..endIndex];
+        var page = ProjectMessages(messages, isAdministrator).Skip(startIndex).Take(endIndex - startIndex).ToArray();
         return Ok(new DirectMessagesPage(page, startIndex > 0));
     }
 
@@ -103,7 +110,8 @@ public sealed class MessagesController(
         {
             await db.UpdateAsync<FirebaseDirectConversationRecord>(path, conversation =>
             {
-                var index = conversation.Messages.FindIndex(message => message.Id == messageId && message.FromAccountId == accountId);
+                var index = conversation.Messages.FindIndex(message =>
+                    message.Id == messageId && message.FromAccountId == accountId && !message.IsDeleted);
                 if (index < 0) throw new KeyNotFoundException("Mesaj bulunamadı.");
                 edited = conversation.Messages[index] with { Text = text };
                 conversation.Messages[index] = edited;
@@ -126,13 +134,15 @@ public sealed class MessagesController(
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
         var path = ConversationPath(accountId, friendId);
+        DirectMessageDto? deleted = null;
         try
         {
             await db.UpdateAsync<FirebaseDirectConversationRecord>(path, conversation =>
             {
                 var index = conversation.Messages.FindIndex(message => message.Id == messageId && message.FromAccountId == accountId);
                 if (index < 0) throw new KeyNotFoundException("Mesaj bulunamadı.");
-                conversation.Messages.RemoveAt(index);
+                deleted = conversation.Messages[index] with { IsDeleted = true };
+                conversation.Messages[index] = deleted;
                 return conversation;
             });
         }
@@ -140,10 +150,16 @@ public sealed class MessagesController(
         {
             return NotFound(new { detail = "Mesaj bulunamadı veya silme yetkin yok." });
         }
-        var detail = new { messageId, friendId };
+        var message = deleted ?? throw new InvalidOperationException("Silinen mesaj kaydı bulunamadı.");
+        var senderIsAdmin = moderation is not null &&
+            await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
+        var recipientIsAdmin = moderation is not null &&
+            await moderation.IsAdministratorAsync(friendId, HttpContext.RequestAborted);
         await Task.WhenAll(
-            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageDeleted", detail),
-            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageDeleted", detail));
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageEdited",
+                ProjectMessages([message], senderIsAdmin)[0]),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageEdited",
+                ProjectMessages([message], recipientIsAdmin)[0]));
         return NoContent();
     }
 
@@ -184,7 +200,8 @@ public sealed class MessagesController(
         if (request.ReplyToMessageId is { } replyToMessageId)
         {
             var existingConversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
-            replyTarget = existingConversation?.Messages.SingleOrDefault(message => message.Id == replyToMessageId);
+            replyTarget = existingConversation?.Messages.SingleOrDefault(message =>
+                message.Id == replyToMessageId && !message.IsDeleted);
             if (replyTarget is null) return NotFound(new { detail = "Yanıtlanacak mesaj bulunamadı." });
         }
 
@@ -313,6 +330,21 @@ public sealed class MessagesController(
         var first = firstAccountId.CompareTo(secondAccountId) < 0 ? firstAccountId : secondAccountId;
         var second = first == firstAccountId ? secondAccountId : firstAccountId;
         return $"directMessages/{first:N}_{second:N}";
+    }
+
+    private static IReadOnlyList<DirectMessageDto> ProjectMessages(
+        IEnumerable<DirectMessageDto> messages, bool isAdministrator)
+    {
+        var items = messages.ToArray();
+        if (isAdministrator) return items;
+        var deletedIds = items.Where(message => message.IsDeleted).Select(message => message.Id).ToHashSet();
+        return items.Select(message => message with
+        {
+            Text = message.IsDeleted ? "" : message.Text,
+            ReplyToText = message.ReplyToMessageId is { } replyId && deletedIds.Contains(replyId)
+                ? "Mesaj silindi"
+                : message.ReplyToText,
+        }).ToArray();
     }
 
     private bool TryGetAccountId(out Guid accountId) =>
