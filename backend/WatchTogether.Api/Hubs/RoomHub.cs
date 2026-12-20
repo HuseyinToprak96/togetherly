@@ -55,7 +55,10 @@ public sealed record RoomSnapshot(
     string[]? Okey101TablePeerConnectionIds = null,
     Okey101PairQueue? Okey101PairQueue = null,
     Okey101TablePeer[]? Okey101TablePeers = null,
-    TeamGameView? TeamGame = null);
+    TeamGameView? TeamGame = null,
+    TeamGamePairQueue? TeamGamePairQueue = null,
+    string[]? TeamGameTablePeerConnectionIds = null,
+    TeamGameTablePeer[]? TeamGameTablePeers = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -357,6 +360,10 @@ public sealed class RoomHub(
             if (accountId is { } joinedAccount && okey101Matchmaking.GetTableForAccount(joinedAccount) is { } joinedTable &&
                 joinedTable.ContainsPlayerInRoom(joinedAccount, room.Id))
                 await BroadcastOkey101Table(joinedTable);
+            if (accountId is { } joinedTeamGameAccount &&
+                okey101Matchmaking.GetTeamGameTable(joinedTeamGameAccount) is { } joinedTeamGameTable &&
+                joinedTeamGameTable.ContainsPlayerInRoom(joinedTeamGameAccount, room.Id))
+                await BroadcastTeamGameTable(joinedTeamGameTable);
             if (adminBackgroundChanged)
                 await Clients.Group(Group(room.Id)).SendAsync("roomAdminBackgroundChanged", adminBackgroundShouldBeEnabled);
             if (!isHiddenFromListeners)
@@ -385,6 +392,13 @@ public sealed class RoomHub(
                     okey101Matchmaking.GetTableForAccount(tablePeerAccountId) is { } peerInfoTable &&
                     peerInfoTable.ContainsPlayerInRoom(tablePeerAccountId, room.Id)
                     ? okey101Matchmaking.GetTablePeers(tablePeerAccountId) : [];
+                var teamGameTableForSnapshot = member.AccountId is { } teamGameTableAccountId &&
+                    okey101Matchmaking.GetTeamGameTable(teamGameTableAccountId) is { } teamGameTable &&
+                    teamGameTable.ContainsPlayerInRoom(teamGameTableAccountId, room.Id)
+                    ? teamGameTable : null;
+                var teamGameTablePeersForSnapshot = member.AccountId is { } teamGamePeersAccountId &&
+                    teamGameTableForSnapshot is not null
+                    ? okey101Matchmaking.GetTeamGameTablePeers(teamGamePeersAccountId) : [];
                 return new RoomSnapshot(
                     room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                     room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
@@ -404,8 +418,14 @@ public sealed class RoomHub(
                     tablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
                     live.IsOneToOne ? okey101Matchmaking.GetPairQueue(live.Id) : null,
                     tablePeersForSnapshot,
-                    member.AccountId is { } teamGameAccount && live.TeamGame is { } teamGame
-                        ? teamGame.Snapshot(teamGameAccount) : null);
+                    member.AccountId is { } teamGameAccount && teamGameTableForSnapshot is { } activeTeamGameTable
+                        ? activeTeamGameTable.Match.Snapshot(teamGameAccount)
+                        : member.AccountId is { } groupTeamGameAccount && live.TeamGame is { } teamGame
+                            ? teamGame.Snapshot(groupTeamGameAccount) : null,
+                    live.IsOneToOne && PrivateTeamGame.IsKnown(live.ActiveGame)
+                        ? okey101Matchmaking.GetTeamGamePairQueue(live.Id, live.ActiveGame!) : null,
+                    teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
+                    teamGameTablePeersForSnapshot);
             }
         }
         finally
@@ -420,9 +440,9 @@ public sealed class RoomHub(
     {
         var (live, me) = Current();
         var privateTeamGame = PrivateTeamGame.IsKnown(activity);
-        var availableInRoom = live.IsOneToOne && !privateTeamGame ||
-            activity == "okey101" && live.OwnerAccountId is not null ||
-            privateTeamGame && !live.IsPublic && !live.IsOneToOne && live.OwnerAccountId is not null;
+        var availableInRoom = privateTeamGame && live.OwnerAccountId is not null ||
+            live.IsOneToOne && !privateTeamGame ||
+            activity == "okey101" && live.OwnerAccountId is not null && !live.IsOneToOne;
         if (!availableInRoom ||
             me.AccountId is not { } accountId || !RoomActivityPayments.IsKnown(activity))
             throw new HubException("Etkinlik ücreti bu odada kullanılamıyor.");
@@ -492,7 +512,7 @@ public sealed class RoomHub(
             return;
         }
         var privateTeamGame = PrivateTeamGame.IsKnown(game);
-        if ((privateTeamGame && !PrivateTeamGame.IsAllowedInRoom(game, live.IsPublic, live.IsOneToOne)) ||
+        if ((privateTeamGame && !PrivateTeamGame.IsAllowedInRoom(game, live.OwnerAccountId)) ||
             (!live.IsOneToOne && game is not null && game is not ("taboo" or "okey101") && !privateTeamGame) ||
             (game is not null && !GameVisibilityService.IsKnown(game)))
             throw new HubException("Bu oyun bu odada kullanılamıyor.");
@@ -502,8 +522,9 @@ public sealed class RoomHub(
         if (game == "okey101" && (live.OwnerAccountId is null || live.IsOneToOne ||
             !me.IsHost && !me.IsRoomOwner && !me.CanKick))
             throw new HubException("101 Okey'i yalnızca özel oda yöneticisi veya moderatörü açabilir.");
-        if (privateTeamGame && (!me.IsHost && !me.IsRoomOwner && !me.CanKick))
-            throw new HubException("Takım oyununu yalnızca özel oda yöneticisi başlatabilir.");
+        if ((privateTeamGame || PrivateTeamGame.IsKnown(live.ActiveGame)) &&
+            (!me.IsHost && !me.IsRoomOwner && !me.CanKick))
+            throw new HubException("Takım oyununu yalnızca oda yöneticisi değiştirebilir.");
         if (live.ActiveGame == "okey101" && game is null && !me.IsHost && !me.IsRoomOwner && !me.CanKick)
             throw new HubException("101 Okey'i yalnızca oda yöneticisi veya moderatörü kapatabilir.");
 
@@ -533,8 +554,10 @@ public sealed class RoomHub(
 
                 RoomActivity activity;
                 LiveMember[] restoredMembers;
+                string? previousActiveGame;
                 lock (live.Sync)
                 {
+                    previousActiveGame = live.ActiveGame;
                     restoredMembers = live.ActiveGame == "taboo" && game != "taboo" ? live.RestoreTabooVoiceSeats() : [];
                     if (game is not null && live.CanUseYouTube)
                     {
@@ -554,6 +577,24 @@ public sealed class RoomHub(
                     live.ActiveGame = game;
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
+                if (live.IsOneToOne && previousActiveGame is { } previousPairGame &&
+                    PrivateTeamGame.IsKnown(previousPairGame) && previousPairGame != game)
+                {
+                    if (okey101Matchmaking.RemoveTeamGamePairQueue(live.Id, previousPairGame))
+                        await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
+                    if (me.AccountId is { } leavingPairAccount &&
+                        okey101Matchmaking.GetTeamGameTable(leavingPairAccount) is { } pairedTeamGameTable)
+                    {
+                        await pairedTeamGameTable.ChangeGate.WaitAsync(Context.ConnectionAborted);
+                        try
+                        {
+                            if (okey101Matchmaking.RemoveTeamGameTable(pairedTeamGameTable.Id))
+                                foreach (var pairedRoomId in pairedTeamGameTable.RoomIds.Distinct())
+                                    await Clients.Group(Group(pairedRoomId)).SendAsync("teamGameChanged", (TeamGameView?)null);
+                        }
+                        finally { pairedTeamGameTable.ChangeGate.Release(); }
+                    }
+                }
                 await RemoveUnavailableOkey101FlagsAsync(live);
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
@@ -568,6 +609,8 @@ public sealed class RoomHub(
     public async Task StartPrivateTeamGame()
     {
         var (live, me) = Current();
+        if (live.IsOneToOne)
+            throw new HubException("İkili odalarda takım oyunu, eşleşme onaylandıktan sonra başlar.");
         if (me.AccountId is null)
             throw new HubException("Takım oyunu için üye hesabı gerekli.");
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
@@ -583,12 +626,12 @@ public sealed class RoomHub(
                 lock (live.Sync)
                 {
                     EnsureCurrentMember(live, me);
-                    if (!PrivateTeamGame.IsAllowedInRoom(live.ActiveGame, live.IsPublic, live.IsOneToOne))
-                        throw new HubException("Bu takım oyunu yalnızca özel grup odalarında kullanılabilir.");
+                    if (!PrivateTeamGame.IsAllowedInRoom(live.ActiveGame, live.OwnerAccountId))
+                        throw new HubException("Bu takım oyunu yalnızca grup odalarında kullanılabilir.");
                     if (!visibleGames.GetValueOrDefault(live.ActiveGame!))
                         throw new HubException("Bu oyun şu anda kullanılamıyor.");
                     if (!me.IsHost && !me.IsRoomOwner && !me.CanKick)
-                        throw new HubException("Takım oyununu yalnızca özel oda yöneticisi başlatabilir.");
+                        throw new HubException("Takım oyununu yalnızca oda yöneticisi başlatabilir.");
                     if (live.TeamGame is { } currentGame)
                     {
                         if (!currentGame.IsFinished)
@@ -599,7 +642,7 @@ public sealed class RoomHub(
                     else
                     {
                         var players = live.Members.Values
-                            .Where(member => member.AccountId is not null)
+                            .Where(member => member.AccountId is not null && (!live.IsPublic || !live.SeatsRequired || member.SeatIndex is not null))
                             .OrderBy(member => member.IsHost ? 0 : 1)
                             .ThenBy(member => member.AccountId)
                             .Select(member => member.AccountId!.Value)
@@ -616,6 +659,44 @@ public sealed class RoomHub(
             finally { live.ActivityChange.Release(); }
         }
         finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    public async Task SetPrivateTeamGamePairConsent(string game, bool consent)
+    {
+        var (live, me) = Current();
+        if (!live.IsOneToOne || !PrivateTeamGame.IsKnown(game) || live.ActiveGame != game)
+            throw new HubException("Bu takım oyunu ikili eşleşme için seçili değil.");
+        if (me.AccountId is not { } accountId)
+            throw new HubException("Eşleşme için üye hesabı gerekli.");
+        if (consent)
+        {
+            if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
+                throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+            if (!(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(game))
+                throw new HubException("Bu oyun şu anda kullanılamıyor.");
+        }
+
+        Guid[] players;
+        lock (live.Sync)
+        {
+            EnsureCurrentMember(live, me);
+            players = live.Members.Values.Where(member => member.AccountId is not null)
+                .Select(member => member.AccountId!.Value).Distinct().ToArray();
+            if (consent && players.Length != 2)
+                throw new HubException("İkili oda eşleşmesi için iki oyuncu odada olmalı.");
+        }
+
+        TeamGamePairQueue? queue;
+        try { queue = okey101Matchmaking.SetTeamGamePairConsent(live.Id, game, players, accountId, consent); }
+        catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+        await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", queue);
+        if (!consent || queue?.ConsentedPlayerIds.Length != 2) return;
+
+        var table = okey101Matchmaking.ConsumeOpposingTeamGamePair(live.Id, game);
+        if (table is null) return;
+        foreach (var pairedRoomId in table.RoomIds.Distinct())
+            await Clients.Group(Group(pairedRoomId)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
+        await BroadcastTeamGameTable(table);
     }
 
     public Task BidPrivateTeamGame(int? bid) =>
@@ -662,16 +743,41 @@ public sealed class RoomHub(
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
             throw new HubException("Takım oyunu için üye hesabı gerekli.");
+        if (live.IsOneToOne)
+        {
+            var table = okey101Matchmaking.GetTeamGameTable(accountId);
+            if (table is null || !table.ContainsPlayerInRoom(accountId, live.Id) || table.Game != live.ActiveGame)
+                throw new HubException("Aktif takım oyunu eşleşmesi bulunamadı.");
+            await table.ChangeGate.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                EnsureCurrentMember(live, me);
+                if (live.ActiveGame != table.Game || okey101Matchmaking.GetTeamGameTable(accountId) != table)
+                    throw new HubException("Bu takım oyunu eşleşmesi artık etkin değil.");
+                try { change(table.Match, accountId); }
+                catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+                catch (ArgumentException exception) { throw new HubException(exception.Message); }
+                await BroadcastTeamGameTable(table);
+                if (table.Match.IsFinished)
+                {
+                    okey101Matchmaking.RemoveTeamGameTable(table.Id);
+                    foreach (var pairedRoomId in table.RoomIds.Distinct())
+                        await Clients.Group(Group(pairedRoomId)).SendAsync("teamGameChanged", (TeamGameView?)null);
+                }
+            }
+            finally { table.ChangeGate.Release(); }
+            return;
+        }
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
             PrivateTeamGame game;
             lock (live.Sync)
             {
-                if (live.IsClosed || !PrivateTeamGame.IsAllowedInRoom(live.ActiveGame, live.IsPublic, live.IsOneToOne) ||
+                if (live.IsClosed || !PrivateTeamGame.IsAllowedInRoom(live.ActiveGame, live.OwnerAccountId) ||
                     !live.Members.TryGetValue(Context.ConnectionId, out var current) || current.AccountId != accountId)
-                    throw new HubException("Takım oyunu bu özel odada açık değil.");
-                game = live.TeamGame ?? throw new HubException("Önce özel oda yöneticisi oyunu başlatmalı.");
+                    throw new HubException("Takım oyunu bu odada açık değil.");
+                game = live.TeamGame ?? throw new HubException("Önce oda yöneticisi oyunu başlatmalı.");
                 try { change(game, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 catch (ArgumentException exception) { throw new HubException(exception.Message); }
@@ -688,6 +794,18 @@ public sealed class RoomHub(
             recipients = live.Members.Values.Where(member => member.AccountId is not null).ToArray();
         foreach (var member in recipients)
             await Clients.Client(member.ConnectionId).SendAsync("teamGameChanged", game.Snapshot(member.AccountId!.Value));
+    }
+
+    private async Task BroadcastTeamGameTable(TeamGameTable table)
+    {
+        foreach (var playerId in table.PlayerIds)
+        {
+            if (!table.Connections.TryGetValue(playerId, out var connections)) continue;
+            var peers = okey101Matchmaking.GetTeamGameTablePeers(playerId);
+            foreach (var connectionId in connections.Keys)
+                await Clients.Client(connectionId).SendAsync("teamGameChanged", table.Match.Snapshot(playerId),
+                    peers.Select(peer => peer.ConnectionId).ToArray(), peers);
+        }
     }
 
     public async Task StartOkey101(int expectedMatchFee)
@@ -777,9 +895,13 @@ public sealed class RoomHub(
     public Task AdvanceOkey101Round() =>
         ChangeOkey101((match, accountId) => match.AdvanceRound(accountId));
 
-    public async Task PostOkey101Flag(int expectedPrice)
+    public Task PostOkey101Flag(int expectedPrice) => PostTeamGameFlag("okey101", expectedPrice);
+
+    public async Task PostTeamGameFlag(string game, int expectedPrice)
     {
         var (live, me) = Current();
+        if (game != "okey101" && !PrivateTeamGame.IsKnown(game))
+            throw new HubException("Bu oyun için eşleşme bayrağı kullanılamıyor.");
         if (me.AccountId is not { } accountId)
             throw new HubException("Bayrak göndermek için üye hesabı gerekli.");
         if (live.OwnerAccountId is null || live.IsOneToOne || !me.IsRoomOwner && !me.CanKick)
@@ -791,8 +913,8 @@ public sealed class RoomHub(
             try
             {
                 EnsureCurrentMember(live, me);
-                if (!presence.IsOkey101FlagAvailable(live.Id))
-                    throw new HubException("Oda kapalı, dolu veya 101 Okey açık değil.");
+                if (!presence.IsGameFlagAvailable(live.Id, game))
+                    throw new HubException("Oda kapalı, dolu veya bu oyun odada açık değil.");
                 if (okey101Matchmaking.HasFlag(live.Id))
                     throw new HubException("Bu oda için bayrak zaten açık.");
                 var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
@@ -801,10 +923,10 @@ public sealed class RoomHub(
                     throw new HubException("Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
                 if (price > 0)
                     await wallet.DebitAsync(accountId, price,
-                        $"okey101-flag:{live.Id:N}:{accountId:N}",
-                        "101 Okey eşleşme bayrağı");
+                        $"team-game-flag:{live.Id:N}:{game}:{accountId:N}",
+                        $"{game} eşleşme bayrağı");
                 EnsureCurrentMember(live, me);
-                var flag = okey101Matchmaking.PostFlag(live.Id, live.Name, live.JoinCode, accountId, me.DisplayName);
+                var flag = okey101Matchmaking.PostFlag(live.Id, live.Name, live.JoinCode, accountId, me.DisplayName, game);
                 if (flag is null)
                     throw new HubException("Bu oda için bayrak zaten açık.");
             }
@@ -3105,11 +3227,15 @@ public sealed class RoomHub(
             sameRoom = live.Members.ContainsKey(targetConnectionId);
             if (!sameRoom && me.AccountId is { } senderAccountId)
             {
-                sameRoom = okey101Matchmaking.GetTableForAccount(senderAccountId) is { } table &&
+                var isOkeyTablePeer = okey101Matchmaking.GetTableForAccount(senderAccountId) is { } table &&
                     table.ContainsPlayerInRoom(senderAccountId, live.Id) &&
                     okey101Matchmaking.IsTablePeer(senderAccountId, targetConnectionId);
+                var isTeamGameTablePeer = okey101Matchmaking.GetTeamGameTable(senderAccountId) is { } teamGameTable &&
+                    teamGameTable.ContainsPlayerInRoom(senderAccountId, live.Id) &&
+                    okey101Matchmaking.IsTeamGameTablePeer(senderAccountId, targetConnectionId);
+                sameRoom = isOkeyTablePeer || isTeamGameTablePeer;
                 if (sameRoom && sendingVideo)
-                    throw new HubException("101 Okey masasında odalar arasında yalnızca ses paylaşılabilir.");
+                    throw new HubException("Eşleşme masasında odalar arasında yalnızca ses paylaşılabilir.");
             }
         }
         if (sameRoom) await Clients.Client(targetConnectionId).SendAsync("signal", me.ConnectionId, payload);
@@ -3211,10 +3337,12 @@ public sealed class RoomHub(
             }
         }
         var table = removed.AccountId is { } departingId ? okey101Matchmaking.GetTableForAccount(departingId) : null;
-        okey101Matchmaking.UnregisterConnection(connectionId);
+        var teamGamePairQueueRemoved = okey101Matchmaking.UnregisterConnection(connectionId);
         if (table is not null) await BroadcastOkey101Table(table);
         if (removed.AccountId is { } removedId && okey101Matchmaking.RemovePairConsent(live.Id, removedId))
             await Clients.Group(Group(live.Id)).SendAsync("okey101PairConsentChanged", (Okey101PairQueue?)null);
+        if (teamGamePairQueueRemoved)
+            await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
         if (cinemaSeats is not null) await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);

@@ -66,6 +66,38 @@ var handler = new FakeFirebase();
 var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
 var okey101Settings = new Okey101SettingsService(database);
 var okey101Matchmaking = new Okey101MatchmakingService();
+var firstPairRoom = Guid.NewGuid();
+var secondPairRoom = Guid.NewGuid();
+var pairPlayers = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+for (var index = 0; index < pairPlayers.Length; index++)
+    okey101Matchmaking.RegisterConnection(pairPlayers[index], $"team-pair-{index}", index < 2 ? firstPairRoom : secondPairRoom);
+var firstPairQueue = okey101Matchmaking.SetTeamGamePairConsent(firstPairRoom, "pisti", pairPlayers[..2], pairPlayers[0], true)!;
+firstPairQueue = okey101Matchmaking.SetTeamGamePairConsent(firstPairRoom, "pisti", pairPlayers[..2], pairPlayers[1], true)!;
+Check(firstPairQueue.ConsentedPlayerIds.Length == 2 &&
+      okey101Matchmaking.ConsumeOpposingTeamGamePair(firstPairRoom, "pisti") is null,
+    "A fully confirmed paired room waits until a second room confirms the same game.");
+okey101Matchmaking.SetTeamGamePairConsent(secondPairRoom, "pisti", pairPlayers[2..], pairPlayers[2], true);
+okey101Matchmaking.SetTeamGamePairConsent(secondPairRoom, "pisti", pairPlayers[2..], pairPlayers[3], true);
+var pairedTeamTable = okey101Matchmaking.ConsumeOpposingTeamGamePair(secondPairRoom, "pisti");
+Check(pairedTeamTable is not null && pairedTeamTable.PlayerIds.Length == 4 &&
+      pairPlayers.All(player => okey101Matchmaking.GetTeamGameTable(player) == pairedTeamTable),
+    "Two confirmed rooms with the same game receive one shared four-player table.");
+var pendingPairRoom = Guid.NewGuid();
+var pendingPairAccount = Guid.NewGuid();
+okey101Matchmaking.RegisterConnection(pendingPairAccount, "team-pair-pending", pendingPairRoom);
+okey101Matchmaking.SetTeamGamePairConsent(pendingPairRoom, "batak",
+    [pendingPairAccount, Guid.NewGuid()], pendingPairAccount, true);
+var duplicateQueueRejected = false;
+try
+{
+    okey101Matchmaking.SetTeamGamePairConsent(Guid.NewGuid(), "pisti",
+        [pendingPairAccount, Guid.NewGuid()], pendingPairAccount, true);
+}
+catch (InvalidOperationException) { duplicateQueueRejected = true; }
+Check(duplicateQueueRejected, "A player cannot wait for multiple team-game matches at once.");
+Check(okey101Matchmaking.UnregisterConnection("team-pair-pending") &&
+      okey101Matchmaking.GetTeamGamePairQueue(pendingPairRoom, "batak") is null,
+    "A pending team-game pair queue is cleared when its player disconnects.");
 await CheckWebPushSubscriptions();
 
 async Task CheckWebPushSubscriptions()
@@ -1808,7 +1840,8 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"wallets/{persistentOwner:N}"] = new FirebaseWalletRecord { Balance = 10 },
     [$"wallets/{persistentFriend:N}"] = new FirebaseWalletRecord { Balance = 10 }
 });
-await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(PrivateYouTube: 3, PrivateBackgammon: 4, PrivateMemoryMatch: 5, PrivateTaboo: 2));
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(PrivateYouTube: 3, PrivateBackgammon: 4,
+    PrivateMemoryMatch: 5, PrivateTaboo: 2, PrivateBatak: 6));
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
 Check(await persistentOwnerHub.GetActivityPrice("youtube") == 3, "private YouTube price is quoted");
@@ -1841,8 +1874,8 @@ await persistentFriendHub.LeaveRoom();
 await persistentOwnerHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 Check(await persistentOwnerHub.GetActivityPrice("youtube") == 0, "purchased room activities survive leaving and rejoining");
-try { await persistentOwnerHub.GetActivityPrice("batak"); throw new Exception("team game price quoted in a two-person room"); }
-catch (HubException) { Console.WriteLine("PASS team game price is unavailable in two-person rooms"); }
+Check(await persistentOwnerHub.GetActivityPrice("batak") == 6,
+    "team game price can be quoted in a two-person room for paired matchmaking");
 await persistentOwnerHub.LeaveRoom();
 var privateTeamGameOwner = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
@@ -1863,6 +1896,26 @@ await privateTeamGameHub.SetActiveGameWithPrice(null, 0);
 await privateTeamGameHub.SetActiveGameWithPrice("batak", 0);
 Check(await wallet.GetBalanceAsync(privateTeamGameOwner) == 6, "a team game is charged once per room");
 await privateTeamGameHub.LeaveRoom();
+var publicTeamGameRoom = await rooms.CreateAsync(new CreateRoomRequest("Public team game", "Team owner",
+    privateTeamGameOwner, IsPublic: true, PublicSeatCount: 6, PublicSeatsRequired: true));
+var publicTeamGameHub = PrivateLeaveHub("public-team-game-owner", privateTeamGameOwner);
+await publicTeamGameHub.JoinRoom(publicTeamGameRoom.JoinCode, "Team owner");
+Check(await publicTeamGameHub.GetActivityPrice("batak") == 4, "public group room quotes the team game tariff");
+await publicTeamGameHub.SetActiveGameWithPrice("batak", 4);
+var publicTeamLive = presence.ForRoom(publicTeamGameRoom.Id)!;
+lock (publicTeamLive.Sync)
+{
+    for (var index = 0; index < 3; index++)
+        publicTeamLive.Members.Add($"team-player-{index}",
+            new LiveMember($"team-player-{index}", $"Player {index}", false, false, false, Guid.NewGuid(), SeatIndex: index + 1));
+    publicTeamLive.Members.Add("team-spectator",
+        new LiveMember("team-spectator", "Spectator", false, false, false, Guid.NewGuid()));
+}
+await publicTeamGameHub.StartPrivateTeamGame();
+Check(publicTeamLive.TeamGame is not null &&
+      !publicTeamLive.TeamGame.ContainsPlayer(publicTeamLive.Members["team-spectator"].AccountId!.Value),
+    "public group team game selects seated players, not spectators");
+await publicTeamGameHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
 await persistentOwnerHub.SetRoomLocked(true);

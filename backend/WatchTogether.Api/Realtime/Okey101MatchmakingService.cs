@@ -12,7 +12,8 @@ public sealed record Okey101Flag(
     bool PairRoom,
     long CreatedAt,
     long ExpiresAt,
-    IReadOnlyList<Okey101FlagPlayer>? Players = null);
+    IReadOnlyList<Okey101FlagPlayer>? Players = null,
+    string Game = "okey101");
 
 public sealed record Okey101FlagPlayer(string DisplayName, string? AvatarId, int SeatIndex);
 
@@ -24,6 +25,24 @@ public sealed record Okey101PairQueue(
     long ExpiresAt);
 
 public sealed record Okey101PairQueueStats(int WaitingRooms, int WaitingPlayers, int PendingRooms);
+public sealed record TeamGamePairQueue(Guid RoomId, string Game, Guid[] PlayerIds, Guid[] ConsentedPlayerIds,
+    long CreatedAt, long ExpiresAt);
+
+public sealed class TeamGameTable(Guid id, string game, Guid[] roomIds, Guid[] playerIds, PrivateTeamGame match)
+{
+    public Guid Id { get; } = id;
+    public string Game { get; } = game;
+    public Guid[] RoomIds { get; } = roomIds;
+    public Guid[] PlayerIds { get; } = playerIds;
+    public PrivateTeamGame Match { get; } = match;
+    public SemaphoreSlim ChangeGate { get; } = new(1, 1);
+    public ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> Connections { get; } = new();
+    public bool ContainsPlayerInRoom(Guid accountId, Guid roomId)
+    {
+        var index = Array.IndexOf(PlayerIds, accountId);
+        return index >= 0 && RoomIds[index] == roomId;
+    }
+}
 
 public sealed record Okey101TablePeer(Guid AccountId, string ConnectionId);
 
@@ -58,6 +77,9 @@ public sealed class Okey101MatchmakingService
     private readonly Dictionary<Guid, Okey101Table> _tables = [];
     private readonly Dictionary<Guid, Guid> _accountTables = [];
     private readonly Dictionary<string, (Guid AccountId, Guid RoomId)> _connectionAccounts = [];
+    private readonly Dictionary<(Guid RoomId, string Game), TeamGamePairQueue> _teamGamePairQueue = [];
+    private readonly Dictionary<Guid, TeamGameTable> _teamGameTables = [];
+    private readonly Dictionary<Guid, Guid> _accountTeamGameTables = [];
     public SemaphoreSlim FlagChange { get; } = new(1, 1);
     private const long FlagLifetimeMilliseconds = 30 * 60 * 1000;
     private const long PairLifetimeMilliseconds = 20 * 60 * 1000;
@@ -76,14 +98,15 @@ public sealed class Okey101MatchmakingService
         }
     }
 
-    public Okey101Flag? PostFlag(Guid roomId, string roomName, string joinCode, Guid ownerAccountId, string ownerName)
+    public Okey101Flag? PostFlag(Guid roomId, string roomName, string joinCode, Guid ownerAccountId, string ownerName, string game = "okey101")
     {
         lock (_sync)
         {
             var existing = _flags.Values.FirstOrDefault(flag => flag.RoomId == roomId);
             if (existing is not null) return existing;
             var now = Now();
-            var flag = new Okey101Flag(Guid.NewGuid(), roomId, roomName, joinCode, ownerAccountId, ownerName, false, now, now + FlagLifetimeMilliseconds);
+            var flag = new Okey101Flag(Guid.NewGuid(), roomId, roomName, joinCode, ownerAccountId, ownerName, false, now, now + FlagLifetimeMilliseconds,
+                Game: game);
             _flags[flag.Id] = flag;
             return flag;
         }
@@ -275,17 +298,34 @@ public sealed class Okey101MatchmakingService
             if (_accountTables.TryGetValue(accountId, out var tableId) &&
                 _tables.TryGetValue(tableId, out var table) && table.ContainsPlayerInRoom(accountId, roomId))
                 table.Connections.GetOrAdd(accountId, _ => new()).TryAdd(connectionId, 0);
+            if (_accountTeamGameTables.TryGetValue(accountId, out var teamGameTableId) &&
+                _teamGameTables.TryGetValue(teamGameTableId, out var teamGameTable) &&
+                teamGameTable.ContainsPlayerInRoom(accountId, roomId))
+                teamGameTable.Connections.GetOrAdd(accountId, _ => new()).TryAdd(connectionId, 0);
         }
     }
 
-    public void UnregisterConnection(string connectionId)
+    public bool UnregisterConnection(string connectionId)
     {
         lock (_sync)
         {
-            if (!_connectionAccounts.Remove(connectionId, out var connection)) return;
+            if (!_connectionAccounts.Remove(connectionId, out var connection)) return false;
             foreach (var table in _tables.Values)
                 if (table.Connections.TryGetValue(connection.AccountId, out var connections))
                     connections.TryRemove(connectionId, out _);
+            foreach (var table in _teamGameTables.Values)
+                if (table.Connections.TryGetValue(connection.AccountId, out var connections))
+                    connections.TryRemove(connectionId, out _);
+            var pairQueueRemoved = false;
+            if (!_connectionAccounts.Values.Any(other =>
+                    other.AccountId == connection.AccountId && other.RoomId == connection.RoomId))
+            {
+                foreach (var key in _teamGamePairQueue
+                    .Where(item => item.Key.RoomId == connection.RoomId && item.Value.PlayerIds.Contains(connection.AccountId))
+                    .Select(item => item.Key).ToArray())
+                    pairQueueRemoved |= _teamGamePairQueue.Remove(key);
+            }
+            return pairQueueRemoved;
         }
     }
 
@@ -324,4 +364,137 @@ public sealed class Okey101MatchmakingService
             return true;
         }
     }
+
+    public TeamGamePairQueue? SetTeamGamePairConsent(Guid roomId, string game, Guid[] playerIds, Guid accountId, bool consent)
+    {
+        if (!PrivateTeamGame.IsKnown(game)) throw new InvalidOperationException("Bilinmeyen takım oyunu.");
+        lock (_sync)
+        {
+            var key = (roomId, game);
+            _teamGamePairQueue.TryGetValue(key, out var existing);
+            if (consent && playerIds.Any(id => _accountTables.ContainsKey(id) || _accountTeamGameTables.ContainsKey(id)))
+                throw new InvalidOperationException("Oyunculardan biri zaten eşleşmiş bir oyunda.");
+            if (consent && _teamGamePairQueue.Any(item => item.Key != key && item.Value.PlayerIds.Intersect(playerIds).Any()))
+                throw new InvalidOperationException("Oyunculardan biri başka bir takım oyunu eşleşmesi bekliyor.");
+            if (existing is not null && existing.ExpiresAt > Now())
+            {
+                if (!consent) { _teamGamePairQueue.Remove(key); return null; }
+                if (!existing.PlayerIds.Contains(accountId))
+                    throw new InvalidOperationException("Bu ikili odanın oyuncusu değilsin.");
+                if (!existing.PlayerIds.ToHashSet().SetEquals(playerIds))
+                    throw new InvalidOperationException("Odadaki oyuncular değişti; eşleşmeyi iptal edip yeniden onaylayın.");
+                existing = existing with { ConsentedPlayerIds = existing.ConsentedPlayerIds.Append(accountId).Distinct().ToArray() };
+                _teamGamePairQueue[key] = existing;
+                return existing;
+            }
+            if (!consent) return null;
+            if (playerIds.Length != 2 || playerIds.Any(id => id == Guid.Empty) ||
+                playerIds.Distinct().Count() != 2 || !playerIds.Contains(accountId))
+                throw new InvalidOperationException("İkili oda eşleşmesi için iki oyuncu gerekir.");
+            existing = new TeamGamePairQueue(roomId, game, playerIds, [accountId], Now(), Now() + PairLifetimeMilliseconds);
+            _teamGamePairQueue[key] = existing;
+            return existing;
+        }
+    }
+
+    public TeamGamePairQueue? GetTeamGamePairQueue(Guid roomId, string game)
+    {
+        lock (_sync)
+        {
+            var key = (roomId, game);
+            if (!_teamGamePairQueue.TryGetValue(key, out var queue) || queue.ExpiresAt <= Now())
+            { _teamGamePairQueue.Remove(key); return null; }
+            return queue;
+        }
+    }
+
+    public bool RemoveTeamGamePairConsent(Guid roomId, Guid accountId)
+    {
+        lock (_sync)
+        {
+            var keys = _teamGamePairQueue.Where(item => item.Key.RoomId == roomId && item.Value.PlayerIds.Contains(accountId))
+                .Select(item => item.Key).ToArray();
+            foreach (var key in keys) _teamGamePairQueue.Remove(key);
+            return keys.Length > 0;
+        }
+    }
+
+    public bool RemoveTeamGamePairQueue(Guid roomId, string game)
+    {
+        lock (_sync) return _teamGamePairQueue.Remove((roomId, game));
+    }
+
+    public TeamGameTable? ConsumeOpposingTeamGamePair(Guid roomId, string game)
+    {
+        lock (_sync)
+        {
+            var key = (roomId, game);
+            if (!_teamGamePairQueue.TryGetValue(key, out var first) || first.ConsentedPlayerIds.Length != 2 ||
+                first.ExpiresAt <= Now()) return null;
+            var secondEntry = _teamGamePairQueue.FirstOrDefault(entry =>
+                entry.Key.Game == game && entry.Key.RoomId != roomId &&
+                entry.Value.ConsentedPlayerIds.Length == 2 && entry.Value.ExpiresAt > Now() &&
+                entry.Value.PlayerIds.All(id => !_accountTables.ContainsKey(id) && !_accountTeamGameTables.ContainsKey(id)) &&
+                !entry.Value.PlayerIds.Intersect(first.PlayerIds).Any() &&
+                entry.Value.PlayerIds.All(id => _connectionAccounts.Values.Any(connection =>
+                    connection.AccountId == id && connection.RoomId == entry.Key.RoomId)));
+            if (secondEntry.Value is null ||
+                first.PlayerIds.Any(id => _accountTables.ContainsKey(id) || _accountTeamGameTables.ContainsKey(id)) ||
+                !first.PlayerIds.All(id => _connectionAccounts.Values.Any(connection => connection.AccountId == id && connection.RoomId == roomId)))
+                return null;
+            _teamGamePairQueue.Remove(key);
+            _teamGamePairQueue.Remove(secondEntry.Key);
+            var second = secondEntry.Value;
+            var players = new[] { first.PlayerIds[0], second.PlayerIds[0], first.PlayerIds[1], second.PlayerIds[1] };
+            var table = new TeamGameTable(Guid.NewGuid(), game,
+                [roomId, second.RoomId, roomId, second.RoomId], players, PrivateTeamGame.Create(game, players));
+            _teamGameTables[table.Id] = table;
+            foreach (var id in players) _accountTeamGameTables[id] = table.Id;
+            foreach (var (connectionId, connection) in _connectionAccounts)
+                if (table.ContainsPlayerInRoom(connection.AccountId, connection.RoomId))
+                    table.Connections.GetOrAdd(connection.AccountId, _ => new()).TryAdd(connectionId, 0);
+            return table;
+        }
+    }
+
+    public TeamGameTable? GetTeamGameTable(Guid accountId)
+    {
+        lock (_sync)
+            return _accountTeamGameTables.TryGetValue(accountId, out var id) ? _teamGameTables.GetValueOrDefault(id) : null;
+    }
+
+    public bool RemoveTeamGameTable(Guid tableId)
+    {
+        lock (_sync)
+        {
+            if (!_teamGameTables.Remove(tableId, out var table)) return false;
+            foreach (var id in table.PlayerIds) _accountTeamGameTables.Remove(id);
+            return true;
+        }
+    }
+
+    public TeamGameTablePeer[] GetTeamGameTablePeers(Guid accountId)
+    {
+        lock (_sync)
+        {
+            if (!_accountTeamGameTables.TryGetValue(accountId, out var tableId) ||
+                !_teamGameTables.TryGetValue(tableId, out var table)) return [];
+            return table.Connections
+                .Where(item => item.Key != accountId)
+                .SelectMany(item => item.Value.Keys.Select(connectionId => new TeamGameTablePeer(item.Key, connectionId)))
+                .ToArray();
+        }
+    }
+
+    public bool IsTeamGameTablePeer(Guid senderAccountId, string targetConnectionId)
+    {
+        lock (_sync)
+        {
+            if (!_accountTeamGameTables.TryGetValue(senderAccountId, out var tableId) ||
+                !_teamGameTables.TryGetValue(tableId, out var table)) return false;
+            return table.Connections.Any(item => item.Value.ContainsKey(targetConnectionId));
+        }
+    }
 }
+
+public sealed record TeamGameTablePeer(Guid AccountId, string ConnectionId);

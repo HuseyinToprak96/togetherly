@@ -53,6 +53,7 @@ import { useSocialFeatures } from './SocialFeaturesProvider'
 import { useTypingSender, useTypingState } from '../lib/useTyping'
 import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
+import { GAMES } from '../lib/games'
 
 type Props = {
   host: HTMLElement | null
@@ -1163,7 +1164,7 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
     setActionError(null)
     try {
       const account = await getCurrentAccount()
-      if (account.isGuest) throw new Error('101 Okey eşleşmesi için üye hesabı gerekli.')
+      if (account.isGuest) throw new Error('Oyun eşleşmesi için üye hesabı gerekli.')
       if (!account.usernameUnique) throw new Error('Odaya katılmak için benzersiz bir kullanıcı adı seç.')
       const room = await joinOkey101Flag(flag.id)
       const entered = await onEnterRoom(room.joinCode, account.displayName, async () => {
@@ -1206,20 +1207,22 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
             {flags.map((flag) => {
               const seatedCount = flag.players?.length ?? 0
               const tableCount = Math.min(seatedCount, 4)
+              const game = GAMES.find((item) => item.id === flag.game)
+              const gameName = game?.name ?? flag.game
               return (
               <article className="notification-item" key={flag.id}>
                 <div className="notification-item-copy">
                   <strong>{flag.roomName}</strong>
-                  <span>{flag.ownerName} · Eşli 101 Okey</span>
+                  <span>{flag.ownerName} · {gameName}</span>
                   <span className="flag-okey-queue-count" role="status" aria-live="polite">
                     {tableCount === 4
-                      ? 'Okey masası dolu · 4/4 oyuncu'
+                      ? 'Oyun masası dolu · 4/4 oyuncu'
                       : `Kuyrukta ${tableCount}/4 oyuncu · ${4 - tableCount} boş koltuk`}
                   </span>
                   <div className="flag-okey-table" role="img"
-                    aria-label={`${flag.roomName} 101 Okey masası: ${(flag.players ?? []).slice(0, 4)
+                    aria-label={`${flag.roomName} ${gameName} masası: ${(flag.players ?? []).slice(0, 4)
                       .map((player, index) => `Koltuk ${index + 1}, ${player.displayName}`).join('; ') || 'oyuncu bekleniyor'}`}>
-                    <span className="flag-okey-table-center">101<br />OKEY</span>
+                    <span className="flag-okey-table-center">{game?.icon ?? gameName}</span>
                     {Array.from({ length: 4 }, (_, index) => {
                       const player = flag.players?.[index]
                       return (

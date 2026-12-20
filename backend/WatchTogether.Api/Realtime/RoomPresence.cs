@@ -300,27 +300,35 @@ public sealed class RoomPresence
     }
 
     public IReadOnlyList<Okey101FlagPlayer> GetOkey101FlagPlayers(Guid roomId)
+        => GetGameFlagPlayers(roomId);
+
+    public IReadOnlyList<Okey101FlagPlayer> GetGameFlagPlayers(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return [];
         lock (room.Sync)
         {
-            if (room.IsClosed || !room.IsPublic || room.IsOneToOne || room.ActiveGame != "okey101") return [];
+            if (room.IsClosed || !room.IsGroupRoom || !IsTeamFlagGame(room.ActiveGame)) return [];
             return room.Members.Values
-                .Where(member => !member.IsHiddenFromListeners && member.AccountId is not null && member.SeatIndex is not null)
-                .OrderBy(member => member.SeatIndex)
-                .Select(member => new Okey101FlagPlayer(member.DisplayName, member.AvatarId, member.SeatIndex!.Value))
+                .Where(member => !member.IsHiddenFromListeners && member.AccountId is not null &&
+                    (!room.SeatsRequired || member.SeatIndex is not null))
+                .OrderBy(member => member.SeatIndex ?? int.MaxValue)
+                .Select((member, index) => new Okey101FlagPlayer(member.DisplayName, member.AvatarId, member.SeatIndex ?? index))
                 .ToArray();
         }
     }
 
     public bool IsOkey101FlagAvailable(Guid roomId)
+        => IsGameFlagAvailable(roomId, "okey101");
+
+    public bool IsGameFlagAvailable(Guid roomId, string game)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return false;
         lock (room.Sync)
         {
-            if (room.IsClosed || !room.IsGroupRoom || room.ActiveGame != "okey101") return false;
+            if (room.IsClosed || !room.IsGroupRoom || !IsTeamFlagGame(game) || room.ActiveGame != game) return false;
             var members = room.Members.Values;
-            var players = members.Where(member => member.AccountId is not null && member.SeatIndex is not null)
+            var players = members.Where(member => member.AccountId is not null &&
+                    (!room.SeatsRequired || member.SeatIndex is not null))
                 .Select(member => member.AccountId!.Value).Distinct().Take(4).Count();
             if (players >= 4) return false;
             return !room.SeatsRequired || members.Where(member => member.SeatIndex is not null)
@@ -328,12 +336,14 @@ public sealed class RoomPresence
         }
     }
 
+    private static bool IsTeamFlagGame(string? game) => game == "okey101" || PrivateTeamGame.IsKnown(game);
+
     public bool RemoveUnavailableOkey101Flag(Okey101Flag flag, Okey101MatchmakingService matchmaking)
     {
         if (!_rooms.TryGetValue(flag.RoomId, out var room))
             return matchmaking.RemoveFlag(flag.Id);
         lock (room.Sync)
-            return !IsOkey101FlagAvailable(flag.RoomId) && matchmaking.RemoveFlag(flag.Id);
+            return !IsGameFlagAvailable(flag.RoomId, flag.Game) && matchmaking.RemoveFlag(flag.Id);
     }
 
     public IReadOnlyList<LiveMember> ApplyPublicGameLoss(LiveRoom room, Guid[] players, int winner, long now)

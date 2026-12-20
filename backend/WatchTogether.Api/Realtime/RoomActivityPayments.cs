@@ -20,7 +20,7 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
     private static bool IsRoomActivity(string activity) => activity == "okey101" || activity.StartsWith("theme-", StringComparison.Ordinal);
     private static bool CanPurchaseInRoom(FirebaseRoomRecord room, string activity) =>
         IsTheme(activity) ? room.OwnerAccountId is not null :
-        PrivateTeamGame.IsKnown(activity) ? room.OwnerAccountId is not null && !room.IsPublic && !room.IsOneToOne :
+        PrivateTeamGame.IsKnown(activity) ? room.OwnerAccountId is not null :
         activity == "okey101" ? room.OwnerAccountId is not null :
         room.IsOneToOne;
 

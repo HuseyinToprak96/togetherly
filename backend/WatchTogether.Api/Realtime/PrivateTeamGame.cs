@@ -56,8 +56,8 @@ public sealed class PrivateTeamGame
     public string Game => _game;
     public bool ContainsPlayer(Guid accountId) => _players.Contains(accountId);
     public static bool IsKnown(string? game) => game is "batak" or "pisti" or "draw-guess" or "team-quiz" or "team-ludo" or "word-chain";
-    public static bool IsAllowedInRoom(string? game, bool isPublic, bool isOneToOne) =>
-        IsKnown(game) && !isPublic && !isOneToOne;
+    public static bool IsAllowedInRoom(string? game, Guid? ownerAccountId) =>
+        IsKnown(game) && ownerAccountId is not null;
     public bool IsFinished => _game switch
     {
         "batak" => _batak!.Snapshot(_players[0]).Phase == "finished",

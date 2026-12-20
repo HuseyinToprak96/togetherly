@@ -78,7 +78,7 @@ export function AdminGames() {
   return (
     <section className="admin-section">
       <h2>Oyunlar</h2>
-      <p className="account-empty">Gizlenen oyunlar odalarda yeni oyun olarak seçilemez; devam eden oyunlar kapanmaz. Özel grup odalarındaki takım oyunlarının ücreti oda başına bir kez alınır; 0 ücretsizdir.</p>
+      <p className="account-empty">Gizlenen oyunlar odalarda yeni oyun olarak seçilemez; devam eden oyunlar kapanmaz. İkili ve grup odalarındaki takım oyunlarının ücreti oda başına bir kez alınır; 0 ücretsizdir.</p>
       {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
       {!visibility || !tariffs ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Oyunlar yükleniyor…</p>

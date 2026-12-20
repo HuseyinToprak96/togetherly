@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGameState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 
@@ -206,7 +206,12 @@ export function useRoom(code: string, displayName: string) {
       announceSetting('Oda yönetici yetkileri değiştirildi.')
     })
     connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
-      update((r) => ({ ...r, ...activity, teamGame: r.activeGame === activity.activeGame ? r.teamGame : null }))
+      update((r) => ({ ...r, ...activity,
+        teamGame: r.activeGame === activity.activeGame ? r.teamGame : null,
+        teamGamePairQueue: r.activeGame === activity.activeGame ? r.teamGamePairQueue : null,
+        teamGameTablePeerConnectionIds: r.activeGame === activity.activeGame ? r.teamGameTablePeerConnectionIds : [],
+        teamGameTablePeers: r.activeGame === activity.activeGame ? r.teamGameTablePeers : [],
+      }))
       announceSetting(activity.canUseYouTube ? 'YouTube açıldı.' : activity.activeGame ? 'Oda oyunu değiştirildi.' : 'Oda etkinliği kapatıldı.')
     })
     connection.on('roomLockChanged', (isLocked: boolean) => {
@@ -223,7 +228,10 @@ export function useRoom(code: string, displayName: string) {
     connection.on('okey101PairConsentChanged', (okey101PairQueue: Okey101PairQueue | null) =>
       update((r) => ({ ...r, okey101PairQueue })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
-    connection.on('teamGameChanged', (teamGame: TeamGameState | null) => update((r) => ({ ...r, teamGame })))
+    connection.on('teamGameChanged', (teamGame: TeamGameState | null, peerConnectionIds: string[] = [], peers?: RoomSnapshot['teamGameTablePeers']) =>
+      update((r) => ({ ...r, teamGame, teamGameTablePeerConnectionIds: peerConnectionIds, teamGameTablePeers: peers })))
+    connection.on('teamGamePairConsentChanged', (teamGamePairQueue: TeamGamePairQueue | null) =>
+      update((r) => ({ ...r, teamGamePairQueue })))
     connection.on('tabooSelectionsChanged', (tabooSelections: RoomSnapshot['tabooSelections']) => update((r) => ({ ...r, tabooSelections })))
     connection.on('tabooBlockedAccountsChanged', (tabooBlockedAccounts: string[]) => update((r) => ({ ...r, tabooBlockedAccounts })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
@@ -499,7 +507,7 @@ export function useRoom(code: string, displayName: string) {
       setActiveGame: async (game: RoomSnapshot['activeGame']) => {
         const current = roomRef.current
         const privateTeamGame = PRIVATE_TEAM_GAME_IDS.includes(game as PrivateTeamGameId) &&
-          current !== null && !current.isPublic && !current.isOneToOne
+          current !== null && !current.isOneToOne && Boolean(current.ownerAccountId)
         const price = game && (current?.isOneToOne || game === 'okey101' || privateTeamGame)
           ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
@@ -518,8 +526,11 @@ export function useRoom(code: string, displayName: string) {
       discardOkey101: (tileId: number) => invoke('DiscardOkey101', tileId),
       advanceOkey101Round: () => invoke('AdvanceOkey101Round'),
       postOkey101Flag: (expectedPrice: number) => invoke('PostOkey101Flag', expectedPrice),
+      postTeamGameFlag: (game: string, expectedPrice: number) => invoke('PostTeamGameFlag', game, expectedPrice),
       cancelOkey101Flag: () => invoke('CancelOkey101Flag'),
       setOkey101PairConsent: (consent: boolean) => invoke('SetOkey101PairConsent', consent),
+      setPrivateTeamGamePairConsent: (game: PrivateTeamGameId, consent: boolean) =>
+        invoke('SetPrivateTeamGamePairConsent', game, consent),
       drawOkey101TableFromStock: () => invoke('DrawOkey101TableFromStock'),
       takeOkey101TableDiscard: () => invoke('TakeOkey101TableDiscard'),
       openOkey101Table: (pairs: boolean, groups: { tileId: number; color: Okey101Color; number: number }[][]) => invoke('OpenOkey101Table', pairs, groups),

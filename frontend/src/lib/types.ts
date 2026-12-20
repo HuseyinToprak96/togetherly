@@ -1,4 +1,4 @@
-import type { GameId } from './games'
+import type { GameId, PrivateTeamGameId } from './games'
 
 export type Member = {
   connectionId: string
@@ -107,6 +107,7 @@ export type Okey101PairQueue = {
   createdAt: number
   expiresAt: number
 }
+export type TeamGamePairQueue = Okey101PairQueue & { game: PrivateTeamGameId }
 export type Okey101TablePeer = { accountId: string; connectionId: string }
 
 export type TabooPlayer = { connectionId: string; displayName: string; avatarId: string | null; team: number }
@@ -210,6 +211,9 @@ export type RoomSnapshot = {
   okey101PairQueue: Okey101PairQueue | null
   taboo: TabooState | null
   teamGame: TeamGameState | null
+  teamGamePairQueue: TeamGamePairQueue | null
+  teamGameTablePeerConnectionIds: string[]
+  teamGameTablePeers?: Okey101TablePeer[]
   tabooSelections: TabooPlayer[]
   tabooBlockedAccounts: string[]
   isLocked: boolean

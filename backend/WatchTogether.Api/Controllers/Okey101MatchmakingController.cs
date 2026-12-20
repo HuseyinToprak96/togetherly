@@ -9,7 +9,7 @@ using WatchTogether.Application.Contracts;
 
 namespace WatchTogether.Api.Controllers;
 
-public sealed record PostOkey101FlagRequest(Guid RoomId, int? ExpectedPrice = null);
+public sealed record PostOkey101FlagRequest(Guid RoomId, int? ExpectedPrice = null, string Game = "okey101");
 public sealed record Okey101FlagJoinResponse(Guid FlagId, Guid RoomId, string RoomName, string JoinCode);
 
 [ApiController]
@@ -36,7 +36,7 @@ public sealed class Okey101MatchmakingController(
                 continue;
             }
             if (matchmaking.GetFlag(flag.Id) is not null)
-                result.Add(flag with { Players = presence.GetOkey101FlagPlayers(flag.RoomId) });
+                result.Add(flag with { Players = presence.GetGameFlagPlayers(flag.RoomId) });
         }
         if (removed) await roomHub.Clients.All.SendAsync("okey101FlagsChanged");
         return Ok(result);
@@ -52,6 +52,8 @@ public sealed class Okey101MatchmakingController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
+        if (request.Game != "okey101" && !PrivateTeamGame.IsKnown(request.Game))
+            return BadRequest(new { detail = "Bu oyun için eşleşme bayrağı kullanılamıyor." });
         var room = await rooms.GetAsync(request.RoomId, accountId);
         if (room is null || room.OwnerAccountId != accountId || room.IsOneToOne)
             return Forbid();
@@ -64,8 +66,8 @@ public sealed class Okey101MatchmakingController(
             await matchmaking.FlagChange.WaitAsync(cancellationToken);
             try
             {
-                if (!presence.IsOkey101FlagAvailable(room.Id))
-                    return Conflict(new { detail = "Oda kapalı, dolu veya 101 Okey açık değil." });
+                if (!presence.IsGameFlagAvailable(room.Id, request.Game))
+                    return Conflict(new { detail = "Oda kapalı, dolu veya bu oyun odada açık değil." });
                 if (matchmaking.HasFlag(request.RoomId))
                     return Conflict(new { detail = "Bu oda için bayrak zaten açık." });
                 var tariffs = await features.GetEffectiveOperationTariffsAsync(cancellationToken);
@@ -74,10 +76,10 @@ public sealed class Okey101MatchmakingController(
                     return Conflict(new { detail = "Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
                 if (price > 0)
                     await wallet.DebitAsync(accountId, price,
-                        $"okey101-flag:{room.Id:N}:{accountId:N}",
-                        "101 Okey eşleşme bayrağı");
+                        $"team-game-flag:{room.Id:N}:{request.Game}:{accountId:N}",
+                        $"{request.Game} eşleşme bayrağı");
                 flag = matchmaking.PostFlag(room.Id, room.Name, room.JoinCode, accountId,
-                    User.FindFirstValue(ClaimTypes.Name) ?? "Bir oda");
+                    User.FindFirstValue(ClaimTypes.Name) ?? "Bir oda", request.Game);
             }
             finally { matchmaking.FlagChange.Release(); }
         }

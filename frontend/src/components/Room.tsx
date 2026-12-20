@@ -80,10 +80,12 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     ? Boolean(me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice))
     : undefined
   const tablePeerIds = state?.okey101TablePeerConnectionIds
+  const teamGameTablePeerIds = state?.teamGameTablePeerConnectionIds
   const tablePeers = state?.okey101TablePeers
   const roomMembers = state?.members
-  const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds])
-  const audioOnlyPeers = useMemo(() => (tablePeerIds ?? []).filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, roomMembers])
+  const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds, teamGameTablePeerIds])
+  const audioOnlyPeers = useMemo(() => [...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? [])]
+    .filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, teamGameTablePeerIds, roomMembers])
   const [mutedOpponents, setMutedOpponents] = useState<string[]>([])
   const [knownTablePeers, setKnownTablePeers] = useState<Okey101TablePeer[]>([])
   const pairTableActive = Boolean(state?.okey101Table)
@@ -186,7 +188,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
-  const [okeyFlagActive, setOkeyFlagActive] = useState(false)
+  const [flagStatus, setFlagStatus] = useState<{ roomId: string; game: string; active: boolean } | null>(null)
   const [gifts, setGifts] = useState<GiftTariff[] | null>(null)
   const [giftError, setGiftError] = useState<string | null>(null)
   const [giftRetry, setGiftRetry] = useState(0)
@@ -198,20 +200,31 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+  const hasFlagContext = Boolean(state?.roomId && state.isPublic && state.ownerAccountId &&
+    (state.activeGame === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)))
+  const okeyFlagActive = Boolean(hasFlagContext && state?.roomId && state.activeGame &&
+    flagStatus?.roomId === state.roomId && flagStatus.game === state.activeGame && flagStatus.active)
 
   useEffect(() => {
-    if (!state?.roomId || state.activeGame !== 'okey101') return
+    const roomId = state?.roomId
+    const game = state?.activeGame
+    if (!roomId || !game || !state?.isPublic || !state.ownerAccountId ||
+        !(game === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(game as PrivateTeamGameId))) {
+      return
+    }
     let active = true
     const refresh = () => {
       void getOkey101Flags()
-        .then((flags) => { if (active) setOkeyFlagActive(flags.some((flag) => flag.roomId === state.roomId)) })
+        .then((flags) => { if (active) setFlagStatus({
+          roomId, game, active: flags.some((flag) => flag.roomId === roomId && flag.game === game),
+        }) })
         .catch((error: unknown) => { if (active) setSocialError(error instanceof Error ? error.message : 'Bayraklar alınamadı.') })
     }
     refresh()
     const timer = window.setInterval(refresh, 10000)
     window.addEventListener('togetherly:okey101-flags-changed', refresh)
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:okey101-flags-changed', refresh) }
-  }, [state?.roomId, state?.activeGame])
+  }, [state?.roomId, state?.activeGame, state?.isPublic, state?.ownerAccountId])
 
   useEffect(() => {
     const accountId = me?.accountId
@@ -438,12 +451,14 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const availableRoomGames = state ? GAMES.filter((game) => PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId)
-    ? !state.isPublic && !state.isOneToOne
+    ? Boolean(state.ownerAccountId)
     : game.id === 'taboo' || state.isOneToOne ||
       game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
   const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
     ? state.activeGame as PrivateTeamGameId : null
-  const privateTeamPlayerCount = Math.min(4, new Set(state?.members.map((member) => member.accountId).filter(Boolean)).size)
+  const privateTeamPlayerCount = Math.min(4, new Set(state?.members
+    .filter((member) => !state.isPublic || !state.seatsRequired || member.seatIndex != null)
+    .map((member) => member.accountId).filter(Boolean)).size)
   const canManageSeats = canManageRoom || me?.canInvite === true
   const adminAccess = roomAdmin && me?.accountId && roomAdmin.accountId === me.accountId
     ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
@@ -1520,13 +1535,21 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
-        {gamesEnabled && privateTeamGame && !state.isPublic && !state.isOneToOne && (
+        {gamesEnabled && privateTeamGame && Boolean(state.ownerAccountId) && (
           <div className="private-team-game-room">
             {canModerate && <button type="button" className="secondary-button private-team-game-close"
               onClick={() => void selectGame(null)}>Oyunu kapat</button>}
             {!state.teamGame ? (
-              <PrivateTeamGameLobby game={privateTeamGame} playerCount={privateTeamPlayerCount}
-                canStart={canModerate} connected={status === 'online'} onStart={() => void room.startTeamGame()}
+              <PrivateTeamGameLobby game={privateTeamGame}
+                playerCount={state.isOneToOne ? Math.min(2, privateTeamPlayerCount) : privateTeamPlayerCount}
+                canStart={canModerate && !state.isOneToOne} connected={status === 'online'} onStart={() => void room.startTeamGame()}
+                pairMode={state.isOneToOne} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
+                onPairConsent={(consent) => room.setPrivateTeamGamePairConsent(privateTeamGame, consent)}
+                flagActive={okeyFlagActive}
+                flagFee={operationTariffs?.okey101Flag ?? null}
+                onPostFlag={state.isPublic && (me?.isRoomOwner || me?.canKick)
+                  ? (fee) => room.postTeamGameFlag(privateTeamGame, fee) : undefined}
+                onCancelFlag={state.isPublic && (me?.isRoomOwner || me?.canKick) ? room.cancelOkey101Flag : undefined}
                 onClose={canModerate ? () => void selectGame(null) : undefined} />
             ) : state.teamGame.game === 'batak' ? (
               <BatakTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
@@ -1604,7 +1627,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             onAddToMeld={room.addOkey101ToMeld}
             onDiscard={room.discardOkey101}
             onAdvance={room.advanceOkey101Round}
-            onPostFlag={me?.isRoomOwner || me?.canKick ? room.postOkey101Flag : undefined}
+            onPostFlag={me?.isRoomOwner || me?.canKick ? (fee) => room.postTeamGameFlag('okey101', fee) : undefined}
             onCancelFlag={me?.isRoomOwner || me?.canKick ? room.cancelOkey101Flag : undefined}
             flagFee={operationTariffs?.okey101Flag ?? null}
             flagActive={okeyFlagActive}

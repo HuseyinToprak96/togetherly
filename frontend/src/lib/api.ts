@@ -131,6 +131,7 @@ export type Okey101Flag = {
   pairRoom: boolean
   createdAt: number
   expiresAt: number
+  game: string
   players?: { displayName: string; avatarId: string | null; seatIndex: number }[] | null
 }
 export type Okey101PairQueue = {
@@ -669,17 +670,28 @@ export const setGameVisibility = (game: GameId, visible: boolean) =>
     method: 'PUT',
     body: JSON.stringify({ visible }),
   })
-export const getPrivateTeamGameTariffs = () =>
-  request<PrivateTeamGameTariffs>('/api/admin/games/tariffs', { cache: 'no-store' })
-export const setPrivateTeamGameTariffs = (tariffs: PrivateTeamGameTariffs) =>
-  request<PrivateTeamGameTariffs>('/api/admin/games/tariffs', { method: 'PUT', body: JSON.stringify(tariffs) })
+type TeamGameTariffResponse = {
+  batak: number; pisti: number; drawGuess: number; teamQuiz: number; teamLudo: number; wordChain: number
+}
+const mapTeamGameTariffs = (value: TeamGameTariffResponse): PrivateTeamGameTariffs => ({
+  batak: value.batak, pisti: value.pisti, 'draw-guess': value.drawGuess,
+  'team-quiz': value.teamQuiz, 'team-ludo': value.teamLudo, 'word-chain': value.wordChain,
+})
+export const getPrivateTeamGameTariffs = async () =>
+  mapTeamGameTariffs(await request<TeamGameTariffResponse>('/api/admin/games/tariffs', { cache: 'no-store' }))
+export const setPrivateTeamGameTariffs = async (tariffs: PrivateTeamGameTariffs) =>
+  mapTeamGameTariffs(await request<TeamGameTariffResponse>('/api/admin/games/tariffs', {
+    method: 'PUT',
+    body: JSON.stringify({ batak: tariffs.batak, pisti: tariffs.pisti, drawGuess: tariffs['draw-guess'],
+      teamQuiz: tariffs['team-quiz'], teamLudo: tariffs['team-ludo'], wordChain: tariffs['word-chain'] }),
+  }))
 export const getOkey101Settings = () => request<Okey101Ruleset>('/api/games/okey101/settings', { cache: 'no-store' })
 export const setOkey101Settings = (settings: Okey101Ruleset) =>
   request<Okey101Ruleset>('/api/admin/games/okey101/settings', { method: 'PUT', body: JSON.stringify(settings) })
 export const getOkey101Flags = () => request<Okey101Flag[]>('/api/okey101/flags', { cache: 'no-store' })
 export const getOkey101PairQueueStats = () => request<Okey101PairQueueStats>('/api/okey101/pair-queue', { cache: 'no-store' })
-export const postOkey101Flag = (roomId: string, expectedPrice: number) =>
-  request<Okey101Flag>('/api/okey101/flags', { method: 'POST', body: JSON.stringify({ roomId, expectedPrice }) })
+export const postOkey101Flag = (roomId: string, expectedPrice: number, game = 'okey101') =>
+  request<Okey101Flag>('/api/okey101/flags', { method: 'POST', body: JSON.stringify({ roomId, expectedPrice, game }) })
 export const cancelOkey101Flag = (flagId: string) =>
   request<void>(`/api/okey101/flags/${encodeURIComponent(flagId)}`, { method: 'DELETE' })
 export const joinOkey101Flag = (flagId: string) =>

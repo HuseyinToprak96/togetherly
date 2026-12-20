@@ -159,10 +159,10 @@ Check(((TeamLudoMatchView)ludoGame.Snapshot(players[0]).State).Players.Any(playe
 
 Reject(() => PrivateTeamGame.Create("pisti", players.Take(3).ToArray()),
     "Dört kişi tamamlanmadan takım oyunu başlatılamamalı.");
-Check(PrivateTeamGame.IsAllowedInRoom("batak", false, false) &&
-      !PrivateTeamGame.IsAllowedInRoom("batak", true, false) &&
-      !PrivateTeamGame.IsAllowedInRoom("batak", false, true),
-    "Takım oyunları yalnızca özel grup odalarında kullanılmalı.");
+Check(PrivateTeamGame.IsAllowedInRoom("batak", players[0]) &&
+      !PrivateTeamGame.IsAllowedInRoom("batak", null),
+    "Takım oyunları yalnızca kurucusu olan ikili veya grup odalarında kullanılmalı.");
+
 Check(TurkishWordBank.Contains("şemsiye") && !TurkishWordBank.Contains("uydurmaca"),
     "Kelime zinciri yerel Türkçe sözlük kullanmalı.");
 Console.WriteLine("Özel takım oyunları; Batak, Pişti, çizim/tahmin, bilgi yarışı, Ludo ve kelime zinciri kuralları başarılı.");

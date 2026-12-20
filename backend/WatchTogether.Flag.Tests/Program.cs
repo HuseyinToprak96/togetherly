@@ -27,6 +27,13 @@ Check(presence.RemoveUnavailableOkey101Flag(flag, matchmaking) && matchmaking.Ge
 room.Members.Remove("hidden");
 Check(presence.IsOkey101FlagAvailable(room.Id) && matchmaking.GetFlag(flag.Id) is null,
     "an old flag stays removed when a seat becomes available");
+room.ActiveGame = "pisti";
+var teamGameFlag = matchmaking.PostFlag(room.Id, "Room", "FLAG01", owner, "Owner", "pisti")!;
+Check(presence.IsGameFlagAvailable(room.Id, "pisti") &&
+      !presence.IsGameFlagAvailable(room.Id, "okey101") &&
+      !presence.RemoveUnavailableOkey101Flag(teamGameFlag, matchmaking),
+    "group-room flags track the selected team game rather than being limited to Okey 101");
+room.ActiveGame = "okey101";
 var closeFlag = matchmaking.PostFlag(room.Id, "Room", "FLAG01", owner, "Owner")!;
 presence.RequestClose(room, owner);
 Check(presence.RemoveUnavailableOkey101Flag(closeFlag, matchmaking) &&

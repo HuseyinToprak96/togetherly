@@ -80,7 +80,7 @@ function harness() {
       if (method === 'JoinRoom') {
         this.joins.push(args)
         if (this.failJoin) throw new Error('Room access revoked')
-        return { you: `me-${this.joins.length}`, members: [], isPublic: false, isOneToOne: false, serverTime: Date.now(), chat: [], ...this.snapshot }
+        return { you: `me-${this.joins.length}`, members: [], ownerAccountId: 'owner', isPublic: false, isOneToOne: false, serverTime: Date.now(), chat: [], ...this.snapshot }
       }
       if (method === 'GetActivityPrice') return this.activityPrice
     },
@@ -156,6 +156,19 @@ test('private group team games quote and confirm the server price before startin
     ['SetActiveGameWithPrice', 'batak', 37],
   ])
   assert.match(h.confirmations[0], /37 altın/)
+  h.dispose()
+})
+
+test('public group team games quote the room price before starting', async () => {
+  const h = harness()
+  h.hub.snapshot = { isPublic: true, isOneToOne: false, ownerAccountId: 'owner' }
+  h.hub.activityPrice = 12
+  await h.settle()
+  await h.render().setActiveGame('pisti')
+  assert.deepEqual(h.hub.invocations.filter(([method]) => method === 'GetActivityPrice' || method === 'SetActiveGameWithPrice'), [
+    ['GetActivityPrice', 'pisti'],
+    ['SetActiveGameWithPrice', 'pisti', 12],
+  ])
   h.dispose()
 })
 

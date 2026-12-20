@@ -44,7 +44,7 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'privateTeamQuiz', name: 'Özel grup odasında Takım Bilgi Yarışı' },
   { id: 'privateTeamLudo', name: 'Özel grup odasında Takım Ludo' },
   { id: 'privateWordChain', name: 'Özel grup odasında Kelime Zinciri' },
-  { id: 'okey101Flag', name: '101 Okey eşleşme bayrağı gönderme' },
+  { id: 'okey101Flag', name: 'Takım oyunu eşleşme bayrağı gönderme' },
   { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
 
