@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { TransientError } from './TransientError'
+import { Okey101Table } from './Okey101Table'
 import { getOkey101PairQueueStats, type Okey101PairQueueStats } from '../lib/api'
-import type { Member, Okey101Color, Okey101PairQueue, Okey101State, Okey101Tile } from '../lib/types'
+import type { Okey101MoveTile } from '../lib/okey101Rack'
+import type { Member, Okey101PairQueue, Okey101State } from '../lib/types'
 
-type MoveTile = { tileId: number; color: Okey101Color; number: number }
 type Props = {
   game: Okey101State | null
   members: Member[]
@@ -18,9 +19,9 @@ type Props = {
   onStart: (expectedMatchFee: number) => Promise<void | undefined>
   onDraw: () => Promise<void | undefined>
   onTakeDiscard: () => Promise<void | undefined>
-  onOpen: (pairs: boolean, groups: MoveTile[][]) => Promise<void | undefined>
-  onPlayMeld: (tiles: MoveTile[]) => Promise<void | undefined>
-  onAddToMeld: (meldIndex: number, tiles: MoveTile[]) => Promise<void | undefined>
+  onOpen: (pairs: boolean, groups: Okey101MoveTile[][]) => Promise<void | undefined>
+  onPlayMeld: (tiles: Okey101MoveTile[]) => Promise<void | undefined>
+  onAddToMeld: (meldIndex: number, tiles: Okey101MoveTile[]) => Promise<void | undefined>
   onDiscard: (tileId: number) => Promise<void | undefined>
   onAdvance: () => Promise<void | undefined>
   onPostFlag?: (expectedPrice: number) => Promise<void | undefined>
@@ -31,21 +32,11 @@ type Props = {
   onDismiss?: () => void
 }
 
-const colors: Record<Okey101Color, string> = { 0: 'Kırmızı', 1: 'Mavi', 2: 'Siyah', 3: 'Sarı' }
-
-function tileName(tile: Okey101Tile) {
-  return `${colors[tile.color]} ${tile.number}${tile.isJoker ? ' · Okey' : tile.isFalseJoker ? ' · Sahte okey' : ''}`
-}
-
 export function Okey101Game({
   game, members, myAccountId, isPublic = false, crossRoom = false, canStart, matchFee, pairQueue, onPairConsent,
   onPostFlag, onCancelFlag, flagFee, flagActive = false, connected,
   onStart, onDraw, onTakeDiscard, onOpen, onPlayMeld, onAddToMeld, onDiscard, onAdvance, onClose, onDismiss,
 }: Props) {
-  const [selected, setSelected] = useState<number[]>([])
-  const [groups, setGroups] = useState<MoveTile[][]>([])
-  const [pairs, setPairs] = useState(false)
-  const [selectedMeld, setSelectedMeld] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [pairQueueStats, setPairQueueStats] = useState<Okey101PairQueueStats | null>(null)
   const [pairQueueStatsError, setPairQueueStatsError] = useState<string | null>(null)
@@ -53,7 +44,6 @@ export function Okey101Game({
   const eligible = members.filter((member) => !isPublic || member.seatIndex != null)
   const onlinePlayers = new Set(eligible.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const playerIndex = round?.players.findIndex((player) => player.accountId === myAccountId) ?? -1
-  const myPlayer = playerIndex >= 0 ? round?.players[playerIndex] : undefined
   const consentedPlayerIds = pairQueue?.consentedPlayerIds ?? []
   const waitingForPartner = onPairConsent && consentedPlayerIds.length === 1
   const waitingForAnotherRoom = onPairConsent && consentedPlayerIds.length === 2
@@ -61,9 +51,7 @@ export function Okey101Game({
   const pairGameStarted = Boolean(game)
   const canAct = connected && (crossRoom || onlinePlayers === 4) && playerIndex >= 0 && (!isPublic || eligible.some((member) => member.accountId === myAccountId)) &&
     Boolean(round && !round.finished && round.turn === myAccountId)
-  const selectedTiles = useMemo(() => round?.myTiles.filter((tile) => selected.includes(tile.id)) ?? [], [round?.myTiles, selected])
   const nameFor = (accountId: string) => members.find((member) => member.accountId === accountId)?.displayName ?? 'Oyuncu'
-  const moves = (tiles = selectedTiles): MoveTile[] => tiles.map((tile) => ({ tileId: tile.id, color: tile.color, number: tile.number }))
 
   useEffect(() => {
     if (!crossRoom || !onPairConsent || pairGameStarted) return
@@ -83,19 +71,10 @@ export function Okey101Game({
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
     setBusy(true)
-    try { await action(); setSelected([]) }
+    try { await action() }
     catch { /* The room hook displays the server error. */ }
     finally { setBusy(false) }
   }
-
-  const stageGroup = () => {
-    if (!selectedTiles.length) return
-    setGroups((current) => [...current, moves()])
-    setSelected([])
-  }
-
-  const toggleTile = (id: number) => setSelected((current) =>
-    current.includes(id) ? current.filter((tileId) => tileId !== id) : [...current, id])
 
   return (
     <section className="backgammon" aria-label="Eşli 101 Okey">
@@ -167,86 +146,10 @@ export function Okey101Game({
               void run(() => onStart(matchFee))
             }}>Karşılaşmayı başlat</button>
         </div>
-      ) : round && (
-        <>
-          <div className="backgammon-status" role="status">
-            <strong>{game.finished ? 'Karşılaşma tamamlandı' : round.finished ? 'El tamamlandı' :
-              `${nameFor(round.turn)} sırası${canAct ? ' · Sıra sende' : ''}`}</strong>
-            <span>El {game.roundNumber} · Gösterge: {tileName(round.indicator)} · Ortada {round.stockCount} taş</span>
-          </div>
-          <div className="backgammon-players">
-            {round.players.map((player, index) => (
-              <span key={player.accountId}>{nameFor(player.accountId)}{player.accountId === myAccountId ? ' (sen)' : ''}
-                {' · '}{player.tileCount} taş{player.opened ? ' · açtı' : ''}{index % 2 === 0 ? ' · Takım 1' : ' · Takım 2'}</span>
-            ))}
-            <span>Takım puanları: {game.teamScores[0]} / {game.teamScores[1]}</span>
-          </div>
-          {round.finished && !game.finished && (
-            <div className="backgammon-actions">
-              <p>{round.winner ? `${nameFor(round.winner)} eli bitirdi.` : 'Taş bitti; el puanlandı.'}</p>
-              <button className="primary-button" disabled={!connected || busy || playerIndex < 0} onClick={() => void run(onAdvance)}>Sonraki el</button>
-            </div>
-          )}
-          {round.lastDiscard && <p className="memory-rules">Yerdeki son taş: {tileName(round.lastDiscard)}</p>}
-          <div className="memory-board-scroll" aria-label="101 Okey taşların">
-            <div className="backgammon-players">
-              {round.myTiles.map((tile) => (
-                <button key={tile.id} type="button" className={`secondary-button${selected.includes(tile.id) ? ' selected' : ''}`}
-                  aria-pressed={selected.includes(tile.id)} disabled={!canAct || busy}
-                  onClick={() => toggleTile(tile.id)}>{tileName(tile)}</button>
-              ))}
-            </div>
-          </div>
-          {!round.finished && (
-            <div className="backgammon-actions">
-              {round.mustDraw ? (
-                <>
-                  <button className="primary-button" disabled={!canAct || busy || round.stockCount === 0} onClick={() => void run(onDraw)}>Ortadan taş çek</button>
-                  <button className="secondary-button" disabled={!canAct || busy || !round.lastDiscard} onClick={() => void run(onTakeDiscard)}>Yerden taşı al</button>
-                </>
-              ) : canAct && (
-                <>
-                  {!myPlayer?.opened ? (
-                    <>
-                      <label className="room-toggle">
-                        <input type="checkbox" checked={pairs} onChange={(event) => setPairs(event.target.checked)} />
-                        Çift açılışı
-                      </label>
-                      <button className="secondary-button" disabled={busy || selected.length < 2} onClick={stageGroup}>Seçilenleri grup yap</button>
-                      {groups.length > 0 && <button className="primary-button" disabled={busy} onClick={() => void run(() => onOpen(pairs, selectedTiles.length ? [...groups, moves()] : groups))}>
-                        {pairs ? 'Çiftleri aç' : 'Açılışı yap'}
-                      </button>}
-                      {groups.length > 0 && <button className="ghost-button" disabled={busy} onClick={() => setGroups([])}>Grupları temizle ({groups.length})</button>}
-                    </>
-                  ) : (
-                    <>
-                      <button className="secondary-button" disabled={busy || selected.length < 3}
-                        onClick={() => void run(() => onPlayMeld(moves()))}>Peri masaya koy</button>
-                      <button className="secondary-button" disabled={busy || selected.length === 0 || selectedMeld === null}
-                        onClick={() => void run(() => onAddToMeld(selectedMeld!, moves()))}>Seçili pere işle</button>
-                    </>
-                  )}
-                  <button className="primary-button" disabled={busy || selected.length !== 1}
-                    onClick={() => void run(() => onDiscard(selected[0]))}>Taş at</button>
-                </>
-              )}
-            </div>
-          )}
-          {round.melds.length > 0 && (
-            <div className="backgammon-players" aria-label="Masadaki perler">
-              {round.melds.map((meld, index) => (
-                <button key={`${meld.owner}-${index}`} type="button" className="secondary-button"
-                  aria-pressed={selectedMeld === index} disabled={meld.isPair}
-                  onClick={() => setSelectedMeld(index)}>
-                  {meld.tiles.map((placement) => `${colors[placement.color]} ${placement.number}`).join(' · ')}
-                </button>
-              ))}
-            </div>
-          )}
-          {game.finished && <p className="backgammon-status">Karşılaşma puanları: {game.teamScores[0]} / {game.teamScores[1]}</p>}
-          {game.finished && onDismiss && <button className="secondary-button" onClick={onDismiss}>Masadan ayrıl</button>}
-        </>
-      )}
+      ) : round && <Okey101Table key={`${game.roundNumber}-${round.indicator.id}-${myAccountId ?? 'spectator'}`} game={game}
+        members={members} myAccountId={myAccountId} canAct={canAct} connected={connected} onDraw={onDraw}
+        onTakeDiscard={onTakeDiscard} onOpen={onOpen} onPlayMeld={onPlayMeld} onAddToMeld={onAddToMeld}
+        onDiscard={onDiscard} onAdvance={onAdvance} onDismiss={onDismiss} />}
       <p className="memory-rules">Taş çekip sıranı bir taş atarak bitir. 101 puanlık geçerli perlerle açıl; beş çiftle açılış da desteklenir. Eşler 1–3 ve 2–4 olarak oynar.</p>
     </section>
   )

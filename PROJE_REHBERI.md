@@ -76,6 +76,8 @@ Yeni bir REST veya canlı özellik eklerken sunucu doğrulaması, istemci tipi, 
 
 İkili odada 101 paneli başlangıçta kapalıdır. Oyun menüsünden açılır; eşleşme daveti/kuyruğu veya masa geldiğinde de açılır. Beklerken kapatmak kişinin bekleyen onayını iptal eder; devam eden masayı kapatmak ise oyundan çıkmadan yalnızca paneli gizler.
 
+101 masasında oyuncular taşları iki sıralı ıstakada sürükleyerek veya taşı seçip sağa/sola taşıyarak düzenleyebilir; sıra kendilerindeyken taşı masanın ortasına sürükleyerek veya seçip atma düğmesini kullanarak atabilirler. **Seri diz** mevcut ardışık dizileri ve aynı sayılı renk gruplarını, **Çift diz** aynı renk ve sayı çiftlerini öne alır; diziliş yalnızca yereldir. Açılış için taşları seçip per olarak hazırlayın, gerekiyorsa okey taşının temsil edeceği renk ve sayıyı seçin; ardından seri veya çift açın. Açılmış perler seçilerek taş işlenebilir. Hamlelerin, açılış eşiğinin ve perlerin doğruluğunu sunucu belirler.
+
 ## 5. Backend akışı
 
 - `WatchTogether.Api/Program.cs` yapılandırma doğrulaması, DI, CORS, hız sınırı, controller, static dosya, Swagger ve hub kayıtlarını yapar.
