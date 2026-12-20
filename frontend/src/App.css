@@ -431,6 +431,7 @@ textarea::placeholder { color: #5f5e66; }
 .push-notification-settings > p { margin: 8px 0; color: var(--muted); line-height: 1.5; }
 .push-notification-settings > small { display: block; margin-top: 8px; color: var(--lime); }
 .notification-widget { position: relative; z-index: 35; display: flex; align-items: center; }
+.flag-notification { margin-left: 8px; }
 .notification-bell { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid rgba(var(--accent-rgb),.3); border-radius: 50%; color: var(--ink); background: var(--season-surface); box-shadow: 0 8px 26px rgba(0,0,0,.25); }
 .notification-bell.has-unread { border-color: var(--lime); box-shadow: 0 0 18px rgba(var(--accent-rgb),.22), 0 8px 26px rgba(0,0,0,.25); }
 .notification-bell svg { width: 20px; height: 20px; fill: none; stroke: var(--lime); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
@@ -1276,7 +1277,8 @@ select:focus { outline: 1px solid #6f7450; }
   .public-seat-room > .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
   .public-seat-room .top-actions { flex-wrap: nowrap; gap: 4px; }
   .public-seat-room .top-actions > .ghost-button,
-  .public-seat-room .top-actions > .notification-host > button { flex: none; width: 32px; height: 32px; padding: 5px; }
+  .public-seat-room .notification-host .notification-bell { flex: none; width: 32px; height: 32px; padding: 5px; }
+  .public-seat-room .flag-notification { margin-left: 5px; }
   .public-seat-room .room-wallet-balance { padding: 5px 7px; }
   .public-seat-room .room-wallet-balance > span:last-child { display: none; }
 }

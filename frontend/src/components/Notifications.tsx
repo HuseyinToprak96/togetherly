@@ -16,14 +16,17 @@ import {
   dismissMissedCall,
   getDirectConversationSummaries,
   getDirectMessages,
+  getCurrentAccount,
   getFriends,
   getFriendPokes,
   getMissedCalls,
   getMessageAccess,
   getModerationAccess,
   getNotifications,
+  getOkey101Flags,
   getRoom,
   getRoomInvitations,
+  joinOkey101Flag,
   markDirectMessagesRead,
   markNotificationsSeen,
   sendDirectMessage,
@@ -40,6 +43,7 @@ import {
   type MessageAccess,
   type RoomInvite,
   type RoomArrivalNotification,
+  type Okey101Flag,
 } from '../lib/api'
 import { PushNotificationSettings } from './PushNotificationSettings'
 import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
@@ -642,6 +646,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     connection.on('friendPokeReceived', () => { void refresh() })
     connection.on('roomInvitationReceived', () => { void refresh() })
     connection.on('friendRoomOpened', () => { void refresh() })
+    connection.on('okey101FlagsChanged', () => window.dispatchEvent(new Event('togetherly:okey101-flags-changed')))
     connection.on('adminRoomJoinRequestReceived', () => {
       void refresh()
       window.dispatchEvent(new Event('togetherly:admin-room-requests-changed'))
@@ -713,6 +718,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     connection.onreconnected(() => {
       if (cancelled) return
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
+      window.dispatchEvent(new Event('togetherly:okey101-flags-changed'))
       void refresh()
       void refreshUnread()
       window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))
@@ -974,6 +980,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {seenError && <p className="form-error">{seenError}</p>}
           </section>
       </div>
+      <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom} />
       {messageToast && features?.['notify-direct-messages'] !== false && createPortal(
         <button
           className="direct-message-toast"
@@ -1113,4 +1120,102 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       )}
     </>
   ), host)
+}
+
+function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
+  const [flags, setFlags] = useState<Okey101Flag[]>([])
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [hasLoaded, setHasLoaded] = useState(false)
+  const [fetchError, setFetchError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [joining, setJoining] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    let revision = 0
+    const refresh = () => {
+      const request = ++revision
+      void getOkey101Flags().then((items) => {
+        if (active && request === revision) { setFlags(items); setFetchError(null); setHasLoaded(true); setLoading(false) }
+      }).catch((e: unknown) => {
+        if (active && request === revision) {
+          setFetchError(e instanceof Error ? e.message : 'Bayraklar alınamadı.')
+          setLoading(false)
+        }
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 10000)
+    window.addEventListener('togetherly:okey101-flags-changed', refresh)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('togetherly:okey101-flags-changed', refresh)
+    }
+  }, [])
+
+  const join = async (flag: Okey101Flag) => {
+    if (joining) return
+    setJoining(flag.id)
+    setActionError(null)
+    try {
+      const account = await getCurrentAccount()
+      if (account.isGuest) throw new Error('101 Okey eşleşmesi için üye hesabı gerekli.')
+      if (!account.usernameUnique) throw new Error('Odaya katılmak için benzersiz bir kullanıcı adı seç.')
+      const room = await joinOkey101Flag(flag.id)
+      const entered = await onEnterRoom(room.joinCode, account.displayName, async () => {
+        const current = await joinOkey101Flag(flag.id)
+        if (current.roomId !== room.roomId || current.joinCode !== room.joinCode)
+          throw new Error('Bayrak değişti. Güncel bayrakları kontrol et.')
+        await ensureRoomJoinable(current.joinCode)
+      })
+      if (entered) setOpen(false)
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Bayrak odasına katılınamadı.')
+      window.dispatchEvent(new Event('togetherly:okey101-flags-changed'))
+    } finally { setJoining(null) }
+  }
+
+  return (
+    <div className="notification-widget flag-notification">
+      <button type="button" className={`notification-bell${flags.length > 0 ? ' has-unread' : ''}`}
+        aria-label={loading ? 'Oyun bayrakları yükleniyor' : !hasLoaded ? 'Oyun bayrakları alınamadı' : `Oyun bayrakları, ${flags.length} aktif bayrak${fetchError ? ', güncellenemedi' : ''}`} aria-expanded={open}
+        aria-controls="flag-notification-panel" onClick={() => {
+          if (!open) window.dispatchEvent(new Event('togetherly:okey101-flags-changed'))
+          setOpen((value) => !value)
+        }}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 22V3m0 1c5-3 9 3 14 0v11c-5 3-9-3-14 0" /></svg>
+        {flags.length > 0 && <span className="notification-count">{flags.length > 99 ? '99+' : flags.length}</span>}
+      </button>
+      <section className="notification-panel" id="flag-notification-panel" aria-label="Oyun bayrakları" hidden={!open}
+        onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}>
+        <header className="notification-heading">
+          <h2>Oyun bayrakları</h2>
+          <button type="button" className="notification-dismiss" aria-label="Bayrakları kapat" onClick={() => setOpen(false)}>×</button>
+        </header>
+        {hasLoaded && <p className="account-empty" aria-live="polite">{flags.length} aktif bayrak{fetchError ? ' (son alınan)' : ''}</p>}
+        {fetchError && <p className="form-error" role="alert">Bayraklar güncellenemedi: {fetchError}</p>}
+        {actionError && <p className="form-error" role="alert">{actionError}</p>}
+        {loading ? <p className="account-empty">Bayraklar yükleniyor…</p> : flags.length === 0 ? (
+          !fetchError && <p className="account-empty">Şu anda aktif bayrak yok.</p>
+        ) : (
+          <div className="notification-list">
+            {flags.map((flag) => (
+              <article className="notification-item" key={flag.id}>
+                <div className="notification-item-copy">
+                  <strong>{flag.roomName}</strong>
+                  <span>{flag.ownerName} · Eşli 101 Okey</span>
+                </div>
+                <div className="notification-item-actions">
+                  <button type="button" className="secondary-button" disabled={joining !== null}
+                    onClick={() => void join(flag)}>{joining === flag.id ? 'Bekle…' : 'Katıl'}</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
 }
