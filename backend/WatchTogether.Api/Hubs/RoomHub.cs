@@ -94,23 +94,27 @@ public sealed class RoomHub(
         await base.OnConnectedAsync();
     }
 
-    public async Task<RoomSnapshot> JoinRoom(string code, string displayName, int? expectedVoicePrice = null)
+    public async Task<RoomSnapshot> JoinRoom(string code, string displayName, int? expectedVoicePrice = null, bool forceVisibleAdmin = false)
     {
         if (!Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out _) ||
             bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest)
             throw new HubException("Odaya katılmak için üye ol veya giriş yap.");
+        if (forceVisibleAdmin &&
+            (!Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var adminAccountId) ||
+             !await moderation.IsAdministratorAsync(adminAccountId, Context.ConnectionAborted)))
+            throw new HubException("Görünür oda izleme yalnızca admin hesabıyla kullanılabilir.");
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
             if (Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
                 calls.IsInCall(accountId))
                 throw new HubException("Arama devam ederken odalara katılamazsın.");
-            return await JoinRoomCore(code, displayName, expectedVoicePrice);
+            return await JoinRoomCore(code, displayName, expectedVoicePrice, forceVisibleAdmin);
         }
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    private async Task<RoomSnapshot> JoinRoomCore(string code, string displayName, int? expectedVoicePrice)
+    private async Task<RoomSnapshot> JoinRoomCore(string code, string displayName, int? expectedVoicePrice, bool forceVisibleAdmin)
     {
         var accountId = Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
         var isPrimaryAdmin = accountId is { } primaryAdminAccountId && moderation.IsAdmin(primaryAdminAccountId);
@@ -152,6 +156,11 @@ public sealed class RoomHub(
         var authenticatedName = Context.User?.FindFirstValue(ClaimTypes.Name);
         var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
         var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
+        if (forceVisibleAdmin)
+        {
+            const string adminPrefix = "Admin · ";
+            name = $"{adminPrefix}{name}"[..Math.Min(adminPrefix.Length + name.Length, 30)];
+        }
         var savedAvatar = Context.User?.FindFirstValue("avatar_id");
         if (accountId is { } avatarAccount && await avatars.GetPriceAsync(savedAvatar, Context.ConnectionAborted) > 0)
             savedAvatar = await avatars.GetAccountAvatarAsync(avatarAccount, Context.ConnectionAborted);
@@ -165,7 +174,8 @@ public sealed class RoomHub(
         }
         var isHiddenFromListeners = accountId is { } adminAccountId &&
             await moderation.IsAdministratorAsync(adminAccountId, Context.ConnectionAborted) &&
-            await moderation.IsInvisibleModeEnabledAsync(adminAccountId, Context.ConnectionAborted);
+            await moderation.IsInvisibleModeEnabledAsync(adminAccountId, Context.ConnectionAborted) &&
+            !forceVisibleAdmin;
 
         var roomAllowsYouTube = room.CanUseYouTube &&
             await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted);

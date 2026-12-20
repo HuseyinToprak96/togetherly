@@ -15,7 +15,7 @@ export type GamePlayerHandler = (state: GamePlayerState) => void
 
 type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 
-export function useRoom(code: string, displayName: string) {
+export function useRoom(code: string, displayName: string, forceVisibleAdmin = false) {
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const [room, setRoom] = useState<RoomState | null>(null)
   const [hiddenPeerConnectionIds, setHiddenPeerConnectionIds] = useState<string[]>([])
@@ -258,7 +258,7 @@ export function useRoom(code: string, displayName: string) {
       cinemaModeDuringJoin = null
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
-      const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null)
+      const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
       hasJoined = true
       const hiddenPeers = new Set(snapshot.members
@@ -362,7 +362,7 @@ export function useRoom(code: string, displayName: string) {
       connectionRef.current = null
       void connection.stop()
     }
-  }, [code, displayName, refreshGameVisibility, updateTyping, clearTyping])
+  }, [code, displayName, forceVisibleAdmin, refreshGameVisibility, updateTyping, clearTyping])
 
   useEffect(() => {
     const markVisibleChatRead = () => {

@@ -1,0 +1,354 @@
+.admin-control-room {
+  display: grid;
+  gap: 1.25rem;
+  margin-bottom: 1.5rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid color-mix(in srgb, var(--accent, #8b7bff) 45%, transparent);
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--accent, #8b7bff) 15%, transparent), transparent 55%),
+    color-mix(in srgb, var(--surface, #171820) 96%, transparent);
+}
+
+.admin-control-room-heading,
+.admin-control-room-subheading,
+.admin-control-room-dialog > header,
+.admin-control-room-dialog > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-control-room-heading h2,
+.admin-control-room-subheading h3,
+.admin-control-room-dialog h3 {
+  margin: 0;
+}
+
+.admin-control-room-heading p,
+.admin-control-room-subheading p {
+  margin: .35rem 0 0;
+}
+
+.admin-control-room-eyebrow {
+  margin: 0 0 .4rem;
+  color: var(--accent, #a89cff);
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.admin-control-room-lock {
+  flex: 0 0 auto;
+  padding: .5rem .75rem;
+  border: 1px solid color-mix(in srgb, var(--accent, #8b7bff) 35%, transparent);
+  border-radius: 999px;
+  color: var(--text-secondary, #c2c2d0);
+  font-size: .75rem;
+}
+
+.admin-control-room-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.admin-control-room-stats article {
+  display: grid;
+  gap: .35rem;
+  min-width: 0;
+  padding: .9rem;
+  border: 1px solid var(--border, #333541);
+  border-radius: .9rem;
+  background: color-mix(in srgb, var(--surface, #171820) 80%, transparent);
+}
+
+.admin-control-room-stats article span,
+.admin-control-room-row-copy small,
+.admin-control-room-row-meta small,
+.admin-control-room-game small {
+  color: var(--text-secondary, #aaaab8);
+  font-size: .78rem;
+}
+
+.admin-control-room-stats article strong {
+  font-size: 1.5rem;
+}
+
+.admin-control-room-games,
+.admin-control-room-live {
+  display: grid;
+  gap: .8rem;
+}
+
+.admin-control-room-game-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .65rem;
+}
+
+.admin-control-room-game {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .65rem;
+  min-width: 0;
+  padding: .75rem;
+  border: 1px solid var(--border, #333541);
+  border-radius: .85rem;
+  background: color-mix(in srgb, var(--surface, #171820) 82%, transparent);
+}
+
+.admin-control-room-game-icon {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: .7rem;
+  background: color-mix(in srgb, var(--accent, #8b7bff) 16%, transparent);
+}
+
+.admin-control-room-game > div,
+.admin-control-room-row-copy,
+.admin-control-room-row-meta {
+  display: grid;
+  min-width: 0;
+  gap: .2rem;
+  text-align: left;
+}
+
+.admin-control-room-game > div strong,
+.admin-control-room-row-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-control-room-game > b {
+  font-size: .78rem;
+  white-space: nowrap;
+}
+
+.admin-control-room-list {
+  display: grid;
+  gap: .45rem;
+}
+
+.admin-control-room-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+  padding: .75rem;
+  border: 1px solid var(--border, #333541);
+  border-radius: .8rem;
+  color: inherit;
+  background: color-mix(in srgb, var(--surface, #171820) 82%, transparent);
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-control-room-row:hover,
+.admin-control-room-row:focus-visible {
+  border-color: var(--accent, #8b7bff);
+}
+
+.admin-control-room-status {
+  width: .6rem;
+  height: .6rem;
+  border-radius: 50%;
+  background: #54d89a;
+  box-shadow: 0 0 .7rem #54d89a66;
+}
+
+.admin-control-room-status.closed {
+  background: #9999a5;
+  box-shadow: none;
+}
+
+.admin-control-room-row-meta {
+  text-align: center;
+}
+
+.admin-control-room-report-count {
+  color: var(--text-secondary, #aaaab8);
+  font-size: .8rem;
+  white-space: nowrap;
+}
+
+.admin-control-room-reports,
+.admin-control-room-dialog-reports {
+  display: grid;
+  gap: .4rem;
+}
+
+.admin-control-room-reports h4,
+.admin-control-room-dialog-reports h4 {
+  margin: .25rem 0;
+}
+
+.admin-control-room-report-person {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .55rem .7rem;
+  border-radius: .65rem;
+  background: color-mix(in srgb, var(--surface, #171820) 82%, transparent);
+}
+
+.admin-control-room-report-person strong {
+  color: var(--danger, #ff8088);
+  white-space: nowrap;
+}
+
+.admin-control-room-backdrop {
+  position: fixed;
+  z-index: 1200;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: #090a10b8;
+  backdrop-filter: blur(5px);
+}
+
+.admin-control-room-dialog {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 38rem);
+  max-height: min(85vh, 52rem);
+  overflow: auto;
+  padding: clamp(1rem, 4vw, 1.5rem);
+  border: 1px solid var(--border, #3a3b49);
+  border-radius: 1.2rem;
+  background: var(--surface, #171820);
+  box-shadow: 0 1.5rem 5rem #0008;
+}
+
+.admin-control-room-dialog.monitoring {
+  width: min(100%, 64rem);
+}
+
+.admin-room-monitor {
+  display: grid;
+  gap: .75rem;
+  padding: .85rem;
+  border: 1px solid color-mix(in srgb, var(--accent, #8b7bff) 40%, transparent);
+  border-radius: .9rem;
+  background: color-mix(in srgb, var(--surface, #171820) 85%, transparent);
+}
+
+.admin-room-monitor > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+
+.admin-room-monitor-participants {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: .6rem;
+}
+
+.admin-room-monitor-participant {
+  display: grid;
+  align-content: start;
+  gap: .45rem;
+  min-width: 0;
+  padding: .6rem;
+  border: 1px solid var(--border, #333541);
+  border-radius: .75rem;
+  background: color-mix(in srgb, var(--surface, #171820) 78%, transparent);
+}
+
+.admin-room-monitor-participant video {
+  width: 100%;
+  max-height: 12rem;
+  border-radius: .5rem;
+  background: #08090d;
+  object-fit: cover;
+}
+
+.admin-room-monitor-participant audio {
+  width: 100%;
+}
+
+.admin-room-monitor-listener small,
+.admin-room-monitor-notice {
+  margin: 0;
+  color: var(--text-secondary, #c2c2d0);
+  font-size: .8rem;
+}
+
+.admin-control-room-dialog > header {
+  align-items: flex-start;
+}
+
+.admin-control-room-dialog > header .ghost-button {
+  font-size: 1.5rem;
+}
+
+.admin-control-room-dialog-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .55rem;
+}
+
+.admin-control-room-dialog-stats span {
+  padding: .45rem .65rem;
+  border: 1px solid var(--border, #333541);
+  border-radius: 999px;
+  color: var(--text-secondary, #c2c2d0);
+  font-size: .82rem;
+}
+
+.admin-control-room-dialog-stats strong {
+  color: var(--text-primary, #fff);
+}
+
+.admin-control-room-dialog-activity,
+.admin-control-room-visible-note {
+  margin: 0;
+  color: var(--text-secondary, #c2c2d0);
+}
+
+.admin-control-room-visible-note {
+  padding: .75rem;
+  border-left: 3px solid var(--accent, #8b7bff);
+  border-radius: .3rem;
+  background: color-mix(in srgb, var(--accent, #8b7bff) 10%, transparent);
+  font-size: .85rem;
+}
+
+@media (max-width: 700px) {
+  .admin-control-room-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-control-room-game-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 460px) {
+  .admin-control-room-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-control-room-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .admin-control-room-report-count {
+    grid-column: 2;
+  }
+
+  .admin-control-room-row > span:last-child {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}

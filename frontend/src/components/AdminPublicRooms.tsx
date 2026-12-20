@@ -6,6 +6,7 @@ import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
 import { AdminPrivateBotRooms } from './AdminPrivateBotRooms'
 import { AdminAllRooms } from './AdminAllRooms'
+import { AdminControlRoom } from './AdminControlRoom'
 import { PUBLIC_ROOM_THEMES, publicRoomTheme } from '../lib/publicRoomThemes'
 
 function CategoryPicker({ value, onChange, disabled, roomId }: { value: string; onChange: (value: string) => void; disabled: boolean; roomId?: string }) {
@@ -254,6 +255,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, onEnterRoom }: Props) {
 
   return (
     <section className="admin-section admin-public-rooms">
+      <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} onEnterRoom={onEnterRoom} />
       <h2>Public odalar</h2>
       <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
       {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}
