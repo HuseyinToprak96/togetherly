@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   createAdminRoomJoinAccess,
   deleteAdminRoomJoinRequest,
@@ -13,6 +13,7 @@ import {
   type SocialFeatures,
 } from '../lib/api'
 import { GAMES, type GameId, type GameVisibility } from '../lib/games'
+import { GameIcon } from './GameIcon'
 
 type Props = {
   accountName: string
@@ -20,7 +21,7 @@ type Props = {
 }
 
 type ToggleRowProps = {
-  label: string
+  label: ReactNode
   description: string
   enabled: boolean
   disabled: boolean
@@ -159,7 +160,7 @@ export function AdminButtons({ accountName, onEnterRoom }: Props) {
           <ToggleRow label="Kamera" description="Tüm odalardaki kamera simgelerini ve kamera yayınını devre dışı bırak." enabled={features['room-camera']} disabled={busy !== null} onToggle={() => void toggleFeature('room-camera')} />
           <ToggleRow label="Temalar" description="Özel odalardaki tema seçimini devre dışı bırak." enabled={themesEnabled === true} disabled={busy !== null || themesEnabled === null} onToggle={() => void toggleThemes()} />
           {games && GAMES.map((game) => (
-            <ToggleRow key={game.id} label={`${game.icon} ${game.name}`} description={games[game.id] ? 'Oda ayarlarında seçilebilir.' : 'Oda ayarlarında gizli.'}
+            <ToggleRow key={game.id} label={<><GameIcon id={game.id} /> {game.name}</>} description={games[game.id] ? 'Oda ayarlarında seçilebilir.' : 'Oda ayarlarında gizli.'}
               enabled={games[game.id]} disabled={busy !== null} onToggle={() => void toggleGame(game.id)} />
           ))}
           <h3>Sosyal simgeler</h3>

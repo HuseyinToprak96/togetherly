@@ -27,6 +27,10 @@ public sealed class Okey101MatchmakingController(
     public ActionResult<IReadOnlyList<Okey101Flag>> GetFlags() =>
         Ok(matchmaking.GetFlags().Select(flag => flag with { Players = presence.GetOkey101FlagPlayers(flag.RoomId) }).ToArray());
 
+    [HttpGet("pair-queue")]
+    public ActionResult<Okey101PairQueueStats> GetPairQueueStats() =>
+        Ok(matchmaking.GetPairQueueStats());
+
     [Authorize]
     [HttpPost("flags")]
     public async Task<IActionResult> PostFlag(PostOkey101FlagRequest request, CancellationToken cancellationToken)

@@ -23,6 +23,8 @@ public sealed record Okey101PairQueue(
     long CreatedAt,
     long ExpiresAt);
 
+public sealed record Okey101PairQueueStats(int WaitingRooms, int WaitingPlayers, int PendingRooms);
+
 public sealed class Okey101Table
 {
     public Guid Id { get; }
@@ -200,6 +202,28 @@ public sealed class Okey101MatchmakingService
             }
 
             return queue;
+        }
+    }
+
+    public Okey101PairQueueStats GetPairQueueStats()
+    {
+        lock (_sync)
+        {
+            var now = Now();
+            foreach (var roomId in _pairQueue.Where(entry => entry.Value.ExpiresAt <= now).Select(entry => entry.Key).ToArray())
+                _pairQueue.Remove(roomId);
+
+            bool IsConnected(Guid accountId, Guid roomId) =>
+                !_accountTables.ContainsKey(accountId) &&
+                _connectionAccounts.Values.Any(connection => connection.AccountId == accountId && connection.RoomId == roomId);
+
+            var waitingRooms = _pairQueue.Values.Count(queue =>
+                queue.ConsentedPlayerIds.Length == 2 &&
+                queue.PlayerIds.All(accountId => IsConnected(accountId, queue.RoomId)));
+            var pendingRooms = _pairQueue.Values.Count(queue =>
+                queue.ConsentedPlayerIds.Length == 1 &&
+                queue.ConsentedPlayerIds.All(accountId => IsConnected(accountId, queue.RoomId)));
+            return new Okey101PairQueueStats(waitingRooms, waitingRooms * 2, pendingRooms);
         }
     }
 

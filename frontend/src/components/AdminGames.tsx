@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getGameVisibility, getOkey101Settings, setGameVisibility, setOkey101Settings, type Okey101Ruleset } from '../lib/api'
 import { GAMES, type GameId, type GameVisibility } from '../lib/games'
 import { AdminTabooCards } from './AdminTabooCards'
+import { GameIcon } from './GameIcon'
 
 export function AdminGames() {
   const [visibility, setVisibility] = useState<GameVisibility | null>(null)
@@ -38,7 +39,7 @@ export function AdminGames() {
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Oyunlar yükleniyor…</p>
       ) : GAMES.map((game) => (
         <article className="admin-item" key={game.id}>
-          <div className="owned-room-info"><strong><span aria-hidden="true">{game.icon}</span> {game.name}</strong><small>{visibility[game.id] ? 'Odada görünür' : 'Odada gizli'}</small></div>
+          <div className="owned-room-info"><strong><span aria-hidden="true"><GameIcon id={game.id} /></span> {game.name}</strong><small>{visibility[game.id] ? 'Odada görünür' : 'Odada gizli'}</small></div>
           <button
             type="button"
             className="secondary-button"

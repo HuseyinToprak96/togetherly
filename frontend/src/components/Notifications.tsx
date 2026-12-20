@@ -1202,11 +1202,19 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
           !fetchError && <p className="account-empty">Şu anda aktif bayrak yok.</p>
         ) : (
           <div className="notification-list">
-            {flags.map((flag) => (
+            {flags.map((flag) => {
+              const seatedCount = flag.players?.length ?? 0
+              const tableCount = Math.min(seatedCount, 4)
+              return (
               <article className="notification-item" key={flag.id}>
                 <div className="notification-item-copy">
                   <strong>{flag.roomName}</strong>
                   <span>{flag.ownerName} · Eşli 101 Okey</span>
+                  <span className="flag-okey-queue-count" role="status" aria-live="polite">
+                    {tableCount === 4
+                      ? 'Okey masası dolu · 4/4 oyuncu'
+                      : `Kuyrukta ${tableCount}/4 oyuncu · ${4 - tableCount} boş koltuk`}
+                  </span>
                   <div className="flag-okey-table" role="img"
                     aria-label={`${flag.roomName} 101 Okey masası: ${(flag.players ?? []).slice(0, 4)
                       .map((player, index) => `Koltuk ${index + 1}, ${player.displayName}`).join('; ') || 'oyuncu bekleniyor'}`}>
@@ -1239,7 +1247,8 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
                     onClick={() => void join(flag)}>{joining === flag.id ? 'Bekle…' : 'Katıl'}</button>
                 </div>
               </article>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>

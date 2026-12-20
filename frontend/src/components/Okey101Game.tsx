@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { getOkey101PairQueueStats, type Okey101PairQueueStats } from '../lib/api'
 import type { Member, Okey101Color, Okey101PairQueue, Okey101State, Okey101Tile } from '../lib/types'
 
 type MoveTile = { tileId: number; color: Okey101Color; number: number }
@@ -45,6 +46,8 @@ export function Okey101Game({
   const [pairs, setPairs] = useState(false)
   const [selectedMeld, setSelectedMeld] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pairQueueStats, setPairQueueStats] = useState<Okey101PairQueueStats | null>(null)
+  const [pairQueueStatsError, setPairQueueStatsError] = useState<string | null>(null)
   const round = game?.round
   const eligible = members.filter((member) => !isPublic || member.seatIndex != null)
   const onlinePlayers = new Set(eligible.flatMap((member) => member.accountId ? [member.accountId] : [])).size
@@ -54,11 +57,27 @@ export function Okey101Game({
   const waitingForPartner = onPairConsent && consentedPlayerIds.length === 1
   const waitingForAnotherRoom = onPairConsent && consentedPlayerIds.length === 2
   const myConsent = myAccountId ? consentedPlayerIds.includes(myAccountId) : false
+  const pairGameStarted = Boolean(game)
   const canAct = connected && (crossRoom || onlinePlayers === 4) && playerIndex >= 0 && (!isPublic || eligible.some((member) => member.accountId === myAccountId)) &&
     Boolean(round && !round.finished && round.turn === myAccountId)
   const selectedTiles = useMemo(() => round?.myTiles.filter((tile) => selected.includes(tile.id)) ?? [], [round?.myTiles, selected])
   const nameFor = (accountId: string) => members.find((member) => member.accountId === accountId)?.displayName ?? 'Oyuncu'
   const moves = (tiles = selectedTiles): MoveTile[] => tiles.map((tile) => ({ tileId: tile.id, color: tile.color, number: tile.number }))
+
+  useEffect(() => {
+    if (!crossRoom || !onPairConsent || pairGameStarted) return
+    let active = true
+    const refresh = () => {
+      void getOkey101PairQueueStats().then((stats) => {
+        if (active) { setPairQueueStats(stats); setPairQueueStatsError(null) }
+      }).catch((error: unknown) => {
+        if (active) setPairQueueStatsError(error instanceof Error ? error.message : 'Eşleşme kuyruğu bilgisi alınamadı.')
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 10000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [consentedPlayerIds.length, crossRoom, onPairConsent, pairGameStarted])
 
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -122,6 +141,9 @@ export function Okey101Game({
                     ? 'Eşleşme için diğer oda arkadaşının da onayı gerekiyor.'
                     : 'Sen ve oda arkadaşın onay verdiğinizde başka bir ikili odayla eşleşeceksiniz.'}</span>
                 <span className="pair-match-count">{consentedPlayerIds.length}/2 oda arkadaşı onayladı</span>
+                {pairQueueStats
+                  ? <span className="pair-match-count">Eşleşme kuyruğunda {pairQueueStats.waitingPlayers} kişi · {pairQueueStats.waitingRooms} ikili oda bekliyor{pairQueueStats.pendingRooms > 0 ? ` · ${pairQueueStats.pendingRooms} oda onay bekliyor` : ''}</span>
+                  : <span>{pairQueueStatsError ? `Kuyruk bilgisi alınamadı: ${pairQueueStatsError}` : 'Kuyruk bilgisi yükleniyor…'}</span>}
               </div>
               <button className={myConsent ? 'secondary-button' : 'primary-button'}
                 disabled={!connected || busy || (!myConsent && matchFee === null)}

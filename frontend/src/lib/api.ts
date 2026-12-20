@@ -134,6 +134,7 @@ export type Okey101PairQueue = {
   createdAt: number
   expiresAt: number
 }
+export type Okey101PairQueueStats = { waitingRooms: number; waitingPlayers: number; pendingRooms: number }
 export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number | null }
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendMissedCall = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
@@ -650,6 +651,7 @@ export const getOkey101Settings = () => request<Okey101Ruleset>('/api/games/okey
 export const setOkey101Settings = (settings: Okey101Ruleset) =>
   request<Okey101Ruleset>('/api/admin/games/okey101/settings', { method: 'PUT', body: JSON.stringify(settings) })
 export const getOkey101Flags = () => request<Okey101Flag[]>('/api/okey101/flags', { cache: 'no-store' })
+export const getOkey101PairQueueStats = () => request<Okey101PairQueueStats>('/api/okey101/pair-queue', { cache: 'no-store' })
 export const postOkey101Flag = (roomId: string, expectedPrice: number) =>
   request<Okey101Flag>('/api/okey101/flags', { method: 'POST', body: JSON.stringify({ roomId, expectedPrice }) })
 export const cancelOkey101Flag = (flagId: string) =>

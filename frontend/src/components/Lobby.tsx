@@ -22,8 +22,6 @@ import {
   getOwnedAvatars,
   getPublicRooms,
   getVisiblePairRooms,
-  getOkey101Flags,
-  joinOkey101Flag,
   getRoom,
   getRoomInvitations,
   getWallet,
@@ -51,7 +49,6 @@ import {
   type RoomVoicePreview,
   type WalletOverview,
   type WalletTransaction,
-  type Okey101Flag,
 } from '../lib/api'
 import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from './SocialFeaturesProvider'
@@ -412,7 +409,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [visiblePairRooms, setVisiblePairRooms] = useState<RoomSummary[]>([])
   const [roomAction, setRoomAction] = useState<string | null>(null)
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([])
-  const [okey101Flags, setOkey101Flags] = useState<Okey101Flag[]>([])
   const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
   const [roomInvitations, setRoomInvitations] = useState<RoomInvite[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
@@ -686,26 +682,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     let cancelled = false
     let timer = 0
     const refresh = () => {
-      window.clearTimeout(timer)
-      getOkey101Flags()
-        .then((flags) => { if (!cancelled) setOkey101Flags(flags) })
-        .catch((error: unknown) => { if (!cancelled) setError(error instanceof Error ? error.message : '101 Okey bayrakları alınamadı.') })
-        .finally(() => { if (!cancelled) timer = window.setTimeout(refresh, 5000) })
-    }
-    void refresh()
-    const refreshNow = () => void refresh()
-    window.addEventListener('togetherly:okey101-flags-changed', refreshNow)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-      window.removeEventListener('togetherly:okey101-flags-changed', refreshNow)
-    }
-  }, [])
-
-  useEffect(() => {
-    let cancelled = false
-    let timer = 0
-    const refresh = () => {
       getGroupRooms()
         .then((rooms) => { if (!cancelled) setGroupRooms(rooms) })
         .catch((error: unknown) => { if (!cancelled) setError(error instanceof Error ? error.message : 'Odalar alınamadı.') })
@@ -849,21 +825,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     void getRoom(room.joinCode)
       .then((publicRoom) => onEnter(publicRoom.joinCode, account.displayName))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Odaya katılınamadı.'))
-      .finally(() => setBusy(false))
-  }
-
-  const joinOkey101FlagRoom = (flag: Okey101Flag) => {
-    if (!account || account.isGuest) {
-      setAuthError('101 Okey eşleşmesi için üye hesabı gerekli.')
-      setAuthDialogOpen(true)
-      return
-    }
-    if (busy) return
-    setBusy(true)
-    setError(null)
-    void joinOkey101Flag(flag.id)
-      .then((joined) => onEnter(joined.joinCode, account.displayName))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Eşleşme odasına katılınamadı.'))
       .finally(() => setBusy(false))
   }
 
@@ -1478,25 +1439,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </dialog>
       {roomSection === 'public' ? (
         <>
-          {okey101Flags.length > 0 && (
-            <section className="public-rooms-card" aria-label="101 Okey eşleşme bayrakları">
-              <h2>101 Okey eşleşmeleri</h2>
-              <div className="public-room-list">
-                {okey101Flags.map((flag) => (
-                  <article className="public-room" key={flag.id}>
-                    <div className="public-room-icon" aria-hidden="true">🀄</div>
-                    <div className="public-room-info">
-                      <strong>{flag.roomName}</strong>
-                      <span>{flag.ownerName} · Okey oynamak için oyuncu bekliyor</span>
-                    </div>
-                    <button type="button" className="secondary-button"
-                      disabled={busy || Boolean(account && account.isGuest)}
-                      onClick={() => joinOkey101FlagRoom(flag)}>Odaya katıl</button>
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
           <section className="public-rooms-card">
             {publicRooms.length === 0 ? (
               <p className="account-empty">Public odalar yükleniyor…</p>

@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { GAMES } from '../lib/games'
+import { GameIcon } from './GameIcon'
 
 export function RoomActivityBadge({ activity }: { activity?: string | null }) {
   const game = GAMES.find((item) => item.id === activity)
   const label = activity === 'youtube' ? 'YouTube etkinliği' : game ? `${game.name} etkinliği` : null
   if (!label) return null
   return <span className="private-room-activity" role="img" aria-label={label}>
-    <span aria-hidden="true">{game?.icon ?? '▶'}</span>
+    <span aria-hidden="true">{game ? <GameIcon id={game.id} /> : '▶'}</span>
   </span>
 }
 

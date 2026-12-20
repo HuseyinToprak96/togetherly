@@ -4,6 +4,7 @@ import { canAccessAdminSection } from '../lib/adminPermissions'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
+import { GameIcon } from './GameIcon'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
@@ -878,8 +879,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     </div>
   )
 
-  const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly &&
-    !canUseYouTube && (!gamesEnabled || !state.activeGame) && !state.cinemaMode
+  const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly
   const listenerMembers = state.members.filter((member) => !member.isHiddenFromListeners && !isVoiceMember(state, member, serverNow))
   const listenerCount = listenerMembers.length + state.additionalListeners.length
 
@@ -1212,7 +1212,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
               disabled={activityBusy || status !== 'online' || (canUseYouTube && !canManageRoom)}
               onClick={() => void selectGame(game.id)}
             >
-              <span className="room-choice-icon game-choice-icon" aria-hidden="true">{game.icon}</span>
+              <span className="room-choice-icon game-choice-icon" aria-hidden="true"><GameIcon id={game.id} /></span>
               <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
             </button>
           ))}
@@ -1302,7 +1302,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         </section>
       )}
 
-      <div className={`room-main-flow${canUseYouTube && state.cinemaMode ? ' film-mode' : ''}`}>
+      <div className="room-main-flow">
       {canUseYouTube && (
         <section className="cinema-stage" aria-label={state.cinemaMode ? 'YouTube sineması' : 'YouTube oynatıcı'}>
           <div className="player-card">
@@ -1402,10 +1402,10 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         onRetryWallet={() => setWalletRetry((retry) => retry + 1)}
         onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
-        visibleMembers={tabooActive
-          ? visibleRoomMembers.filter((member) => (state.isOneToOne || member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
-          : state.isOneToOne ? visibleRoomMembers : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}
-        cinemaSeats={canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
+        visibleMembers={state.isOneToOne ? visibleRoomMembers : tabooActive
+          ? visibleRoomMembers.filter((member) => (member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
+          : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}
+        cinemaSeats={!state.isOneToOne && canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         guests={listenerMembers}
         additionalGuests={state.additionalListeners}
         publicListenerGuests
@@ -1414,13 +1414,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
       />
-      {state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && !tabooActive && (
+      {state.isPublic && state.seatsRequired && !state.listenerOnly && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={cameraMembers}
           me={state.you}
           currentTime={clockNow + state.serverOffset}
-          disabled={status !== 'online' || call.micBusy}
+          disabled={status !== 'online' || call.micBusy || state.cinemaMode || Boolean(tabooActive)}
           onTakeSeat={room.takeSeat}
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
