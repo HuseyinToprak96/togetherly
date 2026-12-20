@@ -262,7 +262,9 @@ Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyu
 
 ## 11. Önerilen okuma sırası
 
-1. Bu rehber ve ana `README.md`
+Kod değişikliği yaparken bu rehberle birlikte [`CODE_STANDARDS.md`](CODE_STANDARDS.md) dosyasındaki standartları da uygulayın.
+
+1. `CODE_STANDARDS.md`, bu rehber ve ana `README.md`
 2. `frontend/src/App.tsx` → `Lobby.tsx` → `Room.tsx`
 3. `frontend/src/lib/useRoom.ts` → `backend/WatchTogether.Api/Hubs/RoomHub.cs` → `Realtime/RoomPresence.cs`
 4. `frontend/src/lib/api.ts` → ilgili controller → servis → Firebase erişimi
