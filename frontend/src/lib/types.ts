@@ -187,6 +187,8 @@ export type RoomSnapshot = {
   canUseYouTube: boolean
   category: string | null
   ownerAccountId: string | null
+  cardKind?: 0 | 1 | null
+  cardRoomExpiresAt?: number | null
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean

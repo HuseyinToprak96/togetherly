@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Application.Contracts;
 using System.Collections.Concurrent;
+using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
 
@@ -16,6 +17,8 @@ public sealed class RoomLifecycleService(
     private readonly ConcurrentDictionary<Guid, TimeSpan> _durations = new();
     private readonly ConcurrentDictionary<Guid, byte> _unplayable = new();
     private readonly ConcurrentDictionary<Guid, long> _durationRetryAt = new();
+    private readonly ConcurrentDictionary<Guid, IReadOnlyList<string>> _pendingCardClosures = new();
+    private long _nextCardRoomScan;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -23,6 +26,8 @@ public sealed class RoomLifecycleService(
         {
             try
             {
+                await ProcessExpiredCardRoomsAsync(stoppingToken);
+                await ProcessDailyOwnerGracePeriodsAsync(stoppingToken);
                 await ProcessExpiredMembersAsync(stoppingToken);
                 await ProcessEmptyMusicRoomsAsync(stoppingToken);
                 await ProcessClosuresAsync(stoppingToken);
@@ -202,13 +207,13 @@ public sealed class RoomLifecycleService(
                 string[] expiredCinemaSeatMembers;
                 lock (room.Sync)
                 {
-                    expiredCinemaSeatMembers = room.Members.Values
+                    expiredCinemaSeatMembers = room.IsDailyCardRoom ? [] : room.Members.Values
                         .Where(member => member.ExpiresAt is { } expiry && expiry <= now &&
                             room.CinemaSeats.ContainsKey(member.ConnectionId))
                         .Select(member => member.ConnectionId)
                         .ToArray();
                 }
-                var expiredMembers = presence.ExpireDueMembers(room, now);
+                var expiredMembers = room.IsDailyCardRoom ? [] : presence.ExpireDueMembers(room, now);
                 foreach (var expired in expiredMembers)
                 {
                     await hub.Clients.Group($"room:{room.Id}").SendAsync("memberUpdated", expired, cancellationToken);
@@ -227,6 +232,141 @@ public sealed class RoomLifecycleService(
                     await RoomHub.BroadcastTabooAsync(room, hub.Clients, cancellationToken);
             }
             finally { room.ActivityChange.Release(); }
+        }
+    }
+
+    private async Task ProcessDailyOwnerGracePeriodsAsync(CancellationToken cancellationToken)
+    {
+        using var scope = scopeFactory.CreateScope();
+        var rooms = scope.ServiceProvider.GetRequiredService<IRoomService>();
+        foreach (var room in presence.Rooms.Where(room => room.IsDailyCardRoom))
+        {
+            await room.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                await RoomHub.TransferExpiredDailyOwnerAsync(room, rooms, hub.Clients, LiveRoom.Now(), logger);
+            }
+            finally { room.ActivityChange.Release(); }
+        }
+    }
+
+    private async Task ProcessExpiredCardRoomsAsync(CancellationToken cancellationToken)
+    {
+        var now = LiveRoom.Now();
+        using var scope = scopeFactory.CreateScope();
+        var roomService = scope.ServiceProvider.GetRequiredService<IRoomService>();
+        var dueIds = presence.Rooms
+            .Where(room => room.CardKind is not null && !room.IsClosed && room.CardRoomExpiresAt <= now)
+            .Select(room => room.Id).ToHashSet();
+        if (now >= _nextCardRoomScan)
+        {
+            var database = scope.ServiceProvider.GetRequiredService<FirebaseRealtimeDatabase>();
+            var extensions = scope.ServiceProvider.GetRequiredService<CardRoomTimeExtensions>();
+            var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
+            foreach (var room in records?.Values ?? Enumerable.Empty<FirebaseRoomRecord>())
+            {
+                if (room.CardKind == RoomCardKind.Daily && !room.IsClosed && room.CardRoomExpiresAt > now &&
+                    (room.DailyOwnerPresent || room.DailyOwnerReturnUntil is not null) &&
+                    room.OwnerAccountId is { } absentOwner)
+                {
+                    var dailyLive = presence.GetOrCreate(room.Id, room.IsPublic, room.YouTubeEnabled,
+                        room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+                    await dailyLive.ActivityChange.WaitAsync(cancellationToken);
+                    try
+                    {
+                        var current = await roomService.GetAsync(room.Id);
+                        bool ownerPresent;
+                        lock (dailyLive.Sync)
+                            ownerPresent = dailyLive.Members.Values.Any(member =>
+                                member.IsRoomOwner && member.AccountId == absentOwner);
+                        if (current is { DailyOwnerPresent: true, DailyOwnerReturnUntil: null } &&
+                            current.OwnerAccountId == absentOwner && !ownerPresent)
+                        {
+                            long requestedUntil;
+                            lock (dailyLive.Sync) requestedUntil = dailyLive.OwnerReconnectUntil ?? now + 30_000;
+                            var until = await roomService.BeginDailyOwnerReturnAsync(room.Id, absentOwner, requestedUntil);
+                            logger.LogInformation("Recovered daily room {RoomId} owner return window until {ReturnUntil}.", room.Id, until);
+                            current = await roomService.GetAsync(room.Id);
+                            lock (dailyLive.Sync)
+                            {
+                                dailyLive.CardKind = RoomCardKind.Daily;
+                                dailyLive.CardRoomExpiresAt = current?.CardRoomExpiresAt;
+                                dailyLive.OwnerAccountId = absentOwner;
+                                dailyLive.DisconnectedOwner ??= new LiveMember("", "", false, false, false, absentOwner,
+                                    IsRoomOwner: true, ExpiresAt: current?.CardRoomExpiresAt, SeatIndex: 0);
+                                dailyLive.OwnerReconnectUntil = until;
+                            }
+                        }
+                        if (current?.DailyOwnerReturnUntil is { } currentUntil &&
+                            current.OwnerAccountId == absentOwner && !ownerPresent)
+                        {
+                            lock (dailyLive.Sync)
+                            {
+                                dailyLive.CardKind = RoomCardKind.Daily;
+                                dailyLive.CardRoomExpiresAt = current.CardRoomExpiresAt;
+                                dailyLive.OwnerAccountId = absentOwner;
+                                dailyLive.DisconnectedOwner ??= new LiveMember("", "", false, false, false, absentOwner,
+                                    IsRoomOwner: true, ExpiresAt: current.CardRoomExpiresAt, SeatIndex: 0);
+                                dailyLive.OwnerReconnectUntil = currentUntil;
+                            }
+                            if (currentUntil <= now)
+                                await RoomHub.TransferExpiredDailyOwnerAsync(dailyLive, roomService, hub.Clients, now, logger);
+                        }
+                    }
+                    finally { dailyLive.ActivityChange.Release(); }
+                }
+                if (room.PendingCardTimeExtension is not { } operation) continue;
+                var live = presence.ForRoom(room.Id);
+                if (live is not null) await live.ActivityChange.WaitAsync(cancellationToken);
+                try
+                {
+                    var result = await extensions.ResumeAsync(room.Id, operation);
+                    if (result is null || live is null || result.Refunded) continue;
+                    LiveMember? owner = null;
+                    lock (live.Sync)
+                    {
+                        live.CardRoomExpiresAt = result.ExpiresAt;
+                        var current = live.Members.Values.FirstOrDefault(member => member.IsRoomOwner);
+                        if (current is not null)
+                        {
+                            owner = current with { ExpiresAt = result.ExpiresAt, ExtensionsUsedToday = result.UsageCount };
+                            live.Members[owner.ConnectionId] = owner;
+                        }
+                    }
+                    await hub.Clients.Group($"room:{room.Id}").SendAsync("cardRoomExpiryChanged", result.ExpiresAt, cancellationToken);
+                    if (owner is not null)
+                        await hub.Clients.Group($"room:{room.Id}").SendAsync("memberUpdated", owner, cancellationToken);
+                    logger.LogInformation("Recovered card room {RoomId} extension {OperationId}.", room.Id, operation.Id);
+                }
+                catch (RoomUsageLimitException exception)
+                {
+                    logger.LogWarning(exception, "Card room {RoomId} extension {OperationId} was rejected.", room.Id, operation.Id);
+                }
+                finally { live?.ActivityChange.Release(); }
+            }
+            foreach (var id in await roomService.GetExpiredCardRoomIdsAsync(now)) dueIds.Add(id);
+            _nextCardRoomScan = now + 30_000;
+        }
+        foreach (var id in dueIds)
+        {
+            var live = presence.ForRoom(id);
+            if (live is not null) await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                if (!await roomService.CloseExpiredCardRoomAsync(id, now)) continue;
+                if (live is not null && presence.BeginAdminClose(live))
+                    _pendingCardClosures[id] = presence.FinishAdminClose(live);
+                logger.LogInformation("Expired card room {RoomId} closed.", id);
+            }
+            finally { live?.ActivityChange.Release(); }
+        }
+        foreach (var closure in _pendingCardClosures)
+        {
+            var group = $"room:{closure.Key}";
+            await hub.Clients.Group(group).SendAsync("roomClosed", cancellationToken);
+            foreach (var connectionId in closure.Value)
+                await hub.Groups.RemoveFromGroupAsync(connectionId, group, cancellationToken);
+            _pendingCardClosures.TryRemove(closure.Key, out _);
         }
     }
 

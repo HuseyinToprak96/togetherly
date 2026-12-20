@@ -1,0 +1,77 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using WatchTogether.Api.Moderation;
+using WatchTogether.Api.Realtime;
+using WatchTogether.Infrastructure.Persistence;
+
+namespace WatchTogether.Api.Controllers;
+
+[ApiController]
+[Authorize]
+public sealed class RoomCardsController(RoomCardService cards, RoomUsageService usage,
+    SocialFeatureSettings features, ModerationService moderation, FirebaseRealtimeDatabase database) : ControllerBase
+{
+    [HttpGet("api/room-rights")]
+    public async Task<IActionResult> Rights(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
+        var daily = await usage.GetTodayUsageAsync(accountId);
+        var available = await cards.AvailableAsync(accountId, cancellationToken);
+        var tariffs = await features.GetEffectiveOperationTariffsAsync(cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new
+        {
+            voiceRemaining = Math.Max(0, RoomUsageService.DailyVoiceJoinLimit - daily.PublicRoomJoins),
+            extensionsRemaining = Math.Max(0, RoomUsageService.DailyTimeExtensionLimit - daily.TimeExtensions),
+            voiceUnlimited = moderation.IsAdmin(accountId) || tariffs.VoiceEntry == 0,
+            extensionsUnlimited = moderation.IsAdmin(accountId) || tariffs.TimeExtension == 0,
+            cards = available
+        });
+    }
+
+    [HttpGet("api/admin/room-cards")]
+    public async Task<IActionResult> Settings(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await cards.GetSettingsAsync(cancellationToken));
+    }
+
+    [HttpPut("api/admin/room-cards")]
+    public async Task<IActionResult> SetSettings(RoomCardSettingsRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        if (request.Enabled is null || request.DailyCount is null or < 0 or > 10000 ||
+            request.DailyCountWithoutGold is null or < 0 or > 10000)
+            return BadRequest(new { detail = "Günlük kart sayısı 0 ile 10000 arasında olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var settings = new RoomCardSettings(request.Enabled.Value, request.DailyCount.Value, request.DailyCountWithoutGold.Value);
+            await cards.SetSettingsAsync(settings, cancellationToken);
+            return Ok(settings);
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    [HttpPost("api/admin/room-cards/grant")]
+    public async Task<IActionResult> Grant(RoomCardGrantRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "members", cancellationToken)) return Forbid();
+        if (request.AccountId == Guid.Empty || request.OperationId == Guid.Empty || request.Unlimited is null)
+            return BadRequest(new { detail = "Hesap, işlem kimliği ve kart süresi gerekli." });
+        var target = await database.GetAsync<FirebaseAccountRecord>($"accounts/{request.AccountId:N}", cancellationToken);
+        if (target is null || target.IsGuest || target.IsBot)
+            return BadRequest(new { detail = "Kart yalnızca kayıtlı üyelere tanımlanabilir." });
+        try { await cards.GrantAsync(request.AccountId, request.OperationId, request.Unlimited.Value, cancellationToken); }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        return Ok(new { detail = "Oda kartı tanımlandı." });
+    }
+}
+
+public sealed record RoomCardSettingsRequest(bool? Enabled, int? DailyCount, int? DailyCountWithoutGold);
+public sealed record RoomCardGrantRequest(Guid AccountId, Guid OperationId, bool? Unlimited);

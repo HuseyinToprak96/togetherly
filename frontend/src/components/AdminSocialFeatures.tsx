@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, getWelcomePopup, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getRoomCardSettings, getSocialFeatures, getWelcomePopup, setGifts, setOperationTariffs, setRoomCardSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -12,6 +12,10 @@ const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
 const ROOM_FEATURES: { id: RoomFeatureId; name: string }[] = [
   { id: 'room-lock', name: 'Oda kilitleme' },
   { id: 'screen-share', name: 'Ekran paylaşımı' },
+]
+const ROOM_CREATION_FEATURES: { id: RoomCreationFeatureId; name: string }[] = [
+  { id: 'public-room-creation', name: 'Herkese açık oda oluşturma' },
+  { id: 'pair-room-creation', name: 'İkili oda oluşturma' },
 ]
 
 const NOTIFICATION_FEATURES: { id: NotificationFeatureId; name: string }[] = [
@@ -47,6 +51,69 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'okey101Flag', name: 'Takım oyunu eşleşme bayrağı gönderme' },
   { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
+
+function RoomCardSettings() {
+  const [enabled, setEnabled] = useState(false)
+  const [count, setCount] = useState('')
+  const [freeCount, setFreeCount] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = async () => {
+    setError(null)
+    try {
+      const settings = await getRoomCardSettings()
+      setEnabled(settings.enabled)
+      setCount(String(settings.dailyCount))
+      setFreeCount(String(settings.dailyCountWithoutGold))
+      setLoaded(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Oda kartı ayarları alınamadı.') }
+  }
+  useEffect(() => { void load() }, [])
+  const save = async () => {
+    const dailyCount = count === '' ? NaN : Number(count)
+    const dailyCountWithoutGold = freeCount === '' ? NaN : Number(freeCount)
+    if (![dailyCount, dailyCountWithoutGold].every((value) => Number.isInteger(value) && value >= 0 && value <= 10000)) {
+      setError('Günlük kart sayısı 0 ile 10000 arasında bir tam sayı olmalı.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      const settings = await setRoomCardSettings({ enabled, dailyCount, dailyCountWithoutGold })
+      setEnabled(settings.enabled)
+      setCount(String(settings.dailyCount))
+      setFreeCount(String(settings.dailyCountWithoutGold))
+      setSaved(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Oda kartı ayarları kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>Günlük oda kartları</h2>
+    <p className="account-empty">Son 24 saatte aktif üyelere her gün en fazla birer kart dağıtılır. Rastgele kartlar 24 saat geçerlidir.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!loaded ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      <label className="welcome-popup-enabled">
+        <input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => { setEnabled(event.target.checked); setSaved(false) }} />
+        <span>Kart dağıtımı açık</span>
+      </label>
+      <div className="admin-social-tariff">
+        <label htmlFor="daily-room-card-count">Altın açıkken günlük kart sayısı</label>
+        <input id="daily-room-card-count" type="number" min="0" max="10000" step="1" value={count} disabled={busy}
+          onChange={(event) => { setCount(event.target.value); setSaved(false) }} />
+      </div>
+      <div className="admin-social-tariff">
+        <label htmlFor="daily-free-room-card-count">Altın kapalıyken günlük kart sayısı</label>
+        <input id="daily-free-room-card-count" type="number" min="0" max="10000" step="1" value={freeCount} disabled={busy}
+          onChange={(event) => { setFreeCount(event.target.value); setSaved(false) }} />
+      </div>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+      {saved && <p role="status">Oda kartı ayarları kaydedildi.</p>}
+    </>}
+  </section>
+}
 
 function OperationTariffSettings() {
   const [values, setValues] = useState<Partial<Record<keyof OperationTariffs, string>>>({})
@@ -264,7 +331,7 @@ export function AdminSocialFeatures() {
   const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [durations, setDurations] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold' | null>(null)
+  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | NotificationFeatureId | 'gold' | null>(null)
   const setDrafts = (tariffs: SocialTariffs) => {
     setPrices(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, String(tariffs[id].price)])))
     setDurations(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, tariffs[id].durationMinutes?.toString() ?? ''])))
@@ -289,7 +356,7 @@ export function AdminSocialFeatures() {
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') })
     return () => { active = false }
   }, [])
-  const toggle = async (id: SocialFeatureId | RoomFeatureId | NotificationFeatureId | 'gold', enabled: boolean) => {
+  const toggle = async (id: SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | NotificationFeatureId | 'gold', enabled: boolean) => {
     setBusy(id)
     setError(null)
     try {
@@ -323,11 +390,25 @@ export function AdminSocialFeatures() {
     <WelcomePopupSettings />
     <section className="admin-section">
       <h2>Altın özelliği</h2>
-      <p className="account-empty">Kapalıyken işlemler ücretsizdir; aşağıdaki tarifeler saklanır ve açılınca uygulanır. Geçici özel avatarlar varsayılana döner.</p>
+      <p className="account-empty">Kapalıyken altın ücretleri uygulanmaz; public grup odası açmak için kart gerekir. Tarifeler saklanır ve altın açılınca uygulanır. Geçici özel avatarlar varsayılana döner.</p>
       {features && <button type="button" className="secondary-button" disabled={busy !== null}
         onClick={() => void toggle('gold', !features.gold)}>
         {busy === 'gold' ? 'Kaydediliyor…' : features.gold ? 'Altını kapat' : 'Altını aç'}
       </button>}
+    </section>
+    <RoomCardSettings />
+    <section className="admin-section">
+      <h2>Oda oluşturma</h2>
+      <p className="account-empty">Kapatılan oda türünde yeni oda açılamaz; mevcut odalar etkilenmez.</p>
+      {features && ROOM_CREATION_FEATURES.map(({ id, name }) => (
+        <article className="admin-item" key={id}>
+          <div className="owned-room-info"><strong>{name}</strong><small>{features[id] ? 'Açık' : 'Kapalı'}</small></div>
+          <button type="button" className="secondary-button" disabled={busy !== null}
+            aria-label={`${name} ${features[id] ? 'kapat' : 'aç'}`} onClick={() => void toggle(id, !features[id])}>
+            {busy === id ? 'Kaydediliyor…' : features[id] ? 'Kapat' : 'Aç'}
+          </button>
+        </article>
+      ))}
     </section>
     <section className="admin-section">
       <h2>Sosyal özellikler</h2>

@@ -18,9 +18,10 @@ type Props = {
   privateRoom?: boolean
   speakingMembers?: string[]
   cinemaSeats?: Record<string, number>
+  hideVoiceTimers?: boolean
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers }: Props) {
   const [busy, setBusy] = useState(false)
   const columns = seatCount <= 2 ? 1 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
@@ -44,7 +45,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
-          const remainingSeconds = occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
+          const remainingSeconds = !hideVoiceTimers && occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
           const videoStream = occupant?.cam ? (occupant.connectionId === me ? localStream : videoStreams?.[occupant.connectionId]) : null
           const details = occupant && remainingSeconds !== null && (
             <div className="room-seat-details">

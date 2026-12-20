@@ -18,6 +18,8 @@ export type RoomInfo = {
   themeId?: string | null
   adminBackgroundEnabled?: boolean
   isAdminControlRoom?: boolean
+  cardKind?: 0 | 1 | null
+  cardRoomExpiresAt?: number | null
 }
 export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number }
 export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }
@@ -53,7 +55,22 @@ export type RoomCreateOptions = {
   publicSeatsRequired?: boolean
   operationId?: string
   expectedPrice?: number
+  roomCardDay?: string
 }
+export type RoomRights = {
+  voiceRemaining: number
+  extensionsRemaining: number
+  voiceUnlimited: boolean
+  extensionsUnlimited: boolean
+  cards: { day: string; expiresAt: number | null }[]
+}
+export type RoomCardSettings = { enabled: boolean; dailyCount: number; dailyCountWithoutGold: number }
+export const getRoomRights = () => request<RoomRights>('/api/room-rights', { cache: 'no-store' })
+export const getRoomCardSettings = () => request<RoomCardSettings>('/api/admin/room-cards', { cache: 'no-store' })
+export const setRoomCardSettings = (settings: RoomCardSettings) =>
+  request<RoomCardSettings>('/api/admin/room-cards', { method: 'PUT', body: JSON.stringify(settings) })
+export const grantRoomCard = (accountId: string, operationId: string, unlimited: boolean) =>
+  request<{ detail: string }>('/api/admin/room-cards/grant', { method: 'POST', body: JSON.stringify({ accountId, operationId, unlimited }) })
 export type Account = {
   id: string
   email: string
@@ -74,11 +91,12 @@ export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean; canPoke?: boolean }
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
 export type RoomFeatureId = 'room-lock' | 'screen-share'
+export type RoomCreationFeatureId = 'public-room-creation' | 'pair-room-creation'
 export type ButtonFeatureId = 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera'
 export type NotificationFeatureId =
   | 'notify-friend-requests' | 'notify-room-invites' | 'notify-room-arrivals'
   | 'notify-friend-pokes' | 'notify-missed-calls' | 'notify-direct-messages' | 'notify-friend-public-rooms'
-export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold', boolean>
+export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold', boolean>
 export type AdminRoomJoinRequest = {
   id: string
   roomId: string
@@ -460,7 +478,7 @@ export const setCallDuration = (durationMinutes: number | null) =>
     method: 'PUT',
     body: JSON.stringify({ durationMinutes }),
   })
-export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold', enabled: boolean) =>
+export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold', enabled: boolean) =>
   request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
     method: 'PUT',
     body: JSON.stringify({ enabled }),

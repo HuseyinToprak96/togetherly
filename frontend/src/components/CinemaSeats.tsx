@@ -19,9 +19,10 @@ type Props = {
   videoStreams?: Record<string, MediaStream>
   localStream?: MediaStream | null
   speakingMembers?: string[]
+  hideVoiceTimers?: boolean
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [] }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -54,7 +55,7 @@ export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabl
         {Array.from({ length: seatCount }, (_, index) => {
           const label = `${String.fromCharCode(65 + Math.floor(index / 5))}${index % 5 + 1}`
           const occupant = occupied.find((member) => seats[member.connectionId] === index)
-          const remainingSeconds = occupant?.expiresAt != null
+          const remainingSeconds = !hideVoiceTimers && occupant?.expiresAt != null
             ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000))
             : null
           const videoStream = occupant?.cam ? (occupant.connectionId === me ? localStream : videoStreams?.[occupant.connectionId]) : null

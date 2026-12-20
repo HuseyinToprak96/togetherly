@@ -289,6 +289,7 @@ export function RoomPeopleGrid({
   videoStreams,
   localStream,
   speakingMembers = [],
+  hideVoiceTimers = false,
 }: {
   members: Member[]
   me: string
@@ -345,6 +346,7 @@ export function RoomPeopleGrid({
   videoStreams?: Record<string, MediaStream>
   localStream?: MediaStream | null
   speakingMembers?: string[]
+  hideVoiceTimers?: boolean
 }) {
   const { removed: removedAvatars, options: avatarOptions } = useAvatarSettings()
   const { catalog: roomThemes } = useRoomThemes()
@@ -356,7 +358,7 @@ export function RoomPeopleGrid({
   }))
   const selectedMember = [...members, ...additionalMembers].find((member) =>
     member.connectionId === selectedMemberId && !member.isHiddenFromListeners)
-  const selectedRemainingSeconds = selectedMember?.expiresAt != null
+  const selectedRemainingSeconds = !hideVoiceTimers && selectedMember?.expiresAt != null
     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
     : null
   const selectedMemberThemeStyle = (() => {
@@ -388,7 +390,7 @@ export function RoomPeopleGrid({
           const privateRoom = videoStreams !== undefined && !publicStyle
           const showMemberMicrophoneStatus = showMicrophoneStatus && !listenerMemberIds?.includes(member.connectionId)
           const videoStream = member.cam ? (isMe ? localStream : videoStreams?.[member.connectionId]) : null
-          const remainingSeconds = member.expiresAt != null
+          const remainingSeconds = !hideVoiceTimers && member.expiresAt != null
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
             : null
 
@@ -502,7 +504,7 @@ export function RoomPeopleGrid({
                   const canAllowTaboo = (isOwner || isOneToOne && canKick) && selectedMember.accountId && tabooBlockedAccounts?.includes(selectedMember.accountId) && onAllowTabooPlayer
                   const canMuteMember = !isOneToOne && canModerate && onSetMuted && !isMe && !sameAccount && selectedMember.accountId &&
                     !selectedMember.isRoomOwner && (isOwner || !selectedMember.canInvite && !selectedMember.canKick)
-                  const remainingSeconds = selectedMember.expiresAt != null
+                  const remainingSeconds = !hideVoiceTimers && selectedMember.expiresAt != null
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&

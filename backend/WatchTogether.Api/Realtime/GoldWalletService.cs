@@ -294,6 +294,74 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         return wallet?.DailyUsage.GetValueOrDefault(TurkeyDay());
     }
 
+    public async Task<FirebaseCardTimeExtensionPayment> ReserveCardTimeExtensionAsync(
+        Guid roomId, FirebaseCardTimeExtensionOperation operation)
+    {
+        await EnsureWalletAsync(operation.PayerAccountId);
+        var path = WalletPath(operation.PayerAccountId);
+        var legacy = await database.GetAsync<FirebaseDailyRoomUsageRecord>(
+            $"dailyRoomUsage/{operation.PayerAccountId:N}/{operation.Day}") ?? new();
+        var key = operation.Id.ToString("N");
+        var wallet = await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
+        {
+            if (current.CardTimeExtensionPayments.TryGetValue(key, out var existing))
+            {
+                if (existing.RoomId != roomId || existing.Day != operation.Day ||
+                    existing.OwnerAccountId != Guid.Empty && existing.OwnerAccountId != operation.OwnerAccountId ||
+                    existing.UseDailyAllowance != operation.UseDailyAllowance)
+                    throw new GoldTransactionConflictException("Süre uzatma işlem kimliği başka bir işlemde kullanılmış.");
+                return current;
+            }
+            if (!current.DailyUsage.TryGetValue(operation.Day, out var usage))
+            {
+                usage = new FirebaseDailyRoomUsageRecord
+                {
+                    PublicRoomJoins = legacy.PublicRoomJoins,
+                    TimeExtensions = legacy.TimeExtensions
+                };
+                current.DailyUsage[operation.Day] = usage;
+            }
+            var amount = !operation.UseDailyAllowance ||
+                usage.TimeExtensions >= RoomUsageService.DailyTimeExtensionLimit ? operation.Price : 0;
+            if (amount > 0 && operation.ExpectedPrice != amount)
+                throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
+            if (current.Balance < amount)
+                throw new RoomUsageLimitException($"Bu işlem için {amount} altın gerekli; bakiyen yetersiz.");
+            current.Balance = checked(current.Balance - amount);
+            if (operation.UseDailyAllowance) usage.TimeExtensions++;
+            current.CardTimeExtensionPayments[key] = new(roomId, operation.Day, amount, usage.TimeExtensions, false,
+                operation.OwnerAccountId, operation.UseDailyAllowance);
+            if (amount > 0)
+                current.Transactions[$"card-room-extension:{key}"] =
+                    NewTransaction("debit", -amount, "Kartlı oda süresi uzatma");
+            return current;
+        });
+        return wallet.CardTimeExtensionPayments[key];
+    }
+
+    public async Task RefundCardTimeExtensionAsync(Guid accountId, Guid operationId, Guid roomId)
+    {
+        var key = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (!current.CardTimeExtensionPayments.TryGetValue(key, out var payment) || payment.RoomId != roomId)
+                throw new GoldTransactionConflictException("İade edilecek süre uzatma işlemi bulunamadı.");
+            if (payment.Refunded) return current;
+            if (payment.UseDailyAllowance)
+            {
+                if (!current.DailyUsage.TryGetValue(payment.Day, out var usage) || usage.TimeExtensions <= 0)
+                    throw new InvalidOperationException("İade için günlük süre hakkı bulunamadı.");
+                usage.TimeExtensions--;
+            }
+            current.Balance = checked(current.Balance + payment.Amount);
+            if (payment.Amount > 0)
+                current.Transactions[$"refund:card-room-extension:{key}"] =
+                    NewTransaction("credit", payment.Amount, "İptal edilen oda süresi uzatma iadesi");
+            current.CardTimeExtensionPayments[key] = payment with { Refunded = true };
+            return current;
+        });
+    }
+
     public async Task<FirebaseDailyRoomUsageRecord?> RecordDailyUsageAsync(Guid accountId, int freeLimit, bool extendTime, int price, int? expectedPrice)
     {
         var path = WalletPath(accountId);
@@ -371,7 +439,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
             or GoldTransactionConflictException
             or OverflowException;
 
-    private static string TurkeyDay()
+    public static string TurkeyDay()
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(
             OperatingSystem.IsWindows() ? "Turkey Standard Time" : "Europe/Istanbul");

@@ -38,6 +38,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const chatOpen = useRef(false)
   const connectionRef = useRef<HubConnection | null>(null)
   const leavingRef = useRef(false)
+  const timeExtensionOperation = useRef<string | null>(null)
+  const memberTimeExtensionOperations = useRef(new Map<string, string>())
   const signalHandlers = useRef(new Set<SignalHandler>())
   const screenSignalHandlers = useRef(new Set<ScreenSignalHandler>())
   const screenShareRef = useRef<ScreenShare | null>(null)
@@ -108,7 +110,13 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       announceSetting(isPairVisible ? 'İkili oda herkesin görmesine açıldı.' : 'İkili oda herkesin görmesine kapatıldı.')
     })
     connection.on('roomThemeCatalogChanged', () => window.dispatchEvent(new Event('togetherly:room-themes-changed')))
-    connection.on('memberUpdated', (m: Member) => update((r) => ({ ...r, members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)) })))
+    connection.on('roomOwnerChanged', (ownerAccountId: string | null) => update((r) => ({ ...r, ownerAccountId })))
+    connection.on('cardRoomExpiryChanged', (cardRoomExpiresAt: number) => update((r) => ({ ...r, cardRoomExpiresAt })))
+    connection.on('memberUpdated', (m: Member) => update((r) => ({
+      ...r,
+      members: r.members.map((x) => (x.connectionId === m.connectionId ? m : x)),
+      ...(r.cardKind === 0 && m.connectionId === r.you ? { canInvite: Boolean(m.canInvite), canKick: Boolean(m.canKick) } : {}),
+    })))
     connection.on('memberLeft', (id: string) => {
       hiddenPeersDuringJoin.delete(id)
       setHiddenPeerConnectionIds((ids) => ids.filter((peerId) => peerId !== id))
@@ -463,15 +471,15 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
         const current = roomRef.current
         const me = current?.members.find((member) => member.connectionId === current.you)
-        const needsVoice = mic && current && !current.isOneToOne && !(current.isPublic && current.seatsRequired) && me?.expiresAt == null
+        const needsVoice = mic && current && current.cardKind !== 0 && !current.isOneToOne && !(current.isPublic && current.seatsRequired) && me?.expiresAt == null
         const price = needsVoice ? await confirmVoicePrice() : null
         await invoke('SetMedia', mic, cam, price)
       },
-      takeSeat: async (index: number) => invoke('TakeSeat', index, await confirmVoicePrice()),
+      takeSeat: async (index: number) => invoke('TakeSeat', index, roomRef.current?.cardKind === 0 ? null : await confirmVoicePrice()),
       selectCinemaSeat: async (index: number | null) => {
         const current = roomRef.current
         const me = current?.members.find((member) => member.connectionId === current.you)
-        const needsVoice = index !== null && current?.isPublic && current.seatsRequired && !current.listenerOnly &&
+        const needsVoice = index !== null && current?.cardKind !== 0 && current?.isPublic && current.seatsRequired && !current.listenerOnly &&
           (me?.expiresAt == null || me.expiresAt <= Date.now() + current.serverOffset)
         const price = needsVoice ? await confirmVoicePrice() : null
         await invokeCinema('SelectCinemaSeat', index, price)
@@ -567,7 +575,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           const current = roomRef.current
           if (!current) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
           const me = current.members.find((member) => member.connectionId === current.you)
-          const needsVoice = !current.isOneToOne && (me?.expiresAt == null ||
+          const needsVoice = current.cardKind !== 0 && !current.isOneToOne && (me?.expiresAt == null ||
             (current.isPublic && current.seatsRequired && me.seatIndex == null && !me.inTabooVoice))
           const price = needsVoice ? await confirmVoicePrice() : null
           return await invoke('SelectTabooTeam', team, price)
@@ -603,9 +611,36 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           leavingRef.current = false
         }
       },
-      extendTime: (price: number) => invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>('ExtendMyTime', price),
-      extendMemberTime: (targetConnectionId: string, expectedPrice: number) =>
-        invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>('ExtendMemberTime', targetConnectionId, expectedPrice),
+      extendTime: async (price: number) => {
+        const isCardRoomOwner = roomRef.current?.cardKind === 1 &&
+          roomRef.current.members.find((member) => member.connectionId === roomRef.current?.you)?.isRoomOwner
+        if (isCardRoomOwner && !timeExtensionOperation.current)
+          timeExtensionOperation.current = crypto.randomUUID()
+        const result = await invoke<{ expiresAt: number; extensionsUsedToday: number; balance: number }>(
+          'ExtendMyTime', price, isCardRoomOwner ? timeExtensionOperation.current : null)
+        if (isCardRoomOwner) timeExtensionOperation.current = null
+        return result
+      },
+      extendMemberTime: async (targetConnectionId: string, expectedPrice: number) => {
+        const target = roomRef.current?.members.find((member) => member.connectionId === targetConnectionId)
+        const isCardRoomOwner = roomRef.current?.cardKind === 1 && target?.isRoomOwner
+        let operationId: string | null = null
+        let operationKey: string | null = null
+        if (isCardRoomOwner) {
+          operationKey = `togetherly:card-room-extension:${roomRef.current?.roomId}:${target?.accountId ?? targetConnectionId}`
+          operationId = memberTimeExtensionOperations.current.get(operationKey) ??
+            sessionStorage.getItem(operationKey) ?? crypto.randomUUID()
+          memberTimeExtensionOperations.current.set(operationKey, operationId)
+          sessionStorage.setItem(operationKey, operationId)
+        }
+        const result = await invoke<{ targetConnectionId: string; expiresAt: number; balance: number }>(
+          'ExtendMemberTime', targetConnectionId, expectedPrice, operationId)
+        if (isCardRoomOwner && operationKey && memberTimeExtensionOperations.current.get(operationKey) === operationId) {
+          memberTimeExtensionOperations.current.delete(operationKey)
+          sessionStorage.removeItem(operationKey)
+        }
+        return result
+      },
       sendGift: (targetConnectionId: string, gift: { id: string; amount: number; fee: number }) =>
         invoke<{ senderBalance: number; recipientBalance: number; amount: number; fee: number; recipientAmount: number }>(
           'SendGift',

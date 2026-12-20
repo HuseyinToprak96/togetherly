@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { getAdminMembers, type AdminMember, type AdminMembersPage } from '../lib/api'
+import { getAdminMembers, grantRoomCard, type AdminMember, type AdminMembersPage } from '../lib/api'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 
 type MemberAction = 'gold' | 'recovery' | 'ban'
@@ -17,6 +17,11 @@ export function AdminMembers({ onAction, allowedActions }: {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [revision, setRevision] = useState(0)
+  const [cardTarget, setCardTarget] = useState<AdminMember | null>(null)
+  const [cardUnlimited, setCardUnlimited] = useState(false)
+  const [cardBusy, setCardBusy] = useState(false)
+  const [cardMessage, setCardMessage] = useState<string | null>(null)
+  const [cardOperationId, setCardOperationId] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
     getAdminMembers(search, page)
@@ -35,10 +40,31 @@ export function AdminMembers({ onAction, allowedActions }: {
     setPage(1)
   }
   const changePage = (next: number) => { setError(null); setLoading(true); setPage(next) }
+  const grantCard = async () => {
+    if (!cardTarget || !cardOperationId) return
+    setCardBusy(true)
+    setError(null)
+    try {
+      await grantRoomCard(cardTarget.id, cardOperationId, cardUnlimited)
+      setCardMessage(`${cardTarget.displayName} hesabına oda kartı tanımlandı.`)
+      setCardTarget(null)
+      setCardOperationId(null)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Oda kartı tanımlanamadı.') }
+    finally { setCardBusy(false) }
+  }
   return (
     <section className="admin-section">
       <h2>Üyeler</h2>
       <p className="account-empty">Kayıtlı üyeleri ve misafir profillerini kullanıcı adı, e-posta veya hesap ID’si ile ara.</p>
+      {cardMessage && <p role="status">{cardMessage}</p>}
+      {cardTarget && <div className="account-form">
+        <h3>{cardTarget.displayName} · Oda kartı tanımla</h3>
+        <label className="welcome-popup-enabled"><input type="checkbox" checked={cardUnlimited} disabled={cardBusy}
+          onChange={(event) => setCardUnlimited(event.target.checked)} />Süresiz kart</label>
+        {!cardUnlimited && <p className="account-empty">Kart tanımlandıktan sonra 24 saat geçerlidir.</p>}
+        <button type="button" className="primary-button" disabled={cardBusy} onClick={() => void grantCard()}>Kart tanımla</button>
+        <button type="button" className="secondary-button" disabled={cardBusy} onClick={() => setCardTarget(null)}>Vazgeç</button>
+      </div>}
       <form className="friend-add-form" onSubmit={submit}>
         <input aria-label="Üye ara" maxLength={100} value={input} onChange={(event) => setInput(event.target.value)} placeholder="Kullanıcı adı, e-posta veya ID" />
         <button className="secondary-button" disabled={loading}>Ara</button>
@@ -57,6 +83,11 @@ export function AdminMembers({ onAction, allowedActions }: {
                   <td>{member.isGuest ? 'Misafir' : 'Üye'}</td>
                   <td>{member.createdAt > 0 ? new Date(member.createdAt).toLocaleDateString('tr-TR') : 'Bilinmiyor'}</td>
                   <td>{!member.isGuest && <div className="admin-member-actions">
+                    <button className="secondary-button" onClick={() => {
+                      if (!globalThis.crypto?.randomUUID) { setError('Kart tanımlamak için HTTPS gerekli.'); return }
+                      setCardTarget(member); setCardUnlimited(false); setCardMessage(null); setError(null)
+                      setCardOperationId(globalThis.crypto.randomUUID())
+                    }}>Oda kartı</button>
                     {features?.gold && allowedActions.includes('gold') && <button className="secondary-button" onClick={() => onAction('gold', member)}>Altın</button>}
                     {allowedActions.includes('recovery') && <button className="secondary-button" onClick={() => onAction('recovery', member)}>Kurtarma</button>}
                     {allowedActions.includes('ban') && <button className="secondary-button" onClick={() => onAction('ban', member)}>Ban</button>}

@@ -139,6 +139,9 @@ builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.F
 builder.Services.AddSingleton<WebPushQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<WebPushQueue>());
 builder.Services.AddScoped<RoomUsageService>();
+builder.Services.AddScoped<CardRoomTimeExtensions>();
+builder.Services.AddScoped<RoomCardService>();
+builder.Services.AddHostedService<RoomCardDistributionService>();
 builder.Services.AddScoped<RoomCreationPayments>();
 builder.Services.AddScoped<RoomActivityPayments>();
 builder.Services.AddSingleton<PublicRoomBots>();
@@ -177,6 +180,17 @@ app.Use(async (context, next) =>
     catch { failed = true; throw; }
     finally
     {
+        if (!failed && context.Response.StatusCode < 400 &&
+            context.Request.Path.Equals("/api/social/features", StringComparison.OrdinalIgnoreCase) &&
+            Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var activeAccountId))
+        {
+            try { await context.RequestServices.GetRequiredService<RoomCardService>().RecordActivityAsync(activeAccountId); }
+            catch (Exception exception)
+            {
+                context.RequestServices.GetRequiredService<ILogger<RoomCardService>>()
+                    .LogError(exception, "Could not record room card activity.");
+            }
+        }
         if (logRequest && (context.Request.Method is not "GET" || failed || context.Response.StatusCode >= 400))
         {
             var user = context.User;

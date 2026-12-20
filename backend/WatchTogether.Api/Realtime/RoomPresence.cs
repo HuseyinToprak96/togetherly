@@ -44,7 +44,10 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Guid Id { get; } = id;
     public bool IsAdminControlRoom { get; } = isAdminControlRoom;
     public bool IsPublic { get; } = isPublic;
-    public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
+    public bool IsGroupRoom => IsPublic && (OwnerAccountId is not null || CardKind == RoomCardKind.Daily);
+    public RoomCardKind? CardKind { get; set; }
+    public long? CardRoomExpiresAt { get; set; }
+    public bool IsDailyCardRoom => CardKind == RoomCardKind.Daily;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
     public bool RoomYouTubeEnabled { get; set; } = canUseYouTube;
     public bool AdminBackgroundEnabled { get; set; }
@@ -59,7 +62,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public PrivateTeamGame? TeamGame { get; set; }
     public Dictionary<string, int> TabooSelections { get; } = new();
     public HashSet<Guid> TabooBlockedAccounts { get; } = new();
-    public Guid? OwnerAccountId { get; } = ownerAccountId;
+    public Guid? OwnerAccountId { get; set; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
     public string Name { get; set; } = "";
     public string JoinCode { get; set; } = "";
@@ -172,7 +175,31 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     }
 
     public long NewVoiceExpiry(LiveMember member, long now) =>
-        now + (IsPublic && member.IsRoomOwner ? 4_000_000L : VoiceDurationMilliseconds);
+        (IsDailyCardRoom || CardKind == RoomCardKind.Unlimited && member.IsRoomOwner) && CardRoomExpiresAt is { } deadline ? deadline :
+        now + (IsPublic && member.IsRoomOwner ? CardKind == RoomCardKind.Unlimited ? 2_000_000L : 4_000_000L : VoiceDurationMilliseconds);
+
+    public LiveMember[] CompactDailySeats()
+    {
+        if (!IsDailyCardRoom) return [];
+        var changed = new List<LiveMember>();
+        var seated = Members.Values.Where(member => member.SeatIndex is not null)
+            .OrderBy(member => member.SeatIndex).ToArray();
+        var reserved = DisconnectedOwner is not null && OwnerReconnectUntil > Now()
+            ? DisconnectedOwner.SeatIndex : null;
+        var index = 0;
+        foreach (var member in seated)
+        {
+            if (index == reserved) index++;
+            if (member.SeatIndex != index)
+            {
+                var updated = member with { SeatIndex = index };
+                Members[updated.ConnectionId] = updated;
+                changed.Add(updated);
+            }
+            index++;
+        }
+        return changed.ToArray();
+    }
 
     public double CurrentPosition()
     {
@@ -359,6 +386,7 @@ public sealed class RoomPresence
             var loserAccountId = players[1 - winner];
             if (room.IsGroupRoom && room.OwnerAccountId == loserAccountId)
             {
+                if (room.IsDailyCardRoom) return [];
                 RequestClose(room, loserAccountId);
                 return [];
             }
@@ -379,6 +407,7 @@ public sealed class RoomPresence
                 room.Members[member.ConnectionId] = updated;
                 changed.Add(updated);
             }
+            changed.AddRange(room.CompactDailySeats());
             return changed;
         }
     }

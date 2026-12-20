@@ -33,7 +33,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     public async Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null)
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        return room is null || room.IsAdminControlRoom || room.IsClosed || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
+        return room is null || room.IsAdminControlRoom || room.IsClosed || CardRoomExpired(room) || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
     }
 
     public Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null) =>
@@ -62,7 +62,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             return null;
 
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        if (room is null || room.IsAdminControlRoom ||
+        if (room is null || room.IsAdminControlRoom || CardRoomExpired(room) ||
             room.IsClosed ||
             accountId is { } memberId && !allowPrimaryAdminAccess && room.KickedAccountIds.Contains(memberId) ||
             room.IsOneToOne && !allowPrimaryAdminAccess && !CanAccess(room, accountId))
@@ -85,8 +85,10 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             .FirstOrDefault();
     }
 
-    public async Task<RoomDto> CreateAsync(CreateRoomRequest request)
+    public async Task<RoomDto> CreateAsync(CreateRoomRequest request, RoomCardKind? cardKind = null)
     {
+        if (cardKind is not null && (!request.IsPublic || request.IsOneToOne || request.OwnerAccountId is null))
+            throw new ArgumentException("Kart süresi yalnızca kullanıcıların herkese açık grup odaları için uygulanabilir.");
         if (request.OperationId is Guid operationId)
         {
             if (operationId == Guid.Empty) throw new ArgumentException("Oda işlem kimliği geçersiz.");
@@ -99,7 +101,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             }
         }
         if (!request.IsPublic || request.OwnerAccountId is not { } ownerId)
-            return await CreateCoreAsync(request);
+            return await CreateCoreAsync(request, cardKind);
 
         await PublicRoomCreation.WaitAsync();
         try
@@ -109,7 +111,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 return ToDto(created, ownerId);
             if (existing?.Values.Any(room => room.IsPublic && !room.IsClosed && room.OwnerAccountId == ownerId) == true)
                 throw new PublicRoomLimitException();
-            return await CreateCoreAsync(request);
+            return await CreateCoreAsync(request, cardKind);
         }
         finally { PublicRoomCreation.Release(); }
     }
@@ -134,7 +136,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return renamed;
     }
 
-    private async Task<RoomDto> CreateCoreAsync(CreateRoomRequest request)
+    private async Task<RoomDto> CreateCoreAsync(CreateRoomRequest request, RoomCardKind? cardKind)
     {
         if (request.PublicCategory is not null && (!request.IsPublic || request.OwnerAccountId is not null))
             throw new ArgumentException("Kategori yalnızca yönetici public odalarında ayarlanabilir.");
@@ -195,6 +197,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             Name = Clean(request.Name, 60, request.IsPublic ? $"{host} odası" : $"{host} Odası"),
             OwnerAccountId = request.OwnerAccountId,
             IsPublic = request.IsPublic,
+            CardKind = cardKind,
+            CardRoomExpiresAt = cardKind is null ? null : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() +
+                (cardKind == RoomCardKind.Daily ? 86_400_000L : 2_000_000L),
             Category = request.PublicCategory,
             IsOneToOne = request.IsOneToOne,
             RoomIcon = request.RoomIcon,
@@ -292,7 +297,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var allRooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
         var dynamicRooms = allRooms?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseRoomRecord>();
         rooms.AddRange(dynamicRooms
-            .Where(room => !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is null && !room.IsClosed && roomIds.Add(room.Id))
+            .Where(room => !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is null && room.CardKind is null && !room.IsClosed && roomIds.Add(room.Id))
             .Select(ToSummary)
             .OrderByDescending(room => room.CreatedAt));
         return rooms;
@@ -302,17 +307,18 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         var records = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
         var rooms = (records?.Values.AsEnumerable() ?? []).Where(room =>
-            !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is not null && !room.IsClosed).ToArray();
-        var owners = await Task.WhenAll(rooms.Select(room => room.OwnerAccountId!.Value).Distinct().Select(async id =>
+            !room.IsAdminControlRoom && room.IsPublic && (room.OwnerAccountId is not null || room.CardKind == RoomCardKind.Daily) &&
+            !room.IsClosed && !CardRoomExpired(room)).ToArray();
+        var owners = await Task.WhenAll(rooms.Where(room => room.OwnerAccountId is not null).Select(room => room.OwnerAccountId!.Value).Distinct().Select(async id =>
             (Id: id, Account: await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}"))));
         var accounts = owners.ToDictionary(owner => owner.Id, owner => owner.Account);
         return rooms.Select(room =>
         {
-            var owner = accounts.GetValueOrDefault(room.OwnerAccountId!.Value);
+            var owner = room.OwnerAccountId is { } ownerId ? accounts.GetValueOrDefault(ownerId) : null;
             return ToSummary(room) with
             {
                 IsOwner = accountId is not null && room.OwnerAccountId == accountId,
-                OwnerDisplayName = owner?.DisplayName ?? room.Members.FirstOrDefault()?.DisplayName,
+                OwnerDisplayName = owner?.DisplayName ?? (room.OwnerAccountId is null ? null : room.Members.FirstOrDefault()?.DisplayName),
                 OwnerAvatarId = owner?.AvatarId
             };
         }).OrderByDescending(room => room.CreatedAt).ToArray();
@@ -332,13 +338,14 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         var roomIdsTask = db.GetAsync<Dictionary<string, bool>>($"ownerRooms/{accountId:N}");
         var migrationTask = db.GetAsync<bool>($"accountRoomIndexMigrations/{accountId:N}");
-        await Task.WhenAll(roomIdsTask, migrationTask);
+        var allRoomsTask = db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
+        await Task.WhenAll(roomIdsTask, migrationTask, allRoomsTask);
         var roomIds = await roomIdsTask ?? new Dictionary<string, bool>();
         var indexMigrationComplete = await migrationTask;
+        var allRooms = await allRoomsTask;
 
         if (!indexMigrationComplete)
         {
-            var allRooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
             var acceptedRooms = (allRooms?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseRoomRecord>())
                 .Where(room =>
                     room.IsOneToOne &&
@@ -376,6 +383,11 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             await db.PatchRootAsync(updates);
         }
 
+        foreach (var room in allRooms?.Values ?? Enumerable.Empty<FirebaseRoomRecord>())
+            if (room.CardKind == RoomCardKind.Daily && room.OwnerAccountId == accountId &&
+                !room.IsClosed && !CardRoomExpired(room))
+                roomIds[room.Id.ToString("N")] = true;
+
         if (roomIds.Count == 0) return [];
 
         var ids = roomIds.Where(x => x.Value && Guid.TryParseExact(x.Key, "N", out _))
@@ -384,7 +396,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var records = await Task.WhenAll(ids.Select(id => db.GetAsync<FirebaseRoomRecord>(RoomPath(id))));
         var accessibleRooms = records.OfType<FirebaseRoomRecord>()
             .Where(room =>
-                !room.IsClosed &&
+                !room.IsClosed && !CardRoomExpired(room) &&
                 (room.OwnerAccountId == accountId ||
                  room.IsOneToOne &&
                  room.InvitedAccountIds.Contains(accountId) &&
@@ -917,6 +929,18 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(roomId));
         if (room is null || room.OwnerAccountId != accountId) return false;
+        if (room.CardKind == RoomCardKind.Unlimited)
+        {
+            room = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), current =>
+            {
+                if (current.OwnerAccountId != accountId)
+                    throw new UnauthorizedAccessException("Bu odayı silme yetkin yok.");
+                if (current.PendingCardTimeExtension is not null)
+                    throw new InvalidOperationException("Süre uzatma işlemi tamamlanana kadar oda silinemez.");
+                current.IsClosed = true;
+                return current;
+            });
+        }
 
         var updates = new Dictionary<string, object?>
         {
@@ -947,6 +971,107 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             [$"joinCodes/{room.JoinCode}"] = null,
             [$"ownerRooms/{accountId:N}/{roomId:N}"] = null
         });
+        return true;
+    }
+
+    public async Task<long> BeginDailyOwnerReturnAsync(Guid roomId, Guid ownerAccountId, long until)
+    {
+        var updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+        {
+            if (room.IsClosed || room.CardKind != RoomCardKind.Daily ||
+                room.OwnerAccountId != ownerAccountId || CardRoomExpired(room))
+                throw new InvalidOperationException("Oda kurucusunun geri dönüş süresi başlatılamadı.");
+            room.DailyOwnerReturnUntil ??= until;
+            room.DailyOwnerPresent = false;
+            return room;
+        });
+        return updated.DailyOwnerReturnUntil!.Value;
+    }
+
+    public async Task<bool> CompleteDailyOwnerReturnAsync(Guid roomId, Guid ownerAccountId, long now)
+    {
+        var accepted = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                accepted = room.CardKind == RoomCardKind.Daily && !room.IsClosed && !CardRoomExpired(room) &&
+                    room.OwnerAccountId == ownerAccountId &&
+                    (room.DailyOwnerReturnUntil is null || room.DailyOwnerReturnUntil > now);
+                if (accepted)
+                {
+                    room.DailyOwnerReturnUntil = null;
+                    room.DailyOwnerPresent = true;
+                }
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return accepted;
+    }
+
+    public async Task<bool> TransferDailyRoomOwnerAsync(Guid roomId, Guid? previousOwner, Guid? nextOwner)
+    {
+        var accepted = false;
+        try
+        {
+            await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                accepted = false;
+                if (room.IsClosed || room.CardKind != RoomCardKind.Daily || CardRoomExpired(room) ||
+                    room.OwnerAccountId != previousOwner && room.OwnerAccountId != nextOwner ||
+                    room.OwnerAccountId == previousOwner && previousOwner is not null &&
+                    (room.DailyOwnerReturnUntil is not { } until || until > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
+                    return room;
+                if (room.OwnerAccountId == nextOwner && previousOwner != nextOwner)
+                {
+                    accepted = true;
+                    return room;
+                }
+                room.OwnerAccountId = nextOwner;
+                room.DailyOwnerReturnUntil = null;
+                room.DailyOwnerPresent = nextOwner is not null;
+                accepted = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        return accepted;
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetExpiredCardRoomIdsAsync(long now)
+    {
+        var rooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
+        return (rooms?.Values ?? Enumerable.Empty<FirebaseRoomRecord>())
+            .Where(room => room.CardKind is not null && room.CardRoomExpiresAt is { } expiry &&
+                expiry <= now && !room.CardExpiryProcessed)
+            .Select(room => room.Id).ToArray();
+    }
+
+    public async Task<bool> CloseExpiredCardRoomAsync(Guid roomId, long now)
+    {
+        var eligible = false;
+        FirebaseRoomRecord updated;
+        try
+        {
+            updated = await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
+            {
+                eligible = room.CardKind is not null && room.CardRoomExpiresAt is { } expiry &&
+                    expiry <= now && !room.CardExpiryProcessed && room.PendingCardTimeExtension is null;
+                if (eligible) room.IsClosed = true;
+                return room;
+            });
+        }
+        catch (KeyNotFoundException) { return false; }
+        if (!eligible) return false;
+        var updates = new Dictionary<string, object?>
+        {
+            [$"rooms/{roomId:N}/cardExpiryProcessed"] = true,
+            [$"joinCodes/{updated.JoinCode}"] = null
+        };
+        if (updated.OwnerAccountId is { } owner)
+            updates[$"ownerRooms/{owner:N}/{roomId:N}"] = null;
+        await db.PatchRootAsync(updates);
         return true;
     }
 
@@ -1143,7 +1268,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             VoiceCapacity: room.IsOneToOne ? 2 :
                 room.IsPublic && room.SeatsRequired && !(room.OwnerAccountId is null && room.JoinCode == YouTubePublicRoomCode)
                     ? room.MicrophoneSeats : null, ThemeId: room.ThemeId, RoomIcon: room.RoomIcon,
-            IsPairVisible: room.IsPairVisible, AdminBackgroundEnabled: room.AdminBackgroundEnabled);
+            IsPairVisible: room.IsPairVisible, AdminBackgroundEnabled: room.AdminBackgroundEnabled,
+            CardKind: room.CardKind, CardRoomExpiresAt: room.CardRoomExpiresAt);
 
     private static RoomDto ToDto(FirebaseRoomRecord room, Guid? accountId = null)
     {
@@ -1161,6 +1287,10 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.ActiveGame,
             room.IsAdminControlRoom || isOwner || isPairParticipant || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
             room.IsLocked, !isPairParticipant && accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId),
-            room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled, room.IsAdminControlRoom);
+            room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled, room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
+            room.DailyOwnerReturnUntil, room.DailyOwnerPresent);
     }
+
+    private static bool CardRoomExpired(FirebaseRoomRecord room) =>
+        room.CardRoomExpiresAt is { } expiry && expiry <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

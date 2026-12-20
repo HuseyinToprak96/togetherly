@@ -57,6 +57,8 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string RoomGames = "room-games";
     public const string RoomYouTube = "room-youtube";
     public const string RoomCamera = "room-camera";
+    public const string PublicRoomCreation = "public-room-creation";
+    public const string PairRoomCreation = "pair-room-creation";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
     private static readonly string[] ButtonFeatures = [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera];
     private static readonly string[] NotificationFeatures =
@@ -65,7 +67,8 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
         NotifyMissedCalls, NotifyDirectMessages, NotifyFriendPublicRooms
     ];
     private static readonly string[] Features =
-        [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare, .. NotificationFeatures, .. ButtonFeatures];
+        [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare,
+            PublicRoomCreation, PairRoomCreation, .. NotificationFeatures, .. ButtonFeatures];
     private static readonly GiftTariff[] DefaultGifts =
     [
         new("rocket", "Roket", 1500, 75), new("galaxy", "Galaksi", 1000, 50),

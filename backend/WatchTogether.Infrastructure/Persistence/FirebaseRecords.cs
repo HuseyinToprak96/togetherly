@@ -59,6 +59,13 @@ public sealed class FirebaseRoomRecord
     public string JoinCode { get; set; } = "";
     public Guid? OwnerAccountId { get; set; }
     public bool IsPublic { get; set; }
+    public RoomCardKind? CardKind { get; set; }
+    public long? CardRoomExpiresAt { get; set; }
+    public bool CardExpiryProcessed { get; set; }
+    public long? DailyOwnerReturnUntil { get; set; }
+    public bool DailyOwnerPresent { get; set; }
+    public FirebaseCardTimeExtensionOperation? PendingCardTimeExtension { get; set; }
+    public Dictionary<string, FirebaseCardTimeExtensionResult> CardTimeExtensions { get; set; } = new();
     public string? Category { get; set; }
     public bool IsOneToOne { get; set; }
     public string? RoomIcon { get; set; }
@@ -140,6 +147,15 @@ public sealed class FirebaseDailyRoomUsageRecord
     public int TimeExtensions { get; set; }
 }
 
+public sealed record FirebaseCardTimeExtensionOperation(
+    Guid Id, Guid PayerAccountId, Guid OwnerAccountId, int Price, int? ExpectedPrice, string Day,
+    bool Refunding = false, bool UseDailyAllowance = true);
+public sealed record FirebaseCardTimeExtensionResult(
+    Guid PayerAccountId, long ExpiresAt, int UsageCount, bool Refunded, Guid OwnerAccountId = default);
+public sealed record FirebaseCardTimeExtensionPayment(
+    Guid RoomId, string Day, int Amount, int UsageCount, bool Refunded,
+    Guid OwnerAccountId = default, bool UseDailyAllowance = true);
+
 public sealed class FirebaseWalletRecord
 {
     public int Balance { get; set; }
@@ -147,6 +163,7 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseDailyRoomUsageRecord> DailyUsage { get; set; } = new();
     public Dictionary<string, long> OwnedAvatars { get; set; } = new();
     public Dictionary<string, FirebaseSocialPaymentRecord> SocialPayments { get; set; } = new();
+    public Dictionary<string, FirebaseCardTimeExtensionPayment> CardTimeExtensionPayments { get; set; } = new();
 }
 
 public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt)

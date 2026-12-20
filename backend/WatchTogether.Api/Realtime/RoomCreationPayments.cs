@@ -6,7 +6,7 @@ namespace WatchTogether.Api.Realtime;
 public sealed record RoomCreationOperation(Guid Id, Guid AccountId, int Price, CreateRoomRequest Request, long CreatedAt);
 public sealed record RoomCreationResult(RoomCreationOperation Operation, RoomDto Room);
 
-public sealed class RoomCreationPayments(FirebaseRealtimeDatabase database, GoldWalletService wallet, IRoomService rooms)
+public sealed class RoomCreationPayments(FirebaseRealtimeDatabase database, GoldWalletService wallet, IRoomService rooms, RoomCardService cards)
 {
     private static string PendingPath(Guid accountId, Guid id) => $"roomCreationPayments/{accountId:N}/{id:N}";
     private static string ResultPath(Guid accountId, Guid id) => $"roomCreationResults/{accountId:N}/{id:N}";
@@ -53,24 +53,58 @@ public sealed class RoomCreationPayments(FirebaseRealtimeDatabase database, Gold
             await database.DeleteAsync(path);
             return previous.Room;
         }
+        if (await database.GetAsync<bool>(FailurePath(operation.AccountId, operation.Id)))
+        {
+            if (operation.Request.RoomCardDay is { } failedDay)
+                await cards.ReleaseAsync(operation.AccountId, failedDay, operation.Id);
+            await database.DeleteAsync(path);
+            throw new GoldTransactionConflictException("Bu oda oluşturma işlemi iptal edildi.");
+        }
         var accountWallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{operation.AccountId:N}");
         if (accountWallet?.Transactions.ContainsKey(RefundId(operation.Id)) == true)
         {
             await MarkFailed(operation);
             throw new GoldTransactionConflictException("Bu oda oluşturma işlemi iade edildi.");
         }
-        try { await wallet.DebitAsync(operation.AccountId, operation.Price, DebitId(operation.Id), "Oda oluşturma"); }
+        RoomCardKind? cardKind = null;
+        try
+        {
+            if (operation.Request.RoomCardDay is { } day)
+            {
+                var card = await cards.ReserveAsync(operation.AccountId, day, operation.Id);
+                cardKind = card.ExpiresAt is null ? RoomCardKind.Unlimited : RoomCardKind.Daily;
+            }
+            else
+                await wallet.DebitAsync(operation.AccountId, operation.Price, DebitId(operation.Id), "Oda oluşturma");
+        }
         catch (GoldWalletInsufficientFundsException)
         {
             await MarkFailed(operation);
             throw;
         }
+        catch (GoldTransactionConflictException)
+        {
+            await MarkFailed(operation);
+            throw;
+        }
         RoomDto room;
-        try { room = await rooms.CreateAsync(operation.Request); }
+        try { room = await rooms.CreateAsync(operation.Request, cardKind); }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException or PublicRoomLimitException)
         {
-            await wallet.CreditAsync(operation.AccountId, operation.Price, RefundId(operation.Id), "Oluşturulamayan oda için iade");
-            await MarkFailed(operation);
+            if (operation.Request.RoomCardDay is { } day)
+            {
+                await database.PatchRootAsync(new Dictionary<string, object?>
+                {
+                    [FailurePath(operation.AccountId, operation.Id)] = true
+                });
+                await cards.ReleaseAsync(operation.AccountId, day, operation.Id);
+                await database.DeleteAsync(path);
+            }
+            else
+            {
+                await wallet.CreditAsync(operation.AccountId, operation.Price, RefundId(operation.Id), "Oluşturulamayan oda için iade");
+                await MarkFailed(operation);
+            }
             throw;
         }
         await database.PatchRootAsync(new Dictionary<string, object?>

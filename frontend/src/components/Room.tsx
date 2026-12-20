@@ -72,7 +72,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const youtubeEnabled = socialFeatures?.['room-youtube'] !== false
   const cameraEnabled = socialFeatures?.['room-camera'] !== false
   const canUseYouTube = Boolean(state?.canUseYouTube && youtubeEnabled)
-  const isGroupRoom = Boolean(state?.isPublic && state.ownerAccountId)
+  const isGroupRoom = Boolean(state?.isPublic && (state.ownerAccountId || state.cardKind === 0))
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const hasCinemaSeat = Boolean(canUseYouTube && state?.cinemaMode && state.cinemaSeats[state.you] != null)
   const pairManager = Boolean(state?.isOneToOne && me?.canKick)
@@ -542,14 +542,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       setPublicBanError(error instanceof Error ? error.message : 'Public oda engeli uygulanamadı.')
     } finally { setPublicBanBusy(false) }
   }
-  const remainingSeconds = state && !state.isOneToOne && me?.expiresAt
+  const remainingSeconds = state && state.cardKind !== 0 && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
   const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 5
   const extensionPrice = freeExtensionsRemaining ? 0 : operationTariffs?.timeExtension
   const canPayForExtension = extensionPrice !== undefined && (room.walletBalance ?? 0) >= extensionPrice
   const leaveRoom = () => {
-    if (isOwner && isGroupRoom) {
+    if (isOwner && state?.cardKind === 0 &&
+      !window.confirm('30 saniye içinde dönmezsen oda kuruculuğu devredilir. Devam edilsin mi?')) return
+    if (isOwner && isGroupRoom && state?.cardKind !== 0) {
       if (!window.confirm('Kurucu ayrılırsa oda kapanacak. Devam edilsin mi?')) return
     }
     void room.leave().then(() => {
@@ -597,7 +599,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     }
   }
 
-  const timeExtension = state && !state.isOneToOne && me?.expiresAt != null ? {
+  const timeExtension = state && state.cardKind !== 0 && !state.isOneToOne && me?.expiresAt != null ? {
     disabled: extendBusy || remainingSeconds === 0 || me.accountId == null ||
       !canPayForExtension,
     busy: extendBusy,
@@ -635,7 +637,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const extendMemberTime = async (connectionId: string, displayName: string) => {
     const price = operationTariffs?.memberTimeExtension
     if (price === undefined) { setSocialError('Ücretler henüz yüklenmedi.'); return }
-    if (price > 0 && !window.confirm(`${displayName} için süreyi 500 saniye uzatmak ${price} altın kullanacak. Devam edilsin mi?`)) return
+    const extendsRoom = state?.cardKind === 1 &&
+      state.members.find((member) => member.connectionId === connectionId)?.isRoomOwner
+    const purpose = extendsRoom ? 'odanın süresini' : `${displayName} için ses süresini`
+    if (price > 0 && !window.confirm(`${purpose} 500 saniye uzatmak ${price} altın kullanacak. Devam edilsin mi?`)) return
     setExtendingMemberId(connectionId)
     setSocialError(null)
     setSocialMessage(null)
@@ -643,7 +648,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       const result = await room.extendMemberTime(connectionId, price)
       if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
       updateWalletBalance(result.balance)
-      setSocialMessage({ text: `${displayName} için ses süresi 500 saniye uzatıldı.` })
+      setSocialMessage({ text: extendsRoom ? 'Oda süresi 500 saniye uzatıldı.' : `${displayName} için ses süresi 500 saniye uzatıldı.` })
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Oda süresi uzatılamadı.')
     } finally {
@@ -1418,6 +1423,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           )}
           {state.cinemaMode && <CinemaSeats members={cameraMembers} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}
             currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} founderCannotLeave={isOwner}
+            hideVoiceTimers={state.cardKind === 0}
             onSelectSeat={room.selectCinemaSeat}
             onAddSeat={canManageSeats && state.ownerAccountId ? room.addCinemaSeat : undefined}
             onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeCinemaSeat : undefined}
@@ -1476,6 +1482,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         currentTime={clockNow + state.serverOffset}
+        hideVoiceTimers={state.cardKind === 0}
         walletBalance={socialFeatures?.gold && !walletError ? room.walletBalance : null}
         memberTimeExtensionPrice={operationTariffs?.memberTimeExtension ?? null}
         myAccountId={me?.accountId}
@@ -1507,6 +1514,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           members={cameraMembers}
           me={state.you}
           currentTime={clockNow + state.serverOffset}
+          hideVoiceTimers={state.cardKind === 0}
           disabled={status !== 'online' || call.micBusy || state.cinemaMode || Boolean(tabooActive)}
           onTakeSeat={room.takeSeat}
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}

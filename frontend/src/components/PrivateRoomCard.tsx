@@ -1,4 +1,4 @@
-import { useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { RoomSummary } from '../lib/api'
 import { Avatar } from '../lib/avatars'
 import { ROOM_ICONS } from '../lib/roomIcons'
@@ -17,6 +17,14 @@ type Props = {
 }
 
 export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUnlock, onRemove, children }: Props) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (room.cardKind !== 0 || room.cardRoomExpiresAt == null) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [room.cardKind, room.cardRoomExpiresAt])
+  const remaining = room.cardKind === 0 && room.cardRoomExpiresAt != null
+    ? Math.max(0, Math.ceil((room.cardRoomExpiresAt - now) / 1000)) : null
   const owner = room.participants?.find((member) => member.isOwner)
   const other = room.isOneToOne ? room.participants?.find((member) => !member.isOwner) : undefined
   const roomIcon = ROOM_ICONS.find((icon) => icon.id === room.roomIcon)
@@ -65,6 +73,7 @@ export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUn
               <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
             </div>
             {owner && <p className="private-room-owner" title={owner.displayName}>{owner.displayName} · Kurucu</p>}
+            {remaining !== null && <small>Günlük kart odası · {Math.floor(remaining / 3600)}:{String(Math.floor(remaining % 3600 / 60)).padStart(2, '0')}:{String(remaining % 60).padStart(2, '0')} kaldı</small>}
           </>
         )}
         <div className="private-room-body">

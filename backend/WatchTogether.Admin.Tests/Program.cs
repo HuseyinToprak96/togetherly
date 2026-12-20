@@ -148,7 +148,44 @@ Check(await moderation.CanAccessAdminMenuAsync(admin, "buttons") &&
     "button settings access is limited to authorized administrators");
 var usage = new RoomUsageService(database, wallet, socialFeatures, moderation);
 var activityPayments = new RoomActivityPayments(database, wallet, socialFeatures, new RoomThemeService(database));
-var creationPayments = new RoomCreationPayments(database, wallet, rooms);
+var roomCards = new RoomCardService(database, socialFeatures, NullLogger<RoomCardService>.Instance);
+var creationPayments = new RoomCreationPayments(database, wallet, rooms, roomCards);
+await CheckRoomCardDistribution(false, 5);
+await CheckRoomCardDistribution(true, 2);
+
+async Task CheckRoomCardDistribution(bool goldEnabled, int expectedCount)
+{
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+        GoogleCredential.FromAccessToken("test"), config);
+    var isolatedFeatures = new SocialFeatureSettings(isolatedDatabase);
+    await isolatedFeatures.SetAsync(SocialFeatureSettings.Gold, goldEnabled);
+    var service = new RoomCardService(isolatedDatabase, isolatedFeatures, NullLogger<RoomCardService>.Instance);
+    var members = Enumerable.Range(0, 7).Select(_ => Guid.NewGuid()).ToArray();
+    var guest = Guid.NewGuid();
+    var bot = Guid.NewGuid();
+    foreach (var member in members)
+        await isolatedDatabase.TryCreateAsync($"accounts/{member:N}", new FirebaseAccountRecord(member, "", "", "Member", "", 0));
+    await isolatedDatabase.TryCreateAsync($"accounts/{guest:N}", new FirebaseAccountRecord(guest, "", "", "Guest", "", 0, IsGuest: true));
+    await isolatedDatabase.TryCreateAsync($"accounts/{bot:N}", new FirebaseAccountRecord(bot, "", "", "Bot", "", 0, IsBot: true));
+    await service.RecordActivityAsync(guest);
+    await service.RecordActivityAsync(bot);
+    await service.RecordActivityAsync(members[0]);
+    await service.DistributeAsync(default);
+    foreach (var member in members.Skip(1)) await service.RecordActivityAsync(member);
+    await service.DistributeAsync(default);
+    await service.DistributeAsync(default);
+    var results = await Task.WhenAll(members.Select(member => service.AvailableAsync(member)));
+    Check(results.Count(cards => cards.Length == 1) == expectedCount &&
+          results.All(cards => cards.Length <= 1) &&
+          (await service.AvailableAsync(guest)).Length == 0 &&
+          (await service.AvailableAsync(bot)).Length == 0,
+        $"daily cards reach {expectedCount} distinct active members with gold {(goldEnabled ? "enabled" : "disabled")}");
+    var before = results.Sum(cards => cards.Length);
+    await service.SetSettingsAsync(new RoomCardSettings(false, 10, 10));
+    await service.DistributeAsync(default);
+    var after = await Task.WhenAll(members.Select(member => service.AvailableAsync(member)));
+    Check(after.Sum(cards => cards.Length) == before, "disabled distribution creates no further cards");
+}
 var privateCalls = new PrivateCallRegistry();
 var callTestPresence = new RoomPresence();
 var hub = new TestHubContext();
@@ -1037,6 +1074,242 @@ void CreationAs(Guid id) => creationController.ControllerContext = new Controlle
         ], "test"))
     }
 };
+var cardOwner = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{cardOwner:N}", new FirebaseAccountRecord(cardOwner, "", "", "Card owner", "", 0));
+var cardController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database);
+var unlimitedGrant = Guid.NewGuid();
+As(cardController, other);
+Check(await cardController.Grant(new(cardOwner, unlimitedGrant, true), default) is ForbidResult,
+    "ordinary users cannot grant room cards");
+As(cardController, admin);
+Check(await cardController.Grant(new(cardOwner, unlimitedGrant, true), default) is OkObjectResult &&
+      await cardController.Grant(new(cardOwner, unlimitedGrant, true), default) is OkObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Count(card => card.ExpiresAt is null) == 1,
+    "unlimited admin cards are visible and idempotent");
+var timedGrant = Guid.NewGuid();
+var grantStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+Check(await cardController.Grant(new(cardOwner, timedGrant, false), default) is OkObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Single(card => card.ExpiresAt is not null).ExpiresAt is { } cardTimedExpiry &&
+      cardTimedExpiry >= grantStartedAt + 86_400_000 &&
+      cardTimedExpiry <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 86_400_000,
+    "admin can grant a separate 24-hour card");
+Check(await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PublicRoomCreation) &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PairRoomCreation),
+    "both room creation switches are enabled by default");
+As(socialController, other);
+Check(await socialController.Set(SocialFeatureSettings.PublicRoomCreation, new(false), default) is ForbidResult,
+    "non-admins cannot disable public room creation");
+As(socialController, admin);
+Check(await socialController.Set(SocialFeatureSettings.PublicRoomCreation, new(false), default) is OkObjectResult,
+    "admins can disable public room creation");
+CreationAs(cardOwner);
+Check((await creationController.Create(new CreateRoomRequest("Disabled", "Owner", IsPublic: true,
+        OperationId: Guid.NewGuid(), ExpectedPrice: 0, RoomCardDay: $"m{timedGrant:N}"))).Result is ConflictObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{timedGrant:N}") &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PairRoomCreation),
+    "disabled public room creation rejects requests without consuming cards and leaves pair rooms enabled");
+await socialController.Set(SocialFeatureSettings.PublicRoomCreation, new(true), default);
+await socialController.Set(SocialFeatureSettings.PairRoomCreation, new(false), default);
+Check((await creationController.Create(new CreateRoomRequest("Disabled pair", "Owner", IsOneToOne: true,
+        InvitedFriendAccountId: Guid.NewGuid()))).Result is ConflictObjectResult &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PublicRoomCreation),
+    "pair room creation can be disabled independently");
+await socialController.Set(SocialFeatureSettings.PairRoomCreation, new(true), default);
+var previousGold = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold);
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
+CreationAs(cardOwner);
+Check((await creationController.Create(new CreateRoomRequest("No card", "Owner", IsPublic: true, ExpectedPrice: 0))).Result is ConflictObjectResult,
+    "a public room still requires a card when gold is disabled");
+var cardOperationId = Guid.NewGuid();
+var cardRoomStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var cardRequest = new CreateRoomRequest("Card room", "Owner", IsPublic: true,
+    ExpectedPrice: 0, OperationId: cardOperationId, RoomCardDay: $"m{timedGrant:N}");
+Check((await creationController.Create(cardRequest)).Result is CreatedAtActionResult &&
+      (await creationController.Create(cardRequest)).Result is CreatedAtActionResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Length == 1,
+    "a room card is consumed once and room creation can be retried");
+await socialFeatures.SetAsync(SocialFeatureSettings.PublicRoomCreation, false);
+Check((await creationController.Create(cardRequest)).Result is CreatedAtActionResult,
+    "disabling creation does not prevent retrying an already completed card operation");
+await socialFeatures.SetAsync(SocialFeatureSettings.PublicRoomCreation, true);
+var storedCardRoom = await database.GetAsync<FirebaseRoomRecord>($"rooms/{cardOperationId:N}");
+Check(storedCardRoom?.CardKind == RoomCardKind.Daily &&
+      storedCardRoom.CardRoomExpiresAt >= cardRoomStartedAt + 86_400_000 &&
+      storedCardRoom.CardRoomExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 86_400_000,
+    "rooms created with timed cards record a 24-hour deadline");
+var ownershipRoomId = Guid.NewGuid();
+var originalCardOwner = Guid.NewGuid();
+await rooms.CreateAsync(new CreateRoomRequest("Ownership test", "Owner", originalCardOwner,
+    IsPublic: true, OperationId: ownershipRoomId), RoomCardKind.Daily);
+var ownershipRoom = await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}");
+var nextCardOwner = Guid.NewGuid();
+var graceNow = LiveRoom.Now();
+await rooms.BeginDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, graceNow + 30_000);
+Check(!await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
+      await rooms.CompleteDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, graceNow + 29_999),
+    "daily room owners keep ownership when they return within 30 seconds");
+var expiredGrace = LiveRoom.Now() - 1;
+await rooms.BeginDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, expiredGrace);
+var cardGraceRoom = new LiveRoom(ownershipRoomId, true, false, originalCardOwner, false)
+{
+    CardKind = RoomCardKind.Daily,
+    CardRoomExpiresAt = ownershipRoom!.CardRoomExpiresAt,
+    DisconnectedOwner = new LiveMember("founder", "Founder", false, false, true, originalCardOwner, IsRoomOwner: true, SeatIndex: 0),
+    OwnerReconnectUntil = expiredGrace
+};
+cardGraceRoom.Members["second"] = new LiveMember("second", "Second", false, false, false, nextCardOwner,
+    ExpiresAt: ownershipRoom.CardRoomExpiresAt, SeatIndex: 1);
+Check(!await RoomHub.TransferExpiredDailyOwnerAsync(cardGraceRoom, rooms, hub.Clients, expiredGrace - 1) &&
+      cardGraceRoom.OwnerAccountId == originalCardOwner &&
+      await RoomHub.TransferExpiredDailyOwnerAsync(cardGraceRoom, rooms, hub.Clients, expiredGrace) &&
+      cardGraceRoom.OwnerAccountId == nextCardOwner && cardGraceRoom.Members["second"].SeatIndex == 0,
+    "daily owner transfers to the second seat only after the grace period");
+Check(
+      await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))?.OwnerAccountId == nextCardOwner &&
+      (await rooms.GetOwnedRoomsAsync(nextCardOwner)).Any(room => room.Id == ownershipRoomId) &&
+      !(await rooms.GetOwnedRoomsAsync(originalCardOwner)).Any(room => room.Id == ownershipRoomId),
+    "daily room ownership transfer is retryable");
+await rooms.BeginDailyOwnerReturnAsync(ownershipRoomId, nextCardOwner, LiveRoom.Now() - 1);
+var secondOwnerDeadline = (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))!.DailyOwnerReturnUntil;
+Check(await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))?.DailyOwnerReturnUntil == secondOwnerDeadline,
+    "retrying an older transfer does not cancel the new founder's return window");
+Check(!await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, Guid.NewGuid()) &&
+      await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, nextCardOwner, null) &&
+      await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, null, nextCardOwner),
+    "daily rooms reject stale transfers and can acquire an owner after being empty");
+var cardDeadline = ownershipRoom!.CardRoomExpiresAt!.Value;
+Check(!(await rooms.GetExpiredCardRoomIdsAsync(cardDeadline - 1)).Contains(ownershipRoomId) &&
+      (await rooms.GetExpiredCardRoomIdsAsync(cardDeadline)).Contains(ownershipRoomId) &&
+      !await rooms.CloseExpiredCardRoomAsync(ownershipRoomId, cardDeadline - 1) &&
+      await rooms.CloseExpiredCardRoomAsync(ownershipRoomId, cardDeadline) &&
+      !await rooms.CloseExpiredCardRoomAsync(ownershipRoomId, cardDeadline) &&
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode) is null,
+    "daily card rooms close at their deadline and cannot be rejoined");
+var seatRoom = new LiveRoom(Guid.NewGuid(), true, false, nextCardOwner, false)
+{
+    CardKind = RoomCardKind.Daily,
+    CardRoomExpiresAt = cardDeadline
+};
+seatRoom.Members["first"] = new LiveMember("first", "First", false, false, true, nextCardOwner, SeatIndex: 0);
+seatRoom.Members["third"] = new LiveMember("third", "Third", false, false, false, Guid.NewGuid(), SeatIndex: 2);
+Check(seatRoom.CompactDailySeats().Length == 1 && seatRoom.Members["third"].SeatIndex == 1 &&
+      seatRoom.NewVoiceExpiry(seatRoom.Members["third"], LiveRoom.Now()) == cardDeadline,
+    "daily room seats compact and voice lasts until the room deadline");
+var unlimitedOwner = Guid.NewGuid();
+var unlimitedCard = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{unlimitedOwner:N}", new FirebaseAccountRecord(unlimitedOwner, "", "", "Owner", "", 0));
+await roomCards.GrantAsync(unlimitedOwner, unlimitedCard, true, default);
+var unlimitedRoomId = Guid.NewGuid();
+var unlimitedRoomStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+await creationPayments.ExecuteAsync(new RoomCreationOperation(unlimitedRoomId, unlimitedOwner, 0,
+    new CreateRoomRequest("Unlimited card", "Owner", unlimitedOwner, IsPublic: true, ExpectedPrice: 0,
+        OperationId: unlimitedRoomId, RoomCardDay: $"m{unlimitedCard:N}"), unlimitedRoomStartedAt));
+var unlimitedCardRoom = await database.GetAsync<FirebaseRoomRecord>($"rooms/{unlimitedRoomId:N}");
+Check(unlimitedCardRoom?.CardKind == RoomCardKind.Unlimited &&
+      unlimitedCardRoom.CardRoomExpiresAt >= unlimitedRoomStartedAt + 2_000_000 &&
+      unlimitedCardRoom.CardRoomExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 2_000_000,
+    "rooms created with unlimited cards record a 2000-second initial deadline");
+var cardExtensions = new CardRoomTimeExtensions(database, wallet, socialFeatures, moderation, NullLogger<CardRoomTimeExtensions>.Instance);
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(TimeExtension: 3));
+await database.TryCreateAsync($"wallets/{unlimitedOwner:N}", new FirebaseWalletRecord
+{
+    Balance = 10,
+    DailyUsage = new() { [GoldWalletService.TurkeyDay()] = new FirebaseDailyRoomUsageRecord { TimeExtensions = 5 } }
+});
+var cardExtensionId = Guid.NewGuid();
+handler.FailPutPathOnAttempt = $"rooms/{unlimitedRoomId:N}";
+handler.FailPutCountdown = 2;
+try { await cardExtensions.ExtendAsync(unlimitedRoomId, unlimitedOwner, cardExtensionId, 3); throw new Exception("extension finalization unexpectedly succeeded"); }
+catch (HttpRequestException) { }
+var extensionPending = await database.GetAsync<FirebaseRoomRecord>($"rooms/{unlimitedRoomId:N}");
+Check(extensionPending?.PendingCardTimeExtension?.Id == cardExtensionId && await wallet.GetBalanceAsync(unlimitedOwner) == 7,
+    "card room extension retains a paid operation when finalization fails");
+var extended = await cardExtensions.ResumeAsync(unlimitedRoomId, extensionPending!.PendingCardTimeExtension!);
+var retriedExtension = await cardExtensions.ExtendAsync(unlimitedRoomId, unlimitedOwner, cardExtensionId, 3);
+Check(extended?.ExpiresAt == unlimitedCardRoom!.CardRoomExpiresAt + 500_000 &&
+      retriedExtension == extended && await wallet.GetBalanceAsync(unlimitedOwner) == 7,
+    "card room extension recovers without a duplicate charge or time extension");
+var refundedExtensionId = Guid.NewGuid();
+var refundOperation = new FirebaseCardTimeExtensionOperation(refundedExtensionId, unlimitedOwner, unlimitedOwner,
+    3, 3, GoldWalletService.TurkeyDay());
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{unlimitedRoomId:N}", room =>
+{
+    room.PendingCardTimeExtension = refundOperation;
+    return room;
+});
+await wallet.ReserveCardTimeExtensionAsync(unlimitedRoomId, refundOperation);
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{unlimitedRoomId:N}", room => { room.IsClosed = true; return room; });
+var refundedExtension = await cardExtensions.ResumeAsync(unlimitedRoomId, refundOperation);
+await cardExtensions.ResumeAsync(unlimitedRoomId, refundOperation);
+Check(refundedExtension?.Refunded == true && await wallet.GetBalanceAsync(unlimitedOwner) == 7 &&
+      (await wallet.GetTodayUsageAsync(unlimitedOwner))?.TimeExtensions == 6,
+    "closing a room during extension refunds payment and usage exactly once");
+var memberRefundOwner = Guid.NewGuid();
+var memberRefundPayer = Guid.NewGuid();
+var memberRefundRoom = await rooms.CreateAsync(new CreateRoomRequest("Member extension refund", "Owner",
+    OwnerAccountId: memberRefundOwner, IsPublic: true), RoomCardKind.Unlimited);
+await database.TryCreateAsync($"wallets/{memberRefundPayer:N}", new FirebaseWalletRecord { Balance = 7 });
+var memberRefundOperation = new FirebaseCardTimeExtensionOperation(Guid.NewGuid(), memberRefundPayer,
+    memberRefundOwner, 2, 2, GoldWalletService.TurkeyDay(), UseDailyAllowance: false);
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{memberRefundRoom.Id:N}", room =>
+{
+    room.PendingCardTimeExtension = memberRefundOperation;
+    return room;
+});
+await wallet.ReserveCardTimeExtensionAsync(memberRefundRoom.Id, memberRefundOperation);
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{memberRefundRoom.Id:N}", room => { room.IsClosed = true; return room; });
+var refundedMemberExtension = await cardExtensions.ResumeAsync(memberRefundRoom.Id, memberRefundOperation);
+Check(refundedMemberExtension?.Refunded == true && await wallet.GetBalanceAsync(memberRefundPayer) == 7 &&
+      (await wallet.GetTodayUsageAsync(memberRefundPayer))?.TimeExtensions == 0,
+    "cancelling a member-paid room extension refunds gold without consuming daily personal time extensions");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
+var invalidCardOperationId = Guid.NewGuid();
+var invalidCardRequest = cardRequest with
+{
+    OperationId = invalidCardOperationId, RoomCardDay = $"m{unlimitedGrant:N}", PublicSeatCount = 1
+};
+Check((await creationController.Create(invalidCardRequest)).Result is ConflictObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Length == 1,
+    "a failed public room creation leaves its card available");
+var interruptedCardGrant = Guid.NewGuid();
+await roomCards.GrantAsync(cardOwner, interruptedCardGrant, false, default);
+var interruptedCardId = Guid.NewGuid();
+var interruptedCardRequest = cardRequest with { OperationId = interruptedCardId, RoomCardDay = $"m{interruptedCardGrant:N}" };
+var interruptedCard = new RoomCreationOperation(interruptedCardId, cardOwner, 0,
+    interruptedCardRequest with { OwnerAccountId = cardOwner }, 1);
+handler.FailPutPathOnAttempt = $"manualRoomCards/{cardOwner:N}/{interruptedCardGrant:N}";
+handler.FailPutCountdown = 2;
+try { await creationPayments.ExecuteAsync(interruptedCard); throw new Exception("card release unexpectedly succeeded"); }
+catch (HttpRequestException) { }
+try { await creationPayments.ProcessAsync(interruptedCard); throw new Exception("failed card operation unexpectedly succeeded"); }
+catch (GoldTransactionConflictException) { }
+Check((await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{interruptedCardGrant:N}"),
+    "interrupted card release recovers without losing the card");
+var competingGrant = Guid.NewGuid();
+await roomCards.GrantAsync(cardOwner, competingGrant, true, default);
+var competingIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
+async Task<bool> TryReserveCompetingCard(Guid operationId)
+{
+    try { await roomCards.ReserveAsync(cardOwner, $"m{competingGrant:N}", operationId); return true; }
+    catch (GoldTransactionConflictException) { return false; }
+}
+var competingResults = await Task.WhenAll(competingIds.Select(TryReserveCompetingCard));
+Check(competingResults.Count(result => result) == 1, "concurrent operations cannot reserve the same card");
+await roomCards.ReleaseAsync(cardOwner, $"m{competingGrant:N}", competingIds[Array.IndexOf(competingResults, true)]);
+var expiredGrant = Guid.NewGuid();
+await database.TryCreateAsync($"manualRoomCards/{cardOwner:N}/{expiredGrant:N}",
+    new RoomCardGrant(cardOwner, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1));
+try { await roomCards.ReserveAsync(cardOwner, $"m{expiredGrant:N}", Guid.NewGuid()); throw new Exception("expired card accepted"); }
+catch (GoldTransactionConflictException)
+{
+    Check((await roomCards.AvailableAsync(cardOwner)).All(card => card.Day != $"m{expiredGrant:N}"),
+        "expired cards are neither visible nor usable");
+}
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, previousGold);
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(RoomCreation: 4));
 CreationAs(creationOwner);
 Check((await creationController.Create(creationRequest)).Result is CreatedAtActionResult &&
@@ -1075,8 +1348,11 @@ Check(hub.GroupEvents.Skip(invitationEventsBefore)
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 CreationAs(creationOwner);
 Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, paidCreated.Id), "paid public room closes before opening another");
+var notificationGrant = Guid.NewGuid();
+await roomCards.GrantAsync(creationOwner, notificationGrant, true, default);
 var publicRoomNotificationResult = await creationController.Create(new CreateRoomRequest(
-    "Friend room", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0));
+    "Friend room", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0,
+    OperationId: Guid.NewGuid(), RoomCardDay: $"m{notificationGrant:N}"));
 var publicRoomNotification = (RoomDto)((CreatedAtActionResult)publicRoomNotificationResult.Result!).Value!;
 Check(await database.GetAsync<FriendRoomOpenedNotification>(
           $"friendRoomOpenedNotifications/{creationFriend:N}/{publicRoomNotification.Id:N}") is not null &&
@@ -1101,8 +1377,11 @@ Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, 
 CreationAs(creationOwner);
 var publicRoomEventCount = hub.GroupEvents.Count(item => item.Method == "friendRoomOpened");
 Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, publicRoomNotification.Id), "notification room closes before opening another");
+var disabledNotificationGrant = Guid.NewGuid();
+await roomCards.GrantAsync(creationOwner, disabledNotificationGrant, true, default);
 var disabledNotificationRoomResult = await creationController.Create(new CreateRoomRequest(
-    "Notifications off", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0));
+    "Notifications off", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0,
+    OperationId: Guid.NewGuid(), RoomCardDay: $"m{disabledNotificationGrant:N}"));
 var disabledNotificationRoom = (RoomDto)((CreatedAtActionResult)disabledNotificationRoomResult.Result!).Value!;
 Check(await database.GetAsync<FriendRoomOpenedNotification>(
           $"friendRoomOpenedNotifications/{creationFriend:N}/{disabledNotificationRoom.Id:N}") is null &&
@@ -2432,9 +2711,12 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"wallets/{freeRoomOwner:N}"] = new FirebaseWalletRecord { Balance = 5 }
 });
 CreationAs(freeRoomOwner);
-Check((await creationController.Create(new CreateRoomRequest("Free while disabled", "Creator", IsPublic: true, ExpectedPrice: 0))).Result is CreatedAtActionResult &&
+var goldDisabledGrant = Guid.NewGuid();
+await roomCards.GrantAsync(freeRoomOwner, goldDisabledGrant, true, default);
+Check((await creationController.Create(new CreateRoomRequest("Card while disabled", "Creator", IsPublic: true, ExpectedPrice: 0,
+          OperationId: Guid.NewGuid(), RoomCardDay: $"m{goldDisabledGrant:N}"))).Result is CreatedAtActionResult &&
       await wallet.GetBalanceAsync(freeRoomOwner) == 5,
-    "disabled gold makes configured paid room creation free");
+    "disabled gold requires a card and does not charge gold");
 var freeVoiceAccount = Guid.NewGuid();
 await database.TryCreateAsync($"wallets/{freeVoiceAccount:N}", new FirebaseWalletRecord { Balance = 5 });
 for (var index = 0; index < 11; index++) await usage.RecordVoiceJoinAsync(freeVoiceAccount, 0);
@@ -3158,7 +3440,7 @@ groupCapacityCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsContro
 Check(groupCapacityCards.Single(room => room.Id == managedRoom.Id) is { VoiceCount: 2, VoiceCapacity: 10 },
     "group room cards show occupied seats and capacity");
 groupCapacityLive.Members.Clear();
-RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, cardTimeExtensions: cardExtensions)
 {
     Context = new TestContext(connectionId, accountId is { } id
         ? new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim("username_unique", "true")], "test"))
@@ -3166,6 +3448,68 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups,
 };
+var originalGoldEnabled = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold);
+var originalOperationTariffs = await socialFeatures.GetOperationTariffsAsync();
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
+await socialFeatures.SetOperationTariffsAsync(originalOperationTariffs with { TimeExtension = 9, MemberTimeExtension = 2 });
+var contributingFounder = Guid.NewGuid();
+var timeContributor = Guid.NewGuid();
+var contributingRoom = await rooms.CreateAsync(new CreateRoomRequest("Card room extension", "Founder",
+    OwnerAccountId: contributingFounder, IsPublic: true), RoomCardKind.Unlimited);
+await database.TryCreateAsync($"wallets/{timeContributor:N}", new FirebaseWalletRecord { Balance = 5 });
+var founderHub = ManagedHub("card-contributor-founder", contributingFounder);
+var contributorHub = ManagedHub("card-time-contributor", timeContributor);
+await founderHub.JoinRoom(contributingRoom.JoinCode, "Founder");
+await contributorHub.JoinRoom(contributingRoom.JoinCode, "Contributor");
+var contributionLive = presence.ForRoom(contributingRoom.Id)!;
+var originalRoomExpiry = contributionLive.CardRoomExpiresAt!.Value;
+try
+{
+    await cardExtensions.ExtendForMemberAsync(contributingRoom.Id, timeContributor, Guid.NewGuid(), Guid.NewGuid(), 2);
+    throw new Exception("card room extension accepted a non-founder target");
+}
+catch (InvalidOperationException)
+{
+    Check(await wallet.GetBalanceAsync(timeContributor) == 5,
+        "a member cannot extend a different account's time as the card room deadline");
+}
+var rejectedContribution = Guid.NewGuid();
+try
+{
+    await contributorHub.ExtendMemberTime("card-contributor-founder", 1, rejectedContribution);
+    throw new Exception("card room extension accepted a stale price");
+}
+catch (HubException)
+{
+    Check(await wallet.GetBalanceAsync(timeContributor) == 5,
+        "a stale member extension price does not debit a card room contributor");
+}
+var contributionId = Guid.NewGuid();
+var contributionResult = await contributorHub.ExtendMemberTime("card-contributor-founder", 2, contributionId);
+var retriedContribution = await contributorHub.ExtendMemberTime("card-contributor-founder", 2, contributionId);
+Check(contributionResult.GetType().GetProperty("expiresAt")?.GetValue(contributionResult) is long contributionExpiry &&
+      contributionExpiry == originalRoomExpiry + 500_000 &&
+      retriedContribution.GetType().GetProperty("expiresAt")?.GetValue(retriedContribution) is long retriedExpiry &&
+      retriedExpiry == contributionExpiry &&
+      contributionLive.Members["card-contributor-founder"].ExpiresAt == contributionExpiry &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{contributingRoom.Id:N}"))?.CardRoomExpiresAt == contributionExpiry &&
+      await wallet.GetBalanceAsync(timeContributor) == 3 &&
+      (await wallet.GetTodayUsageAsync(timeContributor))?.TimeExtensions == 0,
+    "members can extend a card room founder's deadline with the member tariff and an idempotent charge");
+var unrelatedContributor = Guid.NewGuid();
+await database.TryCreateAsync($"wallets/{unrelatedContributor:N}", new FirebaseWalletRecord { Balance = 5 });
+try
+{
+    await cardExtensions.ExtendForMemberAsync(contributingRoom.Id, unrelatedContributor, contributingFounder, contributionId, 2);
+    throw new Exception("another payer reused a completed card room extension id");
+}
+catch (GoldTransactionConflictException)
+{
+    Check(await wallet.GetBalanceAsync(unrelatedContributor) == 5,
+        "card room extension operation ids cannot be replayed by another payer");
+}
+await socialFeatures.SetOperationTariffsAsync(originalOperationTariffs);
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, originalGoldEnabled);
 var sharedAdminRoom = await rooms.GetAdminControlRoomAsync(admin);
 var unauthorizedControlRoomHub = ManagedHub("unauthorized-control-room", other);
 try
@@ -3843,6 +4187,85 @@ presence.ExpireDueMembers(graceRoom, 29_999);
 Check(!graceRoom.IsClosed, "founder has the full 30-second reconnect window");
 presence.ExpireDueMembers(graceRoom, 30_000);
 Check(graceRoom.IsClosed, "room closes when the 30-second reconnect window expires");
+var dailyGraceOwner = Guid.NewGuid();
+var dailyGraceSecond = Guid.NewGuid();
+var dailyGraceThird = Guid.NewGuid();
+var dailyGraceRoom = await rooms.CreateAsync(new CreateRoomRequest("Daily grace", "Owner",
+    OwnerAccountId: dailyGraceOwner, IsPublic: true), RoomCardKind.Daily);
+var dailyOwnerHub = ManagedHub("daily-grace-owner", dailyGraceOwner);
+var dailySecondHub = ManagedHub("daily-grace-second", dailyGraceSecond);
+await dailyOwnerHub.JoinRoom(dailyGraceRoom.JoinCode, "Owner");
+Check((await database.GetAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}"))?.DailyOwnerPresent == true,
+    "a connected daily room founder is recorded for restart recovery");
+await dailySecondHub.JoinRoom(dailyGraceRoom.JoinCode, "Second");
+await dailySecondHub.TakeSeat(1);
+await dailyOwnerHub.LeaveRoom();
+var dailyLive = presence.ForRoom(dailyGraceRoom.Id)!;
+Check(dailyLive.OwnerAccountId == dailyGraceOwner && dailyLive.Members["daily-grace-second"].SeatIndex == 1 &&
+      dailyLive.OwnerReconnectUntil is { } graceDeadline && graceDeadline > LiveRoom.Now() &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}"))?.DailyOwnerReturnUntil == graceDeadline,
+    "leaving a daily room reserves the founder seat and persists the 30-second return window");
+var returningDailyHub = ManagedHub("daily-grace-return", dailyGraceOwner);
+var dailyReturn = await returningDailyHub.JoinRoom(dailyGraceRoom.JoinCode, "Owner");
+Check(dailyReturn.Members.Single(member => member.ConnectionId == "daily-grace-return") is { IsRoomOwner: true, SeatIndex: 0 } &&
+      dailyLive.OwnerReconnectUntil is null &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}"))?.DailyOwnerReturnUntil is null,
+    "a returning daily room founder retains the seat and cancels the grace period");
+await returningDailyHub.OnDisconnectedAsync(null);
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}", room =>
+{
+    room.DailyOwnerReturnUntil = LiveRoom.Now() - 1;
+    return room;
+});
+dailyLive.OwnerReconnectUntil = LiveRoom.Now() - 1;
+await RoomHub.TransferExpiredDailyOwnerAsync(dailyLive, rooms, hub.Clients, LiveRoom.Now());
+Check(dailyLive.Members["daily-grace-second"] is { IsRoomOwner: true, SeatIndex: 0 },
+    "an absent daily room founder is succeeded by the second seat after the grace period");
+await dailySecondHub.LeaveRoom();
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}", room =>
+{
+    room.DailyOwnerReturnUntil = LiveRoom.Now() - 1;
+    return room;
+});
+dailyLive.OwnerReconnectUntil = LiveRoom.Now() - 1;
+await RoomHub.TransferExpiredDailyOwnerAsync(dailyLive, rooms, hub.Clients, LiveRoom.Now());
+var dailyThirdHub = ManagedHub("daily-grace-third", dailyGraceThird);
+await dailyThirdHub.JoinRoom(dailyGraceRoom.JoinCode, "Third");
+await dailyThirdHub.TakeSeat(0);
+Check(dailyLive.OwnerAccountId == dailyGraceThird &&
+      dailyLive.Members["daily-grace-third"] is { IsRoomOwner: true, SeatIndex: 0 },
+    "when a daily room becomes empty its next speaker becomes founder");
+var restartOwner = Guid.NewGuid();
+var restartRoom = await rooms.CreateAsync(new CreateRoomRequest("Daily restart", "Owner",
+    OwnerAccountId: restartOwner, IsPublic: true), RoomCardKind.Daily);
+await ManagedHub("restart-owner", restartOwner).JoinRoom(restartRoom.JoinCode, "Owner");
+var restartLive = presence.ForRoom(restartRoom.Id)!;
+lock (restartLive.Sync) restartLive.Members.Clear();
+await ManagedHub("restart-visitor", Guid.NewGuid()).JoinRoom(restartRoom.JoinCode, "Visitor");
+var restartedRecord = await database.GetAsync<FirebaseRoomRecord>($"rooms/{restartRoom.Id:N}");
+Check(restartedRecord is { DailyOwnerPresent: false, DailyOwnerReturnUntil: not null } &&
+      restartedRecord.DailyOwnerReturnUntil > LiveRoom.Now() &&
+      restartLive.OwnerAccountId == restartOwner,
+    "a missing previously connected founder gets a return window after live state is lost");
+await ManagedHub("restart-owner-return", restartOwner).JoinRoom(restartRoom.JoinCode, "Owner");
+Check((await database.GetAsync<FirebaseRoomRecord>($"rooms/{restartRoom.Id:N}")) is
+      { DailyOwnerPresent: true, DailyOwnerReturnUntil: null } && restartLive.OwnerAccountId == restartOwner,
+    "the founder can reclaim ownership after live state is lost");
+var failedDisconnectOwner = Guid.NewGuid();
+var failedDisconnectRoom = await rooms.CreateAsync(new CreateRoomRequest("Daily disconnect failure", "Owner",
+    OwnerAccountId: failedDisconnectOwner, IsPublic: true), RoomCardKind.Daily);
+var failedDisconnectHub = ManagedHub("failed-disconnect-owner", failedDisconnectOwner);
+await failedDisconnectHub.JoinRoom(failedDisconnectRoom.JoinCode, "Owner");
+handler.FailNextPutPath = $"rooms/{failedDisconnectRoom.Id:N}";
+await failedDisconnectHub.OnDisconnectedAsync(null);
+var failedDisconnectLive = presence.ForRoom(failedDisconnectRoom.Id)!;
+var originalDeadline = failedDisconnectLive.OwnerReconnectUntil;
+Check(!failedDisconnectLive.Members.ContainsKey("failed-disconnect-owner") && originalDeadline > LiveRoom.Now() &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{failedDisconnectRoom.Id:N}"))?.DailyOwnerPresent == true,
+    "a storage failure on disconnect removes the stale connection and leaves recoverable ownership");
+await ManagedHub("failed-disconnect-visitor", Guid.NewGuid()).JoinRoom(failedDisconnectRoom.JoinCode, "Visitor");
+Check((await database.GetAsync<FirebaseRoomRecord>($"rooms/{failedDisconnectRoom.Id:N}"))?.DailyOwnerReturnUntil == originalDeadline,
+    "disconnect recovery persists the original 30-second deadline");
 var lateOwner = Guid.NewGuid();
 var lateRoom = await rooms.CreateAsync(new CreateRoomRequest("Late", "Owner", IsPublic: true, OwnerAccountId: lateOwner));
 var lateHub = ManagedHub("late-owner", lateOwner);

@@ -1,5 +1,7 @@
 ﻿namespace WatchTogether.Application.Contracts;
 
+public enum RoomCardKind { Daily, Unlimited }
+
 public record CreateRoomRequest(
     string? Name,
     string HostName,
@@ -14,7 +16,8 @@ public record CreateRoomRequest(
     Guid? OperationId = null,
     int? ExpectedPrice = null,
     string? PublicCategory = null,
-    string? RoomIcon = null);
+    string? RoomIcon = null,
+    string? RoomCardDay = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(
@@ -39,7 +42,11 @@ public record RoomDto(
     string? ThemeId = null,
     bool IsPairVisible = false,
     bool AdminBackgroundEnabled = false,
-    bool IsAdminControlRoom = false);
+    bool IsAdminControlRoom = false,
+    RoomCardKind? CardKind = null,
+    long? CardRoomExpiresAt = null,
+    long? DailyOwnerReturnUntil = null,
+    bool DailyOwnerPresent = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -65,7 +72,9 @@ public record RoomSummaryDto(
     string? RoomIcon = null,
     bool IsPairVisible = false,
     bool CanEnter = true,
-    bool AdminBackgroundEnabled = false);
+    bool AdminBackgroundEnabled = false,
+    RoomCardKind? CardKind = null,
+    long? CardRoomExpiresAt = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
@@ -133,7 +142,12 @@ public interface IRoomService
     Task<RoomDto?> GetByCodeForAdminControlRoomAsync(string code, Guid adminAccountId);
     Task<RoomDto> GetAdminControlRoomAsync(Guid adminAccountId);
     Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId);
-    Task<RoomDto> CreateAsync(CreateRoomRequest request);
+    Task<RoomDto> CreateAsync(CreateRoomRequest request, RoomCardKind? cardKind = null);
+    Task<long> BeginDailyOwnerReturnAsync(Guid roomId, Guid ownerAccountId, long until);
+    Task<bool> CompleteDailyOwnerReturnAsync(Guid roomId, Guid ownerAccountId, long now);
+    Task<bool> TransferDailyRoomOwnerAsync(Guid roomId, Guid? previousOwner, Guid? nextOwner);
+    Task<IReadOnlyList<Guid>> GetExpiredCardRoomIdsAsync(long now);
+    Task<bool> CloseExpiredCardRoomAsync(Guid roomId, long now);
     Task<bool> RenameAsync(Guid roomId, Guid accountId, string name);
     Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();

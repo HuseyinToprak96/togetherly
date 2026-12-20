@@ -25,6 +25,7 @@ import {
   getPublicRooms,
   getVisiblePairRooms,
   getRoom,
+  getRoomRights,
   getRoomInvitations,
   getWallet,
   getWalletHistory,
@@ -47,6 +48,7 @@ import {
   type GoldPackage,
   type ModerationAccess,
   type RoomInfo,
+  type RoomRights,
   type RoomInvite,
   type RoomSummary,
   type RoomVoicePreview,
@@ -382,6 +384,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [account, setAccount] = useState<Account | null>(null)
+  const [roomRightsState, setRoomRightsState] = useState<{ accountId: string; rights: RoomRights | null; error: string | null } | null>(null)
+  const roomRightsRequest = useRef(0)
+  const roomRights = roomRightsState && roomRightsState.accountId === account?.id ? roomRightsState.rights : null
+  const roomRightsError = roomRightsState && roomRightsState.accountId === account?.id ? roomRightsState.error : null
   const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
@@ -446,6 +452,25 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
+  const refreshRoomRights = useCallback(async () => {
+    if (!account) return
+    const revision = ++roomRightsRequest.current
+    try {
+      const rights = await getRoomRights()
+      if (revision === roomRightsRequest.current) setRoomRightsState({ accountId: account.id, rights, error: null })
+    }
+    catch (error) {
+      if (revision === roomRightsRequest.current)
+        setRoomRightsState({ accountId: account.id, rights: null,
+          error: error instanceof Error ? error.message : 'Günlük haklar alınamadı.' })
+    }
+  }, [account])
+  useEffect(() => {
+    if (!account || activeTab !== 'profile' || visibleProfileSubtab !== 'profile') return
+    void refreshRoomRights()
+    const timer = window.setInterval(() => void refreshRoomRights(), 30000)
+    return () => window.clearInterval(timer)
+  }, [account, activeTab, visibleProfileSubtab, refreshRoomRights, socialFeatures?.gold])
   const [paymentNotice] = useState<string | null>(() => {
     const paymentResult = new URLSearchParams(location.search).get('odeme')
     const notices: Record<string, string> = {
@@ -861,6 +886,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const create = (e?: FormEvent) => {
     e?.preventDefault()
     void run(async () => {
+      if (!socialFeatures) throw new Error('Oda oluşturma ayarları yüklenemedi.')
+      if (!socialFeatures[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'])
+        throw new Error('Bu oda türünü oluşturma yönetici tarafından kapatıldı.')
       if (createType === 'oneToOne' && !selectedFriendId) throw new Error('Özel oda için arkadaşlarından birini seç.')
       if (createType === 'open' && (!Number.isInteger(publicSeatCount) || publicSeatCount < 2 || publicSeatCount > 20))
         throw new Error('Koltuk sayısı 2 ile 20 arasında olmalı.')
@@ -875,26 +903,37 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       const key = JSON.stringify({ hostName, cleanName, options })
       const storageKey = `togetherly:room-creation:${account?.id ?? 'anonymous'}`
       const saved = localStorage.getItem(storageKey)
-      const pending: { key: string; id: string; price: number } | null = saved ? JSON.parse(saved) : null
+      const pending: { key: string; id: string; price: number; roomCardDay?: string } | null = saved ? JSON.parse(saved) : null
       if (pending && pending.key !== key)
         throw new Error('Önce sonucu belirsiz önceki oda oluşturma işlemini aynı bilgilerle tekrar dene.')
       const tariffs = await getOperationTariffs()
       const price = pending?.price ?? (createType === 'oneToOne' ? tariffs.privateRoomCreation : tariffs.roomCreation)
-      if (price > 0 && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
+      let roomCardDay = pending?.roomCardDay
+      const access = createType === 'open' ? moderationAccess ?? await getModerationAccess() : null
+      if (!pending && createType === 'open' && !access?.isPrimaryAdmin) {
+        const [rights, wallet] = await Promise.all([getRoomRights(), price > 0 ? getWallet() : Promise.resolve(null)])
+        const card = rights.cards[0]
+        if (card && (price === 0 || !wallet || wallet.balance < price ||
+          window.confirm(`Oda kartın var. Kart kullanmak için Tamam, ${price} altınla devam etmek için İptal seç.`)))
+          roomCardDay = card.day
+        if (price === 0 && !roomCardDay) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
+      }
+      if (price > 0 && !roomCardDay && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
       let operation = pending
-      if (price > 0 && !operation) {
+      if ((price > 0 || roomCardDay) && !operation) {
         if (!globalThis.crypto?.randomUUID) throw new Error('Oda oluşturmak için HTTPS gerekli.')
-        operation = { key, id: crypto.randomUUID(), price }
+        operation = { key, id: crypto.randomUUID(), price, roomCardDay }
         localStorage.setItem(storageKey, JSON.stringify(operation))
       }
       let room
       try {
-        room = await createRoom(hostName, cleanName, { ...options, expectedPrice: price, operationId: operation?.id })
+        room = await createRoom(hostName, cleanName, { ...options, expectedPrice: price, operationId: operation?.id, roomCardDay })
       } catch (error) {
         if (error instanceof ApiError && [400, 403, 409].includes(error.status)) localStorage.removeItem(storageKey)
         throw error
       }
       localStorage.removeItem(storageKey)
+      void refreshRoomRights()
       void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
         .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Bakiye güncellenemedi.'))
       await onEnter(room.joinCode, hostName, undefined, confirmedFrom)
@@ -1397,10 +1436,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <label>
                       Oda türü
                       <select value={createType} onChange={(event) => setCreateType(event.target.value as 'open' | 'oneToOne')}>
-                        <option value="open">Herkese açık oda</option>
-                        <option value="oneToOne">Tek arkadaşla özel oda</option>
+                        <option value="open" disabled={!socialFeatures?.['public-room-creation']}>Herkese açık oda{socialFeatures && !socialFeatures['public-room-creation'] ? ' · Kapalı' : ''}</option>
+                        <option value="oneToOne" disabled={!socialFeatures?.['pair-room-creation']}>Tek arkadaşla özel oda{socialFeatures && !socialFeatures['pair-room-creation'] ? ' · Kapalı' : ''}</option>
                       </select>
                     </label>
+                    {socialFeaturesError && <div><p className="form-error" role="alert">Oda oluşturma ayarları alınamadı: {socialFeaturesError}</p><button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
+                    {socialFeatures && !socialFeatures[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'] &&
+                      <p className="account-empty">Bu oda türünü oluşturma yönetici tarafından kapatıldı.</p>}
                     {createType === 'oneToOne' && (
                       <>
                         <label>
@@ -1447,7 +1489,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         ? 'Herkes Özel Odalar sekmesinden katılabilir. Günlük ücretsiz haklardan sonraki ücretler yönetim tarafından belirlenir.'
                         : 'Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
                     </p>
-                    <button className="primary-button" disabled={busy || accountLoading || (createType === 'oneToOne' && friends.length === 0)}>
+                    <button className="primary-button" disabled={busy || accountLoading ||
+                      !socialFeatures?.[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'] ||
+                      (createType === 'oneToOne' && friends.length === 0)}>
                       {busy ? 'Bekle…' : 'Oda oluştur'}
                     </button>
                   </form>
@@ -1823,6 +1867,28 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 {aboutError && <TransientError message={aboutError}><p className="form-error">{aboutError}</p></TransientError>}
               </> : <p className="account-about-text">{account.about?.trim() || 'Henüz eklenmedi.'}</p>}
             </form>
+            <section className="profile-room-rights" aria-label="Günlük oda hakları">
+              <h3>Günlük haklarım</h3>
+              {roomRightsError ? <div><p className="form-error" role="alert">{roomRightsError}</p>
+                <button type="button" className="secondary-button" onClick={() => void refreshRoomRights()}>Tekrar dene</button></div>
+                : !roomRights ? <p className="account-empty">Haklar yükleniyor…</p>
+                  : <div className="profile-room-rights-grid">
+                    <details><summary>🎙️ Koltuğa oturma <strong>{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
+                      <p>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.</p></details>
+                    <details><summary>⏱️ Süre uzatma <strong>{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
+                      <p>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.</p></details>
+                    {roomRights.cards.some((card) => card.expiresAt !== null) && <details>
+                      <summary>🎟️ Süreli oda kartı <strong>{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
+                      <p>Herkese açık grup odası açarken kartını kullanabilirsin. Bir kart bir oda için geçerlidir.</p>
+                      {roomRights.cards.map((card) => card.expiresAt === null ? null :
+                        <p key={card.day}>Son kullanım: {new Date(card.expiresAt).toLocaleString('tr-TR')}</p>)}
+                    </details>}
+                    {roomRights.cards.some((card) => card.expiresAt === null) && <details>
+                      <summary>🎟️ Süresiz oda kartı <strong>{roomRights.cards.filter((card) => card.expiresAt === null).length}</strong></summary>
+                      <p>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.</p>
+                    </details>}
+                  </div>}
+            </section>
             <section className="profile-own-pair-rooms" aria-labelledby="profile-own-pair-rooms-title">
               <div className="account-room-heading">
                 <h3 id="profile-own-pair-rooms-title">İkili odalarım</h3>

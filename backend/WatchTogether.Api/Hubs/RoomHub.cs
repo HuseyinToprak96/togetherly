@@ -59,7 +59,9 @@ public sealed record RoomSnapshot(
     TeamGamePairQueue? TeamGamePairQueue = null,
     string[]? TeamGameTablePeerConnectionIds = null,
     TeamGameTablePeer[]? TeamGameTablePeers = null,
-    bool IsAdminControlRoom = false);
+    bool IsAdminControlRoom = false,
+    RoomCardKind? CardKind = null,
+    long? CardRoomExpiresAt = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -81,7 +83,9 @@ public sealed class RoomHub(
     YouTubeDurationPolicy youTubeDurationPolicy,
     WebPushQueue? push = null,
     AdminRoomJoinRequestService? adminRoomJoinRequests = null,
-    FirebaseRealtimeDatabase? database = null) : Hub
+    FirebaseRealtimeDatabase? database = null,
+    ILogger<RoomHub>? logger = null,
+    CardRoomTimeExtensions? cardTimeExtensions = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -201,7 +205,12 @@ public sealed class RoomHub(
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
-            lock (live.Sync) live.RoomYouTubeEnabled = room.CanUseYouTube;
+            lock (live.Sync)
+            {
+                live.RoomYouTubeEnabled = room.CanUseYouTube;
+                live.CardKind = room.CardKind;
+                live.CardRoomExpiresAt = room.CardRoomExpiresAt;
+            }
             if (room.CanUseYouTube && await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted))
             {
                 RoomActivity? restoredActivity = null;
@@ -219,6 +228,35 @@ public sealed class RoomHub(
             }
             room = await GetRoomForJoinAsync()
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
+            bool missingPersistedOwner;
+            lock (live.Sync)
+                missingPersistedOwner = room.CardKind == RoomCardKind.Daily && room.DailyOwnerPresent &&
+                    room.DailyOwnerReturnUntil is null && room.OwnerAccountId is { } persistedOwner &&
+                    !live.Members.Values.Any(member => member.IsRoomOwner && member.AccountId == persistedOwner);
+            if (missingPersistedOwner)
+            {
+                long requestedUntil;
+                lock (live.Sync) requestedUntil = live.OwnerReconnectUntil ?? LiveRoom.Now() + 30_000;
+                var returnUntil = await rooms.BeginDailyOwnerReturnAsync(live.Id, room.OwnerAccountId!.Value, requestedUntil);
+                logger?.LogInformation("Restored daily room {RoomId} owner return window until {ReturnUntil}.", live.Id, returnUntil);
+                room = await GetRoomForJoinAsync()
+                    ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
+            }
+            lock (live.Sync)
+            {
+                live.OwnerAccountId = room.OwnerAccountId;
+                if (room.CardKind == RoomCardKind.Daily && room.DailyOwnerReturnUntil is { } until &&
+                    room.OwnerAccountId is { } absentOwner && live.DisconnectedOwner is null &&
+                    !live.Members.Values.Any(member => member.IsRoomOwner))
+                {
+                    live.DisconnectedOwner = new LiveMember("", "", false, false, false, absentOwner,
+                        IsRoomOwner: true, ExpiresAt: room.CardRoomExpiresAt, SeatIndex: 0);
+                    live.OwnerReconnectUntil = until;
+                }
+            }
+            if (await TransferExpiredDailyOwnerAsync(live, rooms, Clients, LiveRoom.Now(), logger))
+                room = await GetRoomForJoinAsync()
+                    ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             if (room.IsLocked && !hasAdminRoomAccess())
                 throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
             await EnsurePublicAccountAllowedAsync(room.IsPublic && !room.IsAdminControlRoom, accountId, isPrimaryAdmin);
@@ -262,7 +300,7 @@ public sealed class RoomHub(
                 room = await GetRoomForJoinAsync()
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
-            if (accountId is { } memberAccountId && (!room.IsPublic || room.OwnerAccountId is not null) &&
+            if (accountId is { } memberAccountId && (!room.IsPublic || room.OwnerAccountId is not null || room.CardKind == RoomCardKind.Daily) &&
                 (!hasAdminRoomAccess() || !room.IsOneToOne && !room.IsLocked))
             {
                 try { await rooms.RegisterMemberAsync(room.Id, memberAccountId); }
@@ -284,7 +322,7 @@ public sealed class RoomHub(
                 live.AdminBackgroundEnabled = room.AdminBackgroundEnabled;
                 live.TabooBlockedAccounts.Clear();
                 live.TabooBlockedAccounts.UnionWith(tabooBlockedAccounts);
-                if (live.IsGroupRoom && live.DisconnectedOwner is { AccountId: { } expiredOwner } &&
+                if (!live.IsDailyCardRoom && live.IsGroupRoom && live.DisconnectedOwner is { AccountId: { } expiredOwner } &&
                     live.OwnerReconnectUntil <= LiveRoom.Now())
                 {
                     presence.RequestClose(live, expiredOwner);
@@ -296,6 +334,13 @@ public sealed class RoomHub(
             var otherParticipantId = room.IsOneToOne && accountId is { } joiningAccountId
                 ? await rooms.GetOtherPrivateParticipantAsync(room.Id, joiningAccountId)
                 : null;
+            if (live.IsDailyCardRoom && accountId is not null && room.OwnerAccountId == accountId &&
+                !await rooms.CompleteDailyOwnerReturnAsync(live.Id, accountId!.Value, LiveRoom.Now()))
+            {
+                await TransferExpiredDailyOwnerAsync(live, rooms, Clients, LiveRoom.Now(), logger);
+                room = await GetRoomForJoinAsync()
+                    ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
+            }
             var reconnectingOwner = accountId is { } reconnectingAccountId &&
                 presence.TryGetReconnectOwner(live, reconnectingAccountId, LiveRoom.Now(), out var restoredOwner)
                     ? restoredOwner
@@ -303,7 +348,7 @@ public sealed class RoomHub(
             var reconnectingVoice = !forceVisibleAdmin && accountId is { } reconnectingVoiceAccount
                 ? presence.TakeReconnectVoice(live, reconnectingVoiceAccount, LiveRoom.Now())
                 : null;
-            if (live.IsGroupRoom && reconnectingOwner is not null && reconnectingVoice is null && accountId is { } returningOwner)
+            if (!live.IsDailyCardRoom && live.IsGroupRoom && reconnectingOwner is not null && reconnectingVoice is null && accountId is { } returningOwner)
             {
                 if (!live.OwnerTimeExpired)
                 {
@@ -322,7 +367,7 @@ public sealed class RoomHub(
             {
                 try
                 {
-                    dailyUsage = (!live.UsesVoiceSeats || autoSeatOwner) && reconnectingVoice is null
+                    dailyUsage = !live.IsDailyCardRoom && (!live.UsesVoiceSeats || autoSeatOwner) && reconnectingVoice is null
                         ? await usage.RecordVoiceJoinAsync(voiceAccountId, expectedVoicePrice)
                         : await usage.GetTodayUsageAsync(voiceAccountId);
                 }
@@ -331,6 +376,14 @@ public sealed class RoomHub(
                     voiceEntryError = exception.Message;
                     dailyUsage = await usage.GetTodayUsageAsync(voiceAccountId);
                 }
+            }
+            if (live.IsDailyCardRoom && !live.UsesVoiceSeats && live.OwnerAccountId is null &&
+                accountId is { } joiningVoiceAccount && !forceVisibleAdmin && !isHiddenFromListeners &&
+                voiceEntryError is null)
+            {
+                await SetDailyOwnerAsync(live, null, joiningVoiceAccount);
+                room = await GetRoomForJoinAsync()
+                    ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
 
             LiveMember member;
@@ -368,6 +421,9 @@ public sealed class RoomHub(
                     IsAdminMonitor: forceVisibleAdmin);
                 if (reconnectingVoice is { } restoredVoice)
                     member = member with { ExpiresAt = restoredVoice.ExpiresAt, SeatIndex = restoredVoice.SeatIndex, InTabooVoice = restoredVoice.InTabooVoice };
+                else if (live.IsDailyCardRoom && reconnectingOwner is not null && live.UsesVoiceSeats &&
+                    !live.Members.Values.Any(existing => existing.SeatIndex == 0))
+                    member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()), SeatIndex = 0 };
                 else if (autoSeatOwner && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()), SeatIndex = 0 };
                 else if (!forceVisibleAdmin && live.HasVoiceLimit && !live.ListenerOnly && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
@@ -456,7 +512,7 @@ public sealed class RoomHub(
                         ? okey101Matchmaking.GetTeamGamePairQueue(live.Id, live.ActiveGame!) : null,
                     teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
                     teamGameTablePeersForSnapshot,
-                    room.IsAdminControlRoom);
+                    room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt);
             }
         }
         finally
@@ -1294,7 +1350,9 @@ public sealed class RoomHub(
                 }
                 if (needsVoice)
                 {
-                    try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
+                    if (live.IsDailyCardRoom && live.OwnerAccountId is null)
+                        await SetDailyOwnerAsync(live, null, me.AccountId);
+                    try { if (!live.IsDailyCardRoom) await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
                     catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
                 }
                 LiveMember updated;
@@ -1573,16 +1631,73 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
     }
 
-    public async Task<object> ExtendMyTime(int? expectedPrice = null)
+    private Task SetDailyOwnerAsync(LiveRoom live, Guid? previousOwner, Guid? nextOwner) =>
+        SetDailyOwnerAsync(live, previousOwner, nextOwner, rooms, Clients, logger);
+
+    private static async Task SetDailyOwnerAsync(LiveRoom live, Guid? previousOwner, Guid? nextOwner,
+        IRoomService rooms, IHubClients<IClientProxy> clients, ILogger? logger)
+    {
+        if (!await rooms.TransferDailyRoomOwnerAsync(live.Id, previousOwner, nextOwner))
+            throw new HubException("Oda kurucusu değiştirilemedi; işlemi yeniden dene.");
+        LiveMember[] updated;
+        lock (live.Sync)
+        {
+            live.OwnerAccountId = nextOwner;
+            live.OwnerInitialSeatPending = false;
+            live.DisconnectedOwner = null;
+            live.OwnerReconnectUntil = null;
+            if (previousOwner is { } oldOwner) live.DisconnectedVoice.Remove(oldOwner);
+            updated = live.Members.Values.Where(member => member.IsHost || member.IsRoomOwner || nextOwner is not null && member.AccountId == nextOwner)
+                .Select(member => nextOwner is not null && member.AccountId == nextOwner
+                    ? member with { IsRoomOwner = true, IsHost = true, CanInvite = true, CanKick = true, CanUseCamera = true }
+                    : member.IsRoomOwner
+                        ? member with { IsRoomOwner = false, IsHost = false, CanInvite = false, CanKick = false, CanUseCamera = false }
+                        : member with { IsHost = false })
+                .ToArray();
+            foreach (var member in updated) live.Members[member.ConnectionId] = member;
+        }
+        await clients.Group(Group(live.Id)).SendAsync("roomOwnerChanged", nextOwner);
+        foreach (var member in updated)
+            await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
+        logger?.LogInformation("Daily card room {RoomId} owner changed from {PreviousOwner} to {NextOwner}.",
+            live.Id, previousOwner, nextOwner);
+    }
+
+    public static async Task<bool> TransferExpiredDailyOwnerAsync(LiveRoom live, IRoomService rooms,
+        IHubClients<IClientProxy> clients, long now, ILogger? logger = null)
+    {
+        Guid previous;
+        Guid? successor;
+        lock (live.Sync)
+        {
+            if (!live.IsDailyCardRoom || live.IsClosed || live.DisconnectedOwner?.AccountId is not { } owner ||
+                live.OwnerReconnectUntil is not { } until || until > now) return false;
+            previous = owner;
+            successor = live.Members.Values
+                .Where(member => member.AccountId is not null && !member.IsAdminMonitor && !member.IsHiddenFromListeners &&
+                    live.IsInVoice(member, now))
+                .OrderBy(member => member.SeatIndex ?? int.MaxValue)
+                .Select(member => member.AccountId).FirstOrDefault();
+        }
+        await SetDailyOwnerAsync(live, previous, successor, rooms, clients, logger);
+        LiveMember[] shifted;
+        lock (live.Sync) shifted = live.CompactDailySeats();
+        foreach (var member in shifted)
+            await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
+        return true;
+    }
+
+    public async Task<object> ExtendMyTime(int? expectedPrice = null, Guid? operationId = null)
     {
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
-        try { return await ExtendMyTimeCore(expectedPrice); }
+        try { return await ExtendMyTimeCore(expectedPrice, operationId); }
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    private async Task<object> ExtendMyTimeCore(int? expectedPrice)
+    private async Task<object> ExtendMyTimeCore(int? expectedPrice, Guid? operationId)
     {
         var (live, me) = Current();
+        if (live.IsDailyCardRoom) throw new HubException("Bu odada kişisel ses süresi bulunmuyor.");
         if (!live.HasVoiceLimit || me.AccountId is not { } accountId)
             throw new HubException("Bu oda için süre uzatılamaz.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -1592,6 +1707,33 @@ public sealed class RoomHub(
                 if (live.IsClosed || !live.Members.TryGetValue(Context.ConnectionId, out var current) ||
                     current.ExpiresAt is not { } currentExpiry || currentExpiry <= LiveRoom.Now())
                     throw new HubException("Ses süren doldu.");
+
+            if (live.CardKind == RoomCardKind.Unlimited && me.IsRoomOwner)
+            {
+                if (operationId is null || operationId == Guid.Empty || cardTimeExtensions is null)
+                    throw new HubException("Oda süresi için geçerli bir işlem kimliği gerekli.");
+                FirebaseCardTimeExtensionResult result;
+                try { result = await cardTimeExtensions.ExtendAsync(live.Id, accountId, operationId.Value, expectedPrice); }
+                catch (Exception exception) when (exception is RoomUsageLimitException or GoldTransactionConflictException or InvalidOperationException)
+                {
+                    throw new HubException(exception.Message);
+                }
+                if (result.Refunded) throw new HubException("Oda kapandığı için süre uzatma iade edildi.");
+                LiveMember updatedOwner;
+                lock (live.Sync)
+                {
+                    live.CardRoomExpiresAt = result.ExpiresAt;
+                    var current = live.Members[Context.ConnectionId];
+                    updatedOwner = current with { ExpiresAt = result.ExpiresAt, ExtensionsUsedToday = result.UsageCount };
+                    live.Members[Context.ConnectionId] = updatedOwner;
+                }
+                await Clients.Group(Group(live.Id)).SendAsync("cardRoomExpiryChanged", result.ExpiresAt);
+                await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updatedOwner);
+                var roomBalance = await wallet.GetBalanceAsync(accountId);
+                await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", roomBalance);
+                logger?.LogInformation("Card room {RoomId} time extended by {AccountId}.", live.Id, accountId);
+                return new { expiresAt = result.ExpiresAt, extensionsUsedToday = result.UsageCount, balance = roomBalance };
+            }
 
             FirebaseDailyRoomUsageRecord dailyUsage;
             try { dailyUsage = await usage.RecordTimeExtensionAsync(accountId, expectedPrice); }
@@ -1616,16 +1758,19 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task<object> ExtendMemberTime(string targetConnectionId, int? expectedPrice = null)
+    public async Task<object> ExtendMemberTime(
+        string targetConnectionId, int? expectedPrice = null, Guid? operationId = null)
     {
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
-        try { return await ExtendMemberTimeCore(targetConnectionId, expectedPrice); }
+        try { return await ExtendMemberTimeCore(targetConnectionId, expectedPrice, operationId); }
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    private async Task<object> ExtendMemberTimeCore(string targetConnectionId, int? expectedPrice)
+    private async Task<object> ExtendMemberTimeCore(
+        string targetConnectionId, int? expectedPrice, Guid? operationId)
     {
         var (live, me) = Current();
+        if (live.IsDailyCardRoom) throw new HubException("Bu odada kişisel ses süresi bulunmuyor.");
         if (me.AccountId is not { } accountId)
             throw new HubException("Süre uzatmak için bir hesaba giriş yapmalısın.");
         var price = moderation.IsAdmin(accountId) ? 0 : (await socialFeatures.GetEffectiveOperationTariffsAsync()).MemberTimeExtension;
@@ -1635,15 +1780,60 @@ public sealed class RoomHub(
             throw new HubException("Altın kullanarak süre uzatmak için üye hesabı gerekli.");
 
         LiveMember target;
+        bool extendsCardOwner;
         lock (live.Sync)
         {
             if (live.IsClosed || !live.Members.TryGetValue(targetConnectionId, out var current))
                 throw new HubException("Bu kişi artık odada değil.");
             if (current.ConnectionId == me.ConnectionId || current.AccountId == accountId)
                 throw new HubException("Kendi süreni bu seçenekle uzatamazsın.");
+            extendsCardOwner = live.CardKind == RoomCardKind.Unlimited && current.IsRoomOwner;
+            if (extendsCardOwner && (current.AccountId is null || current.AccountId != live.OwnerAccountId))
+                throw new HubException("Kartlı oda kurucusu doğrulanamadı.");
             if (current.ExpiresAt is not { } expiresAt || expiresAt <= LiveRoom.Now())
                 throw new HubException("Bu kişinin uzatılabilir bir oda süresi yok.");
             target = current;
+        }
+
+        if (extendsCardOwner)
+        {
+            if (operationId is null || operationId == Guid.Empty || cardTimeExtensions is null || target.AccountId is not { } ownerId)
+                throw new HubException("Oda süresi için geçerli bir işlem kimliği gerekli.");
+            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                lock (live.Sync)
+                    if (live.IsClosed || !live.Members.TryGetValue(target.ConnectionId, out var current) ||
+                        current.AccountId != ownerId || !current.IsRoomOwner)
+                        throw new HubException("Oda kurucusu artık odada değil.");
+                FirebaseCardTimeExtensionResult result;
+                try
+                {
+                    result = await cardTimeExtensions.ExtendForMemberAsync(
+                        live.Id, accountId, ownerId, operationId.Value, expectedPrice);
+                }
+                catch (Exception exception) when (exception is RoomUsageLimitException or GoldTransactionConflictException or InvalidOperationException)
+                {
+                    throw new HubException(exception.Message);
+                }
+                if (result.Refunded) throw new HubException("Oda kapandığı için süre uzatma iade edildi.");
+                LiveMember updatedOwner;
+                lock (live.Sync)
+                {
+                    live.CardRoomExpiresAt = result.ExpiresAt;
+                    var current = live.Members[target.ConnectionId];
+                    updatedOwner = current with { ExpiresAt = result.ExpiresAt, ExtensionsUsedToday = result.UsageCount };
+                    live.Members[target.ConnectionId] = updatedOwner;
+                }
+                await Clients.Group(Group(live.Id)).SendAsync("cardRoomExpiryChanged", result.ExpiresAt);
+                await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updatedOwner);
+                await Clients.Client(target.ConnectionId).SendAsync("memberTimeExtended", me.DisplayName);
+                var ownerBalance = await wallet.GetBalanceAsync(accountId);
+                await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", ownerBalance);
+                logger?.LogInformation("Card room {RoomId} time extended for its founder by {AccountId}.", live.Id, accountId);
+                return new { targetConnectionId, expiresAt = result.ExpiresAt, balance = ownerBalance };
+            }
+            finally { live.ActivityChange.Release(); }
         }
 
         var transactionId = $"member-time-extension:{Guid.NewGuid():N}";
@@ -1771,7 +1961,7 @@ public sealed class RoomHub(
                            destinationIsControlRoom && member.IsAdminMonitor))).ToArray();
                 if (matches.Length == 0) continue;
 
-                if (previous.Id != destinationRoomId && previous.IsGroupRoom &&
+                if (previous.Id != destinationRoomId && previous.IsGroupRoom && !previous.IsDailyCardRoom &&
                     previous.OwnerAccountId == accountId)
                 {
                     await CloseOwnedRoomLockedAsync(previous, accountId,
@@ -1801,9 +1991,7 @@ public sealed class RoomHub(
 
                 foreach (var member in matches)
                 {
-                    if (presence.ForConnection(member.ConnectionId) == previous)
-                        presence.Untrack(member.ConnectionId);
-                    await LeaveLockedAsync(previous, member.ConnectionId);
+                    await LeaveLockedAsync(previous, member.ConnectionId, previous.Id == destinationRoomId);
                     if (member.ConnectionId != Context.ConnectionId)
                         await Clients.Client(member.ConnectionId).SendAsync("roomSessionReplaced");
                 }
@@ -1848,13 +2036,13 @@ public sealed class RoomHub(
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
-            if (live.IsPublic && me.IsRoomOwner && me.AccountId is { } ownerAccountId)
+            if (live.IsPublic && !live.IsDailyCardRoom && me.IsRoomOwner && me.AccountId is { } ownerAccountId)
             {
                 await CloseOwnedRoomLockedAsync(live, ownerAccountId);
                 return;
             }
             await RevokeDepartingModeratorAsync(live, me);
-            if (presence.Untrack(Context.ConnectionId) == live)
+            if (presence.ForConnection(Context.ConnectionId) == live)
                 await LeaveLockedAsync(live, Context.ConnectionId);
         }
         finally { live.ActivityChange.Release(); }
@@ -2400,7 +2588,9 @@ public sealed class RoomHub(
             }
             if (needsVoiceEntry)
             {
-                try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
+                if (live.IsDailyCardRoom && live.OwnerAccountId is null)
+                    await SetDailyOwnerAsync(live, null, me.AccountId);
+                try { if (!live.IsDailyCardRoom) await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
                 catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
             }
             lock (live.Sync)
@@ -2706,6 +2896,8 @@ public sealed class RoomHub(
                     {
                         if (current.IsRoomOwner && current.AccountId is { } ownerAccountId)
                         {
+                            if (live.IsDailyCardRoom)
+                                throw new HubException("Kurucu koltuktan kalkmak için odadan ayrılmalı.");
                             if (live.IsGroupRoom)
                                 ownerAccountIdToClose = ownerAccountId;
                             else
@@ -2740,7 +2932,9 @@ public sealed class RoomHub(
 
                 if (needsVoiceEntry)
                 {
-                    try { await usage.RecordVoiceJoinAsync(voiceAccountId!.Value, expectedVoicePrice); }
+                    if (live.IsDailyCardRoom && live.OwnerAccountId is null)
+                        await SetDailyOwnerAsync(live, null, voiceAccountId);
+                    try { if (!live.IsDailyCardRoom) await usage.RecordVoiceJoinAsync(voiceAccountId!.Value, expectedVoicePrice); }
                     catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
                 }
 
@@ -2967,7 +3161,9 @@ public sealed class RoomHub(
                 if (assignedSeat < 0)
                     throw new HubException("Boş koltuk bulunmuyor.");
             }
-            try { await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
+            if (live.IsDailyCardRoom && live.OwnerAccountId is null)
+                await SetDailyOwnerAsync(live, null, me.AccountId);
+            try { if (!live.IsDailyCardRoom) await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
             catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
             lock (live.Sync)
             {
@@ -3001,6 +3197,7 @@ public sealed class RoomHub(
         try
         {
             LiveMember updated;
+            LiveMember[] shifted;
             lock (live.Sync)
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
@@ -3008,8 +3205,10 @@ public sealed class RoomHub(
                 if (current.SeatIndex is null) throw new HubException("Bir koltukta değilsin.");
                 updated = current with { SeatIndex = null, Mic = false, ExpiresAt = null };
                 live.Members[me.ConnectionId] = updated;
+                shifted = live.CompactDailySeats();
             }
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
+            await BroadcastSeatChanges(live, shifted);
             bool tabooChanged;
             lock (live.Sync) tabooChanged = live.RemoveTabooPlayer(me.ConnectionId, LiveRoom.Now());
             if (tabooChanged) await BroadcastTaboo(live);
@@ -3158,7 +3357,7 @@ public sealed class RoomHub(
         {
             if (me.AccountId is not { } actorAccountId)
                 throw new HubException("Odadaki kişileri çıkarma yetkin yok.");
-            var publicAdmin = live.IsPublic && live.OwnerAccountId is null &&
+            var publicAdmin = live.IsPublic && !live.IsGroupRoom &&
                 await moderation.CanManagePublicMembersAsync(actorAccountId, Context.ConnectionAborted);
             var controlRoomAdmin = live.IsAdminControlRoom &&
                 await moderation.CanAccessAdminMenuAsync(actorAccountId, "public-rooms", Context.ConnectionAborted);
@@ -3205,7 +3404,7 @@ public sealed class RoomHub(
     public async Task<long> BanPublicMember(string targetConnectionId, int? hours, int? days, string reason)
     {
         var (source, actor) = Current();
-        if (!source.IsPublic || source.OwnerAccountId is not null || actor.AccountId is not { } actorId ||
+        if (!source.IsPublic || source.IsGroupRoom || actor.AccountId is not { } actorId ||
             !await moderation.CanAccessAdminMenuAsync(actorId, "ban", Context.ConnectionAborted))
             throw new HubException("Public oda engeli uygulama yetkin yok.");
         long expiresAt;
@@ -3237,7 +3436,7 @@ public sealed class RoomHub(
                         .OrderByDescending(member => member.IsRoomOwner).ToArray();
                 foreach (var member in matches)
                 {
-                    if (member.IsRoomOwner && member.AccountId is { } owner)
+                    if (!live.IsDailyCardRoom && member.IsRoomOwner && member.AccountId is { } owner)
                     {
                         await CloseOwnedRoomLockedAsync(live, owner);
                         break;
@@ -3391,14 +3590,14 @@ public sealed class RoomHub(
                 lock (live.Sync)
                 {
                     live.Members.TryGetValue(Context.ConnectionId, out departing);
-                    if (live.HasVoiceLimit &&
+                    if (live.HasVoiceLimit && !live.IsDailyCardRoom &&
                         live.Members.TryGetValue(Context.ConnectionId, out var disconnected) &&
                         disconnected.AccountId is { } voiceAccount &&
                         disconnected.ExpiresAt is { } voiceExpiry && voiceExpiry > LiveRoom.Now() &&
                         live.IsInVoice(disconnected, LiveRoom.Now()) &&
                         !live.Members.Values.Any(other => other.ConnectionId != Context.ConnectionId && other.AccountId == voiceAccount && live.IsInVoice(other, LiveRoom.Now())))
                         live.DisconnectedVoice[voiceAccount] = (voiceExpiry, LiveRoom.Now() + (live.IsGroupRoom && disconnected.IsRoomOwner ? 30_000L : 120_000L), disconnected.SeatIndex, disconnected.InTabooVoice);
-                    if (live.IsGroupRoom &&
+                    if (live.IsGroupRoom && !live.IsDailyCardRoom &&
                         live.Members.TryGetValue(Context.ConnectionId, out var member) &&
                         member.IsRoomOwner &&
                         !live.Members.Values.Any(other =>
@@ -3415,8 +3614,8 @@ public sealed class RoomHub(
                 }
                 finally
                 {
-                    var previous = presence.Untrack(Context.ConnectionId);
-                    if (previous == live) await LeaveLockedAsync(live, Context.ConnectionId);
+                    if (presence.ForConnection(Context.ConnectionId) == live)
+                        await LeaveLockedAsync(live, Context.ConnectionId, connectionLost: true);
                 }
             }
             finally { live.ActivityChange.Release(); }
@@ -3434,10 +3633,38 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    private async Task LeaveLockedAsync(LiveRoom live, string connectionId)
+    private async Task LeaveLockedAsync(LiveRoom live, string connectionId, bool preserveDailyOwner = false, bool connectionLost = false)
     {
+        LiveMember? dailyOwner;
+        lock (live.Sync)
+            dailyOwner = live.IsDailyCardRoom &&
+                live.Members.TryGetValue(connectionId, out var owner) && owner.IsRoomOwner ? owner : null;
+        long? returnUntil = null;
+        if (dailyOwner?.AccountId is { } ownerAccountId)
+        {
+            returnUntil = LiveRoom.Now() + 30_000L;
+            try { returnUntil = await rooms.BeginDailyOwnerReturnAsync(live.Id, ownerAccountId, returnUntil.Value); }
+            catch (Exception exception) when (connectionLost)
+            {
+                logger?.LogError(exception, "Could not persist daily room {RoomId} owner disconnect; recovery will retry.", live.Id);
+            }
+        }
+        lock (live.Sync)
+        {
+            if (live.IsDailyCardRoom &&
+                live.Members.TryGetValue(connectionId, out var departing) && departing.IsRoomOwner)
+            {
+                var now = LiveRoom.Now();
+                live.DisconnectedOwner = departing;
+                live.OwnerReconnectUntil = returnUntil;
+                if (departing.AccountId is { } departingAccount && departing.ExpiresAt is { } expiry &&
+                    expiry > now && live.IsInVoice(departing, now))
+                    live.DisconnectedVoice[departingAccount] = (expiry, returnUntil!.Value, departing.SeatIndex, departing.InTabooVoice);
+            }
+        }
         LiveMember? removed;
         LiveMember? newHost = null;
+        LiveMember[] shifted;
         bool tabooChanged;
         bool teamGameStopped;
         bool screenShareEnded;
@@ -3446,6 +3673,8 @@ public sealed class RoomHub(
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            if (presence.ForConnection(connectionId) == live) presence.Untrack(connectionId);
+            shifted = preserveDailyOwner ? [] : live.CompactDailySeats();
             disableAdminBackground = removed.AccountId is { } departingAccountId &&
                 moderation.IsAdmin(departingAccountId) &&
                 live.AdminBackgroundEnabled &&
@@ -3477,6 +3706,7 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
+        await BroadcastSeatChanges(live, shifted);
         if (cinemaSeats is not null) await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
         if (screenShareEnded) await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);

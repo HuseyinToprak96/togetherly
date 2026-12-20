@@ -39,13 +39,27 @@ public sealed class RoomsController(
             var normalized = request with { OwnerAccountId = ownerId };
             var previous = request.OperationId is { } id && id != Guid.Empty
                 ? await creationPayments.FindAsync(ownerId, id) : null;
+            if (previous is null)
+            {
+                var creationFeature = normalized.IsOneToOne ? SocialFeatureSettings.PairRoomCreation :
+                    normalized.IsPublic ? SocialFeatureSettings.PublicRoomCreation : null;
+                if (creationFeature is not null && !await features.IsEnabledAsync(creationFeature, HttpContext.RequestAborted))
+                    return Conflict(new { detail = normalized.IsOneToOne
+                        ? "İkili oda oluşturma yönetici tarafından kapatıldı."
+                        : "Herkese açık oda oluşturma yönetici tarafından kapatıldı." });
+            }
             var tariffs = await features.GetEffectiveOperationTariffsAsync();
             var price = previous?.Price ?? (moderation.IsAdmin(ownerId) ? 0 :
                 normalized.IsOneToOne ? tariffs.PrivateRoomCreation : tariffs.RoomCreation);
+            if (request.RoomCardDay is not null && (!normalized.IsPublic || normalized.IsOneToOne))
+                return BadRequest(new { detail = "Oda kartı yalnızca herkese açık kullanıcı odası için kullanılabilir." });
+            if (normalized.IsPublic && !normalized.IsOneToOne && !moderation.IsAdmin(ownerId) &&
+                price == 0 && request.RoomCardDay is null)
+                return Conflict(new { detail = "Herkese açık oda oluşturmak için oda kartı gerekli." });
             if (request.ExpectedPrice != price && (request.ExpectedPrice is not null || price > 0))
                 return Conflict(new { detail = "Oda oluşturma ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
             RoomDto room;
-            if (price > 0)
+            if (price > 0 || request.RoomCardDay is not null)
             {
                 if (request.OperationId is null || request.OperationId == Guid.Empty)
                     return BadRequest(new { detail = "Ücretli oda için işlem kimliği gerekli." });

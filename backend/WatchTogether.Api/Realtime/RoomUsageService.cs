@@ -9,8 +9,8 @@ public sealed class RoomUsageLimitException(string message) : Exception(message)
 public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWalletService wallet,
     SocialFeatureSettings features, ModerationService moderation)
 {
-    private const int DailyVoiceJoinLimit = 10;
-    private const int DailyTimeExtensionLimit = 5;
+    public const int DailyVoiceJoinLimit = 10;
+    public const int DailyTimeExtensionLimit = 5;
 
     public async Task<FirebaseDailyRoomUsageRecord> RecordVoiceJoinAsync(Guid accountId, int? expectedPrice = null)
     {
