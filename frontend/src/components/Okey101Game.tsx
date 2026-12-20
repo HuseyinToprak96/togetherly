@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { TransientError } from './TransientError'
 import { getOkey101PairQueueStats, type Okey101PairQueueStats } from '../lib/api'
 import type { Member, Okey101Color, Okey101PairQueue, Okey101State, Okey101Tile } from '../lib/types'
 
@@ -143,7 +144,8 @@ export function Okey101Game({
                 <span className="pair-match-count">{consentedPlayerIds.length}/2 oda arkadaşı onayladı</span>
                 {pairQueueStats
                   ? <span className="pair-match-count">Eşleşme kuyruğunda {pairQueueStats.waitingPlayers} kişi · {pairQueueStats.waitingRooms} ikili oda bekliyor{pairQueueStats.pendingRooms > 0 ? ` · ${pairQueueStats.pendingRooms} oda onay bekliyor` : ''}</span>
-                  : <span>{pairQueueStatsError ? `Kuyruk bilgisi alınamadı: ${pairQueueStatsError}` : 'Kuyruk bilgisi yükleniyor…'}</span>}
+                  : pairQueueStatsError ? <TransientError message={pairQueueStatsError}><span>Kuyruk bilgisi alınamadı: {pairQueueStatsError}</span></TransientError>
+                    : <span>Kuyruk bilgisi yükleniyor…</span>}
               </div>
               <button className={myConsent ? 'secondary-button' : 'primary-button'}
                 disabled={!connected || busy || (!myConsent && matchFee === null)}

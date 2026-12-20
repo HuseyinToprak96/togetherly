@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useRef, useState, type FormEvent } from 'react'
 import { removeAdminAvatar, saveAvatarGroup, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
@@ -139,7 +140,7 @@ export function AdminAvatars() {
       <h2>Avatarlar</h2>
       <p className="account-empty">Yüklenen avatarlar hesap seçicisinde ve odalarda kullanılabilir. Kaldırılan avatarı kullanan hesaplar sistem varsayılanına döner.</p>
       <p className="account-empty">Paket arka planı avatar fiyatına dahildir ve seçili avatarla açılan odalara otomatik uygulanır.</p>
-      {themesError && <p className="form-error" role="alert">Oda temaları yüklenemedi: {themesError} <button type="button" onClick={refreshThemes}>Tekrar dene</button></p>}
+      {themesError && <div><TransientError message={themesError}><p className="form-error" role="alert">Oda temaları yüklenemedi: {themesError}</p></TransientError><button type="button" onClick={refreshThemes}>Tekrar dene</button></div>}
       <form className="admin-avatar-upload" onSubmit={(event) => void saveGroup(event)}>
         <h3>Avatar grupları</h3>
         <label><span>Düzenlenecek grup</span><select value={editingGroup} disabled={busy !== null || !removed || !!settingsError} onChange={(event) => {
@@ -175,7 +176,7 @@ export function AdminAvatars() {
           {busy === 'upload' ? 'Yükleniyor…' : 'Avatarı ekle'}
         </button>
       </form>
-      {error && <p className="form-error" role="alert">{error} Gerekirse işlemi tekrar uygulayın.</p>}
+      {error && <TransientError message={error}><p className="form-error" role="alert">{error} Gerekirse işlemi tekrar uygulayın.</p></TransientError>}
       {message && <p className="account-empty" role="status">{message}</p>}
       {!removed ? <p className="account-empty">{settingsError ? 'Avatarlar yüklenemedi.' : 'Avatarlar yükleniyor…'}</p> : AVATAR_OPTIONS.map((option) => (
         <article className="admin-item admin-avatar-item" key={option.id}>

@@ -22,7 +22,14 @@ const signalr = moduleUrl(`
     build() { return globalThis.testRoomConnection }
   }
 `)
-const api = moduleUrl('export const API_BASE = "", AUTH_TOKEN_KEY = "token"; export const errorMessage = String; export async function getGameVisibility() {} export async function getOperationTariffs() {}')
+const api = moduleUrl(`
+  export const API_BASE = "", AUTH_TOKEN_KEY = "token"
+  export const errorMessage = String
+  export class ApiError extends Error { constructor(status) { super(String(status)); this.status = status } }
+  export async function getCurrentAccount() {}
+  export async function getGameVisibility() {}
+  export async function getOperationTariffs() {}
+`)
 const typing = moduleUrl('const noop=()=>{}; export function useTypingState(){return {names:[],update:noop,clear:noop}}')
 const unread = moduleUrl('export function roomChatUnreadReducer(state){return state}')
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')

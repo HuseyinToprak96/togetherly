@@ -74,6 +74,8 @@ Bu ayrımı yeni özellik tasarımında göz önünde bulundurun: sunucu belleğ
 
 Yeni bir REST veya canlı özellik eklerken sunucu doğrulaması, istemci tipi, UI durumu ve hata gösterimi birlikte güncellenmelidir.
 
+İkili odada 101 paneli başlangıçta kapalıdır. Oyun menüsünden açılır; eşleşme daveti/kuyruğu veya masa geldiğinde de açılır. Beklerken kapatmak kişinin bekleyen onayını iptal eder; devam eden masayı kapatmak ise oyundan çıkmadan yalnızca paneli gizler.
+
 ## 5. Backend akışı
 
 - `WatchTogether.Api/Program.cs` yapılandırma doğrulaması, DI, CORS, hız sınırı, controller, static dosya, Swagger ve hub kayıtlarını yapar.
@@ -91,6 +93,14 @@ Bir oda katılım akışı:
 4. Oda görüntüsü ve ilk olaylar istemciye döner.
 5. Sonraki sohbet, koltuk, oynatma ve oyun olayları SignalR üzerinden yayınlanır.
 6. Ses, görüntü ve ekran akışı WebRTC ile kullanıcılar arasında kurulur.
+
+### İşlem günlüğü
+
+Ana yönetici, yönetim panelindeki **İşlem günlükleri** bölümünde UTC tarihini, kullanıcıyı, odayı ve yalnızca hataları birlikte filtreleyebilir. Kayıtlar Firebase'de tutulur; bugünün dahil olduğu 90 UTC günü sorgulanabilir ve eski günler arka plan göreviyle silinir. Mesaj, form, istek gövdesi, belirteç, sorgu parametresi ve hata açıklaması kaydedilmez.
+
+Günlük; değişiklik yapan HTTP isteklerini, başarısız HTTP isteklerini, bazı yüksek frekanslı iletim yöntemleri dışındaki SignalR çağrılarını ve oturum açmış kullanıcıların izin verilen ekran/etkileşim türlerini içerir. Bazı işlemler yalnızca genel tür veya yöntem adıyla görünür; tüm hareketlerin ve başarılı GET isteklerinin kaydedilmesi garanti edilmez. İstek gövdesinden oda kodu okunmadığı için bazı işlemler oda filtresiyle ilişkilendirilemez. Form değerleri ve parola alanı hareketleri kaydedilmez. SignalR medya sinyalleri (`Signal`, `SignalTo`, `ScreenSignal`, `SendGamePlayer`) ve yazıyor bildirimleri yüksek frekans ve gizlilik nedeniyle hariçtir. Ekran olayları istemci bildirimi olduğundan doğrulanmış sunucu işlemi olarak değerlendirilmemelidir.
+
+Kayıt yazılamazsa sunucu hatayı kendi günlüklerine yazar ve çalışan süreçteki hata sayısını yönetim ekranında gösterir; istemci olay uç noktası başarısızlık döndürür. Kalıcı kuyruk veya yeniden deneme garantisi yoktur: bağlantı kesintisi, uygulamanın kapanması, istemci hız sınırı veya Firebase kesintisi sırasında olaylar kaybolabilir. Sayaç süreç başına tutulur ve yeniden başlatmada sıfırlanır. Oda/kullanıcı seçenekleri yalnızca seçilen günde kimliği kaydedilmiş olaylardan oluşur. Düzenli izleme ve sunucu/Firebase günlüklerinin kontrolü gereklidir.
 
 ## 6. Geliştirme ortamı
 

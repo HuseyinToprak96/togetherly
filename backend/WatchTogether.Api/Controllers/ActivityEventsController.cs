@@ -1,0 +1,42 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using WatchTogether.Api.Realtime;
+
+namespace WatchTogether.Api.Controllers;
+
+public sealed record UiActivityRequest(string Screen, string Action, Guid? RoomId);
+
+[ApiController]
+[Authorize]
+[Route("api/activity/ui")]
+public sealed class ActivityEventsController(ActivityAuditService audit, RoomPresence presence) : ControllerBase
+{
+    private static readonly HashSet<string> Screens = ["lobby", "room", "admin"];
+    private static readonly HashSet<string> Actions =
+        ["screen", "button", "link", "select", "checkbox", "input", "room-entry", "seat", "settings", "game", "notifications", "error",
+         "open-games", "close", "join", "create-room", "send", "leave", "save", "retry", "search", "delete", "cancel", "accept",
+         "game-okey101", "game-taboo", "game-backgammon", "game-memory-match", "game-element-parkour",
+         "section-overview", "section-members", "section-gold", "section-recovery", "section-ban", "section-bans",
+         "section-reports", "section-new-report", "section-moderators", "section-themes", "section-room-themes",
+         "section-games", "section-social", "section-buttons", "section-avatars", "section-public-rooms", "section-administrators", "section-activity"];
+
+    [HttpPost]
+    [EnableRateLimiting("ui-activity")]
+    public async Task<IActionResult> Record(UiActivityRequest request)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var account)) return Unauthorized();
+        if (!Screens.Contains(request.Screen) || !Actions.Contains(request.Action)) return BadRequest();
+        var live = request.RoomId is { } roomId ? presence.ForRoom(roomId) : null;
+        if (request.RoomId is not null)
+        {
+            if (request.Screen != "room" || live is null) return BadRequest();
+            lock (live.Sync)
+                if (!live.Members.Values.Any(member => member.AccountId == account)) return Forbid();
+        }
+        var written = await audit.RecordAsync(account, User.FindFirstValue(ClaimTypes.Name), live?.Id, live?.Name,
+            "ui", $"{request.Screen}.{request.Action}", request.Action == "error" ? "error" : "observed");
+        return written ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+}

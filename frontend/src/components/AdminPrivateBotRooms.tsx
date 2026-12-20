@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   closePrivateBotRoom, getPrivateBotRooms, openPrivateBotRoom, refreshPrivateBotAvatars, setPrivateBotRoomSettings, updatePrivateBotRoom,
@@ -49,7 +50,7 @@ export function AdminPrivateBotRooms() {
   return <section className="admin-bot-settings" aria-labelledby="private-bot-rooms-title">
     <h3 id="private-bot-rooms-title">Özel bot odaları</h3>
     <p className="account-empty">Odalar kilitlidir; otomatik açılan odalar en az bir saat açık kalır. Yönetici istediği zaman kapatabilir.</p>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
     {message && <p className="social-message" role="status">{message}</p>}
     {!settings || !overview ? (
       <button type="button" className="secondary-button" disabled={busy}

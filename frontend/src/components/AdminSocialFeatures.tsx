@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
 import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getSocialFeatures, getWelcomePopup, setGifts, setOperationTariffs, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
@@ -84,7 +85,7 @@ function OperationTariffSettings() {
     <h2>İşlem ücretleri</h2>
     <p className="account-empty">0 ücretsizdir. Yöneticiler bu işlemleri ücretsiz kullanır.</p>
     <p className="account-empty">İki kişilik odalarda YouTube ve her oyun için ücret oda başına yalnızca bir kez alınır.</p>
-    {error && <p className="form-error">{error}</p>}
+    {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
     {!loaded ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
       {OPERATION_PRICES.map(({ id, name }) => <div className="admin-social-tariff" key={id}>
         <label htmlFor={`operation-price-${id}`}>{name} (altın)</label>
@@ -158,7 +159,7 @@ function WelcomePopupSettings() {
   return <section className="admin-section">
     <h2>Açılış bilgilendirmesi</h2>
     <p className="account-empty">Uygulama ilk açıldığında gösterilen bilgilendirme penceresini düzenleyebilir veya kaldırabilirsin.</p>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
     {!settings ? (
       error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Yükleniyor…</p>
     ) : <div className="welcome-popup-settings">
@@ -229,7 +230,7 @@ function GiftSettings() {
   return <section className="admin-section">
     <h2>Hediye ücretleri</h2>
     <p className="account-empty">Her hediyenin tutarını ve alıcıya aktarılmadan önce kesilecek altını belirle. Altın kapalıyken de ayarlar saklanır.</p>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
     {!gifts ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
       {gifts.map((gift) => <div className="admin-gift-tariff" key={gift.id}>
         <strong>{gift.name}</strong>
@@ -323,7 +324,7 @@ export function AdminSocialFeatures() {
     <section className="admin-section">
       <h2>Sosyal özellikler</h2>
       <p className="account-empty">Aramayı kapatmak devam eden aramaları da sonlandırır. Mesajlar ve istekler görüntülenmeye devam eder.</p>
-      {error && <p className="form-error">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
       {!features ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Yükleniyor…</p>
       ) : SOCIAL_FEATURES.map(({ id, name }) => (

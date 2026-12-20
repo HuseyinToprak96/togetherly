@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import {
@@ -58,7 +59,7 @@ export function PushNotificationSettings({ sessionToken }: { sessionToken: strin
             {busy ? 'Kaydediliyor…' : enabled ? 'Bu cihazda bildirimleri kapat' : 'Bildirimleri aç'}
           </button>
           {enabled && <small role="status">Bu cihazda bildirimler açık.</small>}
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
           {!ready && error && <button type="button" className="ghost-button" onClick={() => {
             setError(null)
             setAttempt((value) => value + 1)

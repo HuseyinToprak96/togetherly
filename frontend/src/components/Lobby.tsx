@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
 import {
   AUTH_TOKEN_KEY,
@@ -270,17 +271,18 @@ function RoomMembersCarousel({ members, onJoin }: {
 function WalletHistory({ id, labelledBy }: { id: string; labelledBy: string }) {
   const [history, setHistory] = useState<WalletTransaction[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
   useEffect(() => {
     let cancelled = false
     getWalletHistory()
       .then((transactions) => { if (!cancelled) setHistory(transactions) })
       .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Altın geçmişi alınamadı.') })
     return () => { cancelled = true }
-  }, [])
+  }, [revision])
   return (
     <section id={id} role="tabpanel" aria-labelledby={labelledBy} className="wallet-history">
       <h3>Altın geçmişi</h3>
-      {error ? <p className="form-error">{error}</p> : history === null ? (
+      {error ? <><TransientError message={error}><p className="form-error">{error}</p></TransientError><button className="secondary-button" onClick={() => { setError(null); setRevision((value) => value + 1) }}>Tekrar dene</button></> : history === null ? (
         <p className="account-empty">Yükleniyor…</p>
       ) : history.length === 0 ? (
         <p className="account-empty">Henüz altın hareketi yok.</p>
@@ -301,6 +303,7 @@ function WalletHistory({ id, labelledBy }: { id: string; labelledBy: string }) {
 function CallHistory() {
   const [history, setHistory] = useState<FriendCallHistory[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [revision, setRevision] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const loaderRef = useRef<HTMLDivElement>(null)
@@ -315,7 +318,7 @@ function CallHistory() {
       })
       .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Arama geçmişi alınamadı.') })
     return () => { cancelled = true }
-  }, [])
+  }, [revision])
 
   useEffect(() => {
     if (!hasMore || loadingMore || history === null) return
@@ -338,7 +341,7 @@ function CallHistory() {
   return (
     <section id="account-calls-panel" role="tabpanel" aria-labelledby="account-calls-tab">
       <div className="account-room-heading"><h3>Arama geçmişi</h3></div>
-      {error ? <p className="form-error">{error}</p> : history === null ? (
+      {error ? <><TransientError message={error}><p className="form-error">{error}</p></TransientError><button className="secondary-button" onClick={() => { setError(null); setRevision((value) => value + 1) }}>Tekrar dene</button></> : history === null ? (
         <p className="account-empty">Yükleniyor…</p>
       ) : history.length === 0 ? (
         <p className="account-empty">Henüz arama geçmişi yok.</p>
@@ -1213,7 +1216,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
       {accountMode === 'recover' && <button className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
       {authMessage && <p className="social-message">{authMessage}</p>}
-      {authError && <p className="form-error">{authError}</p>}
+      {authError && <TransientError message={authError}><p className="form-error">{authError}</p></TransientError>}
     </>
   )
 
@@ -1435,7 +1438,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     </button>
                   </div>
                 )}
-                {showCreateForm && error && <p className="form-error" role="alert">{error}</p>}
+                {showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
             </dialog>
       {roomSection === 'public' ? (
         <>
@@ -1469,7 +1472,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </div>
             )}
           </section>
-          {!showCreateForm && error && <p className="form-error">{error}</p>}
+          {!showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
         </>
       ) : (
         <>
@@ -1520,7 +1523,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <section className="private-rooms-section" id="private-rooms-panel"
               role={oneToOneRooms.length > 0 ? 'tabpanel' : undefined}
               aria-labelledby={oneToOneRooms.length > 0 ? (visiblePrivateRoomSection === 'open' ? 'private-open-tab' : 'private-one-to-one-tab') : undefined}>
-              {roomThemesError && <p className="form-error" role="alert">Oda temaları yüklenemedi: {roomThemesError} <button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></p>}
+              {roomThemesError && <div><TransientError message={roomThemesError}><p className="form-error" role="alert">Oda temaları yüklenemedi: {roomThemesError}</p></TransientError><button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></div>}
               {visiblePrivateRooms.length === 0 ? (
                 <p className="account-empty">
                   {visiblePrivateRoomSection === 'oneToOne' ? 'Henüz ikili oda yok.' : 'Henüz açık oda yok.'}
@@ -1540,10 +1543,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   })}
                 </div>
               )}
-              {authError && <p className="form-error">{authError}</p>}
+              {authError && <TransientError message={authError}><p className="form-error">{authError}</p></TransientError>}
             </section>
           )}
-          {!showCreateForm && error && <p className="form-error">{error}</p>}
+          {!showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
         </>
       )}
       </div>
@@ -1561,8 +1564,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               ? `${unreadMessageCount} farklı kişiden yeni mesajın var.`
               : 'Sohbetler son mesaja göre sıralanır.'}
           </p>
-          {messageListError && <div><p className="form-error">{messageListError}</p><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
-          {unreadMessageError && <p className="form-error">{unreadMessageError}</p>}
+          {messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
+          {unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
           {unreadRoomChatCount > 0 && (
             <article className="owned-room message-unread">
               <div className="owned-room-info"><strong>Oda mesajları</strong><small>{unreadRoomChatCount} yeni mesaj</small></div>
@@ -1725,7 +1728,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </dialog>
             {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
             {socialMessage && <p className="social-message">{socialMessage}</p>}
-            {socialError && <p className="form-error">{socialError}</p>}
+            {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
             <dialog ref={avatarDialogRef} className="avatar-dialog" aria-labelledby="avatar-dialog-title"
               onClose={() => setAvatarDialogOpen(false)}>
               <header className="avatar-dialog-heading">
@@ -1746,7 +1749,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 </div> : <p className="account-empty">Seçilebilir avatar yok.</p>}
               </>}
               {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
-              {avatarError && <p className="form-error">{avatarError}</p>}
+              {avatarError && <TransientError message={avatarError}><p className="form-error">{avatarError}</p></TransientError>}
             </dialog>
             <form className="account-about-form" onSubmit={saveAbout}>
               <div className="account-about-heading">
@@ -1774,7 +1777,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       disabled={aboutBusy} onClick={() => { setEditingAbout(false); setAboutDraft(account.about ?? ''); setAboutError(null) }}><ActionIcon name="cancel" /></button>
                   </div>
                 </div>
-                {aboutError && <p className="form-error">{aboutError}</p>}
+                {aboutError && <TransientError message={aboutError}><p className="form-error">{aboutError}</p></TransientError>}
               </> : <p className="account-about-text">{account.about?.trim() || 'Henüz eklenmedi.'}</p>}
             </form>
             </div>
@@ -1828,7 +1831,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     </form>
                   )}
                   {paymentNotice && <p className="social-message">{paymentNotice}</p>}
-                  {walletError && <p className="form-error">{walletError}</p>}
+                  {walletError && <TransientError message={walletError}><p className="form-error">{walletError}</p></TransientError>}
                 </>
               )}
             </section>
@@ -1839,7 +1842,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               <h3>Arkadaşların</h3>
               <span>{friends.length}</span>
             </div>
-            {socialFeaturesError && <div><p className="form-error">Sosyal ayarlar alınamadı: {socialFeaturesError}</p><button className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
+            {socialFeaturesError && <div><TransientError message={socialFeaturesError}><p className="form-error">Sosyal ayarlar alınamadı: {socialFeaturesError}</p></TransientError><button className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
             {socialFeatures && !socialFeatures['friend-requests'] && <p className="account-empty">Arkadaşlık istekleri yönetici tarafından kapatıldı.</p>}
             {incomingRequests.length > 0 && (
               <div className="friend-request-list">
@@ -1897,7 +1900,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </p>
             )}
             {socialMessage && <p className="social-message">{socialMessage}</p>}
-            {socialError && <p className="form-error">{socialError}</p>}
+            {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
             </div>
             )}
           </>

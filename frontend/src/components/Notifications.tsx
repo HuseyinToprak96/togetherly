@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { createPortal } from 'react-dom'
@@ -977,8 +978,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 {visibleItems.map((item) => renderItem(item))}
               </div>
             )}
-            {error && <p className="form-error">{error}</p>}
-            {seenError && <p className="form-error">{seenError}</p>}
+            {error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error">{error}</p></TransientError>}
+            {seenError && <TransientError message={seenError}><p className="form-error">{seenError}</p></TransientError>}
           </section>
       </div>
       {showFlagNotifications && <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom} />}
@@ -1030,7 +1031,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                   {olderMessagesLoading ? 'Önceki mesajlar yükleniyor…' : 'Önceki mesajları yükle'}
                 </button>
               )}
-              {olderMessageError && <p className="form-error small" role="alert">{olderMessageError}</p>}
+              {olderMessageError && <TransientError message={olderMessageError}><p className="form-error small" role="alert">{olderMessageError}</p></TransientError>}
               {!messagesLoading && messages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
               {messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
@@ -1078,8 +1079,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               })}
             </div>
             {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
-            {messageError && <p className="form-error small">{messageError}</p>}
-            {readError && <div><p className="form-error small">{readError}</p><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
+            {messageError && <TransientError message={messageError} onDismiss={() => setMessageError(null)}><p className="form-error small">{messageError}</p></TransientError>}
+            {readError && <div><TransientError message={readError}><p className="form-error small">{readError}</p></TransientError><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
             {messageAccess && <small className="account-empty">{messageAccess.active
               ? messageAccess.expiresAt === null ? 'Mesajlaşma hakkı: sınırsız' : (() => {
                 const remaining = Math.max(0, Math.ceil((messageAccess.expiresAt - messageClock) / 1000))
@@ -1196,8 +1197,8 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
           <button type="button" className="notification-dismiss" aria-label="Bayrakları kapat" onClick={() => setOpen(false)}>×</button>
         </header>
         {hasLoaded && <p className="account-empty" aria-live="polite">{flags.length} aktif bayrak{fetchError ? ' (son alınan)' : ''}</p>}
-        {fetchError && <p className="form-error" role="alert">Bayraklar güncellenemedi: {fetchError}</p>}
-        {actionError && <p className="form-error" role="alert">{actionError}</p>}
+        {fetchError && <TransientError message={fetchError}><p className="form-error" role="alert">Bayraklar güncellenemedi: {fetchError}</p></TransientError>}
+        {actionError && <TransientError message={actionError} onDismiss={() => setActionError(null)}><p className="form-error" role="alert">{actionError}</p></TransientError>}
         {loading ? <p className="account-empty">Bayraklar yükleniyor…</p> : flags.length === 0 ? (
           !fetchError && <p className="account-empty">Şu anda aktif bayrak yok.</p>
         ) : (

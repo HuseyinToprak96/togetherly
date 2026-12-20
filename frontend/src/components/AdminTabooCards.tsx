@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { deleteAdminTabooCard, getAdminTabooCards, saveAdminTabooCard, type AdminTabooCard } from '../lib/api'
 
@@ -81,7 +82,7 @@ export function AdminTabooCards() {
           {editing && <button type="button" className="secondary-button" disabled={busy} onClick={reset}>Vazgeç</button>}
         </div>
       </form>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
       {message && <p className="account-empty" role="status">{message}</p>}
       {!cards ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Kartlar yükleniyor…</p>

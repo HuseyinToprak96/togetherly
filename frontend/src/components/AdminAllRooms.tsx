@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
 import { closeAdminRoom, getAdminRooms, type AdminManagedRoom } from '../lib/api'
 
@@ -50,7 +51,7 @@ export function AdminAllRooms({ onEnterRoom }: Props) {
     </div>
     <p className="account-empty">Planlı bot odalarının yeniden açılmasını istemiyorsan Bot ayarları → Özel bot odaları → Otomatik açılma seçeneğini kapat.</p>
     {message && <p className="social-message" role="status">{message}</p>}
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
     {!rooms ? (
       error ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button>
         : <p className="account-empty">Odalar yükleniyor…</p>

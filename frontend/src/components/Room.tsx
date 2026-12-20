@@ -1,6 +1,8 @@
+import { TransientError } from './TransientError'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
 import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
+import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, type GameId } from '../lib/games'
@@ -47,6 +49,10 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
+  const auditRoomId = state?.roomId
+  useEffect(() => {
+    if (auditRoomId && !backgrounded) recordUiActivity('room', 'screen', auditRoomId)
+  }, [auditRoomId, backgrounded])
   const me = state?.members.find((member) => member.connectionId === state.you)
   const gamesEnabled = socialFeatures?.['room-games'] !== false
   const youtubeEnabled = socialFeatures?.['room-youtube'] !== false
@@ -96,8 +102,17 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const { setAvatar, updateWalletBalance, refreshGameVisibility } = room
   const [showYouTubeSearch, setShowYouTubeSearch] = useState(true)
   const [showPlaylistLibrary, setShowPlaylistLibrary] = useState(false)
+  const [showPairOkey, setShowPairOkey] = useState(false)
   const [playlistAddOpen, setPlaylistAddOpen] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const pairTableActive = Boolean(state?.okey101Table)
+  const pairQueueActive = Boolean(state?.okey101PairQueue)
+  useEffect(() => {
+    if (pairTableActive) setShowPairOkey(true)
+  }, [pairTableActive])
+  useEffect(() => {
+    if (pairQueueActive) setShowPairOkey(true)
+  }, [pairQueueActive])
   const [roomAdmin, setRoomAdmin] = useState<{ accountId: string; access: ModerationAccess } | null>(null)
   const [adminAccessError, setAdminAccessError] = useState<string | null>(null)
   const [adminAccessReload, setAdminAccessReload] = useState(0)
@@ -729,6 +744,10 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const selectGame = async (game: GameId | null) => {
     if (!state || activityBusy) return
     setShowGames(false)
+    if (state.isOneToOne && game === 'okey101') {
+      setShowPairOkey(true)
+      return
+    }
     if (state.activeGame === game) return
     setActivityBusy(true)
     setSocialError(null)
@@ -739,6 +758,19 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     } finally {
       setActivityBusy(false)
     }
+  }
+
+  const closePairOkey = async () => {
+    if (!state?.okey101Table && me?.accountId &&
+        state?.okey101PairQueue?.consentedPlayerIds.includes(me.accountId)) {
+      if (status !== 'online') {
+        setSocialError('Eşleşmeyi iptal etmek için bağlantının kurulmasını bekle.')
+        return
+      }
+      try { await room.setOkey101PairConsent(false) }
+      catch { return }
+    }
+    setShowPairOkey(false)
   }
 
   const addFriend = async (accountId: string) => {
@@ -846,7 +878,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         <span className="brand-mark spin">◒</span>
         {status === 'offline' ? (
           <>
-            <p>{room.error ?? 'Sunucuya bağlanılamadı.'}</p>
+            <TransientError message={room.error ?? 'Sunucuya bağlanılamadı.'}><p role="alert">{room.error ?? 'Sunucuya bağlanılamadı.'}</p></TransientError>
             <button className="secondary-button" onClick={onLeave}>
               Ana sayfaya dön
             </button>
@@ -886,25 +918,25 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   return (
     <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
-      data-room-one-to-one={state.isOneToOne ? '' : undefined}>
+      data-room-one-to-one={state.isOneToOne ? '' : undefined} data-audit-room-id={state.roomId}>
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       <div className="room-toast-stack" aria-live="polite">
         {!showRoomSettings && !showGames && settingNotice}
         {socialFeaturesError && (
-          <div className="banner error" role="alert">
-            Sosyal ayarlar alınamadı: {socialFeaturesError}
+          <div>
+            <TransientError message={socialFeaturesError}><div className="banner error" role="alert">Sosyal ayarlar alınamadı: {socialFeaturesError}</div></TransientError>
             <button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button>
           </div>
         )}
         {room.error && (
-          <div className="banner error" role="alert" onClick={room.clearError}>
+          <TransientError message={room.error} onDismiss={room.clearError}><div className="banner error" role="alert" onClick={room.clearError}>
             {room.error} <span>✕</span>
-          </div>
+          </div></TransientError>
         )}
         {!showRoomSettings && socialError && (
-          <div className="banner error" role="alert" onClick={() => setSocialError(null)}>
+          <TransientError message={socialError} onDismiss={() => setSocialError(null)}><div className="banner error" role="alert" onClick={() => setSocialError(null)}>
             {socialError} <span>✕</span>
-          </div>
+          </div></TransientError>
         )}
         {!showRoomSettings && !showGames && socialNotice}
         {room.timeExtensionNotice && (
@@ -1053,8 +1085,8 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
               </button>
             </div>
           </header>
-          {screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
-          {socialError && <p className="form-error" role="alert" onClick={() => setSocialError(null)}>{socialError}</p>}
+          {screen.error && <TransientError message={screen.error} onDismiss={screen.clearError}><p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p></TransientError>}
+          {socialError && <TransientError message={socialError} onDismiss={() => setSocialError(null)}><p className="form-error" role="alert" onClick={() => setSocialError(null)}>{socialError}</p></TransientError>}
           {adminAccess?.isAdmin && (
             <button type="button" className="room-settings-choice" disabled={adminVisibilityBusy || status !== 'online'}
               aria-pressed={adminAccess.isInvisible === true}
@@ -1071,9 +1103,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
                 : 'Kapalı · odalarda görünürsün'}</small></span>
             </button>
           )}
-          {me?.accountId && adminAccessError && <p className="form-error" role="alert">
-            {adminAccessError} <button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button>
-          </p>}
+          {me?.accountId && adminAccessError && <div><TransientError message={adminAccessError}><p className="form-error" role="alert">
+            {adminAccessError}
+          </p></TransientError><button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button></div>}
           {canAdminSeats && state.seatsRequired && !state.listenerOnly && (
             <form className="room-settings-name-form" onSubmit={(event) => void savePublicSeats(event)}>
               <label htmlFor="public-room-seat-count">Koltuk sayısı</label>
@@ -1121,7 +1153,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
                 <span>Temalar</span>
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
               </summary>
-              {roomThemesError ? <p className="form-error" role="alert">Temalar yüklenemedi: {roomThemesError} <button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></p>
+              {roomThemesError ? <div><TransientError message={roomThemesError}><p className="form-error" role="alert">Temalar yüklenemedi: {roomThemesError}</p></TransientError><button type="button" onClick={refreshRoomThemes}>Tekrar dene</button></div>
                 : roomThemes ? <RoomThemePicker key={state.themeId ?? 'default'} currentId={state.themeId ?? null}
                   initialId={previewTheme ? previewTheme.id : state.themeId ?? null} catalog={roomThemes} connected={status === 'online'}
                   onPreview={(id) => setPreviewTheme({ id })} onShowRoom={() => setShowRoomSettings(false)} onApply={applyRoomTheme} />
@@ -1167,7 +1199,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
               <button className="secondary-button" disabled={blockedBusy} onClick={() => blockedAccounts ? setBlockedAccounts(null) : void loadBlockedAccounts()}>
                 {blockedAccounts ? 'Çıkarılanları gizle' : 'Çıkarılan kişileri göster'}
               </button>
-              {blockedError && <p className="form-error">{blockedError}</p>}
+              {blockedError && <TransientError message={blockedError}><p className="form-error">{blockedError}</p></TransientError>}
               {blockedAccounts && (blockedAccounts.length === 0
                 ? <p>Odadan çıkarılan kimse yok.</p>
                 : blockedAccounts.map((account) => (
@@ -1198,7 +1230,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           </header>
           {room.gameVisibilityError ? (
             <div>
-              <p className="form-error" role="alert">{room.gameVisibilityError}</p>
+              <TransientError message={room.gameVisibilityError}><p className="form-error" role="alert">{room.gameVisibilityError}</p></TransientError>
               <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
             </div>
           ) : !room.gameVisibility ? (
@@ -1209,6 +1241,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             <button
               key={game.id}
               className="room-settings-choice"
+              data-audit-action={`game-${game.id}`}
               disabled={activityBusy || status !== 'online' || (canUseYouTube && !canManageRoom)}
               onClick={() => void selectGame(game.id)}
             >
@@ -1241,7 +1274,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           <label htmlFor="public-ban-reason">Engelleme nedeni</label>
           <textarea id="public-ban-reason" minLength={5} maxLength={500} required value={publicBanReason}
             disabled={publicBanBusy} onChange={(event) => setPublicBanReason(event.target.value)} />
-          {publicBanError && <p className="form-error" role="alert">{publicBanError}</p>}
+          {publicBanError && <TransientError message={publicBanError} onDismiss={() => setPublicBanError(null)}><p className="form-error" role="alert">{publicBanError}</p></TransientError>}
           <div className="private-call-actions">
             <button type="button" className="secondary-button" disabled={publicBanBusy} onClick={() => setPublicBanTarget(null)}>Vazgeç</button>
             <button type="submit" className="delete-room-button" disabled={publicBanBusy || status !== 'online' || publicBanReason.trim().length < 5}>
@@ -1450,7 +1483,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
-        {!showRoomSettings && screen.error && <p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p>}
+        {!showRoomSettings && screen.error && <TransientError message={screen.error} onDismiss={screen.clearError}><p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p></TransientError>}
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
@@ -1512,7 +1545,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             onClose={!state.isPublic && Boolean(me?.isHost || me?.isRoomOwner || me?.canKick) ? () => void selectGame(null) : undefined}
           />
         )}
-        {gamesEnabled && state.isOneToOne && (
+        {gamesEnabled && state.isOneToOne && showPairOkey && (
           <Okey101Game
             game={state.okey101Table}
             members={state.members}
@@ -1532,7 +1565,8 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             onAddToMeld={room.addOkey101TableToMeld}
             onDiscard={room.discardOkey101Table}
             onAdvance={room.advanceOkey101TableRound}
-            onDismiss={room.dismissOkey101Table}
+            onClose={() => void closePairOkey()}
+            onDismiss={() => { room.dismissOkey101Table(); setShowPairOkey(false) }}
           />
         )}
         {gamesEnabled && state.activeGame === 'taboo' && (

@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getAdministrators, removeAdministrator, setAdministrator, type DelegatedAdmin } from '../lib/api'
 import { ADMIN_SECTIONS } from '../lib/adminPermissions'
@@ -93,7 +94,7 @@ export function AdminAdministrators() {
       ))}
       {!loading && administrators.length === 0 && <p className="account-empty">Henüz atanmış admin yok.</p>}
       {message && <p className="social-message" role="status">{message}</p>}
-      {error && <><p className="form-error" role="alert">{error}</p><button className="secondary-button" disabled={busy} onClick={() => {
+      {error && <><TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError><button className="secondary-button" disabled={busy} onClick={() => {
         setError(null); setLoading(true); setRevision((value) => value + 1)
       }}>Tekrar dene</button></>}
     </section>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { TransientError } from './TransientError'
 import { detectMedia } from '../lib/media'
 import { createAdapter, type PlayerAdapter } from '../lib/players'
 import { useExtensionAvailable } from '../lib/useExtension'
@@ -238,8 +239,8 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       <div ref={hostRef} className="player-host" />
       {currentPlayerError && (
         <div className="player-error">
-          <strong>Bu video burada oynatılamadı</strong>
-          <p>{currentPlayerError}</p>
+          <TransientError message={currentPlayerError}><div role="alert"><strong>Bu video burada oynatılamadı</strong>
+          <p>{currentPlayerError}</p></div></TransientError>
           <a className="primary-button" href={item.url} target="_blank" rel="noopener noreferrer">
             YouTube'da aç ↗
           </a>

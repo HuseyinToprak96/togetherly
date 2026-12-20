@@ -15,6 +15,7 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText.replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from '../lib/games'", `from '${gamesModule}'`)
+  .replace("from './GameIcon'", "from 'data:text/javascript,export function GameIcon(){return null}'")
 const voiceModule = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 const { RoomVoiceCount, RoomCardCounts } = await import(voiceModule)
 const membersSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')

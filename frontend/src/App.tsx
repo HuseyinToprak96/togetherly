@@ -9,6 +9,8 @@ import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { WelcomePopup } from './components/WelcomePopup'
 import { MinimizedRoomBar, type MinimizedRoomSummary } from './components/MinimizedRoomBar'
+import { TransientError } from './components/TransientError'
+import { activityAction, recordUiActivity } from './lib/activityAudit'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import './App.css'
@@ -75,6 +77,31 @@ function App() {
     admin: null,
   })
   const activeNotificationHost = adminPage ? 'admin' : session && !roomMinimized ? 'room' : 'lobby'
+  useEffect(() => {
+    const screen = activeNotificationHost
+    const roomId = () => document.querySelector<HTMLElement>('[data-audit-room-id]')?.dataset.auditRoomId ?? null
+    if (screen !== 'room') recordUiActivity(screen, 'screen')
+    const recordInteraction = (event: Event) => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return
+      const action = activityAction(event.target)
+      if (event.type === 'click' && (action === 'select' || action === 'checkbox' || action === 'input')) return
+      if (event.type === 'change' && action !== 'select' && action !== 'checkbox' && action !== 'input') return
+      if (action) recordUiActivity(screen, action, roomId())
+    }
+    const recordError = () => recordUiActivity(screen, 'error', roomId())
+    document.addEventListener('click', recordInteraction)
+    document.addEventListener('change', recordInteraction)
+    window.addEventListener('error', recordError)
+    window.addEventListener('unhandledrejection', recordError)
+    window.addEventListener('togetherly:ui-error', recordError)
+    return () => {
+      document.removeEventListener('click', recordInteraction)
+      document.removeEventListener('change', recordInteraction)
+      window.removeEventListener('error', recordError)
+      window.removeEventListener('unhandledrejection', recordError)
+      window.removeEventListener('togetherly:ui-error', recordError)
+    }
+  }, [activeNotificationHost])
   const activeNotificationHostRef = useRef(activeNotificationHost)
   const registerNotificationHost = useCallback((key: 'lobby' | 'room' | 'admin', element: HTMLDivElement | null) => {
     notificationHosts.current[key] = element
@@ -223,7 +250,7 @@ function App() {
         showFlagNotifications={!session && !adminPage}
       />
       <PrivateCall onCallStatusChange={handleCallStatusChange} onBeforeAccept={leaveRoomBeforeCall} />
-      {roomEntryError && <div className="private-call-message" role="alert">{roomEntryError}<button onClick={() => setRoomEntryError(null)} aria-label="Kapat">×</button></div>}
+      {roomEntryError && <TransientError message={roomEntryError} onDismiss={() => setRoomEntryError(null)}><div className="private-call-message" role="alert">{roomEntryError}<button onClick={() => setRoomEntryError(null)} aria-label="Kapat">×</button></div></TransientError>}
       {adminPage ? (
         <AdminPanel
           notificationHostRef={registerAdminNotificationHost}

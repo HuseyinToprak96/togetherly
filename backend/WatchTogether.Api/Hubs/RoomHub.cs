@@ -712,7 +712,7 @@ public sealed class RoomHub(
                 .Select(member => member.AccountId!.Value)
                 .Distinct()
                 .ToArray();
-            if (players.Length != 2)
+            if (consent && players.Length != 2)
                 throw new HubException("İkili oda eşleşmesi için iki oyuncu odada olmalı.");
         }
 

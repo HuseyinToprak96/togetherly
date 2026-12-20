@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { API_BASE, getAvatarCatalog, type AvatarGroup, type AvatarPresentationOptions } from '../lib/api'
 import { AvatarSettingsContext, type UploadedAvatar } from '../lib/avatars'
@@ -51,7 +52,7 @@ export function AvatarSettingsProvider({ children }: { children: ReactNode }) {
 
   return (
     <AvatarSettingsContext.Provider value={{ removed, customAvatars, error, groups, options }}>
-      {error && <div role="alert"><p className="form-error">Avatar ayarları alınamadı: {error}</p><button className="secondary-button" onClick={() => void refresh()}>Tekrar dene</button></div>}
+      {error && <div role="alert"><TransientError message={error}><p className="form-error">Avatar ayarları alınamadı: {error}</p></TransientError><button className="secondary-button" onClick={() => void refresh()}>Tekrar dene</button></div>}
       {children}
     </AvatarSettingsContext.Provider>
   )

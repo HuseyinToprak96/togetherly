@@ -14,6 +14,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${react}'`)
   .replace("from '../lib/media'", `from '${media}'`)
+  .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError(props){return props.children}'")
   .replace("from '../lib/players'", `from '${players}'`)
   .replace("from '../lib/useExtension'", `from '${extension}'`)
 const { Player } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)

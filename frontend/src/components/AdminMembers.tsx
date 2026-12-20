@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getAdminMembers, type AdminMember, type AdminMembersPage } from '../lib/api'
 import { useSocialFeatures } from './SocialFeaturesProvider'
@@ -43,7 +44,7 @@ export function AdminMembers({ onAction, allowedActions }: {
         <button className="secondary-button" disabled={loading}>Ara</button>
       </form>
       {loading && <p className="account-empty">Üyeler yükleniyor…</p>}
-      {error && <><p className="form-error">{error}</p><button className="secondary-button" onClick={() => { setError(null); setLoading(true); setRevision((value) => value + 1) }}>Tekrar dene</button></>}
+      {error && <><TransientError message={error}><p className="form-error">{error}</p></TransientError><button className="secondary-button" onClick={() => { setError(null); setLoading(true); setRevision((value) => value + 1) }}>Tekrar dene</button></>}
       {!loading && result && !error && (
         <>
           <p className="account-empty">{result.total.toLocaleString('tr-TR')} hesap</p>

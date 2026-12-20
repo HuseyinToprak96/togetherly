@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
 import { getGameVisibility, getOkey101Settings, setGameVisibility, setOkey101Settings, type Okey101Ruleset } from '../lib/api'
 import { GAMES, type GameId, type GameVisibility } from '../lib/games'
@@ -34,7 +35,7 @@ export function AdminGames() {
     <section className="admin-section">
       <h2>Oyunlar</h2>
       <p className="account-empty">Gizlenen oyunlar odalarda yeni oyun olarak seçilemez; devam eden oyunlar kapanmaz.</p>
-      {error && <p className="form-error">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
       {!visibility ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Oyunlar yükleniyor…</p>
       ) : GAMES.map((game) => (
@@ -85,7 +86,7 @@ function Okey101SettingsEditor() {
   return (
     <article className="admin-item admin-101-settings">
       <div className="owned-room-info"><strong>Eşli 101 Okey kuralları</strong><small>Yeni karşılaşmalara uygulanır.</small></div>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
       {!settings ? <p className="account-empty">Kurallar yükleniyor…</p> : (
         <div className="admin-101-grid">
           <label>Açılış puanı<input type="number" min={1} max={500} value={settings.openingPoints} disabled={busy}

@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useState, type FormEvent } from 'react'
 import { searchYouTube, type YouTubeSearchResult } from '../lib/api'
 
@@ -84,7 +85,7 @@ export function YouTubeSearch({ onAdd, onPlayNow, onClose, queueOnly = false }: 
         </button>
       </form>
 
-      {error && <p className="youtube-search-error">{error}</p>}
+      {error && <TransientError message={error}><p className="youtube-search-error">{error}</p></TransientError>}
       {searched && !searching && !error && results.length === 0 && <p className="youtube-search-empty">Sonuç bulunamadı.</p>}
 
       {results.length > 0 && (

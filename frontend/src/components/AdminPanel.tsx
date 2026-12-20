@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
 import { AdminAnalytics } from './AdminAnalytics'
 import { AdminMembers } from './AdminMembers'
@@ -8,6 +9,7 @@ import { AdminRoomThemes } from './AdminRoomThemes'
 import { AdminPublicRooms } from './AdminPublicRooms'
 import { AdminAdministrators } from './AdminAdministrators'
 import { AdminButtons } from './AdminButtons'
+import { AdminActivity } from './AdminActivity'
 import { ADMIN_SECTIONS as sections, canAccessAdminSection, type AdminSection as Section } from '../lib/adminPermissions'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
@@ -320,12 +322,13 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
           <>
             <nav className="admin-navigation" aria-label="Yönetim bölümleri">
               {allowedSections.map(([key, label]) => (
-                <button key={key} className={section === key ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
+                <button key={key} data-audit-action={`section-${key}`} className={section === key ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
               ))}
             </nav>
             {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
             <p className="account-empty">{access.isPrimaryAdmin ? 'Asıl Admin' : access.isAdmin ? 'Admin' : 'Ban moderatörü'}</p>
             {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}
+            {access.isPrimaryAdmin && section === 'activity' && <AdminActivity />}
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
@@ -491,7 +494,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
           </>
         )}
         {message && <p className="social-message">{message}</p>}
-        {error && <p className="form-error">{error}</p>}
+        {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
       </section>
     </main>
   )

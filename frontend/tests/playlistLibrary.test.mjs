@@ -17,6 +17,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${react}'`)
   .replace("from '../lib/api'", `from '${api}'`)
+  .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError(props){return props.children}'")
 const { PlaylistLibrary } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const track = (id) => ({ id, url: `https://example.com/${id}`, title: id, provider: 'YouTube' })

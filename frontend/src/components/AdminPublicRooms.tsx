@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/avatars'
@@ -83,7 +84,7 @@ function PublicRoomBotSettings() {
   return <section className="admin-bot-settings" aria-labelledby="public-bot-title">
     <h3 id="public-bot-title">Public oda botları</h3>
     <p className="account-empty">Public oda botları yalnızca dinleyicidir; odalarda 1–30 dakika kalır.</p>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
     {!settings ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
       <form className="account-form" onSubmit={(event) => void save(event)}>
         <label><input type="checkbox" checked={enabled} onChange={(event) => { setEnabled(event.target.checked); setSaved(false) }} /> Botlar açık</label>
@@ -308,7 +309,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, onEnterRoom }: Props) {
         {rooms && <button type="button" className="ghost-button" disabled={busy !== null || editing !== null} onClick={() => void load()}>Listeyi yenile</button>}
       </div>
       {message && <p className="social-message" role="status">{message}</p>}
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
       {!rooms ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Odalar yükleniyor…</p>
       ) : (

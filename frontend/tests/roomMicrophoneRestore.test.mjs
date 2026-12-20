@@ -4,7 +4,7 @@ import test, { afterEach } from 'node:test'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/useCall.ts', import.meta.url), 'utf8')
-const react = 'data:text/javascript,export const useState=(...a)=>globalThis.hooks.useState(...a),useRef=(...a)=>globalThis.hooks.useRef(...a),useEffect=(...a)=>globalThis.hooks.useEffect(...a),useCallback=(...a)=>globalThis.hooks.useCallback(...a)'
+const react = 'data:text/javascript,export const useState=(...a)=>globalThis.hooks.useState(...a),useRef=(...a)=>globalThis.hooks.useRef(...a),useEffect=(...a)=>globalThis.hooks.useEffect(...a),useCallback=(...a)=>globalThis.hooks.useCallback(...a),useMemo=(...a)=>globalThis.hooks.useMemo(...a)'
 const api = 'data:text/javascript,export const getIceServers=async()=>[]'
 const camera = 'data:text/javascript,export class CameraPreview { close(){} }'
 const compiled = ts.transpileModule(source, {
@@ -29,10 +29,16 @@ class FakePeer {
   signalingState = 'stable'
   closed = false
   senders = []
-  addTrack(track) { const sender = { track }; this.senders.push(sender); return sender }
+  addTrack(track) {
+    const sender = { track, getParameters: () => ({ encodings: [] }), setParameters: async () => {} }
+    this.senders.push(sender)
+    return sender
+  }
+  getTransceivers() { return [] }
   removeTrack(sender) { this.senders = this.senders.filter((item) => item !== sender) }
   close() { this.closed = true; this.signalingState = 'closed' }
 }
+globalThis.RTCRtpSender = class { static getCapabilities() { return null } }
 globalThis.RTCPeerConnection = FakePeer
 
 function harness(initial = {}) {
@@ -63,6 +69,13 @@ function harness(initial = {}) {
       if (!previous || dependencies.some((value, i) => !Object.is(value, previous.dependencies[i])))
         slots[current] = { fn, dependencies }
       return slots[current].fn
+    },
+    useMemo(fn, dependencies) {
+      const current = index++
+      const previous = slots[current]
+      if (!previous || dependencies.some((value, i) => !Object.is(value, previous.dependencies[i])))
+        slots[current] = { value: fn(), dependencies }
+      return slots[current].value
     },
     useEffect(effect, dependencies) {
       const current = index++

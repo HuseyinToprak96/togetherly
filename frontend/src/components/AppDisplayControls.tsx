@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Capacitor } from '@capacitor/core'
@@ -115,7 +116,7 @@ export function AppDisplayControls({ host }: { host: HTMLElement | null }) {
             <p>Android: Tarayıcı menüsünden <strong>Uygulamayı yükle</strong> veya <strong>Ana ekrana ekle</strong>.</p>
           </>
         )}
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
       </dialog>
     </>,
     host,

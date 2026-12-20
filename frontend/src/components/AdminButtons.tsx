@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState, type ReactNode } from 'react'
 import {
   createAdminRoomJoinAccess,
@@ -148,7 +149,7 @@ export function AdminButtons({ accountName, onEnterRoom }: Props) {
     <section className="admin-section">
       <h2>Buton ayarları</h2>
       <p className="account-empty">Odalarda ve sosyal alanda görünecek özellikleri buradan açıp kapatabilirsin.</p>
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
       {loading && <p className="account-empty">Ayarlar yükleniyor…</p>}
       {!loading && !features && <button className="secondary-button" onClick={retryLoad}>Tekrar dene</button>}
       {features && (

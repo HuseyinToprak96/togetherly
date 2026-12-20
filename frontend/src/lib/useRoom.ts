@@ -217,7 +217,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('okey101Changed', (okey101: Okey101State) => update((r) => ({ ...r, okey101 })))
     connection.on('okey101TableChanged', (okey101: Okey101State, peerConnectionIds: string[] = []) => {
-      update((r) => ({ ...r, okey101Table: okey101, okey101TablePeerConnectionIds: peerConnectionIds }))
+      update((r) => ({ ...r, okey101Table: okey101, okey101PairQueue: null, okey101TablePeerConnectionIds: peerConnectionIds }))
     })
     connection.on('okey101FlagsChanged', () => window.dispatchEvent(new Event('togetherly:okey101-flags-changed')))
     connection.on('okey101PairConsentChanged', (okey101PairQueue: Okey101PairQueue | null) =>

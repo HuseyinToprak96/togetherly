@@ -611,6 +611,22 @@ export const removeAdministrator = (accountId: string) =>
 export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
+export type ActivityAuditEntry = {
+  id: string; timestamp: number; accountId: string | null; accountName: string | null
+  roomId: string | null; roomName: string | null; source: string; action: string
+  outcome: string; statusCode: number | null
+}
+export type ActivityAuditPage = { entries: ActivityAuditEntry[]; nextCursor: string | null; writeFailures: number }
+export type ActivityAuditFilters = { users: Record<string, string>; rooms: Record<string, string> }
+export const getActivityFilters = (date: string) =>
+  request<ActivityAuditFilters>(`/api/admin/activity/filters?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
+export const getActivityAudit = (date: string, accountId: string, roomId: string, errorsOnly: boolean, cursor?: string) => {
+  const query = new URLSearchParams({ date, errorsOnly: String(errorsOnly) })
+  if (accountId) query.set('accountId', accountId)
+  if (roomId) query.set('roomId', roomId)
+  if (cursor) query.set('cursor', cursor)
+  return request<ActivityAuditPage>(`/api/admin/activity?${query}`, { cache: 'no-store' })
+}
 export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })
 export const getAdminRooms = () => request<AdminManagedRoom[]>('/api/admin/rooms', { cache: 'no-store' })
 export const closeAdminRoom = (id: string) =>

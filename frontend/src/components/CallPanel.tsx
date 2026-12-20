@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
@@ -91,7 +92,7 @@ export function CameraPreviewDialog({ call, priceHint }: { call: Call; priceHint
       <div className={`camera-preview-video${call.cameraFacing === 'user' ? ' mirrored' : ''}`}>
         {call.previewStream ? <MediaElement stream={call.previewStream} kind="video" muted /> : <span>Kamera bekleniyor…</span>}
       </div>
-      {call.error && <p className="form-error" role="alert">{call.error}</p>}
+      {call.error && <TransientError message={call.error}><p className="form-error" role="alert">{call.error}</p></TransientError>}
       <div className="camera-preview-actions">
         <button type="button" className="call-button icon-call-button" onClick={call.cancelCameraPreview}
           aria-label="Kamera önizlemesini iptal et" title="İptal et">
@@ -196,9 +197,9 @@ export function CallPanel({
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
         {!allowMicrophone && <p className="call-hint">{microphoneHint ?? 'Dinleyicisin. Konuşmak için boş bir koltuğa otur.'}</p>}
         {call.error && (
-          <p className="form-error small" onClick={call.clearError}>
+          <TransientError message={call.error}><p className="form-error small" onClick={call.clearError}>
             {call.error}
-          </p>
+          </p></TransientError>
         )}
         {leaveSeat && (
           <button type="button" className="call-button icon-call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
@@ -544,14 +545,14 @@ export function RoomPeopleGrid({
                           <strong>Hediye seç</strong>
                           {giftError ? (
                             <div className="room-gift-notice" role="alert">
-                              <span>Hediyeler alınamadı: {giftError}</span>
+                              <TransientError message={giftError}><span>Hediyeler alınamadı: {giftError}</span></TransientError>
                               <button type="button" className="member-action" onClick={onRetryGifts}>Tekrar dene</button>
                             </div>
                           ) : gifts === null ? <p className="room-gift-notice" role="status">Hediyeler yükleniyor…</p>
                             : gifts.length === 0 ? <p className="room-gift-notice">Şu anda hediye bulunmuyor.</p> : null}
                           {walletError ? (
                             <div className="room-gift-notice" role="alert">
-                              <span>Altın bakiyesi alınamadı: {walletError}</span>
+                              <TransientError message={walletError}><span>Altın bakiyesi alınamadı: {walletError}</span></TransientError>
                               <button type="button" className="member-action" onClick={onRetryWallet}>Tekrar dene</button>
                             </div>
                           ) : walletBalance === null && <p className="room-gift-notice" role="status">Altın bakiyesi yükleniyor…</p>}

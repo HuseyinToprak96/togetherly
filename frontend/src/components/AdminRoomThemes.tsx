@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { removeRoomTheme, setRoomThemeOptions, setRoomThemesEnabled, uploadRoomTheme, type RoomTheme, type RoomThemeCatalog } from '../lib/api'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
+import { TransientError } from './TransientError'
 
 export function AdminRoomThemes() {
   const { catalog, error: catalogError, refresh } = useRoomThemes()
@@ -62,7 +63,7 @@ export function AdminRoomThemes() {
         {preview && <div className="room-theme-preview" style={{ backgroundImage: `linear-gradient(#10131a99, #10131ac0), url("${preview}")` }}><strong>Yükleme ön izlemesi</strong></div>}
         <button className="primary-button" disabled={busy || !file || name.trim().length < 2}>Tema ekle</button>
       </form>
-      {(error || catalogError) && <p className="form-error" role="alert">{error ?? catalogError} <button type="button" onClick={refresh}>Tekrar dene</button></p>}
+      {(error || catalogError) && <div><TransientError message={error ?? catalogError}><p className="form-error" role="alert">{error ?? catalogError}</p></TransientError><button type="button" onClick={refresh}>Tekrar dene</button></div>}
       {message && <p role="status">{message}</p>}
       {!catalog ? <p>Temalar yükleniyor…</p> : <div className="admin-room-themes">
         {catalog.themes.map((theme) => <ThemeEditor key={`${theme.id}:${theme.price}:${theme.order}`} theme={theme} catalog={catalog} busy={busy}

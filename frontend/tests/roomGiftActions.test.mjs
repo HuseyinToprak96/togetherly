@@ -6,7 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
-const avatarStub = 'data:text/javascript,export function Avatar(){return null};export function isPhotoAvatarId(){return false}'
+const avatarStub = 'data:text/javascript,export const DEFAULT_AVATAR_ID="default";export function Avatar(){return null};export function isPhotoAvatarId(){return false};export function avatarIdForDisplay(id){return id};export function useAvatarSettings(){return {removed:{},options:{}}}'
+const themeStub = 'data:text/javascript,export function roomThemeStyle(){return undefined};export function useRoomThemes(){return {catalog:null}}'
 const memberSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
 const memberCompiled = ts.transpileModule(memberSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -18,8 +19,10 @@ const compiled = ts.transpileModule(source, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError({children}){return children}'")
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
+  .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
 const { CallPanel, RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const seatsSource = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
 const seatAvatarStub = 'data:text/javascript,export function Avatar(props){globalThis.seatAvatars?.push(props);return null};export function isPhotoAvatarId(){return false}'

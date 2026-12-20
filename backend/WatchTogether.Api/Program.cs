@@ -1,9 +1,12 @@
 ﻿using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.SignalR;
 using Google.Apis.Auth.OAuth2;
 using System.Text;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Payments;
@@ -28,6 +31,7 @@ builder.Services.AddSignalR(o =>
     o.MaximumReceiveMessageSize = 256 * 1024;
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
     o.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    o.AddFilter<ActivityAuditHubFilter>();
 });
 builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8));
 builder.Services.AddSingleton<YouTubeDurationPolicy>();
@@ -82,6 +86,13 @@ builder.Services.AddRateLimiter(options =>
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             }));
+    options.AddPolicy("ui-activity", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 240, Window = TimeSpan.FromMinutes(1), QueueLimit = 0, AutoReplenishment = true
+            }));
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? ["http://localhost:5173"];
@@ -116,6 +127,8 @@ builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddSingleton<RoomThemeService>();
 builder.Services.AddScoped<TabooCardService>();
 builder.Services.AddSingleton<RoomPresence>();
+builder.Services.AddSingleton<ActivityAuditService>();
+builder.Services.AddHostedService<ActivityAuditCleanupService>();
 builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
@@ -151,9 +164,37 @@ builder.Services.AddSingleton<IMediaProvider>(new PatternMediaProvider(MediaProv
 
 var app = builder.Build();
 
+app.UseRouting();
 app.UseCors();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+    var logRequest = action is not null &&
+        !context.Request.Path.StartsWithSegments("/api/activity/ui");
+    var failed = false;
+    try { await next(); }
+    catch { failed = true; throw; }
+    finally
+    {
+        if (logRequest && (context.Request.Method is not "GET" || failed || context.Response.StatusCode >= 400))
+        {
+            var user = context.User;
+            var accountId = Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var account) ? account : (Guid?)null;
+            var roomValue = context.Request.RouteValues.GetValueOrDefault("roomId");
+            if (roomValue is null && action!.ControllerName is "Rooms" or "AdminRooms" or "AdminPublicRooms")
+                roomValue = context.Request.RouteValues.GetValueOrDefault("id");
+            var roomId = Guid.TryParse(roomValue?.ToString(), out var id) ? id : (Guid?)null;
+            var presence = context.RequestServices.GetRequiredService<RoomPresence>();
+            var roomName = roomId is { } room ? presence.ForRoom(room)?.Name : null;
+            var status = failed ? 500 : context.Response.StatusCode;
+            await context.RequestServices.GetRequiredService<ActivityAuditService>().RecordAsync(
+                accountId, user.FindFirstValue(ClaimTypes.Name), roomId, roomName, "http",
+                $"{context.Request.Method} {action!.ControllerName}.{action.ActionName}", status >= 400 ? "error" : "success", status);
+        }
+    }
+});
+app.UseRateLimiter();
 app.UseAuthorization();
 if (app.Environment.IsDevelopment()) { app.UseSwagger(); app.UseSwaggerUI(); }
 app.Use(async (context, next) =>

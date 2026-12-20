@@ -19,6 +19,7 @@ const compiled = ts.transpileModule(source, {
   .replaceAll('"react/jsx-runtime"', JSON.stringify(jsx))
   .replace("from 'react'", `from '${react}'`)
   .replace("from 'react-dom'", `from '${portal}'`)
+  .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError(props){return props.children}'")
   .replace("from '@capacitor/core'", `from '${capacitor}'`)
 const { AppDisplayControls } = await import(moduleUrl(compiled))
 

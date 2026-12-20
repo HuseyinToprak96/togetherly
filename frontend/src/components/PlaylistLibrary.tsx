@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   addTrackToMyPlaylist,
@@ -210,7 +211,7 @@ export function PlaylistLibrary({ roomId, roomPlaylistsEnabled, canPlayPlaylists
         </form>
       </div>
       {!canPlayPlaylists && <p className="playlist-empty">Bu odada playlist oynatma yetkin yok.</p>}
-      {error && <p className="form-error playlist-error" role="alert">{error}</p>}
+      {error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error playlist-error" role="alert">{error}</p></TransientError>}
       {loading ? <p className="playlist-empty" role="status">Playlistler yükleniyor…</p>
         : playlists.length === 0 ? <p className="playlist-empty">Henüz playlist yok. Bir tane oluştur.</p>
           : (

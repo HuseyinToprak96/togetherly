@@ -19,6 +19,31 @@ public sealed class FirebaseRealtimeDatabase(HttpClient http, GoogleCredential c
         return Deserialize<T>(json);
     }
 
+    public async Task<IReadOnlyList<string>> GetChildKeysAsync(string path, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, AddQuery(BuildUri(path), "shallow=true"));
+        using var response = await SendAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
+        return Deserialize<Dictionary<string, JsonElement>>(json)?.Keys.ToArray() ?? [];
+    }
+
+    public async Task<Dictionary<string, T>> GetLastByKeyAsync<T>(
+        string path, int limit, string? endAt = null, CancellationToken cancellationToken = default)
+    {
+        if (limit is < 1 or > 501) throw new ArgumentOutOfRangeException(nameof(limit));
+        var query = $"orderBy={Uri.EscapeDataString(JsonSerializer.Serialize("$key"))}&limitToLast={limit}";
+        if (endAt is not null) query += $"&endAt={Uri.EscapeDataString(JsonSerializer.Serialize(endAt))}";
+        using var request = new HttpRequestMessage(HttpMethod.Get, AddQuery(BuildUri(path), query));
+        using var response = await SendAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        var json = await response.Content.ReadAsStringAsync(cancellationToken);
+        return Deserialize<Dictionary<string, T>>(json) ?? [];
+    }
+
+    private static Uri AddQuery(Uri uri, string query) =>
+        new($"{uri}{(string.IsNullOrEmpty(uri.Query) ? "?" : "&")}{query}");
+
     public async Task<bool> TryCreateAsync<T>(string path, T value, CancellationToken cancellationToken = default)
     {
         var (json, etag) = await GetRawAsync(path, includeEtag: true, cancellationToken);

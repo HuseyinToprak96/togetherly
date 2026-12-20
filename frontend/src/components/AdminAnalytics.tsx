@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
 import { getAdminAnalytics, type AdminAnalytics as Analytics } from '../lib/api'
 import { useSocialFeatures } from './SocialFeaturesProvider'
@@ -59,7 +60,7 @@ export function AdminAnalytics() {
     <section className="admin-section">
       <div className="admin-section-heading"><h2>Genel bakış ve analizler</h2><button className="secondary-button" disabled={loading} onClick={refresh}>Yenile</button></div>
       {loading && <p className="account-empty">Analizler yükleniyor…</p>}
-      {error && <p className="form-error">{error}</p>}
+      {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
       {data && (
         <>
           <p className="account-empty">Son güncelleme: {new Date(data.generatedAt).toLocaleString('tr-TR')} · Anlık değerler yenilemeyle güncellenir.</p>

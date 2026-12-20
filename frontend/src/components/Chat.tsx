@@ -1,3 +1,4 @@
+import { TransientError } from './TransientError'
 ﻿import { useEffect, useRef, useState } from 'react'
 import { Avatar } from '../lib/avatars'
 import { formatTime } from '../lib/people'
@@ -86,7 +87,7 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
         )}
       </div>
       {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
-      {typingError && <p className="form-error small">{typingError}</p>}
+      {typingError && <TransientError message={typingError} onDismiss={() => setTypingError(null)}><p className="form-error small">{typingError}</p></TransientError>}
       {replyTarget && <div className="message-reply-composer">
         <MessageReplyQuote author={replyTarget.displayName} text={replyTarget.text} />
         <button type="button" aria-label="Yanıtı iptal et" onClick={() => setReplyTarget(null)}>×</button>
