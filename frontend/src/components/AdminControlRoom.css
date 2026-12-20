@@ -98,7 +98,14 @@
   border: 1px solid var(--border, #333541);
   border-radius: .85rem;
   background: color-mix(in srgb, var(--surface, #171820) 82%, transparent);
+  color: inherit;
+  cursor: pointer;
 }
+
+.admin-control-room-game:hover, .admin-control-room-game:focus-visible { border-color: var(--accent, #8b7bff); }
+.admin-game-preview { min-width: 0; padding: 1rem; border: 1px solid var(--border, #333541); border-radius: .85rem; }
+.admin-game-preview > header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.admin-game-preview-content { min-width: 0; overflow-x: auto; }
 
 .admin-control-room-game-icon {
   display: grid;

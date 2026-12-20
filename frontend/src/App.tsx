@@ -8,6 +8,7 @@ import { PrivateCall } from './components/PrivateCall'
 import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { WelcomePopup } from './components/WelcomePopup'
+import { UpdateNotesPopup } from './components/UpdateNotesPopup'
 import { MinimizedRoomBar, type MinimizedRoomSummary } from './components/MinimizedRoomBar'
 import { TransientError } from './components/TransientError'
 import { activityAction, recordUiActivity } from './lib/activityAudit'
@@ -15,7 +16,7 @@ import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import './App.css'
 
-type Session = { code: string; name: string }
+type Session = { code: string; name: string; isAdminControlRoom?: boolean }
 
 const codeFromUrl = () => new URLSearchParams(location.search).get('oda')
 const appThemeForTime = (date: Date): 'day' | 'night' =>
@@ -26,9 +27,12 @@ const localTheme = import.meta.env.DEV
 const weatherParticles = Array.from({ length: 48 }, (_, index) => index)
 
 function App() {
+  const [welcomePopupActive, setWelcomePopupActive] = useState(true)
   const [session, setSession] = useState<Session | null>(null)
   const [inviteCode, setInviteCode] = useState(codeFromUrl)
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
+  const [returnToAdmin, setReturnToAdmin] = useState(false)
+  const [returnToAdminRoom, setReturnToAdminRoom] = useState<Session | null>(null)
   const [unreadMessageSenders, setUnreadMessageSenders] = useState<string[]>([])
   const [unreadMessageError, setUnreadMessageError] = useState<string | null>(null)
   const [unreadRoomChatCount, setUnreadRoomChatCount] = useState(0)
@@ -56,21 +60,41 @@ function App() {
     leavingClosesRoomRef.current = closesRoom
   }, [])
   const leaveRoom = useCallback(() => {
-    history.pushState(null, '', '/')
+    if (returnToAdminRoom) {
+      history.pushState(null, '', `/?oda=${encodeURIComponent(returnToAdminRoom.code)}`)
+      setInviteCode(returnToAdminRoom.code)
+      setSession(returnToAdminRoom)
+      setRoomMinimized(false)
+      setMinimizedRoom(null)
+      setAdminPage(false)
+      setReturnToAdminRoom(null)
+      setReturnToAdmin(false)
+      return
+    }
+    history.pushState(null, '', returnToAdmin ? '/admin?section=public-rooms' : '/')
     setInviteCode(null)
     setRoomMinimized(false)
     setMinimizedRoom(null)
     setSession(null)
-  }, [])
+    setAdminPage(returnToAdmin)
+    setReturnToAdmin(false)
+  }, [returnToAdmin, returnToAdminRoom])
   const leaveRoomBeforeCall = useCallback(async () => {
     if (!leaveRoomForCallRef.current) return
     await leaveRoomForCallRef.current()
     leaveRoom()
   }, [leaveRoom])
   const handleRoomSessionReplaced = useCallback(() => {
-    leaveRoom()
+    history.pushState(null, '', '/')
+    setInviteCode(null)
+    setRoomMinimized(false)
+    setMinimizedRoom(null)
+    setSession(null)
+    setAdminPage(false)
+    setReturnToAdminRoom(null)
+    setReturnToAdmin(false)
     setRoomEntryError('Hesabınla başka bir oda oturumu açıldığı için bu odadan ayrıldın.')
-  }, [leaveRoom])
+  }, [])
   const notificationHosts = useRef<{ lobby: HTMLDivElement | null; room: HTMLDivElement | null; admin: HTMLDivElement | null }>({
     lobby: null,
     room: null,
@@ -168,6 +192,7 @@ function App() {
       setMinimizedRoom(null)
       setInviteCode(codeFromUrl())
       setAdminPage(location.pathname === '/admin')
+      setReturnToAdminRoom(null)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
@@ -185,7 +210,8 @@ function App() {
     return window.confirm(warning) ? session.code : false
   }
 
-  const enterRoom = async (code: string, name: string, beforeEnter?: () => Promise<void>, confirmedFrom?: string): Promise<boolean> => {
+  const enterRoom = async (code: string, name: string, beforeEnter?: () => Promise<void>, confirmedFrom?: string,
+    returnToAdminRoomCode?: string, isAdminControlRoom = false): Promise<boolean> => {
     if (callActiveRef.current) {
       setRoomEntryError('Arama devam ederken odalara katılamazsın.')
       return false
@@ -216,7 +242,12 @@ function App() {
       setRoomMinimized(false)
       setMinimizedRoom(null)
       setInviteCode(code)
-      setSession({ code, name })
+      setReturnToAdmin(adminPage)
+      const returnRoom = returnToAdminRoomCode
+        ? { code: returnToAdminRoomCode, name: 'Yönetim odası', isAdminControlRoom: true }
+        : session?.isAdminControlRoom && !isAdminControlRoom ? session : null
+      setReturnToAdminRoom(returnRoom)
+      setSession({ code, name, isAdminControlRoom })
       return true
     } finally {
       roomTransitionRef.current = false
@@ -225,7 +256,8 @@ function App() {
 
   return (
     <>
-      <WelcomePopup />
+      <WelcomePopup onVisibilityChange={setWelcomePopupActive} />
+      <UpdateNotesPopup blocked={welcomePopupActive} />
       {(displayedSeason === 'winter' || displayedSeason === 'autumn') && (
         <div className={`season-weather season-weather-${displayedSeason}`} aria-hidden="true">
           {weatherParticles.map((particle) => (
@@ -254,7 +286,8 @@ function App() {
       {adminPage ? (
         <AdminPanel
           notificationHostRef={registerAdminNotificationHost}
-          onEnterRoom={enterRoom}
+          onEnterRoom={(code, name, returnToAdminRoomCode, isAdminControlRoom) =>
+            enterRoom(code, name, undefined, undefined, returnToAdminRoomCode, isAdminControlRoom)}
           seasonPreview={seasonPreview}
           onSeasonPreviewChange={setSeasonPreview}
           onClose={() => {
@@ -272,6 +305,8 @@ function App() {
                 code={session.code}
                 name={session.name}
                 backgrounded={roomMinimized}
+                returnToAdmin={returnToAdmin}
+                returnToAdminRoom={Boolean(returnToAdminRoom)}
                 notificationHostRef={registerRoomNotificationHost}
                 onUnreadChatCountChange={setUnreadRoomChatCount}
                 onRoomSummaryChange={setMinimizedRoom}

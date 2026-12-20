@@ -146,6 +146,16 @@ function harness() {
   }
 }
 
+test('public room chat displays messages received after joining', async () => {
+  const h = harness()
+  h.hub.snapshot = { isPublic: true, ownerAccountId: null }
+  assert.deepEqual((await h.settle()).room.chat, [])
+  const message = { id: 'new-message', connectionId: 'other', displayName: 'Member', text: 'Merhaba', sentAt: Date.now() }
+  h.hub.event('chat', message)
+  assert.deepEqual(h.render().room.chat, [message])
+  h.dispose()
+})
+
 test('private group team games quote and confirm the server price before starting', async () => {
   const h = harness()
   h.hub.activityPrice = 37
@@ -232,7 +242,7 @@ test('resuming a disconnected room bypasses suspended timers and retries failed 
   window.dispatchEvent(new Event('pageshow'))
   assert.equal((await h.settle()).status, 'online')
   assert.equal(h.hub.starts, 3, 'overlapping resume events must not start duplicate connections')
-  assert.deepEqual(h.hub.joins, [['ROOM', 'Member', null], ['ROOM', 'Member', null]])
+  assert.deepEqual(h.hub.joins, [['ROOM', 'Member', null, false], ['ROOM', 'Member', null, false]])
   assert.equal(h.timers.size, 0)
   for (let i = 0; i < 10; i++) {
     h.hub.disconnect()

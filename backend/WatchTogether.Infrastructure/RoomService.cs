@@ -16,6 +16,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     }
 
     private const string YouTubePublicRoomCode = "PUB003";
+    private static readonly Guid AdminControlRoomId = Guid.Parse("c0000000-0000-0000-0000-000000000099");
+    private const string AdminControlRoomCode = "ADMIN001";
     private static readonly SemaphoreSlim PublicRoomCreation = new(1, 1);
 
     private static readonly (Guid Id, string Code, string Name, string Category)[] PublicRoomDefinitions =
@@ -31,7 +33,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     public async Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null)
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        return room is null || room.IsClosed || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
+        return room is null || room.IsAdminControlRoom || room.IsClosed || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
     }
 
     public Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null) =>
@@ -39,6 +41,18 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
 
     public Task<RoomDto?> GetByCodeForPrimaryAdminAsync(string code, Guid adminAccountId) =>
         GetByCodeCoreAsync(code, adminAccountId, allowPrimaryAdminAccess: true);
+
+    public async Task<RoomDto?> GetByCodeForAdminControlRoomAsync(string code, Guid adminAccountId)
+    {
+        var normalized = NormalizeCode(code);
+        var roomId = await db.GetAsync<string>($"joinCodes/{normalized}");
+        if (!Guid.TryParseExact(roomId, "N", out var id)) return null;
+        var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
+        return room is null || !room.IsAdminControlRoom || room.IsClosed ? null : ToDto(room, adminAccountId);
+    }
+
+    public async Task<RoomDto> GetAdminControlRoomAsync(Guid adminAccountId) =>
+        ToDto(await EnsureAdminControlRoomAsync(), adminAccountId);
 
     private async Task<RoomDto?> GetByCodeCoreAsync(string code, Guid? accountId, bool allowPrimaryAdminAccess)
     {
@@ -48,7 +62,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             return null;
 
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        if (room is null ||
+        if (room is null || room.IsAdminControlRoom ||
             room.IsClosed ||
             accountId is { } memberId && !allowPrimaryAdminAccess && room.KickedAccountIds.Contains(memberId) ||
             room.IsOneToOne && !allowPrimaryAdminAccess && !CanAccess(room, accountId))
@@ -278,7 +292,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var allRooms = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
         var dynamicRooms = allRooms?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseRoomRecord>();
         rooms.AddRange(dynamicRooms
-            .Where(room => room.IsPublic && room.OwnerAccountId is null && !room.IsClosed && roomIds.Add(room.Id))
+            .Where(room => !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is null && !room.IsClosed && roomIds.Add(room.Id))
             .Select(ToSummary)
             .OrderByDescending(room => room.CreatedAt));
         return rooms;
@@ -288,7 +302,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         var records = await db.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms");
         var rooms = (records?.Values.AsEnumerable() ?? []).Where(room =>
-            room.IsPublic && room.OwnerAccountId is not null && !room.IsClosed).ToArray();
+            !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is not null && !room.IsClosed).ToArray();
         var owners = await Task.WhenAll(rooms.Select(room => room.OwnerAccountId!.Value).Distinct().Select(async id =>
             (Id: id, Account: await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}"))));
         var accounts = owners.ToDictionary(owner => owner.Id, owner => owner.Account);
@@ -582,7 +596,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
             {
                 updated = false;
-                var canManage = room.OwnerAccountId == accountId || room.IsAcceptedPairParticipant(accountId) ||
+                var canManage = room.IsAdminControlRoom || room.OwnerAccountId == accountId || room.IsAcceptedPairParticipant(accountId) ||
                     !room.IsOneToOne && room.Permissions.Any(permission => permission.AccountId == accountId && permission.CanKick);
                 if (room.IsPublic && room.OwnerAccountId is null || !canManage || room.IsClosed) return room;
                 room.YouTubeEnabled = enabled;
@@ -713,7 +727,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
             {
                 changed = false;
-                var moderator = room.IsAcceptedPairParticipant(actorAccountId) || !room.IsOneToOne && room.Permissions.Any(permission => permission.AccountId == actorAccountId &&
+                var moderator = room.IsAdminControlRoom || room.IsAcceptedPairParticipant(actorAccountId) || !room.IsOneToOne && room.Permissions.Any(permission => permission.AccountId == actorAccountId &&
                     (permission.CanInvite || permission.CanKick));
                 if (room.IsClosed || room.OwnerAccountId is null ||
                     room.OwnerAccountId != actorAccountId && !moderator) return room;
@@ -751,7 +765,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             {
                 changed = false;
                 var actorIsOwner = room.OwnerAccountId == actorAccountId;
-                var actorIsModerator = room.Permissions.Any(permission => permission.AccountId == actorAccountId &&
+                var actorIsModerator = room.IsAdminControlRoom || room.Permissions.Any(permission => permission.AccountId == actorAccountId &&
                     (permission.CanInvite || permission.CanKick));
                 var targetIsModerator = room.Permissions.Any(permission => permission.AccountId == targetAccountId &&
                     (permission.CanInvite || permission.CanKick));
@@ -1073,8 +1087,42 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             ?? throw new InvalidOperationException($"Could not create public room {room.Name}.");
     }
 
+    private async Task<FirebaseRoomRecord> EnsureAdminControlRoomAsync()
+    {
+        var existing = await db.GetAsync<FirebaseRoomRecord>(RoomPath(AdminControlRoomId));
+        if (existing is not null)
+        {
+            if (!existing.IsAdminControlRoom)
+                throw new InvalidOperationException("The reserved admin control room id is already in use.");
+            return existing;
+        }
+
+        var room = new FirebaseRoomRecord
+        {
+            Id = AdminControlRoomId,
+            JoinCode = AdminControlRoomCode,
+            Name = "Yönetim odası",
+            OwnerAccountId = Guid.Empty,
+            IsPublic = true,
+            SeatsRequired = false,
+            IsAdminControlRoom = true,
+            PrivateAccessOnly = true
+        };
+        var roomId = room.Id.ToString("N");
+        if (!await db.TryCreateAsync($"joinCodes/{room.JoinCode}", roomId) &&
+            await db.GetAsync<string>($"joinCodes/{room.JoinCode}") != roomId)
+            throw new InvalidOperationException($"Reserved admin control room code {room.JoinCode} is already in use.");
+
+        if (await db.TryCreateAsync(RoomPath(room.Id), room)) return room;
+        var created = await db.GetAsync<FirebaseRoomRecord>(RoomPath(room.Id));
+        return created is { IsAdminControlRoom: true }
+            ? created
+            : throw new InvalidOperationException("Could not create the admin control room.");
+    }
+
     private static bool CanAccess(FirebaseRoomRecord room, Guid? accountId)
     {
+        if (room.IsAdminControlRoom) return false;
         if (room.IsClosed || accountId is { } blockedId && room.KickedAccountIds.Contains(blockedId)) return false;
         if (room.IsPublic) return true;
         if (!room.PrivateAccessOnly && room.OwnerAccountId is null) return true;
@@ -1107,12 +1155,12 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return new RoomDto(
             room.Id, room.Name, room.JoinCode, room.Members, room.Queue.OrderBy(item => item.Position).ToArray(),
             room.IsPublic, room.Category, room.OwnerAccountId,
-            !room.IsOneToOne && (isOwner || permissions?.CanInvite == true),
-            isOwner || isPairParticipant || !room.IsOneToOne && permissions?.CanKick == true,
+            !room.IsAdminControlRoom && !room.IsOneToOne && (isOwner || permissions?.CanInvite == true),
+            room.IsAdminControlRoom || isOwner || isPairParticipant || !room.IsOneToOne && permissions?.CanKick == true,
             CanUseYouTube(room),
             room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.ActiveGame,
-            isOwner || isPairParticipant || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
+            room.IsAdminControlRoom || isOwner || isPairParticipant || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
             room.IsLocked, !isPairParticipant && accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId),
-            room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled);
+            room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled, room.IsAdminControlRoom);
     }
 }

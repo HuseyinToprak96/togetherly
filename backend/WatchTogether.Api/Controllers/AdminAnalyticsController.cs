@@ -50,7 +50,7 @@ public sealed class AdminAnalyticsController(
         await Task.WhenAll(accountsTask, roomsTask, walletsTask);
 
         var accounts = accountsTask.Result?.Values.Where(account => !account.IsBot).ToArray() ?? [];
-        var rooms = roomsTask.Result?.Values.Where(room => !room.IsClosed).ToArray() ?? [];
+        var rooms = roomsTask.Result?.Values.Where(room => !room.IsAdminControlRoom && !room.IsClosed).ToArray() ?? [];
         var roomSnapshots = rooms.Select(room => (Room: room, Occupants: presence.GetMemberCount(room.Id))).ToArray();
         var wallets = walletsTask.Result?.Values.ToArray() ?? [];
         var today = DateTimeOffset.UtcNow.Date;

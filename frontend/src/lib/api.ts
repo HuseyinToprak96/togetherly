@@ -17,6 +17,7 @@ export type RoomInfo = {
   isLocked?: boolean
   themeId?: string | null
   adminBackgroundEnabled?: boolean
+  isAdminControlRoom?: boolean
 }
 export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number }
 export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }
@@ -209,7 +210,12 @@ export type ModerationBan = { accountId: string; displayName: string; reason: st
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
-export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean; listenerOnly?: boolean; category?: string | null }
+export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean; listenerOnly?: boolean; category?: string | null; isAdminControlRoom?: boolean }
+export type PublicRoomReportSummary = {
+  roomId: string
+  participantCount: number
+  targets: { accountId: string; displayName: string; reporterCount: number }[]
+}
 export type AdminManagedRoom = {
   id: string
   name: string
@@ -353,6 +359,10 @@ export const uploadAdminAvatar = (name: string, image: File) => {
   return request<{ id: `upload-${string}`; name: string }>('/api/admin/avatars', { method: 'POST', body: form })
 }
 export const getCurrentAccount = () => request<Account>('/api/auth/me')
+export const getUpdateNotesSeen = (version: string) =>
+  request<{ seen: boolean }>(`/api/auth/update-notes/seen?version=${encodeURIComponent(version)}`, { cache: 'no-store' })
+export const markUpdateNotesSeen = (version: string) =>
+  request<{ seen: boolean }>('/api/auth/update-notes/seen', { method: 'PUT', body: JSON.stringify({ version }) })
 export const getWallet = () => request<WalletOverview>('/api/wallet')
 export const getWalletHistory = () => request<WalletTransaction[]>('/api/wallet/history')
 export const startGoldCheckout = (details: {
@@ -636,6 +646,8 @@ export const getActivityAudit = (date: string, accountId: string, roomId: string
   return request<ActivityAuditPage>(`/api/admin/activity?${query}`, { cache: 'no-store' })
 }
 export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })
+export const getAdminControlRoom = () => request<AdminPublicRoom>('/api/admin/public-rooms/control-room', { cache: 'no-store' })
+export const getPublicRoomReportAlerts = () => request<PublicRoomReportSummary[]>('/api/admin/public-rooms/report-alerts', { cache: 'no-store' })
 export const getAdminRooms = () => request<AdminManagedRoom[]>('/api/admin/rooms', { cache: 'no-store' })
 export const closeAdminRoom = (id: string) =>
   request<void>(`/api/admin/rooms/${encodeURIComponent(id)}`, { method: 'DELETE' })

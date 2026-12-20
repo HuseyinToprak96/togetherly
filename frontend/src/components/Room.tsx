@@ -44,6 +44,8 @@ type Props = {
   code: string
   name: string
   backgrounded?: boolean
+  returnToAdmin?: boolean
+  returnToAdminRoom?: boolean
   onLeave: () => void
   onSessionReplaced: () => void
   onMinimize: (summary: MinimizedRoomSummary) => void
@@ -53,7 +55,7 @@ type Props = {
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, backgrounded = false, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
+export function Room({ code, name, backgrounded = false, returnToAdmin = false, returnToAdminRoom = false, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const room = useRoom(code, name)
@@ -901,11 +903,12 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     }
   }
 
+  const returnLabel = returnToAdminRoom ? 'Yönetim odasına dön' : returnToAdmin ? 'Yönetim paneline dön' : 'Ana sayfaya dön'
   if (room.roomRemoved) {
     return (
       <main className="loading-screen">
         <p>Oda yöneticisi seni odadan çıkardı.</p>
-        <button className="secondary-button" onClick={onLeave}>Ana sayfaya dön</button>
+        <button className="secondary-button" onClick={onLeave}>{returnLabel}</button>
       </main>
     )
   }
@@ -914,7 +917,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     return (
       <main className="loading-screen">
         <p>{room.roomClosed ? 'Oda kapatıldı.' : 'Bu odadaki süren doldu.'}</p>
-        <button className="secondary-button" onClick={onLeave}>Ana sayfaya dön</button>
+        <button className="secondary-button" onClick={onLeave}>{returnLabel}</button>
       </main>
     )
   }
@@ -927,7 +930,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
           <>
             <TransientError message={room.error ?? 'Sunucuya bağlanılamadı.'}><p role="alert">{room.error ?? 'Sunucuya bağlanılamadı.'}</p></TransientError>
             <button className="secondary-button" onClick={onLeave}>
-              Ana sayfaya dön
+              {returnLabel}
             </button>
           </>
         ) : (
@@ -1050,7 +1053,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
               <path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.5.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.5-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.8l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.5-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.5.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.7Z" />
             </svg>
           </button>
-          <button type="button" className="ghost-button room-toolbar-icon" onClick={leaveRoom} aria-label="Odadan ayrıl" title="Odadan ayrıl">
+          <button type="button" className="ghost-button room-toolbar-icon" onClick={leaveRoom}
+            aria-label={returnToAdminRoom ? 'Yönetim odasına dön' : returnToAdmin ? 'Yönetim paneline dön' : 'Odadan ayrıl'}
+            title={returnToAdminRoom ? 'Yönetim odasına dön' : returnToAdmin ? 'Yönetim paneline dön' : 'Odadan ayrıl'}>
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" />
             </svg>

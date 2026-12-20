@@ -114,10 +114,11 @@ function PublicRoomBotSettings() {
 
 type Props = {
   isPrimaryAdmin: boolean
-  onEnterRoom: (joinCode: string) => Promise<boolean>
+  canViewReports: boolean
+  onEnterRoom: (joinCode: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
 }
 
-export function AdminPublicRooms({ isPrimaryAdmin, onEnterRoom }: Props) {
+export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }: Props) {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
@@ -255,7 +256,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, onEnterRoom }: Props) {
 
   return (
     <section className="admin-section admin-public-rooms">
-      <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} onEnterRoom={onEnterRoom} />
+      <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} canViewReports={canViewReports} onEnterRoom={onEnterRoom} />
       <h2>Public odalar</h2>
       <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
       {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}

@@ -215,6 +215,11 @@ public sealed class RoomsController(
     public async Task<ActionResult<RoomDto>> GetByCode(string code)
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
+        if (accountId is { } controlRoomAdmin &&
+            await rooms.GetByCodeForAdminControlRoomAsync(code, controlRoomAdmin) is { } controlRoom)
+            return await moderation.CanAccessAdminMenuAsync(controlRoomAdmin, "public-rooms")
+                ? Ok(controlRoom with { Members = [] })
+                : NotFound();
         var room = accountId is { } adminId && moderation.IsAdmin(adminId)
             ? await rooms.GetByCodeForPrimaryAdminAsync(code, adminId)
             : await rooms.GetByCodeAsync(code, accountId);
@@ -231,6 +236,11 @@ public sealed class RoomsController(
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Odaya katılmadan önce benzersiz bir kullanıcı adı seç." });
         var isPrimaryAdmin = moderation.IsAdmin(accountId);
+        var controlRoom = await rooms.GetByCodeForAdminControlRoomAsync(code, accountId);
+        if (controlRoom is not null)
+            return await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted)
+                ? Ok(controlRoom with { Members = [] })
+                : NotFound();
         var existing = isPrimaryAdmin
             ? await rooms.GetByCodeForPrimaryAdminAsync(code, accountId)
             : await rooms.GetByCodeAsync(code, accountId);

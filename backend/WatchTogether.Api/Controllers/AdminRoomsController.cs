@@ -27,7 +27,7 @@ public sealed class AdminRoomsController(
         if (!IsPrimaryAdmin()) return Forbid();
         await rooms.GetPublicRoomsAsync();
         var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
-        var openRooms = (records?.Values.AsEnumerable() ?? []).Where(room => !room.IsClosed).ToArray();
+        var openRooms = (records?.Values.AsEnumerable() ?? []).Where(room => !room.IsAdminControlRoom && !room.IsClosed).ToArray();
         var owners = await Task.WhenAll(openRooms
             .Where(room => room.OwnerAccountId is not null)
             .Select(room => room.OwnerAccountId!.Value)

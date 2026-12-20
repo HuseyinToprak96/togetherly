@@ -123,6 +123,17 @@ public sealed class RoomHub(
         var hasAdminJoinGrant = false;
         async Task<RoomDto?> GetRoomForJoinAsync()
         {
+            if (accountId is { } controlRoomAdmin)
+            {
+                var controlRoom = await rooms.GetByCodeForAdminControlRoomAsync(code ?? "", controlRoomAdmin);
+                if (controlRoom is not null)
+                {
+                    if (!await moderation.CanAccessAdminMenuAsync(controlRoomAdmin, "public-rooms", Context.ConnectionAborted))
+                        return null;
+                    hasAdminJoinGrant = true;
+                    return controlRoom;
+                }
+            }
             if (isPrimaryAdmin)
                 return await rooms.GetByCodeForPrimaryAdminAsync(code ?? "", accountId.GetValueOrDefault());
             var regularRoom = await rooms.GetByCodeAsync(code ?? "", accountId);
@@ -154,7 +165,7 @@ public sealed class RoomHub(
             throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
         if (room.IsPublic && room.OwnerAccountId is not null && accountId is null)
             throw new HubException("Bu odaya katılmak için hesap veya misafir profili oluşturmalısın.");
-        await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId, isPrimaryAdmin);
+        await EnsurePublicAccountAllowedAsync(room.IsPublic && !room.IsAdminControlRoom, accountId, isPrimaryAdmin);
         var authenticatedName = Context.User?.FindFirstValue(ClaimTypes.Name);
         var requestedName = accountId is not null && !string.IsNullOrWhiteSpace(authenticatedName) ? authenticatedName : displayName;
         var name = string.IsNullOrWhiteSpace(requestedName) ? "Misafir" : requestedName.Trim()[..Math.Min(requestedName.Trim().Length, 30)];
@@ -182,7 +193,8 @@ public sealed class RoomHub(
         var roomAllowsYouTube = room.CanUseYouTube &&
             await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted);
         var roomAllowsGames = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted);
-        var live = presence.GetOrCreate(room.Id, room.IsPublic, roomAllowsYouTube, room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+        var live = presence.GetOrCreate(room.Id, room.IsPublic, roomAllowsYouTube, room.OwnerAccountId,
+            room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired, room.IsAdminControlRoom);
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -206,7 +218,7 @@ public sealed class RoomHub(
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             if (room.IsLocked && !hasAdminRoomAccess())
                 throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
-            await EnsurePublicAccountAllowedAsync(room.IsPublic, accountId, isPrimaryAdmin);
+            await EnsurePublicAccountAllowedAsync(room.IsPublic && !room.IsAdminControlRoom, accountId, isPrimaryAdmin);
             var adminBackgroundChanged = false;
             bool visiblePrimaryAdminAlreadyPresent;
             lock (live.Sync)
@@ -214,8 +226,8 @@ public sealed class RoomHub(
                     member.AccountId is { } memberAccountId &&
                     moderation.IsAdmin(memberAccountId) &&
                     !member.IsHiddenFromListeners);
-            var adminBackgroundShouldBeEnabled = visiblePrimaryAdminAlreadyPresent ||
-                isPrimaryAdmin && !isHiddenFromListeners;
+            var adminBackgroundShouldBeEnabled = !room.IsAdminControlRoom &&
+                (visiblePrimaryAdminAlreadyPresent || isPrimaryAdmin && !isHiddenFromListeners);
             if (adminBackgroundShouldBeEnabled != room.AdminBackgroundEnabled)
             {
                 adminBackgroundChanged = adminBackgroundShouldBeEnabled
@@ -319,7 +331,6 @@ public sealed class RoomHub(
             }
 
             LiveMember member;
-            ChatMessage? notice;
             bool otherParticipantPresent;
             lock (live.Sync)
             {
@@ -361,8 +372,6 @@ public sealed class RoomHub(
                 live.Members[Context.ConnectionId] = member;
                 otherParticipantPresent = otherParticipantId is { } otherId &&
                     live.Members.Values.Any(existing => existing.AccountId == otherId);
-                notice = isHiddenFromListeners ? null : SystemMessage($"{name} odaya katıldı");
-                if (notice is not null) live.AddChat(notice);
             }
             await RemoveUnavailableOkey101FlagsAsync(live);
             presence.Track(Context.ConnectionId, room.Id);
@@ -386,7 +395,6 @@ public sealed class RoomHub(
             if (!isHiddenFromListeners)
             {
                 await Clients.OthersInGroup(Group(room.Id)).SendAsync("memberJoined", member);
-                if (notice is not null) await Clients.OthersInGroup(Group(room.Id)).SendAsync("chat", notice);
             }
             else
                 await Clients.OthersInGroup(Group(room.Id)).SendAsync("signalPeerJoined", member.ConnectionId);
@@ -490,7 +498,7 @@ public sealed class RoomHub(
             try
             {
                 EnsureCurrentMember(live, me);
-                if (me.AccountId is not { } accountId || !await rooms.CanKickAsync(live.Id, accountId))
+                if (me.AccountId is not { } accountId || !await CanManageRoomAsync(live, accountId))
                     throw new HubException("YouTube ayarını değiştirme yetkin yok.");
                 if (enabled && !live.CanUseYouTube && live.IsOneToOne)
                     await PurchaseActivity(live, accountId, "youtube", expectedPrice);
@@ -559,7 +567,7 @@ public sealed class RoomHub(
                     throw new HubException("Bu oyun şu anda kullanılamıyor.");
                 if (game is not null && live.CanUseYouTube &&
                     (me.AccountId is not { } accountId ||
-                     !await rooms.CanKickAsync(live.Id, accountId)))
+                     !await CanManageRoomAsync(live, accountId)))
                     throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
                 if (game is not null && (live.IsOneToOne || game == "okey101" || privateTeamGame) && game != live.ActiveGame)
                 {
@@ -3144,6 +3152,9 @@ public sealed class RoomHub(
                 throw new HubException("Odadaki kişileri çıkarma yetkin yok.");
             var publicAdmin = live.IsPublic && live.OwnerAccountId is null &&
                 await moderation.CanManagePublicMembersAsync(actorAccountId, Context.ConnectionAborted);
+            var controlRoomAdmin = live.IsAdminControlRoom &&
+                await moderation.CanAccessAdminMenuAsync(actorAccountId, "public-rooms", Context.ConnectionAborted);
+            publicAdmin |= controlRoomAdmin;
             if (!publicAdmin && !await rooms.CanKickAsync(live.Id, actorAccountId))
                 throw new HubException("Odadaki kişileri çıkarma yetkin yok.");
             LiveMember? target;
@@ -3241,6 +3252,11 @@ public sealed class RoomHub(
         }));
         return ban.ExpiresAt;
     }
+
+    private Task<bool> CanManageRoomAsync(LiveRoom room, Guid accountId) =>
+        room.IsAdminControlRoom
+            ? moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", Context.ConnectionAborted)
+            : rooms.CanKickAsync(room.Id, accountId);
 
     private async Task EnsurePublicAccountAllowedAsync(bool isPublic, Guid? accountId, bool isPrimaryAdmin)
     {
@@ -3414,7 +3430,6 @@ public sealed class RoomHub(
     {
         LiveMember? removed;
         LiveMember? newHost = null;
-        ChatMessage? notice = null;
         bool tabooChanged;
         bool teamGameStopped;
         bool screenShareEnded;
@@ -3444,11 +3459,6 @@ public sealed class RoomHub(
                 newHost = first with { IsHost = true };
                 live.Members[first.ConnectionId] = newHost;
             }
-            if (!removed.IsHiddenFromListeners)
-            {
-                notice = SystemMessage($"{removed.DisplayName} odadan ayrıldı");
-                live.AddChat(notice);
-            }
         }
         var table = removed.AccountId is { } departingId ? okey101Matchmaking.GetTableForAccount(departingId) : null;
         var teamGamePairQueueRemoved = okey101Matchmaking.UnregisterConnection(connectionId);
@@ -3461,7 +3471,6 @@ public sealed class RoomHub(
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
         if (cinemaSeats is not null) await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
         if (screenShareEnded) await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);
-        if (notice is not null) await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         if (newHost is not null) await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", newHost);
         if (tabooChanged) await BroadcastTaboo(live);
         if (teamGameStopped) await Clients.Group(Group(live.Id)).SendAsync("teamGameChanged", (TeamGameView?)null);

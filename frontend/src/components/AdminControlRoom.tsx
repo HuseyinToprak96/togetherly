@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getAdminPublicRooms, getCurrentAccount, getModerationReports, setAdminPublicRoomClosed, type AdminPublicRoom, type ModerationReport } from '../lib/api'
-import { GAMES } from '../lib/games'
+import { getAdminControlRoom, getAdminPublicRooms, getCurrentAccount, getModerationReports, getPublicRoomReportAlerts, setAdminPublicRoomClosed, type AdminPublicRoom, type ModerationReport, type PublicRoomReportSummary } from '../lib/api'
+import { GAMES, type GameId } from '../lib/games'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import type { Member } from '../lib/types'
+import { AdminGamePreview } from './AdminGamePreview'
+import { requiresRoomAttention } from '../lib/roomReportAlerts'
 import './AdminControlRoom.css'
 
 type Props = {
   isPrimaryAdmin: boolean
-  onEnterRoom: (joinCode: string) => Promise<boolean>
+  canViewReports: boolean
+  onEnterRoom: (joinCode: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
 }
-
-const gamePreview = [
-  { players: '4 oyuncu', status: 'Oyun sürüyor', score: '12 : 9' },
-  { players: '2 oyuncu', status: 'Yeni eşleşme', score: '1 : 0' },
-  { players: '4 oyuncu', status: 'Lobi açık', score: '—' },
-]
 
 function RemoteRoomMedia({ member, stream }: { member: Member; stream: MediaStream }) {
   const hasVideo = member.cam && stream.getVideoTracks().some((track) => track.readyState === 'live')
@@ -113,14 +110,17 @@ function AdminRoomMonitor({ joinCode, onStop }: { joinCode: string; onStop: (err
   return <AdminRoomMonitorConnection joinCode={joinCode} displayName={displayName} onStop={onStop} />
 }
 
-export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
+export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }: Props) {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
+  const [adminRoom, setAdminRoom] = useState<AdminPublicRoom | null>(null)
   const [reports, setReports] = useState<ModerationReport[] | null>(null)
+  const [roomAlerts, setRoomAlerts] = useState<PublicRoomReportSummary[] | null>(null)
   const [selectedRoom, setSelectedRoom] = useState<AdminPublicRoom | null>(null)
   const [loadingError, setLoadingError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [monitoringRoomId, setMonitoringRoomId] = useState<string | null>(null)
+  const [previewGame, setPreviewGame] = useState<GameId | null>(null)
 
   useEffect(() => {
     let active = true
@@ -128,10 +128,17 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
     const refresh = async () => {
       const currentRequest = ++request
       try {
-        const [roomData, reportData] = await Promise.all([getAdminPublicRooms(), getModerationReports()])
+        const [roomData, reportData, alertData, adminRoomData] = await Promise.all([
+          getAdminPublicRooms(),
+          canViewReports ? getModerationReports() : Promise.resolve(null),
+          canViewReports ? getPublicRoomReportAlerts() : Promise.resolve(null),
+          getAdminControlRoom(),
+        ])
         if (!active || currentRequest !== request) return
         setRooms(roomData)
         setReports(reportData)
+        setRoomAlerts(alertData)
+        setAdminRoom(adminRoomData)
         setLoadingError(null)
         setSelectedRoom((current) => current ? roomData.find((room) => room.id === current.id) ?? null : null)
       } catch (error) {
@@ -145,7 +152,7 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
       active = false
       window.clearInterval(timer)
     }
-  }, [])
+  }, [canViewReports])
 
   const reportCounts = useMemo(() => {
     const counts = new Map<string, { accountId: string; displayName: string; count: number }>()
@@ -184,7 +191,7 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
     setBusy(true)
     setActionError(null)
     try {
-      if (await onEnterRoom(room.joinCode)) setSelectedRoom(null)
+      if (await onEnterRoom(room.joinCode, adminRoom?.joinCode)) setSelectedRoom(null)
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Odaya katılınamadı.')
     } finally {
@@ -204,6 +211,7 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
   }
 
   const roomReports = reports?.filter((report) => report.roomId === selectedRoom?.id) ?? []
+  const selectedAlert = roomAlerts?.find((alert) => alert.roomId === selectedRoom?.id)
   const roomReportCounts = new Map<string, { name: string; count: number }>()
   for (const report of roomReports) {
     const entry = roomReportCounts.get(report.targetAccountId)
@@ -216,34 +224,44 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
       <header className="admin-control-room-heading">
         <div>
           <p className="admin-control-room-eyebrow">ADMIN ONLY · {isPrimaryAdmin ? 'ASİL ADMIN' : 'YÖNETİCİ'}</p>
-          <h2 id="admin-control-room-title">Yönetim odası</h2>
+          <h2 id="admin-control-room-title">Public oda yönetimi</h2>
           <p>Public odaların canlı özeti, rapor yoğunluğu ve oyun arayüzü önizlemeleri.</p>
         </div>
+        <button type="button" className="primary-button" disabled={!adminRoom}
+          onClick={() => adminRoom && void onEnterRoom(adminRoom.joinCode, undefined, true)}>
+          Yönetim odasına gir
+        </button>
         <span className="admin-control-room-lock" aria-label="Yalnızca adminler görebilir">🔒 Admin erişimi</span>
       </header>
 
       <div className="admin-control-room-stats">
         <article><span>Açık public oda</span><strong>{rooms?.filter((room) => !room.isClosed).length ?? '—'}</strong></article>
         <article><span>Odada bulunan kişi</span><strong>{rooms?.reduce((total, room) => total + room.memberCount, 0) ?? '—'}</strong></article>
-        <article><span>Raporlanan hesap</span><strong>{reportCounts.length || (reports ? 0 : '—')}</strong></article>
-        <article><span>Toplam rapor</span><strong>{reports?.length ?? '—'}</strong></article>
+        {canViewReports && <article><span>Raporlanan hesap</span><strong>{reportCounts.length || (reports ? 0 : '—')}</strong></article>}
+        {canViewReports && <article><span>Toplam rapor</span><strong>{reports?.length ?? '—'}</strong></article>}
       </div>
 
       <section className="admin-control-room-games" aria-labelledby="admin-control-games-title">
         <div className="admin-control-room-subheading">
-          <div><h3 id="admin-control-games-title">Oyun önizlemeleri</h3><p>Mock arayüz · canlı oyun sonucu değildir</p></div>
+          <div><h3 id="admin-control-games-title">Oyun önizlemeleri</h3><p>Örnek veriler · canlı oyun değildir</p></div>
         </div>
         <div className="admin-control-room-game-grid">
-          {GAMES.filter((game) => game.id !== 'element-parkour').map((game, index) => {
-            const preview = gamePreview[index % gamePreview.length]
-            return <article className="admin-control-room-game" key={game.id}>
+          {GAMES.map((game) => (
+            <button type="button" className="admin-control-room-game" key={game.id}
+              onClick={() => setPreviewGame(game.id)}>
               <span className="admin-control-room-game-icon" aria-hidden="true">{game.icon}</span>
-              <div><strong>{game.name}</strong><small>{preview.players} · {preview.status}</small></div>
-              <b>{preview.score}</b>
-            </article>
-          })}
+              <div><strong>{game.name}</strong><small>{game.description}</small></div>
+              <b aria-hidden="true">›</b>
+            </button>
+          ))}
         </div>
       </section>
+      {previewGame && <section className="admin-game-preview" aria-label="Örnek oyun önizlemesi">
+        <header><p>Örnek verilerle salt okunur önizleme. Canlı oyun değildir.</p>
+          <button type="button" className="ghost-button" onClick={() => setPreviewGame(null)}>Önizlemeyi kapat</button>
+        </header>
+        <div className="admin-game-preview-content" inert><AdminGamePreview game={previewGame} /></div>
+      </section>}
 
       <section className="admin-control-room-live" aria-labelledby="admin-control-live-title">
         <div className="admin-control-room-subheading">
@@ -267,9 +285,12 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
                 <span className="admin-control-room-row-meta">
                   <strong>{room.memberCount}</strong><small>kişi</small>
                 </span>
-                <span className="admin-control-room-report-count">
-                  {reports ? `${reports.filter((report) => report.roomId === room.id).length} rapor` : 'Raporlar…'}
-                </span>
+                {canViewReports && <span className="admin-control-room-report-count">
+                  {roomAlerts?.find((alert) => alert.roomId === room.id &&
+                    alert.targets.some((target) => requiresRoomAttention(target.reporterCount, alert.participantCount)))
+                    ? '⚠ Müdahale değerlendirilmeli'
+                    : reports ? `${reports.filter((report) => report.roomId === room.id).length} rapor` : 'Raporlar…'}
+                </span>}
                 <span aria-hidden="true">›</span>
               </button>
             ))}
@@ -297,7 +318,7 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
           <div className="admin-control-room-dialog-stats">
             <span><strong>{selectedRoom.memberCount}</strong> odada</span>
             <span><strong>{selectedRoom.occupiedSeats}/{selectedRoom.seatCount}</strong> koltuk</span>
-            <span><strong>{roomReports.length}</strong> bu odadan rapor</span>
+            {canViewReports && <span><strong>{roomReports.length}</strong> bu odadan rapor</span>}
           </div>
           <p className="admin-control-room-dialog-activity">
             {selectedRoom.category || 'Topluluk'} · {selectedRoom.activeGame || (selectedRoom.canUseYouTube ? 'YouTube açık' : 'Sohbet odası')}
@@ -307,16 +328,26 @@ export function AdminControlRoom({ isPrimaryAdmin, onEnterRoom }: Props) {
               if (error) setActionError(error)
               setMonitoringRoomId(null)
             }} />
-            : <p className="admin-control-room-visible-note">Dinlemeye başladığında admin hesabın odada görünür. Gizli dinleme yapılmaz.</p>}
-          <div className="admin-control-room-dialog-reports">
-            <h4>Odadaki raporlar</h4>
+            : <p className="admin-control-room-visible-note">Dinlemeye başladığında admin hesabın odada görünür. Gizli dinleme yapılmaz; başka bir cihazdaki oda oturumun sonlandırılır.</p>}
+          {canViewReports && <div className="admin-control-room-dialog-reports">
+            <h4>Mevcut katılımcıların açık raporları</h4>
+            {selectedAlert && selectedAlert.targets.map((target) => (
+              <div className="admin-control-room-report-person" key={target.accountId}>
+                <span>{target.displayName}</span>
+                <strong>{target.reporterCount}/{selectedAlert.participantCount} kişi
+                  {requiresRoomAttention(target.reporterCount, selectedAlert.participantCount)
+                    ? ' · ⚠ Müdahale değerlendirilmeli' : ''}</strong>
+              </div>
+            ))}
+            <p className="account-empty">Aynı kişinin tekrarları bir kez sayılır; uyarı otomatik ceza uygulamaz.</p>
+            <h4>Odayla ilişkili rapor geçmişi</h4>
             {roomReportCounts.size === 0 ? <p className="account-empty">Bu odayla ilişkili rapor yok.</p>
               : [...roomReportCounts.entries()].sort((a, b) => b[1].count - a[1].count).map(([accountId, entry]) => (
                 <div className="admin-control-room-report-person" key={accountId}>
                   <span>{entry.name}</span><strong>{entry.count} rapor</strong>
                 </div>
               ))}
-          </div>
+          </div>}
           <footer>
             <button type="button" className="secondary-button" disabled={busy || selectedRoom.isClosed}
               onClick={() => void closeRoom(selectedRoom)}>{busy ? 'İşleniyor…' : 'Odayı kapat'}</button>

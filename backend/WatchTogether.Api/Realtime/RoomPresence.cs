@@ -36,11 +36,12 @@ public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
 public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
 public sealed record RoomBot(string Id, string DisplayName, string AvatarId);
 
-public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true)
+public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true, bool isAdminControlRoom = false)
 {
     public const long VoiceDurationMilliseconds = 500_000L;
     public static bool IsListenerOnlyRoom(Guid roomId) => roomId == Guid.Parse("c0000000-0000-0000-0000-000000000003");
     public Guid Id { get; } = id;
+    public bool IsAdminControlRoom { get; } = isAdminControlRoom;
     public bool IsPublic { get; } = isPublic;
     public bool IsGroupRoom => IsPublic && OwnerAccountId is not null;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
@@ -206,8 +207,8 @@ public sealed class RoomPresence
     private readonly ConcurrentDictionary<Guid, RoomClosure> _pendingClosures = new();
     public SemaphoreSlim AdminRoomChange { get; } = new(1, 1);
 
-    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true) =>
-        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube, ownerAccountId, isOneToOne, microphoneSeats, seatsRequired));
+    public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true, bool isAdminControlRoom = false) =>
+        _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube, ownerAccountId, isOneToOne, microphoneSeats, seatsRequired, isAdminControlRoom));
 
     public IReadOnlyCollection<RoomClosure> PendingClosures => _pendingClosures.Values.ToArray();
 

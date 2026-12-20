@@ -150,6 +150,52 @@ public sealed class AuthController(
     }
 
     [Authorize]
+    [HttpGet("update-notes/seen")]
+    public async Task<ActionResult<UpdateNotesStatusDto>> GetUpdateNotesSeen([FromQuery] string? version, CancellationToken cancellationToken)
+    {
+        if (!IsValidUpdateNotesVersion(version))
+            return BadRequest(new { detail = "Güncelleme notu sürümü geçersiz." });
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        if (account is null) return Unauthorized();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new UpdateNotesStatusDto(account.SeenUpdateNotesVersions?.GetValueOrDefault(version!) == true));
+    }
+
+    [Authorize]
+    [HttpPut("update-notes/seen")]
+    public async Task<ActionResult<UpdateNotesStatusDto>> MarkUpdateNotesSeen(
+        UpdateNotesSeenRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!IsValidUpdateNotesVersion(request.Version))
+            return BadRequest(new { detail = "Güncelleme notu sürümü geçersiz." });
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+        var path = $"accounts/{accountId:N}";
+        if (await db.GetAsync<FirebaseAccountRecord>(path, cancellationToken) is null)
+            return Unauthorized();
+        var updated = await db.UpdateAsync<FirebaseAccountRecord>(
+            path,
+            current =>
+            {
+                var seen = new Dictionary<string, bool>(current.SeenUpdateNotesVersions ?? [])
+                {
+                    [request.Version] = true
+                };
+                return current with { SeenUpdateNotesVersions = seen };
+            },
+            cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new UpdateNotesStatusDto(updated.SeenUpdateNotesVersions?.GetValueOrDefault(request.Version) == true));
+    }
+
+    private static bool IsValidUpdateNotesVersion(string? version) =>
+        version is { Length: > 0 and <= 100 } &&
+        version.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_');
+
+    [Authorize]
     [HttpPut("username")]
     public async Task<ActionResult<AccountDto>> ChangeUsername(ChangeUsernameRequest request)
     {

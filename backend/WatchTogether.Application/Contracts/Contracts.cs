@@ -38,7 +38,8 @@ public record RoomDto(
     bool IsMuted = false,
     string? ThemeId = null,
     bool IsPairVisible = false,
-    bool AdminBackgroundEnabled = false);
+    bool AdminBackgroundEnabled = false,
+    bool IsAdminControlRoom = false);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -81,6 +82,8 @@ public record ChangeAvatarRequest(string? AvatarId);
 public record ChangeAboutRequest(string? About);
 public record LoginRequest(string Email, string Password);
 public record RecoverAccountRequest(string Code, string Password);
+public record UpdateNotesSeenRequest(string Version);
+public record UpdateNotesStatusDto(bool Seen);
 public record AccountDto(
     Guid Id,
     string Email,
@@ -127,6 +130,8 @@ public interface IRoomService
     Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null);
     Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null);
     Task<RoomDto?> GetByCodeForPrimaryAdminAsync(string code, Guid adminAccountId);
+    Task<RoomDto?> GetByCodeForAdminControlRoomAsync(string code, Guid adminAccountId);
+    Task<RoomDto> GetAdminControlRoomAsync(Guid adminAccountId);
     Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId);
     Task<RoomDto> CreateAsync(CreateRoomRequest request);
     Task<bool> RenameAsync(Guid roomId, Guid accountId, string name);

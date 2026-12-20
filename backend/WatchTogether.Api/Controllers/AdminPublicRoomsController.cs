@@ -28,12 +28,61 @@ public sealed class AdminPublicRoomsController(
         await rooms.GetPublicRoomsAsync();
         var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => room.IsPublic && room.OwnerAccountId is null && (!room.IsClosed || room.ClosedByAdmin))
+        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is null && (!room.IsClosed || room.ClosedByAdmin))
             .OrderBy(room => room.Name)
             .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
                 presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired,
                 room.ActiveGame, room.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(room.Id), LiveRoom.IsListenerOnlyRoom(room.Id), room.Category))
             .ToArray());
+    }
+
+    [HttpGet("control-room")]
+    public async Task<IActionResult> ControlRoom(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken))
+            return Forbid();
+        var room = await rooms.GetAdminControlRoomAsync(accountId);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new AdminPublicRoom(room.Id, room.Name, room.JoinCode, false,
+            presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id),
+            room.SeatsRequired, room.ActiveGame, room.CanUseYouTube, false, "Yönetim", true));
+    }
+
+    [HttpGet("report-alerts")]
+    public async Task<IActionResult> ReportAlerts(CancellationToken cancellationToken)
+    {
+        if (!await IsAdmin(cancellationToken) ||
+            !Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "reports", cancellationToken))
+            return Forbid();
+        var records = await database.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+            "moderation/reports", cancellationToken);
+        var reports = (records?.Values.AsEnumerable() ?? []).ToArray();
+        var alerts = new List<PublicRoomReportSummary>();
+        foreach (var room in presence.Rooms)
+        {
+            LiveMember[] participants;
+            lock (room.Sync)
+            {
+                if (room.IsAdminControlRoom || !room.IsPublic || room.OwnerAccountId is not null || room.IsClosed) continue;
+                participants = room.Members.Values.Where(member => member.AccountId is not null && !member.IsHiddenFromListeners)
+                    .GroupBy(member => member.AccountId!.Value).Select(group => group.First()).ToArray();
+            }
+            var participantIds = participants.Select(member => member.AccountId!.Value).ToHashSet();
+            var targets = reports.Where(report => report.RoomId == room.Id && report.Status == "open" &&
+                    participantIds.Contains(report.ReporterAccountId) && participantIds.Contains(report.TargetAccountId))
+                .GroupBy(report => report.TargetAccountId)
+                .Select(group => new PublicRoomReportedMember(
+                    group.Key,
+                    participants.First(member => member.AccountId == group.Key).DisplayName,
+                    group.Select(report => report.ReporterAccountId).Distinct().Count()))
+                .OrderByDescending(target => target.ReporterCount)
+                .ToArray();
+            alerts.Add(new PublicRoomReportSummary(room.Id, participantIds.Count, targets));
+        }
+        Response.Headers.CacheControl = "no-store";
+        return Ok(alerts);
     }
 
     [HttpPost]
@@ -322,4 +371,7 @@ public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
 public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
 public sealed record AdminPublicRoom(
     Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats,
-    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false, bool ListenerOnly = false, string? Category = null);
+    bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false, bool ListenerOnly = false, string? Category = null,
+    bool IsAdminControlRoom = false);
+public sealed record PublicRoomReportSummary(Guid RoomId, int ParticipantCount, PublicRoomReportedMember[] Targets);
+public sealed record PublicRoomReportedMember(Guid AccountId, string DisplayName, int ReporterCount);

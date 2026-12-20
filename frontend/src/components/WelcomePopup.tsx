@@ -17,7 +17,7 @@ const dismissedToday = () => {
   }
 }
 
-export function WelcomePopup() {
+export function WelcomePopup({ onVisibilityChange }: { onVisibilityChange: (visible: boolean) => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [settings, setSettings] = useState<WelcomePopupSettings | null>(null)
 
@@ -29,7 +29,7 @@ export function WelcomePopup() {
         if (!active) return
         setSettings(next)
       } catch {
-        // The application remains usable if the optional notice cannot be loaded.
+        if (active) onVisibilityChange(Boolean(dialogRef.current?.open))
       }
     }
     void load()
@@ -41,20 +41,24 @@ export function WelcomePopup() {
       window.removeEventListener('togetherly:welcome-popup-changed', refresh)
       window.removeEventListener('focus', refresh)
     }
-  }, [])
+  }, [onVisibilityChange])
 
   useEffect(() => {
-    if (!settings?.enabled) {
+    if (!settings) return
+    const shouldShow = settings.enabled && !dismissedToday()
+    onVisibilityChange(shouldShow)
+    if (!shouldShow) {
       if (dialogRef.current?.open) dialogRef.current.close()
       return
     }
-    if (!dismissedToday() && dialogRef.current && !dialogRef.current.open) {
+    if (dialogRef.current && !dialogRef.current.open) {
       dialogRef.current.showModal()
     }
-  }, [settings])
+  }, [settings, onVisibilityChange])
 
   const dismiss = () => {
     dialogRef.current?.close()
+    onVisibilityChange(false)
     try {
       window.localStorage.setItem(DISMISSED_DATE_KEY, localDate(new Date()))
     } catch {

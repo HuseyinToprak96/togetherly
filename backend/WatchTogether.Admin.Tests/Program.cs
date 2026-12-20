@@ -183,6 +183,73 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+var reportTestDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), config);
+var reportTestPresence = new RoomPresence();
+var reportRoomId = Guid.NewGuid();
+var reporter = Guid.NewGuid();
+var reported = Guid.NewGuid();
+var secondReporter = Guid.NewGuid();
+var departedReporter = Guid.NewGuid();
+var reportRoom = reportTestPresence.GetOrCreate(reportRoomId, true, false, null, false);
+foreach (var (account, connection) in new[] { (reporter, "r1"), (reported, "r2"), (secondReporter, "r3") })
+    reportRoom.Members.Add(connection, new LiveMember(connection, connection, false, false, false, account));
+var reportRecords = new[]
+{
+    new FirebaseModerationReportRecord(Guid.NewGuid(), reporter, "r1", reported, "r2", reportRoomId, "reason", 1, "open"),
+    new FirebaseModerationReportRecord(Guid.NewGuid(), reporter, "r1", reported, "r2", reportRoomId, "reason", 2, "open"),
+    new FirebaseModerationReportRecord(Guid.NewGuid(), secondReporter, "r3", reported, "r2", reportRoomId, "reason", 3, "open"),
+    new FirebaseModerationReportRecord(Guid.NewGuid(), departedReporter, "gone", reported, "r2", reportRoomId, "reason", 4, "open"),
+    new FirebaseModerationReportRecord(Guid.NewGuid(), reported, "r2", reporter, "r1", reportRoomId, "reason", 5, "reviewed"),
+};
+await reportTestDatabase.PatchRootAsync(reportRecords.ToDictionary(
+    report => $"moderation/reports/{report.Id:N}", report => (object?)report));
+var reportRoomsController = new AdminPublicRoomsController(rooms, reportTestDatabase,
+    new ModerationService(reportTestDatabase, config), reportTestPresence, hub, games);
+As(reportRoomsController, admin);
+var reportSummaries = (List<PublicRoomReportSummary>)((OkObjectResult)
+    await reportRoomsController.ReportAlerts(default)).Value!;
+Check(reportSummaries.Single().ParticipantCount == 3 &&
+      reportSummaries.Single().Targets is [{ AccountId: var reportTargetId, ReporterCount: 2 }] && reportTargetId == reported,
+    "public room report alerts count unique current reporters and ignore reviewed reports");
+As(reportRoomsController, other);
+Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
+    "room report alerts require administrator permissions");
+var roomsOnlyAdmin = Guid.NewGuid();
+var reportsOnlyAdmin = Guid.NewGuid();
+var roomsAndReportsAdmin = Guid.NewGuid();
+await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{roomsOnlyAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsOnlyAdmin, admin, 1, ["public-rooms"]),
+    [$"moderation/admins/{reportsOnlyAdmin:N}"] = new FirebaseDelegatedAdminRecord(reportsOnlyAdmin, admin, 1, ["reports"]),
+    [$"moderation/admins/{roomsAndReportsAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsAndReportsAdmin, admin, 1, ["public-rooms", "reports"])
+});
+As(reportRoomsController, roomsOnlyAdmin);
+Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
+    "room report alerts require reports permission as well as public rooms permission");
+As(reportRoomsController, reportsOnlyAdmin);
+Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
+    "room report alerts require public rooms permission as well as reports permission");
+As(reportRoomsController, roomsAndReportsAdmin);
+Check(await reportRoomsController.ReportAlerts(default) is OkObjectResult,
+    "delegated administrators with both permissions can view room report alerts");
+As(reportRoomsController, roomsOnlyAdmin);
+var managedControlRoom = (AdminPublicRoom)((OkObjectResult)
+    await reportRoomsController.ControlRoom(default)).Value!;
+Check(managedControlRoom.IsAdminControlRoom && managedControlRoom.Name == "Yönetim odası",
+    "authorized public-room admins receive the shared control room");
+var controlRoomService = new RoomService(reportTestDatabase, Array.Empty<IMediaProvider>());
+var controlRoomDto = await controlRoomService.GetAdminControlRoomAsync(roomsOnlyAdmin);
+Check(controlRoomDto.IsAdminControlRoom && !controlRoomDto.CanInvite && controlRoomDto.CanKick &&
+      controlRoomDto.OwnerAccountId == Guid.Empty &&
+      (await controlRoomService.GetAdminControlRoomAsync(roomsAndReportsAdmin)).Id == controlRoomDto.Id,
+    "control room persists as a shared multi-admin room with moderator features");
+Check(await controlRoomService.GetAsync(controlRoomDto.Id, roomsOnlyAdmin) is null &&
+      await controlRoomService.GetByCodeAsync(controlRoomDto.JoinCode, roomsOnlyAdmin) is null &&
+      await controlRoomService.GetByCodeForPrimaryAdminAsync(controlRoomDto.JoinCode, admin) is null &&
+      (await controlRoomService.GetByCodeForAdminControlRoomAsync(controlRoomDto.JoinCode, roomsOnlyAdmin))?.Id == controlRoomDto.Id &&
+      !(await controlRoomService.GetPublicRoomsAsync()).Any(room => room.Id == controlRoomDto.Id),
+    "control room is excluded from ordinary room discovery and accessible only through its dedicated service path");
 var botHandler = new FakeFirebase();
 var botDatabase = new FirebaseRealtimeDatabase(new HttpClient(botHandler), GoogleCredential.FromAccessToken("test"), config);
 var botOkey101Settings = new Okey101SettingsService(botDatabase);
@@ -1210,6 +1277,8 @@ Check(adminChatSnapshot.Chat.Single(message => message.Id == deletedRoomMessage.
       (await database.GetAsync<FirebaseRoomChatRecord>($"roomChats/{openMicRoom.Id:N}"))!.Messages
         .All(message => message.Id != oldRoomMessage.Id),
     "admins see room messages deleted within 15 minutes while older history is purged");
+await adminRoomChatHub.SendChat("Message before member joins");
+var previousRoomMessage = presence.ForRoom(openMicRoom.Id)!.Chat.Last();
 await adminRoomChatHub.LeaveRoom();
 var roomChatMemberId = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{roomChatMemberId:N}",
@@ -1227,10 +1296,17 @@ var nonAdminRoomChatHub = new RoomHub(rooms, presence, usage, wallet, moderation
     Groups = hub.Groups,
 };
 var nonAdminChatSnapshot = await nonAdminRoomChatHub.JoinRoom(openMicRoom.JoinCode, "Member", 0);
-Check(nonAdminChatSnapshot.Chat.All(message => message.Id != deletedRoomMessage.Id),
-    "regular room members cannot see the admin-only recent chat history");
+Check(!nonAdminChatSnapshot.Chat.Any(),
+    "regular room members receive no previous live or deleted messages on joining");
+var chatJoinClients = (TestCallerClients)nonAdminRoomChatHub.Clients;
+Check(!chatJoinClients.OtherGroupEvents.Any(item => item.Group == $"room:{openMicRoom.Id}" && item.Method == "chat") &&
+      presence.ForRoom(openMicRoom.Id)!.Chat.All(message => !message.System),
+    "joining does not add or broadcast a chat announcement");
 await nonAdminRoomChatHub.SendChat("Member message for admin review");
 var memberRoomMessage = presence.ForRoom(openMicRoom.Id)!.Chat.Last();
+Check(chatJoinClients.GroupEvents.Any(item => item.Group == $"room:{openMicRoom.Id}" && item.Method == "chat") &&
+      memberRoomMessage.Text == "Member message for admin review",
+    "messages sent after joining are broadcast to room members");
 var adminDuringChatHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
     privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
     database: database)
@@ -1256,10 +1332,18 @@ var storedRoomMessage = (await database.GetAsync<FirebaseRoomChatRecord>($"roomC
 Check(storedRoomMessage is { IsDeleted: true, Text: "Member message for admin review" },
     "room deletion preserves the original message and does not grant admins delete rights");
 await adminDuringChatHub.LeaveRoom();
+var chatEventsBeforeLeave = chatJoinClients.GroupEvents.Count(item => item.Group == $"room:{openMicRoom.Id}" && item.Method == "chat");
+await nonAdminRoomChatHub.LeaveRoom();
+Check(chatJoinClients.GroupEvents.Count(item => item.Group == $"room:{openMicRoom.Id}" && item.Method == "chat") == chatEventsBeforeLeave &&
+      presence.ForRoom(openMicRoom.Id)!.Chat.All(message => !message.System),
+    "leaving does not add or broadcast a chat announcement");
+var nonAdminRejoinSnapshot = await nonAdminRoomChatHub.JoinRoom(openMicRoom.JoinCode, "Member", 0);
+Check(!nonAdminRejoinSnapshot.Chat.Any(), "regular members receive no history when rejoining");
 await nonAdminRoomChatHub.LeaveRoom();
 var adminAfterDelete = await adminRoomChatHub.JoinRoom(openMicRoom.JoinCode, "Admin", 0);
 Check(adminAfterDelete.Chat.Single(message => message.Id == memberRoomMessage.Id) is
-        { IsDeleted: true, Text: "Member message for admin review" },
+        { IsDeleted: true, Text: "Member message for admin review" } &&
+      adminAfterDelete.Chat.Any(message => message.Id == previousRoomMessage.Id),
     "admins can inspect deleted room messages after rejoining");
 await adminRoomChatHub.LeaveRoom();
 Check(openMicRoom.Category == "Müzik" &&
@@ -3055,6 +3139,37 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups,
 };
+var sharedAdminRoom = await rooms.GetAdminControlRoomAsync(admin);
+var unauthorizedControlRoomHub = ManagedHub("unauthorized-control-room", other);
+try
+{
+    await unauthorizedControlRoomHub.JoinRoom(sharedAdminRoom.JoinCode, "Member");
+    throw new Exception("non-admin joined the admin control room");
+}
+catch (HubException) { }
+var sharedAdminRoomHub = ManagedHub("shared-admin-room", admin);
+var sharedAdminRoomSnapshot = await sharedAdminRoomHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
+var sharedAdminLiveRoom = presence.ForConnection("shared-admin-room");
+Check(sharedAdminRoomSnapshot.RoomId == sharedAdminRoom.Id &&
+      sharedAdminLiveRoom is { IsAdminControlRoom: true, IsGroupRoom: true } &&
+      sharedAdminLiveRoom.Members["shared-admin-room"].CanKick,
+    "authorized administrators join the persistent shared room with normal group moderation features");
+await sharedAdminRoomHub.LeaveRoom();
+Check(sharedAdminLiveRoom is { IsClosed: false } &&
+      (await rooms.GetAdminControlRoomAsync(admin)).Id == sharedAdminRoom.Id,
+    "the shared admin room remains available when its last member leaves");
+var publicRoomControlAdmin = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{publicRoomControlAdmin:N}"] =
+        new FirebaseDelegatedAdminRecord(publicRoomControlAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["public-rooms"])
+});
+var delegatedControlHub = ManagedHub("delegated-control-room", publicRoomControlAdmin);
+var delegatedControlSnapshot = await delegatedControlHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
+Check(delegatedControlSnapshot.RoomId == sharedAdminRoom.Id &&
+      presence.ForConnection("delegated-control-room")?.IsAdminControlRoom == true,
+    "delegated admins with public-room permission can join the shared room");
+await delegatedControlHub.LeaveRoom();
 var playlistQueueOwner = Guid.NewGuid();
 var playlistQueueRoom = await rooms.CreateAsync(new CreateRoomRequest("Playlist test", "Owner", playlistQueueOwner, IsPublic: true));
 Check(await rooms.SetYouTubeEnabledAsync(playlistQueueRoom.Id, playlistQueueOwner, true), "playlist test room enables YouTube");
@@ -4183,6 +4298,29 @@ Check((await authController.Register(new RegisterRequest(
 Check(!registeredResponse.Account.IsGuest &&
       (await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is OkObjectResult,
     "username, email and password registration and login remain available");
+var updateNotesVersion = "2026-12-20-pair-rooms";
+As(authController, registeredResponse.Account.Id);
+var initialUpdateNotes = (UpdateNotesStatusDto)((OkObjectResult)(await authController.GetUpdateNotesSeen(updateNotesVersion, default)).Result!).Value!;
+Check(!initialUpdateNotes.Seen, "update notes have not been seen on a new account");
+var markedUpdateNotes = (UpdateNotesStatusDto)((OkObjectResult)(await authController.MarkUpdateNotesSeen(
+    new UpdateNotesSeenRequest(updateNotesVersion), default)).Result!).Value!;
+Check(markedUpdateNotes.Seen &&
+      ((UpdateNotesStatusDto)((OkObjectResult)(await authController.GetUpdateNotesSeen(updateNotesVersion, default)).Result!).Value!).Seen,
+    "update-note dismissal persists to the user's account");
+await authController.MarkUpdateNotesSeen(new UpdateNotesSeenRequest("older-version"), default);
+Check(((UpdateNotesStatusDto)((OkObjectResult)(await authController.GetUpdateNotesSeen(updateNotesVersion, default)).Result!).Value!).Seen &&
+      ((UpdateNotesStatusDto)((OkObjectResult)(await authController.GetUpdateNotesSeen("older-version", default)).Result!).Value!).Seen &&
+      !((UpdateNotesStatusDto)((OkObjectResult)(await authController.GetUpdateNotesSeen("future-version", default)).Result!).Value!).Seen,
+    "update-note versions are tracked independently without overwriting one another");
+var secondUpdateNotesAccount = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{secondUpdateNotesAccount:N}",
+    new FirebaseAccountRecord(secondUpdateNotesAccount, "", "", "Second account", "", 0));
+As(authController, secondUpdateNotesAccount);
+Check(!((UpdateNotesStatusDto)((OkObjectResult)(await authController.GetUpdateNotesSeen(updateNotesVersion, default)).Result!).Value!).Seen,
+    "update-note dismissal is isolated between user accounts");
+Check((await authController.MarkUpdateNotesSeen(new UpdateNotesSeenRequest("bad.version"), default)).Result is BadRequestObjectResult &&
+      (await authController.GetUpdateNotesSeen(" ", default)).Result is BadRequestObjectResult,
+    "invalid update-note versions are rejected");
 {
     var delegatedId = registeredResponse.Account.Id;
     var roleController = new ModerationController(database, rooms, moderation, presence, wallet, new UsernameRegistry(database), hub);

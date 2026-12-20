@@ -17,7 +17,8 @@ public sealed record FirebaseAccountRecord(
     string? AvatarId = null,
     string? About = null,
     bool TemporaryAvatar = false,
-    bool IsBot = false);
+    bool IsBot = false,
+    Dictionary<string, bool>? SeenUpdateNotesVersions = null);
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
@@ -52,6 +53,7 @@ public sealed record FirebaseBanModeratorRecord(Guid AccountId, Guid GrantedBy, 
 
 public sealed class FirebaseRoomRecord
 {
+    public bool IsAdminControlRoom { get; set; }
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public string JoinCode { get; set; } = "";

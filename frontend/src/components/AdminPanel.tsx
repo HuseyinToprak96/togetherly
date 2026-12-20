@@ -35,7 +35,7 @@ import {
 
 type Props = {
   onClose: () => void
-  onEnterRoom: (code: string, name: string) => Promise<boolean>
+  onEnterRoom: (code: string, name: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
   seasonPreview: Season | null
   onSeasonPreviewChange: (season: Season | null) => void
   notificationHostRef: RefCallback<HTMLDivElement>
@@ -340,7 +340,9 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             {access.isAdmin && section === 'room-themes' && <AdminRoomThemes />}
             {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms
               isPrimaryAdmin={access.isPrimaryAdmin}
-              onEnterRoom={(code) => onEnterRoom(code, currentAccount?.displayName ?? 'Asıl Admin')}
+              canViewReports={canAccessAdminSection(access, 'reports')}
+              onEnterRoom={(code, returnToAdminRoomCode, isAdminControlRoom) =>
+                onEnterRoom(code, currentAccount?.displayName ?? 'Asıl Admin', returnToAdminRoomCode, isAdminControlRoom)}
             />}
             {access.isAdmin && section === 'themes' && (
               <section className="admin-section">

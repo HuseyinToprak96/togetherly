@@ -13,6 +13,7 @@ import {
   deleteMyRoom,
   declineRoomInvitation,
   getCurrentAccount,
+  getAdminControlRoom,
   getCallHistory,
   getDirectConversationSummaries,
   getFriends,
@@ -38,6 +39,7 @@ import {
   startGoldCheckout,
   unlockMyRoom,
   type Account,
+  type AdminPublicRoom,
   type Friend,
   type FriendCallHistory,
   type FriendRequest,
@@ -61,11 +63,14 @@ import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { publicRoomTheme } from '../lib/publicRoomThemes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
+import { canAccessAdminSection } from '../lib/adminPermissions'
+import { visiblePairRoomsForAccount } from '../lib/roomLists'
 
 type Props = {
   initialCode: string | null
   roomEntryBlocked: boolean
-  onEnter: (code: string, name: string, beforeEnter?: () => Promise<void>, confirmedFrom?: string) => Promise<boolean>
+  onEnter: (code: string, name: string, beforeEnter?: () => Promise<void>, confirmedFrom?: string,
+    returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
   onConfirmRoomCreation: () => string | false
   unreadMessageSenders: string[]
   unreadMessageError: string | null
@@ -412,6 +417,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [visiblePairRooms, setVisiblePairRooms] = useState<RoomSummary[]>([])
   const [roomAction, setRoomAction] = useState<string | null>(null)
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([])
+  const [adminControlRoom, setAdminControlRoom] = useState<AdminPublicRoom | null>(null)
   const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
   const [roomInvitations, setRoomInvitations] = useState<RoomInvite[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
@@ -525,8 +531,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const isGuestAccount = account?.isGuest ?? false
   const openPrivateRooms = sortRooms([...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)])
   const ownPairs = ownedRooms.filter((room) => room.isOneToOne)
-  const ownPairIds = new Set(ownPairs.map((room) => room.id))
-  const oneToOneRooms = sortRooms([...ownPairs, ...visiblePairRooms.filter((room) => !ownPairIds.has(room.id))])
+  const oneToOneRooms = sortRooms(visiblePairRoomsForAccount(visiblePairRooms, ownPairs))
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
@@ -684,6 +689,27 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     let cancelled = false
     let timer = 0
+    const canManageRooms = moderationAccess?.isAdmin === true &&
+      canAccessAdminSection(moderationAccess, 'public-rooms')
+    if (!account || !canManageRooms) {
+      setAdminControlRoom(null)
+      return
+    }
+    const refresh = () => {
+      getAdminControlRoom()
+        .then((room) => { if (!cancelled) setAdminControlRoom(room) })
+        .catch((reason: unknown) => {
+          if (!cancelled) setError(reason instanceof Error ? reason.message : 'Yönetim odası alınamadı.')
+        })
+        .finally(() => { if (!cancelled) timer = window.setTimeout(refresh, 10000) })
+    }
+    void refresh()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [account, moderationAccess])
+
+  useEffect(() => {
+    let cancelled = false
+    let timer = 0
     const refresh = () => {
       getGroupRooms()
         .then((rooms) => { if (!cancelled) setGroupRooms(rooms) })
@@ -826,7 +852,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     setBusy(true)
     setError(null)
     void getRoom(room.joinCode)
-      .then((publicRoom) => onEnter(publicRoom.joinCode, account.displayName))
+      .then((publicRoom) => onEnter(publicRoom.joinCode, account.displayName, undefined, undefined,
+        undefined, publicRoom.isAdminControlRoom))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Odaya katılınamadı.'))
       .finally(() => setBusy(false))
   }
@@ -1443,10 +1470,26 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {roomSection === 'public' ? (
         <>
           <section className="public-rooms-card">
-            {publicRooms.length === 0 ? (
-              <p className="account-empty">Public odalar yükleniyor…</p>
-            ) : (
-              <div className="public-room-list">
+            <div className="public-room-list">
+                {adminControlRoom && (
+                  <article className="public-room admin-control-room-card">
+                    <button type="button" className="public-room-entry" disabled={busy || accountLoading || !account}
+                      aria-label="Yönetim odasına gir" onClick={() => {
+                        if (!account) return
+                        setBusy(true)
+                        setError(null)
+                        void onEnter(adminControlRoom.joinCode, adminControlRoom.name, undefined, undefined, undefined, true)
+                          .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Yönetim odasına katılınamadı.'))
+                          .finally(() => setBusy(false))
+                      }} />
+                    <div className="public-room-icon" aria-hidden="true"><ActionIcon name="admin" /></div>
+                    <div className="public-room-info">
+                      <small className="public-room-category">Yalnızca yetkili adminler</small>
+                      <strong>Yönetim odası</strong>
+                      <small>{adminControlRoom.memberCount} admin · Ortak sohbet ve oda yönetimi</small>
+                    </div>
+                  </article>
+                )}
                 {sortRooms(publicRooms).map((room) => (
                   <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
                     data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
@@ -1469,8 +1512,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     </div>
                   </article>
                 ))}
-              </div>
-            )}
+            </div>
+            {publicRooms.length === 0 && <p className="account-empty">Public odalar yükleniyor…</p>}
           </section>
           {!showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
         </>
@@ -1780,6 +1823,24 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 {aboutError && <TransientError message={aboutError}><p className="form-error">{aboutError}</p></TransientError>}
               </> : <p className="account-about-text">{account.about?.trim() || 'Henüz eklenmedi.'}</p>}
             </form>
+            <section className="profile-own-pair-rooms" aria-labelledby="profile-own-pair-rooms-title">
+              <div className="account-room-heading">
+                <h3 id="profile-own-pair-rooms-title">İkili odalarım</h3>
+                <span>{ownPairs.length}</span>
+              </div>
+              {ownPairs.length === 0 ? <p className="account-empty">Henüz ikili odan yok.</p> : (
+                <div className="private-room-list">
+                  {sortRooms(ownPairs).map((room) => {
+                    const canJoin = room.canEnter !== false && !room.isLocked && account.usernameUnique &&
+                      roomAction === null && !accountLoading && !busy
+                    return <PrivateRoomCard key={room.id} room={room} canJoin={canJoin} roomAction={roomAction}
+                      style={roomThemeStyle(room.themeId, roomThemes)}
+                      onJoin={() => requestRoomJoin(room)} onUnlock={() => void unlockRoom(room)}
+                      onRemove={(beforeRemove) => void removeRoom(room, beforeRemove)} />
+                  })}
+                </div>
+              )}
+            </section>
             </div>
             )}
             {goldEnabled && visibleProfileSubtab === 'wallet' && (
