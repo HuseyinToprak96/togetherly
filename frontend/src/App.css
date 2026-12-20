@@ -895,6 +895,40 @@ select:focus { outline: 1px solid #6f7450; }
 .room-main-flow > .cinema-stage { order: 1; }
 .room-main-flow > .room-content { order: 2; }
 .room-content { width: min(1120px, calc(100% - 32px)); margin: 20px auto 0; }
+.app-shell.room-game-active { display: flex; height: var(--app-height); min-height: 0; flex-direction: column; overflow: hidden; padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+.room-game-active > .topbar { flex: none; }
+.room-game-active > .room-main-flow { flex: 1; min-height: 0; overflow: hidden; }
+.room-game-active .room-main-flow > .room-people-section,
+.room-game-active .room-main-flow > .room-seats,
+.room-game-active .room-main-flow > .cinema-stage { display: none; }
+.room-game-active .room-content { display: flex; width: 100%; height: 100%; max-width: none; flex: 1; flex-direction: column; margin: 0; padding: 12px 16px 0; overflow: hidden; }
+.room-game-active .room-content > .call-panel { flex: none; }
+.room-game-active .room-content > .private-team-game-room,
+.room-game-active .room-content > .coop-game,
+.room-game-active .room-content > .backgammon,
+.room-game-active .room-content > .memory-match,
+.room-game-active .room-content > .okey101-game,
+.room-game-active .room-content > .taboo-game { width: 100%; min-height: 0; flex: 1; margin: 12px 0 0; }
+.room-game-active .private-team-game-room { display: flex; flex-direction: column; }
+.room-game-active .private-team-game-room > .batak-game,
+.room-game-active .private-team-game-room > .pisti-game,
+.room-game-active .private-team-game-room > .drawguess-game,
+.room-game-active .private-team-game-room > .teamquiz-game,
+.room-game-active .private-team-game-room > .teamludo-game,
+.room-game-active .private-team-game-room > .wordchain-game { width: 100%; min-height: 0; flex: 1; overflow: auto; }
+.room-game-active .batak-arena,
+.room-game-active .pisti-arena { min-height: clamp(260px, calc(var(--app-height) - 330px), 560px); }
+@media (max-width: 640px) {
+  .room-game-active .room-content { padding: 8px 8px 0; }
+  .room-game-active .room-content > .private-team-game-room,
+  .room-game-active .room-content > .coop-game,
+  .room-game-active .room-content > .backgammon,
+  .room-game-active .room-content > .memory-match,
+  .room-game-active .room-content > .okey101-game,
+  .room-game-active .room-content > .taboo-game { margin-top: 8px; }
+  .room-game-active .batak-arena,
+  .room-game-active .pisti-arena { min-height: 220px; }
+}
 .screen-share-panel { margin: 20px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .screen-share-panel video { display: block; width: 100%; max-height: 70vh; margin-top: 12px; background: #000; border-radius: 8px; }
