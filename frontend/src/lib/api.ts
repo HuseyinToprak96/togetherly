@@ -210,7 +210,23 @@ export type ModerationBan = { accountId: string; displayName: string; reason: st
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
-export type AdminPublicRoom = { id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number; occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean; listenerOnly?: boolean; category?: string | null; isAdminControlRoom?: boolean }
+export type AdminPublicRoomParticipant = {
+  displayName: string
+  avatarId?: string | null
+  mic: boolean
+  cam: boolean
+  seatIndex?: number | null
+  isInVoice: boolean
+}
+export type AdminPublicRoom = {
+  id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number
+  occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean
+  listenerOnly?: boolean; category?: string | null; isAdminControlRoom?: boolean; canManage?: boolean
+  ownerAccountId?: string | null; participants?: AdminPublicRoomParticipant[] | null
+  voiceCount?: number; voiceCapacity?: number | null; listenerCount?: number
+  voiceMembers?: { displayName: string; avatarId?: string | null }[] | null
+  activity?: string | null; currentTrackTitle?: string | null
+}
 export type PublicRoomReportSummary = {
   roomId: string
   participantCount: number

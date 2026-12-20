@@ -9,6 +9,29 @@ public sealed class ActivityAuditHubFilter(ActivityAuditService audit, RoomPrese
     private static readonly HashSet<string> TransportMethods =
         ["Signal", "SignalTo", "ScreenSignal", "SendGamePlayer", "SetChatTyping"];
 
+    public async Task OnDisconnectedAsync(
+        HubLifetimeContext context,
+        Exception? exception,
+        Func<HubLifetimeContext, Exception?, Task> next)
+    {
+        var user = context.Context.User;
+        var room = presence.ForConnection(context.Context.ConnectionId);
+        try
+        {
+            await next(context, exception);
+        }
+        finally
+        {
+            if (room is not null)
+            {
+                var accountId = Guid.TryParse(user?.FindFirstValue(ClaimTypes.NameIdentifier), out var id)
+                    ? id : (Guid?)null;
+                await audit.RecordAsync(accountId, user?.FindFirstValue(ClaimTypes.Name), room.Id, room.Name,
+                    "hub", "RoomHub.Disconnected", exception is null ? "success" : "error");
+            }
+        }
+    }
+
     public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext context, Func<HubInvocationContext, ValueTask<object?>> next)
     {
         if (TransportMethods.Contains(context.HubMethodName)) return await next(context);

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getAdminControlRoom, getAdminPublicRooms, getCurrentAccount, getModerationReports, getPublicRoomReportAlerts, setAdminPublicRoomClosed, type AdminPublicRoom, type ModerationReport, type PublicRoomReportSummary } from '../lib/api'
+import { getActivityAudit, getAdminControlRoom, getAdminPublicRooms, getCurrentAccount, getModerationReports, getPublicRoomReportAlerts, setAdminPublicRoomClosed, type ActivityAuditEntry, type AdminPublicRoom, type ModerationReport, type PublicRoomReportSummary } from '../lib/api'
 import { GAMES, type GameId } from '../lib/games'
+import { Avatar } from '../lib/avatars'
+import { publicRoomTheme } from '../lib/publicRoomThemes'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import type { Member } from '../lib/types'
+import { RoomActivityBadge, RoomCardCounts } from './RoomVoiceCount'
 import { AdminGamePreview } from './AdminGamePreview'
 import { requiresRoomAttention } from '../lib/roomReportAlerts'
 import './AdminControlRoom.css'
@@ -26,6 +29,27 @@ function RemoteRoomMedia({ member, stream }: { member: Member; stream: MediaStre
       }} />}
     <span>{member.displayName}</span>
   </article>
+}
+
+function PublicRoomVoicePreview({ room }: { room: AdminPublicRoom }) {
+  const voiceMembers = room.voiceMembers ?? []
+  return <div className="room-voice-preview">
+    <RoomCardCounts voiceCount={room.voiceCount ?? 0} voiceCapacity={room.voiceCapacity}
+      listenerCount={room.listenerCount ?? 0}
+      activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
+    {room.currentTrackTitle && <div className="room-now-playing" title={room.currentTrackTitle}
+      aria-label={`Şimdi çalıyor: ${room.currentTrackTitle}`}>
+      <span className="room-now-playing-label" aria-hidden="true">Şimdi çalıyor</span>
+      <span className="room-now-playing-window" aria-hidden="true">
+        <span className="room-now-playing-track"><span>{room.currentTrackTitle}</span><span>{room.currentTrackTitle}</span></span>
+      </span>
+    </div>}
+    {voiceMembers.length > 0 && <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
+      {voiceMembers.map((member, index) => <span className="room-voice-member" key={`${member.displayName}-${index}`}>
+        <Avatar avatarId={member.avatarId} name={member.displayName} /><span>{member.displayName}</span>
+      </span>)}
+    </div>}
+  </div>
 }
 
 function AdminRoomMonitorConnection({ joinCode, displayName, onStop }: {
@@ -87,6 +111,14 @@ function AdminRoomMonitorConnection({ joinCode, displayName, onStop }: {
             </article>
         })}
       </div>}
+    {liveRoom.room?.chat && <section className="admin-room-monitor-chat" aria-label="Yöneticiye özel oda sohbet geçmişi">
+      <h4>Oda sohbeti · yönetici görünümü</h4>
+      {liveRoom.room.chat.length === 0 ? <p className="account-empty">Bu odada henüz mesaj yok.</p>
+        : <ol>{liveRoom.room.chat.map((message) => <li key={message.id} className={message.isDeleted ? 'deleted' : ''}>
+          <time dateTime={new Date(message.sentAt).toISOString()}>{new Date(message.sentAt).toLocaleTimeString('tr-TR')}</time>
+          <span><strong>{message.displayName}</strong><small>{message.isDeleted ? `Silinmiş mesaj: ${message.text}` : message.text}</small></span>
+        </li>)}</ol>}
+    </section>}
     <p className="admin-room-monitor-notice">Mikrofonun ve kameran kapalı; odadaki katılımcılar seni admin olarak görür.</p>
   </section>
 }
@@ -121,6 +153,17 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
   const [busy, setBusy] = useState(false)
   const [monitoringRoomId, setMonitoringRoomId] = useState<string | null>(null)
   const [previewGame, setPreviewGame] = useState<GameId | null>(null)
+  const [activityDate, setActivityDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [activityDateBounds] = useState(() => ({
+    today: new Date().toISOString().slice(0, 10),
+    oldest: new Date(Date.now() - 89 * 86400000).toISOString().slice(0, 10),
+  }))
+  const [activityEntries, setActivityEntries] = useState<{
+    roomId: string; date: string; entries: ActivityAuditEntry[]; nextCursor: string | null; writeFailures: number
+  } | null>(null)
+  const [activityError, setActivityError] = useState<{ roomId: string; date: string; message: string } | null>(null)
+  const [activityLoadingMore, setActivityLoadingMore] = useState(false)
+  const selectedRoomId = selectedRoom?.id
 
   useEffect(() => {
     let active = true
@@ -153,6 +196,42 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
       window.clearInterval(timer)
     }
   }, [canViewReports])
+
+  useEffect(() => {
+    if (!selectedRoomId) return
+    let active = true
+    const refresh = async () => {
+      try {
+        const page = await getActivityAudit(activityDate, '', selectedRoomId, false)
+        if (active) {
+          setActivityEntries((current) => {
+            const sameQuery = current?.roomId === selectedRoomId && current.date === activityDate
+            const latestIds = new Set(page.entries.map((entry) => entry.id))
+            const olderEntries = sameQuery ? current.entries.filter((entry) => !latestIds.has(entry.id)) : []
+            return {
+              roomId: selectedRoomId,
+              date: activityDate,
+              entries: [...page.entries, ...olderEntries],
+              nextCursor: sameQuery ? current.nextCursor : page.nextCursor,
+              writeFailures: page.writeFailures,
+            }
+          })
+          setActivityError(null)
+        }
+      } catch (error) {
+        if (active) {
+          setActivityError({ roomId: selectedRoomId, date: activityDate,
+            message: error instanceof Error ? error.message : 'Oda işlem günlüğü alınamadı.' })
+        }
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 5000)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [selectedRoomId, activityDate])
 
   const reportCounts = useMemo(() => {
     const counts = new Map<string, { accountId: string; displayName: string; count: number }>()
@@ -218,6 +297,32 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
     if (entry) entry.count += 1
     else roomReportCounts.set(report.targetAccountId, { name: report.targetDisplayName, count: 1 })
   }
+  const currentActivityEntries = selectedRoom && activityEntries?.roomId === selectedRoom.id && activityEntries.date === activityDate
+    ? activityEntries : null
+  const currentActivityError = selectedRoom && activityError?.roomId === selectedRoom.id && activityError.date === activityDate
+    ? activityError.message : null
+  const loadOlderActivity = async () => {
+    if (!selectedRoom || !currentActivityEntries?.nextCursor || activityLoadingMore) return
+    setActivityLoadingMore(true)
+    try {
+      const page = await getActivityAudit(activityDate, '', selectedRoom.id, false, currentActivityEntries.nextCursor)
+      setActivityEntries((current) => {
+        if (!current || current.roomId !== selectedRoom.id || current.date !== activityDate) return current
+        const existingIds = new Set(current.entries.map((entry) => entry.id))
+        return {
+          ...current,
+          entries: [...current.entries, ...page.entries.filter((entry) => !existingIds.has(entry.id))],
+          nextCursor: page.nextCursor,
+          writeFailures: page.writeFailures,
+        }
+      })
+    } catch (error) {
+      setActivityError({ roomId: selectedRoom.id, date: activityDate,
+        message: error instanceof Error ? error.message : 'Eski oda işlemleri alınamadı.' })
+    } finally {
+      setActivityLoadingMore(false)
+    }
+  }
 
   return (
     <section className="admin-control-room" aria-labelledby="admin-control-room-title">
@@ -257,20 +362,38 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
         </div>
       </section>
       {previewGame && <section className="admin-game-preview" aria-label="Örnek oyun önizlemesi">
-        <header><p>Örnek verilerle salt okunur önizleme. Canlı oyun değildir.</p>
+        <header><p>Etkileşimli yerel simülasyon · canlı odaya ve gerçek kullanıcılara bağlı değildir.</p>
           <button type="button" className="ghost-button" onClick={() => setPreviewGame(null)}>Önizlemeyi kapat</button>
         </header>
-        <div className="admin-game-preview-content" inert><AdminGamePreview game={previewGame} /></div>
+        <div className="admin-game-preview-content"><AdminGamePreview key={previewGame} game={previewGame} /></div>
       </section>}
 
       <section className="admin-control-room-live" aria-labelledby="admin-control-live-title">
         <div className="admin-control-room-subheading">
-          <div><h3 id="admin-control-live-title">Public odalar</h3><p>Bir odayı seçerek raporları ve moderasyon seçeneklerini aç.</p></div>
+          <div><h3 id="admin-control-live-title">Public odalar</h3><p>Kullanıcıların gördüğü kartı, katılımcıları, raporları ve oda hareketlerini incele.</p></div>
         </div>
         {loadingError && <p className="form-error" role="alert">{loadingError}</p>}
         {!rooms ? <p className="account-empty">Oda verileri yükleniyor…</p> : rooms.length === 0
           ? <p className="account-empty">Public oda bulunamadı.</p>
-          : <div className="admin-control-room-list">
+          : <>
+          <div className="admin-control-room-card-grid" aria-label="Kullanıcıların gördüğü public oda kartları">
+            {[...rooms].filter((room) => !room.isClosed).sort((a, b) => b.memberCount - a.memberCount || a.name.localeCompare(b.name, 'tr')).map((room) => {
+              const theme = publicRoomTheme(room.category, room.id)
+              const reportAlert = roomAlerts?.find((alert) => alert.roomId === room.id &&
+                alert.targets.some((target) => requiresRoomAttention(target.reporterCount, alert.participantCount)))
+              return <button type="button" className={`public-room admin-control-room-card ${theme?.className ?? 'topic-default'}`}
+                key={room.id} onClick={() => { setSelectedRoom(room); setActionError(null) }}>
+                <span className="public-room-icon" aria-hidden="true">{theme?.icon ?? '☻'}</span>
+                <span className="public-room-info">
+                  <small className="public-room-category">{room.category || 'Topluluk'}</small>
+                  <strong>{room.name}</strong>
+                  <PublicRoomVoicePreview room={room} />
+                  {reportAlert && <span className="admin-control-room-card-meta">⚠ Rapor yoğunluğu yüksek</span>}
+                </span>
+              </button>
+            })}
+          </div>
+          <div className="admin-control-room-list">
             {[...rooms].sort((a, b) => Number(a.isClosed) - Number(b.isClosed) ||
               b.memberCount - a.memberCount || a.name.localeCompare(b.name, 'tr')).map((room) => (
               <button type="button" className="admin-control-room-row" key={room.id} onClick={() => {
@@ -280,7 +403,7 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 <span className={`admin-control-room-status${room.isClosed ? ' closed' : ''}`} aria-hidden="true" />
                 <span className="admin-control-room-row-copy">
                   <strong>{room.name}</strong>
-                  <small>{room.category || 'Topluluk'} · {room.activeGame || (room.canUseYouTube ? 'YouTube' : 'Sohbet')}</small>
+                  <small>{room.ownerAccountId ? 'Kullanıcı odası' : 'Platform odası'} · {room.category || 'Topluluk'} · {room.activeGame || (room.canUseYouTube ? 'YouTube' : 'Sohbet')}</small>
                 </span>
                 <span className="admin-control-room-row-meta">
                   <strong>{room.memberCount}</strong><small>kişi</small>
@@ -294,7 +417,8 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 <span aria-hidden="true">›</span>
               </button>
             ))}
-          </div>}
+          </div>
+          </>}
         {reports && reportCounts.length > 0 && <div className="admin-control-room-reports">
           <h4>En çok raporlanan hesaplar</h4>
           {reportCounts.slice(0, 5).map((entry) => <div className="admin-control-room-report-person" key={entry.accountId}>
@@ -323,6 +447,39 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
           <p className="admin-control-room-dialog-activity">
             {selectedRoom.category || 'Topluluk'} · {selectedRoom.activeGame || (selectedRoom.canUseYouTube ? 'YouTube açık' : 'Sohbet odası')}
           </p>
+          <section className="admin-control-room-dialog-participants" aria-label="Oda katılımcıları">
+            <h4>Katılımcılar · {selectedRoom.participants?.length ?? 0}</h4>
+            {(selectedRoom.participants ?? []).length === 0 ? <p className="account-empty">Şu anda odada görünen katılımcı yok.</p>
+              : <div>{selectedRoom.participants?.map((member, index) => <article key={`${member.displayName}-${index}`}>
+                <Avatar avatarId={member.avatarId} name={member.displayName} className="admin-control-room-card-avatar" />
+                <span><strong>{member.displayName}</strong><small>{member.isInVoice ? 'Konuşma koltuğunda' : member.seatIndex != null ? 'Koltukta' : 'Dinleyici'}
+                  {member.mic ? ' · Mikrofon açık' : ''}{member.cam ? ' · Kamera açık' : ''}</small></span>
+              </article>)}</div>}
+          </section>
+          <section className="admin-control-room-room-timeline" aria-label="Oda işlem zaman çizelgesi">
+            <div className="admin-control-room-subheading">
+              <div><h4>Odadaki işlemler</h4><p>SignalR oda aksiyonları · sohbet içeriği kaydedilmez · 5 saniyede yenilenir</p></div>
+              <label>Tarih (UTC) <input type="date" min={activityDateBounds.oldest}
+                max={activityDateBounds.today} value={activityDate} onChange={(event) => setActivityDate(event.target.value)} /></label>
+            </div>
+            {currentActivityError && <p className="form-error" role="alert">{currentActivityError}</p>}
+            {currentActivityEntries?.writeFailures ? <p className="form-error" role="alert">
+              Sunucu çalışırken {currentActivityEntries.writeFailures} işlem günlüğü yazılamadı.
+            </p> : null}
+            {!currentActivityEntries ? <p className="account-empty">İşlem günlüğü yükleniyor…</p>
+              : currentActivityEntries.entries.length === 0 ? <p className="account-empty">Bu tarihte bu odada kaydedilmiş işlem yok.</p>
+                : <ol className="admin-control-room-timeline">
+                  {currentActivityEntries.entries.map((entry) => <li key={entry.id} className={entry.outcome === 'error' ? 'failed' : ''}>
+                    <time dateTime={new Date(entry.timestamp).toISOString()}>{new Date(entry.timestamp).toISOString().slice(11, 19)}</time>
+                    <span><strong>{entry.accountName ?? 'Bilinmeyen kullanıcı'}</strong><small>{entry.action}</small></span>
+                    <b>{entry.outcome === 'error' ? 'Hata' : entry.outcome === 'success' ? 'Başarılı' : 'Bildirim'}</b>
+                  </li>)}
+                </ol>}
+            {currentActivityEntries?.nextCursor && <button type="button" className="secondary-button"
+              disabled={activityLoadingMore} onClick={() => void loadOlderActivity()}>
+              {activityLoadingMore ? 'Yükleniyor…' : 'Daha eski işlemleri yükle'}
+            </button>}
+          </section>
           {monitoringRoomId === selectedRoom.id
             ? <AdminRoomMonitor joinCode={selectedRoom.joinCode} onStop={(error) => {
               if (error) setActionError(error)
@@ -349,8 +506,8 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
               ))}
           </div>}
           <footer>
-            <button type="button" className="secondary-button" disabled={busy || selectedRoom.isClosed}
-              onClick={() => void closeRoom(selectedRoom)}>{busy ? 'İşleniyor…' : 'Odayı kapat'}</button>
+            {selectedRoom.canManage !== false && <button type="button" className="secondary-button" disabled={busy || selectedRoom.isClosed}
+              onClick={() => void closeRoom(selectedRoom)}>{busy ? 'İşleniyor…' : 'Odayı kapat'}</button>}
             {monitoringRoomId !== selectedRoom.id && <button type="button" className="primary-button" disabled={busy || selectedRoom.isClosed}
               onClick={() => startMonitoring(selectedRoom)}>Dinle ve görüntüle</button>}
             {monitoringRoomId !== selectedRoom.id && <button type="button" className="secondary-button" disabled={busy || selectedRoom.isClosed}

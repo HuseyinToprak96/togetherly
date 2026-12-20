@@ -194,6 +194,10 @@ var departedReporter = Guid.NewGuid();
 var reportRoom = reportTestPresence.GetOrCreate(reportRoomId, true, false, null, false);
 foreach (var (account, connection) in new[] { (reporter, "r1"), (reported, "r2"), (secondReporter, "r3") })
     reportRoom.Members.Add(connection, new LiveMember(connection, connection, false, false, false, account));
+var groupPublicRoomId = Guid.NewGuid();
+var groupPublicRoom = reportTestPresence.GetOrCreate(groupPublicRoomId, true, false, Guid.NewGuid(), false);
+groupPublicRoom.Members.Add("g1", new LiveMember("g1", "Raporlayan", false, false, false, reporter));
+groupPublicRoom.Members.Add("g2", new LiveMember("g2", "Raporlanan", false, false, false, reported));
 var reportRecords = new[]
 {
     new FirebaseModerationReportRecord(Guid.NewGuid(), reporter, "r1", reported, "r2", reportRoomId, "reason", 1, "open"),
@@ -201,6 +205,7 @@ var reportRecords = new[]
     new FirebaseModerationReportRecord(Guid.NewGuid(), secondReporter, "r3", reported, "r2", reportRoomId, "reason", 3, "open"),
     new FirebaseModerationReportRecord(Guid.NewGuid(), departedReporter, "gone", reported, "r2", reportRoomId, "reason", 4, "open"),
     new FirebaseModerationReportRecord(Guid.NewGuid(), reported, "r2", reporter, "r1", reportRoomId, "reason", 5, "reviewed"),
+    new FirebaseModerationReportRecord(Guid.NewGuid(), reporter, "g1", reported, "g2", groupPublicRoomId, "reason", 6, "open"),
 };
 await reportTestDatabase.PatchRootAsync(reportRecords.ToDictionary(
     report => $"moderation/reports/{report.Id:N}", report => (object?)report));
@@ -209,9 +214,14 @@ var reportRoomsController = new AdminPublicRoomsController(rooms, reportTestData
 As(reportRoomsController, admin);
 var reportSummaries = (List<PublicRoomReportSummary>)((OkObjectResult)
     await reportRoomsController.ReportAlerts(default)).Value!;
-Check(reportSummaries.Single().ParticipantCount == 3 &&
-      reportSummaries.Single().Targets is [{ AccountId: var reportTargetId, ReporterCount: 2 }] && reportTargetId == reported,
+var platformReportSummary = reportSummaries.Single(summary => summary.RoomId == reportRoomId);
+var groupReportSummary = reportSummaries.Single(summary => summary.RoomId == groupPublicRoomId);
+Check(platformReportSummary.ParticipantCount == 3 &&
+      platformReportSummary.Targets is [{ AccountId: var reportTargetId, ReporterCount: 2 }] && reportTargetId == reported,
     "public room report alerts count unique current reporters and ignore reviewed reports");
+Check(groupReportSummary.ParticipantCount == 2 &&
+      groupReportSummary.Targets is [{ AccountId: var groupTargetId, ReporterCount: 1 }] && groupTargetId == reported,
+    "public user-created group rooms are included in room report alerts");
 As(reportRoomsController, other);
 Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
     "room report alerts require administrator permissions");
@@ -222,7 +232,10 @@ await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
 {
     [$"moderation/admins/{roomsOnlyAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsOnlyAdmin, admin, 1, ["public-rooms"]),
     [$"moderation/admins/{reportsOnlyAdmin:N}"] = new FirebaseDelegatedAdminRecord(reportsOnlyAdmin, admin, 1, ["reports"]),
-    [$"moderation/admins/{roomsAndReportsAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsAndReportsAdmin, admin, 1, ["public-rooms", "reports"])
+    [$"moderation/admins/{roomsAndReportsAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsAndReportsAdmin, admin, 1, ["public-rooms", "reports"]),
+    [$"rooms/{reportRoomId:N}"] = new FirebaseRoomRecord { Id = reportRoomId, Name = "Public test", IsPublic = true },
+    [$"rooms/{groupPublicRoomId:N}"] = new FirebaseRoomRecord { Id = groupPublicRoomId, Name = "Group test", IsPublic = true, OwnerAccountId = Guid.NewGuid() },
+    [$"rooms/{Guid.Empty:N}"] = new FirebaseRoomRecord { Id = Guid.Empty, Name = "Private test", IsPublic = false }
 });
 As(reportRoomsController, roomsOnlyAdmin);
 Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
@@ -233,6 +246,20 @@ Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
 As(reportRoomsController, roomsAndReportsAdmin);
 Check(await reportRoomsController.ReportAlerts(default) is OkObjectResult,
     "delegated administrators with both permissions can view room report alerts");
+var activityController = new AdminActivityController(new ActivityAuditService(reportTestDatabase,
+    NullLogger<ActivityAuditService>.Instance), new ModerationService(reportTestDatabase, config), reportTestDatabase);
+As(activityController, roomsOnlyAdmin);
+Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, groupPublicRoomId,
+        false, null, default) is OkObjectResult,
+    "public-room administrators can view a public room's scoped activity timeline");
+Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, Guid.Empty,
+        false, null, default) is ForbidResult,
+    "public-room administrators cannot use the scoped activity timeline for private rooms");
+var listedPublicRooms = (AdminPublicRoom[])((OkObjectResult)
+    await reportRoomsController.List(default)).Value!;
+Check(listedPublicRooms.Single(room => room.Id == groupPublicRoomId) is
+      { CanManage: false, OwnerAccountId: not null, MemberCount: 2, Participants.Length: 2 },
+    "admin public-room listings include active user-created groups without granting platform controls");
 As(reportRoomsController, roomsOnlyAdmin);
 var managedControlRoom = (AdminPublicRoom)((OkObjectResult)
     await reportRoomsController.ControlRoom(default)).Value!;

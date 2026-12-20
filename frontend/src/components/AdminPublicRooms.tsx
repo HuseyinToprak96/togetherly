@@ -189,6 +189,10 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
   const saveDetails = async (event: FormEvent) => {
     event.preventDefault()
     if (!editing) return
+    if (rooms?.find((room) => room.id === editing.id)?.canManage === false) {
+      setError('Kullanıcıların oluşturduğu public odalar buradan düzenlenemez.')
+      return
+    }
     const trimmedName = editing.name.trim()
     if (!trimmedName || trimmedName.length > 60) {
       setError('Oda adı 1 ile 60 karakter arasında olmalı.')
@@ -210,6 +214,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
   }
 
   const changeMicrophoneMode = async (room: AdminPublicRoom, required: boolean) => {
+    if (room.canManage === false) return
     setBusy(room.id)
     setError(null)
     setMessage(null)
@@ -223,6 +228,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
   }
 
   const saveSeats = async (room: AdminPublicRoom) => {
+    if (room.canManage === false) return
     const count = seatDrafts[room.id] ?? room.seatCount
     if (!Number.isInteger(count) || count < 2 || count > 20) {
       setError('Koltuk sayısı 2 ile 20 arasında olmalı.')
@@ -241,6 +247,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
   }
 
   const toggle = async (room: AdminPublicRoom) => {
+    if (room.canManage === false) return
     if (!room.isClosed && !window.confirm(`${room.name} kapatılacak ve odadaki kullanıcılar çıkarılacak. Devam edilsin mi?`)) return
     setBusy(room.id)
     setError(null)
@@ -328,10 +335,11 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 <div className="public-room-info"><small className="public-room-category">{room.category ?? 'Topluluk'}</small><strong>{room.name}</strong></div>
               </div>
               <div className="owned-room-info admin-public-room-meta">
-                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
+                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · {room.canManage === false ? 'Kullanıcı odası' : 'Platform odası'} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
               </div>
               </div>
-              {editing?.id === room.id ? <form className="account-form admin-public-room-edit" onSubmit={(event) => void saveDetails(event)}>
+              {room.canManage === false ? <p className="account-empty">Kullanıcıya ait oda · Yönetim ve kapatma işlemleri oda sahibine aittir.</p>
+                : editing?.id === room.id ? <form className="account-form admin-public-room-edit" onSubmit={(event) => void saveDetails(event)}>
                 <label>Oda adı<input maxLength={60} required value={editing.name} disabled={busy !== null} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
                 <CategoryPicker value={editing.category} roomId={room.id} disabled={busy !== null} onChange={(value) => setEditing({ ...editing, category: value })} />
                 <div className="admin-item-actions">
@@ -340,7 +348,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 </div>
               </form> : <button type="button" className="secondary-button" disabled={busy !== null || editing !== null}
                 onClick={() => { setError(null); setMessage(null); setEditing({ id: room.id, name: room.name, category: room.category ?? '' }) }}>Bilgileri düzenle</button>}
-              <div className="admin-public-room-controls">
+              {room.canManage !== false && <div className="admin-public-room-controls">
               {!room.listenerOnly && <label className="admin-seat-input">Ses modu
                 <select value={room.seatsRequired ? 'seats' : 'everyone'} disabled={busy !== null}
                   onChange={(event) => void changeMicrophoneMode(room, event.target.value === 'seats')}>
@@ -359,7 +367,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 onClick={() => void toggle(room)} aria-label={`${room.name} ${room.isClosed ? 'yeniden aç' : 'kapat'}`}>
                 {busy === room.id ? 'Kaydediliyor…' : room.isClosed ? 'Yeniden aç' : 'Kapat'}
               </button>
-              </div>
+              </div>}
             </article>
           ))}
         </>

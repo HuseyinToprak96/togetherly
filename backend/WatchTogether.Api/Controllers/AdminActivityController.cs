@@ -4,13 +4,17 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/admin/activity")]
-public sealed class AdminActivityController(ActivityAuditService audit, ModerationService moderation) : ControllerBase
+public sealed class AdminActivityController(
+    ActivityAuditService audit,
+    ModerationService moderation,
+    FirebaseRealtimeDatabase database) : ControllerBase
 {
     [HttpGet("filters")]
     public async Task<IActionResult> Filters([FromQuery] string date, CancellationToken cancellationToken)
@@ -33,8 +37,16 @@ public sealed class AdminActivityController(ActivityAuditService audit, Moderati
         [FromQuery] Guid? roomId, [FromQuery] bool errorsOnly, [FromQuery] string? cursor,
         CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var account) || !moderation.IsAdmin(account))
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var account))
             return Forbid();
+        if (!moderation.IsAdmin(account))
+        {
+            if (roomId is not { } publicRoomId ||
+                !await moderation.CanAccessAdminMenuAsync(account, "public-rooms", cancellationToken))
+                return Forbid();
+            var room = await database.GetAsync<FirebaseRoomRecord>($"rooms/{publicRoomId:N}", cancellationToken);
+            if (room is not { IsPublic: true, IsAdminControlRoom: false }) return Forbid();
+        }
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
             return BadRequest(new { detail = "Geçerli bir tarih seç." });
         try

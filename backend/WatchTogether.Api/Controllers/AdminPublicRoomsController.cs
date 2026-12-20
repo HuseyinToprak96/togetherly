@@ -28,12 +28,46 @@ public sealed class AdminPublicRoomsController(
         await rooms.GetPublicRoomsAsync();
         var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => !room.IsAdminControlRoom && room.IsPublic && room.OwnerAccountId is null && (!room.IsClosed || room.ClosedByAdmin))
+        return Ok((records?.Values.AsEnumerable() ?? []).Where(room => !room.IsAdminControlRoom && room.IsPublic && (!room.IsClosed || room.ClosedByAdmin))
             .OrderBy(room => room.Name)
-            .Select(room => new AdminPublicRoom(room.Id, room.Name, room.JoinCode, room.IsClosed,
-                presence.GetMemberCount(room.Id), room.MicrophoneSeats, presence.GetOccupiedSeatCount(room.Id), room.SeatsRequired,
-                room.ActiveGame, room.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(room.Id), LiveRoom.IsListenerOnlyRoom(room.Id), room.Category))
+            .Select(ProjectRoom)
             .ToArray());
+
+        AdminPublicRoom ProjectRoom(FirebaseRoomRecord record)
+        {
+            var live = presence.ForRoom(record.Id);
+            var participants = Array.Empty<AdminPublicRoomParticipant>();
+            if (live is not null)
+            {
+                lock (live.Sync)
+                {
+                    if (!live.IsClosed)
+                    {
+                        var now = LiveRoom.Now();
+                        participants = live.Members.Values.Where(member => !member.IsHiddenFromListeners)
+                            .Select(member => new AdminPublicRoomParticipant(member.DisplayName, member.AvatarId,
+                                member.Mic, member.Cam, member.SeatIndex, live.IsInVoice(member, now)))
+                            .ToArray();
+                    }
+                }
+            }
+
+            var isClosed = record.IsClosed || live?.IsClosed == true;
+            var preview = presence.GetVoicePreview(record.Id);
+            return new AdminPublicRoom(record.Id, record.Name, record.JoinCode, isClosed,
+                isClosed ? 0 : participants.Length, record.MicrophoneSeats,
+                isClosed ? 0 : participants.Count(member => member.SeatIndex is not null), record.SeatsRequired,
+                live?.ActiveGame ?? record.ActiveGame,
+                live?.CanUseYouTube == true || record.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(record.Id),
+                LiveRoom.IsListenerOnlyRoom(record.Id), record.Category, CanManage: record.OwnerAccountId is null,
+                OwnerAccountId: record.OwnerAccountId, Participants: participants,
+                VoiceCount: isClosed ? 0 : preview.VoiceCount,
+                VoiceCapacity: record.SeatsRequired && !LiveRoom.IsListenerOnlyRoom(record.Id) ? record.MicrophoneSeats : null,
+                ListenerCount: isClosed ? 0 : preview.ListenerCount,
+                VoiceMembers: isClosed ? [] : preview.VoiceMembers.ToArray(),
+                Activity: isClosed ? null : preview.Activity,
+                CurrentTrackTitle: isClosed ? null : preview.CurrentTrackTitle);
+        }
     }
 
     [HttpGet("control-room")]
@@ -65,7 +99,7 @@ public sealed class AdminPublicRoomsController(
             LiveMember[] participants;
             lock (room.Sync)
             {
-                if (room.IsAdminControlRoom || !room.IsPublic || room.OwnerAccountId is not null || room.IsClosed) continue;
+                if (room.IsAdminControlRoom || !room.IsPublic || room.IsClosed) continue;
                 participants = room.Members.Values.Where(member => member.AccountId is not null && !member.IsHiddenFromListeners)
                     .GroupBy(member => member.AccountId!.Value).Select(group => group.First()).ToArray();
             }
@@ -372,6 +406,11 @@ public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
 public sealed record AdminPublicRoom(
     Guid Id, string Name, string JoinCode, bool IsClosed, int MemberCount, int SeatCount, int OccupiedSeats,
     bool SeatsRequired, string? ActiveGame = null, bool CanUseYouTube = false, bool ListenerOnly = false, string? Category = null,
-    bool IsAdminControlRoom = false);
+    bool IsAdminControlRoom = false, bool CanManage = true, Guid? OwnerAccountId = null,
+    AdminPublicRoomParticipant[]? Participants = null, int VoiceCount = 0, int? VoiceCapacity = null,
+    int ListenerCount = 0, RoomVoiceMemberDto[]? VoiceMembers = null, string? Activity = null,
+    string? CurrentTrackTitle = null);
+public sealed record AdminPublicRoomParticipant(
+    string DisplayName, string? AvatarId, bool Mic, bool Cam, int? SeatIndex, bool IsInVoice);
 public sealed record PublicRoomReportSummary(Guid RoomId, int ParticipantCount, PublicRoomReportedMember[] Targets);
 public sealed record PublicRoomReportedMember(Guid AccountId, string DisplayName, int ReporterCount);
