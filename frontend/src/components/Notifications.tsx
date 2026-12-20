@@ -58,6 +58,7 @@ type Props = {
   onEnterRoom: (code: string, name: string, beforeEnter?: () => Promise<void>) => Promise<boolean>
   onUnreadSendersChanged: (senders: string[]) => void
   onUnreadErrorChanged: (error: string | null) => void
+  showFlagNotifications: boolean
 }
 
 type NotificationItem = { createdAt: number } & (
@@ -163,7 +164,7 @@ function createAdminRoomItems(requests: AdminRoomJoinRequest[]): NotificationIte
   }))
 }
 
-export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged }: Props) {
+export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnreadErrorChanged, showFlagNotifications }: Props) {
   const { features } = useSocialFeatures()
   const featuresRef = useRef(features)
   const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY))
@@ -980,7 +981,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {seenError && <p className="form-error">{seenError}</p>}
           </section>
       </div>
-      <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom} />
+      {showFlagNotifications && <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom} />}
       {messageToast && features?.['notify-direct-messages'] !== false && createPortal(
         <button
           className="direct-message-toast"
@@ -1206,6 +1207,32 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
                 <div className="notification-item-copy">
                   <strong>{flag.roomName}</strong>
                   <span>{flag.ownerName} · Eşli 101 Okey</span>
+                  <div className="flag-okey-table" role="img"
+                    aria-label={`${flag.roomName} 101 Okey masası: ${(flag.players ?? []).slice(0, 4)
+                      .map((player, index) => `Koltuk ${index + 1}, ${player.displayName}`).join('; ') || 'oyuncu bekleniyor'}`}>
+                    <span className="flag-okey-table-center">101<br />OKEY</span>
+                    {Array.from({ length: 4 }, (_, index) => {
+                      const player = flag.players?.[index]
+                      return (
+                        <span className={`flag-okey-seat flag-okey-seat-${index + 1}`} key={index}>
+                          {player
+                            ? <><Avatar avatarId={player.avatarId} name={player.displayName} /><small>{player.displayName}</small></>
+                            : <><span className="flag-okey-seat-empty">{index + 1}</span><small>Boş</small></>}
+                        </span>
+                      )
+                    })}
+                  </div>
+                  {(flag.players?.length ?? 0) > 4 && (
+                    <div className="flag-okey-extra-players">
+                      <span>Diğer oturan oyuncular</span>
+                      <div>{flag.players!.slice(4).map((player) => (
+                        <span className="flag-okey-extra-player" key={`${player.seatIndex}:${player.displayName}`}>
+                          <Avatar avatarId={player.avatarId} name={player.displayName} />
+                          <small>Koltuk {player.seatIndex + 1} · {player.displayName}</small>
+                        </span>
+                      ))}</div>
+                    </div>
+                  )}
                 </div>
                 <div className="notification-item-actions">
                   <button type="button" className="secondary-button" disabled={joining !== null}

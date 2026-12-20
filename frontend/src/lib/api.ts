@@ -125,6 +125,7 @@ export type Okey101Flag = {
   pairRoom: boolean
   createdAt: number
   expiresAt: number
+  players?: { displayName: string; avatarId: string | null; seatIndex: number }[] | null
 }
 export type Okey101PairQueue = {
   roomId: string

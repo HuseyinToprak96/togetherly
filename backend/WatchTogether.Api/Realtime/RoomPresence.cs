@@ -298,6 +298,20 @@ public sealed class RoomPresence
         lock (room.Sync) return room.IsClosed ? 0 : room.Members.Values.Count(member => member.SeatIndex is not null);
     }
 
+    public IReadOnlyList<Okey101FlagPlayer> GetOkey101FlagPlayers(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return [];
+        lock (room.Sync)
+        {
+            if (room.IsClosed || !room.IsPublic || room.IsOneToOne || room.ActiveGame != "okey101") return [];
+            return room.Members.Values
+                .Where(member => !member.IsHiddenFromListeners && member.AccountId is not null && member.SeatIndex is not null)
+                .OrderBy(member => member.SeatIndex)
+                .Select(member => new Okey101FlagPlayer(member.DisplayName, member.AvatarId, member.SeatIndex!.Value))
+                .ToArray();
+        }
+    }
+
     public IReadOnlyList<LiveMember> ApplyPublicGameLoss(LiveRoom room, Guid[] players, int winner, long now)
     {
         lock (room.Sync)

@@ -209,7 +209,7 @@ Tek API örneği varsayımı canlı aramalar, eşzamanlama kilitleri ve anlık o
 
 101 Okey bayrakları, eşleşme kuyruğu ve masaları bellektedir; API yeniden başladığında kaybolur. Bayrak ve eşleşme ücretleri yönetim panelindeki işlem ücretlerinden gelir; varsayılan değer 0'dır. Bayrak ücreti bayrak başına, eşleşme ücreti oyuncu başına tahsil edilir; bayrak iptalinde iade yapılmaz. Oyun aktivasyon ücreti mevcut oda etkinliği ödeme akışını kullanır.
 
-Aktif bayraklar, lobide ve odalarda bildirimlerin yanındaki bayrak düğmesinde listelenir. Sayaç aktif bayrakları gösterir; listeden oda ve oyun bilgileri görülerek odaya katılınabilir. Bu gösterim uygulama içindedir, cihaz bildirimi değildir.
+Aktif bayraklar, oda dışında bildirimlerin yanındaki bayrak düğmesinde listelenir. Sayaç aktif bayrakları gösterir; listede 101 Okey masası ile public odadaki oturan oyuncuların avatarları ve koltuk dağılımı gösterilir. İkili odalarda eşleşme onay durumu ve eşleşme bulundu bilgisi oyun ekranında görünür. Bayrak listesi odadayken gizlenir; bu gösterim uygulama içindedir, cihaz bildirimi değildir.
 
 ## 9. Özellik eşlemesi
 

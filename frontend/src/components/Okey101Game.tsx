@@ -50,6 +50,10 @@ export function Okey101Game({
   const onlinePlayers = new Set(eligible.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const playerIndex = round?.players.findIndex((player) => player.accountId === myAccountId) ?? -1
   const myPlayer = playerIndex >= 0 ? round?.players[playerIndex] : undefined
+  const consentedPlayerIds = pairQueue?.consentedPlayerIds ?? []
+  const waitingForPartner = onPairConsent && consentedPlayerIds.length === 1
+  const waitingForAnotherRoom = onPairConsent && consentedPlayerIds.length === 2
+  const myConsent = myAccountId ? consentedPlayerIds.includes(myAccountId) : false
   const canAct = connected && (crossRoom || onlinePlayers === 4) && playerIndex >= 0 && (!isPublic || eligible.some((member) => member.accountId === myAccountId)) &&
     Boolean(round && !round.finished && round.turn === myAccountId)
   const selectedTiles = useMemo(() => round?.myTiles.filter((tile) => selected.includes(tile.id)) ?? [], [round?.myTiles, selected])
@@ -96,19 +100,36 @@ export function Okey101Game({
           )}
         </div>
       )}
+      {crossRoom && game && (
+        <div className="okey101-match-found" role="status" aria-live="polite">
+          <strong>İkili eşleşme bulundu!</strong>
+          <span>Dört oyuncu aynı 101 Okey masasında. İlk el başladı; sıra sana geldiğinde taşlarını oynayabilirsin.</span>
+        </div>
+      )}
       {!game ? (
         <div className="backgammon-wait">
           {onPairConsent && (
             <>
-              <p>Çift eşleşmesi: {pairQueue?.consentedPlayerIds.length ?? 0}/2 oyuncu karşılaşmayı kabul etti.</p>
-              <button className="primary-button" disabled={!connected || busy || matchFee === null}
+              <div className="pair-match-progress" role="status" aria-live="polite">
+                <strong>{waitingForAnotherRoom
+                  ? 'İkiniz de hazırsınız'
+                  : waitingForPartner
+                    ? `${nameFor(consentedPlayerIds[0])} onayladı`
+                    : 'İkili eşleşmeye katıl'}</strong>
+                <span>{waitingForAnotherRoom
+                  ? 'Başka bir ikili oda aranıyor. Eşleşme bulununca oyun bu ekranda otomatik açılacak.'
+                  : waitingForPartner
+                    ? 'Eşleşme için diğer oda arkadaşının da onayı gerekiyor.'
+                    : 'Sen ve oda arkadaşın onay verdiğinizde başka bir ikili odayla eşleşeceksiniz.'}</span>
+                <span className="pair-match-count">{consentedPlayerIds.length}/2 oda arkadaşı onayladı</span>
+              </div>
+              <button className={myConsent ? 'secondary-button' : 'primary-button'}
+                disabled={!connected || busy || (!myConsent && matchFee === null)}
                 onClick={() => {
-                  if (matchFee !== null && matchFee > 0 &&
+                  if (!myConsent && matchFee !== null && matchFee > 0 &&
                     !window.confirm(`Karşılaşmaya katılmak için ${matchFee} Altın ödenecek. Devam edilsin mi?`)) return
-                  void run(() => onPairConsent(true))
-                }}>Karşılaşmayı kabul et</button>
-              <button className="secondary-button" disabled={!connected || busy}
-                onClick={() => void run(() => onPairConsent(false))}>Eşleşmeden ayrıl</button>
+                  void run(() => onPairConsent(!myConsent))
+                }}>{myConsent ? 'Eşleşmeden ayrıl' : 'Karşılaşmayı kabul et'}</button>
             </>
           )}
           <p>{onlinePlayers}/4 oyuncu odada. Oyun başlayınca her oyuncu yalnızca kendi taşlarını görür.</p>

@@ -20,11 +20,12 @@ public sealed class Okey101MatchmakingController(
     SocialFeatureSettings features,
     ModerationService moderation,
     GoldWalletService wallet,
+    RoomPresence presence,
     IHubContext<RoomHub> roomHub) : ControllerBase
 {
     [HttpGet("flags")]
     public ActionResult<IReadOnlyList<Okey101Flag>> GetFlags() =>
-        Ok(matchmaking.GetFlags());
+        Ok(matchmaking.GetFlags().Select(flag => flag with { Players = presence.GetOkey101FlagPlayers(flag.RoomId) }).ToArray());
 
     [Authorize]
     [HttpPost("flags")]

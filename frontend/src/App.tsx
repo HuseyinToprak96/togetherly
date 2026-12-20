@@ -220,6 +220,7 @@ function App() {
         onEnterRoom={enterRoom}
         onUnreadSendersChanged={setUnreadMessageSenders}
         onUnreadErrorChanged={setUnreadMessageError}
+        showFlagNotifications={!session && !adminPage}
       />
       <PrivateCall onCallStatusChange={handleCallStatusChange} onBeforeAccept={leaveRoomBeforeCall} />
       {roomEntryError && <div className="private-call-message" role="alert">{roomEntryError}<button onClick={() => setRoomEntryError(null)} aria-label="Kapat">×</button></div>}

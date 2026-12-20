@@ -11,7 +11,10 @@ public sealed record Okey101Flag(
     string OwnerName,
     bool PairRoom,
     long CreatedAt,
-    long ExpiresAt);
+    long ExpiresAt,
+    IReadOnlyList<Okey101FlagPlayer>? Players = null);
+
+public sealed record Okey101FlagPlayer(string DisplayName, string? AvatarId, int SeatIndex);
 
 public sealed record Okey101PairQueue(
     Guid RoomId,
