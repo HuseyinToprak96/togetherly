@@ -18,7 +18,10 @@ public sealed record OperationTariffs(
     int PrivateElementParkour = 0,
     int PrivateBackgammon = 0,
     int PrivateMemoryMatch = 0,
-    int PrivateTaboo = 0);
+    int PrivateTaboo = 0,
+    int PrivateOkey101 = 0,
+    int Okey101Flag = 0,
+    int Okey101Match = 0);
 
 public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 {
@@ -111,7 +114,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public static bool ValidOperationTariffs(OperationTariffs tariff) =>
         new[] { tariff.Camera, tariff.CallInvitation, tariff.VoiceEntry, tariff.TimeExtension, tariff.MemberTimeExtension, tariff.RoomCreation,
             tariff.PrivateRoomCreation, tariff.PrivateYouTube, tariff.PrivateElementParkour, tariff.PrivateBackgammon,
-            tariff.PrivateMemoryMatch, tariff.PrivateTaboo }
+            tariff.PrivateMemoryMatch, tariff.PrivateTaboo, tariff.PrivateOkey101, tariff.Okey101Flag, tariff.Okey101Match }
             .All(price => price is >= 0 and <= 1000000);
 
     public Task SetOperationTariffsAsync(OperationTariffs tariff)

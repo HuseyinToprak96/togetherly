@@ -36,6 +36,9 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'privateBackgammon', name: 'İki kişilik odada Tavla' },
   { id: 'privateMemoryMatch', name: 'İki kişilik odada Eşini Bul' },
   { id: 'privateTaboo', name: 'İki kişilik odada Tabu' },
+  { id: 'privateOkey101', name: 'Özel odada Eşli 101 Okey açma' },
+  { id: 'okey101Flag', name: '101 Okey eşleşme bayrağı gönderme' },
+  { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
 
 function OperationTariffSettings() {
@@ -65,6 +68,7 @@ function OperationTariffSettings() {
       privateRoomCreation: prices.privateRoomCreation, privateYouTube: prices.privateYouTube,
       privateElementParkour: prices.privateElementParkour, privateBackgammon: prices.privateBackgammon,
       privateMemoryMatch: prices.privateMemoryMatch, privateTaboo: prices.privateTaboo,
+      privateOkey101: prices.privateOkey101, okey101Flag: prices.okey101Flag, okey101Match: prices.okey101Match,
     }
     setBusy(true)
     setError(null)

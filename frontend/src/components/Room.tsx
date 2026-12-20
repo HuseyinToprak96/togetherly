@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
@@ -8,6 +8,7 @@ import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
+import { Okey101Game } from './Okey101Game'
 import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
@@ -61,10 +62,15 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const voicePosition = state?.isPublic && state.seatsRequired
     ? Boolean(me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice))
     : undefined
+  const tablePeerIds = state?.okey101TablePeerConnectionIds
+  const roomMembers = state?.members
+  const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds])
+  const audioOnlyPeers = useMemo(() => (tablePeerIds ?? []).filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, roomMembers])
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
-    signalPeerIds: room.hiddenPeerConnectionIds,
+    signalPeerIds: signalPeers,
+    audioOnlyPeerIds: audioOnlyPeers,
     signal: room.signal,
     onSignal: room.onSignal,
     setMedia: room.setMedia,
@@ -139,6 +145,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
+  const [okeyFlagActive, setOkeyFlagActive] = useState(false)
   const [gifts, setGifts] = useState<GiftTariff[] | null>(null)
   const [giftError, setGiftError] = useState<string | null>(null)
   const [giftRetry, setGiftRetry] = useState(0)
@@ -150,6 +157,20 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+
+  useEffect(() => {
+    if (!state?.roomId || state.activeGame !== 'okey101') return
+    let active = true
+    const refresh = () => {
+      void getOkey101Flags()
+        .then((flags) => { if (active) setOkeyFlagActive(flags.some((flag) => flag.roomId === state.roomId)) })
+        .catch((error: unknown) => { if (active) setSocialError(error instanceof Error ? error.message : 'Bayraklar alınamadı.') })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 10000)
+    window.addEventListener('togetherly:okey101-flags-changed', refresh)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:okey101-flags-changed', refresh) }
+  }, [state?.roomId, state?.activeGame])
 
   useEffect(() => {
     const accountId = me?.accountId
@@ -1182,9 +1203,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             </div>
           ) : !room.gameVisibility ? (
             <p className="room-settings-description">Oyunlar yükleniyor…</p>
-          ) : GAMES.filter((game) => game.id === 'taboo' || state.isOneToOne).every((game) => !room.gameVisibility?.[game.id]) ? (
+          ) : GAMES.filter((game) => game.id === 'taboo' || state.isOneToOne || game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne).every((game) => !room.gameVisibility?.[game.id]) ? (
             <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
-          ) : GAMES.filter((game) => (game.id === 'taboo' || state.isOneToOne) && room.gameVisibility?.[game.id]).map((game) => (
+          ) : GAMES.filter((game) => (game.id === 'taboo' || state.isOneToOne || game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) && room.gameVisibility?.[game.id]).map((game) => (
             <button
               key={game.id}
               className="room-settings-choice"
@@ -1465,6 +1486,53 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             onStart={room.startMemoryMatch}
             onFlip={room.flipMemoryCard}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
+          />
+        )}
+        {gamesEnabled && state.activeGame === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne && (
+          <Okey101Game
+            game={state.okey101}
+            members={state.members}
+            myAccountId={me?.accountId}
+            isPublic={state.isPublic}
+            canStart={Boolean(me?.isHost || me?.isRoomOwner || me?.canKick)}
+            matchFee={operationTariffs?.okey101Match ?? null}
+            connected={status === 'online'}
+            onStart={room.startOkey101}
+            onDraw={room.drawOkey101FromStock}
+            onTakeDiscard={room.takeOkey101Discard}
+            onOpen={room.openOkey101}
+            onPlayMeld={room.playOkey101Meld}
+            onAddToMeld={room.addOkey101ToMeld}
+            onDiscard={room.discardOkey101}
+            onAdvance={room.advanceOkey101Round}
+            onPostFlag={me?.isRoomOwner || me?.canKick ? room.postOkey101Flag : undefined}
+            onCancelFlag={me?.isRoomOwner || me?.canKick ? room.cancelOkey101Flag : undefined}
+            flagFee={operationTariffs?.okey101Flag ?? null}
+            flagActive={okeyFlagActive}
+            onClose={!state.isPublic && Boolean(me?.isHost || me?.isRoomOwner || me?.canKick) ? () => void selectGame(null) : undefined}
+          />
+        )}
+        {gamesEnabled && state.isOneToOne && (
+          <Okey101Game
+            game={state.okey101Table}
+            members={state.members}
+            myAccountId={me?.accountId}
+            isPublic={false}
+            canStart={false}
+            matchFee={operationTariffs?.okey101Match ?? null}
+            pairQueue={state.okey101PairQueue}
+            onPairConsent={room.setOkey101PairConsent}
+            crossRoom
+            connected={status === 'online'}
+            onStart={room.startOkey101}
+            onDraw={room.drawOkey101TableFromStock}
+            onTakeDiscard={room.takeOkey101TableDiscard}
+            onOpen={room.openOkey101Table}
+            onPlayMeld={room.playOkey101TableMeld}
+            onAddToMeld={room.addOkey101TableToMeld}
+            onDiscard={room.discardOkey101Table}
+            onAdvance={room.advanceOkey101TableRound}
+            onDismiss={room.dismissOkey101Table}
           />
         )}
         {gamesEnabled && state.activeGame === 'taboo' && (

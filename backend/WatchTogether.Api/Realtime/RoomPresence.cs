@@ -52,11 +52,14 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public string? ActiveGame { get; set; }
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
+    public Okey101Match? Okey101 { get; set; }
     public TabooGame? TabooGame { get; set; }
     public Dictionary<string, int> TabooSelections { get; } = new();
     public HashSet<Guid> TabooBlockedAccounts { get; } = new();
     public Guid? OwnerAccountId { get; } = ownerAccountId;
     public bool IsOneToOne { get; } = isOneToOne;
+    public string Name { get; set; } = "";
+    public string JoinCode { get; set; } = "";
     public bool HasVoiceLimit => !IsOneToOne;
     public bool ListenerOnly => IsPublic && OwnerAccountId is null && IsListenerOnlyRoom(Id);
     public bool UsesVoiceSeats => IsPublic && SeatsRequired;

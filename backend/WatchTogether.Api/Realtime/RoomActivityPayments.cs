@@ -13,8 +13,14 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
 
     public static bool IsTheme(string activity) => activity.StartsWith("theme-", StringComparison.Ordinal);
     public static bool IsKnown(string activity) =>
-        activity is "youtube" or "element-parkour" or "backgammon" or "memory-match" or "taboo" ||
+        activity is "youtube" or "element-parkour" or "backgammon" or "memory-match" or "taboo" or "okey101" ||
         IsTheme(activity) && activity.Length <= 80 && activity.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
+
+    private static bool IsRoomActivity(string activity) => activity == "okey101" || activity.StartsWith("theme-", StringComparison.Ordinal);
+    private static bool CanPurchaseInRoom(FirebaseRoomRecord room, string activity) =>
+        IsTheme(activity) ? room.OwnerAccountId is not null :
+        activity == "okey101" ? room.OwnerAccountId is not null :
+        room.IsOneToOne;
 
     private static int Price(OperationTariffs tariffs, string activity) => activity switch
     {
@@ -23,6 +29,7 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
         "backgammon" => tariffs.PrivateBackgammon,
         "memory-match" => tariffs.PrivateMemoryMatch,
         "taboo" => tariffs.PrivateTaboo,
+        "okey101" => tariffs.PrivateOkey101,
         _ => throw new ArgumentException("Bilinmeyen oda etkinliği.")
     };
 
@@ -32,7 +39,7 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
         var pending = await database.GetAsync<RoomActivityPayment>(Path(roomId, activity));
         if (pending is not null) await ProcessAsync(pending);
         var room = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}");
-        if (room is null || room.IsClosed || (IsTheme(activity) ? room.OwnerAccountId is null : !room.IsOneToOne))
+        if (room is null || room.IsClosed || !CanPurchaseInRoom(room, activity))
             throw new InvalidOperationException("Oda bulunamadı.");
         if (room.PurchasedActivities.GetValueOrDefault(activity) || isAdmin) return 0;
         if (IsTheme(activity))
@@ -82,7 +89,7 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
                 throw new RoomActivityUnavailableException("Tema artık kullanılamıyor.");
             await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{payment.RoomId:N}", room =>
             {
-                if (room.IsClosed || (IsTheme(payment.Activity) ? room.OwnerAccountId is null : !room.IsOneToOne))
+                if (room.IsClosed || !CanPurchaseInRoom(room, payment.Activity))
                     throw new RoomActivityUnavailableException("Oda artık kullanılamıyor.");
                 room.PurchasedActivities[payment.Activity] = true;
                 return room;

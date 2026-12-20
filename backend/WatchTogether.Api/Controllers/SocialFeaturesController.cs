@@ -151,12 +151,14 @@ public sealed class SocialFeaturesController(
         if (request.Camera is null || request.CallInvitation is null || request.VoiceEntry is null ||
             request.TimeExtension is null || request.MemberTimeExtension is null || request.RoomCreation is null ||
             request.PrivateRoomCreation is null || request.PrivateYouTube is null || request.PrivateElementParkour is null ||
-            request.PrivateBackgammon is null || request.PrivateMemoryMatch is null || request.PrivateTaboo is null)
+            request.PrivateBackgammon is null || request.PrivateMemoryMatch is null || request.PrivateTaboo is null ||
+            request.PrivateOkey101 is null || request.Okey101Flag is null || request.Okey101Match is null)
             return BadRequest(new { detail = "Tüm ücretler belirtilmeli." });
         var tariff = new OperationTariffs(request.Camera.Value, request.CallInvitation.Value, request.VoiceEntry.Value,
             request.TimeExtension.Value, request.MemberTimeExtension.Value, request.RoomCreation.Value,
             request.PrivateRoomCreation.Value, request.PrivateYouTube.Value, request.PrivateElementParkour.Value,
-            request.PrivateBackgammon.Value, request.PrivateMemoryMatch.Value, request.PrivateTaboo.Value);
+            request.PrivateBackgammon.Value, request.PrivateMemoryMatch.Value, request.PrivateTaboo.Value,
+            request.PrivateOkey101.Value, request.Okey101Flag.Value, request.Okey101Match.Value);
         if (!SocialFeatureSettings.ValidOperationTariffs(tariff))
             return BadRequest(new { detail = "Ücretler 0 ile 1000000 arasında olmalı." });
         await features.ChangeGate.WaitAsync(cancellationToken);
@@ -394,4 +396,4 @@ public sealed record GiftTariffRequest(string? Id, string? Name, int? Amount, in
 public sealed record OperationTariffsRequest(int? Camera, int? CallInvitation, int? VoiceEntry, int? TimeExtension,
     int? MemberTimeExtension, int? RoomCreation, int? PrivateRoomCreation = null, int? PrivateYouTube = null,
     int? PrivateElementParkour = null, int? PrivateBackgammon = null, int? PrivateMemoryMatch = null,
-    int? PrivateTaboo = null);
+    int? PrivateTaboo = null, int? PrivateOkey101 = null, int? Okey101Flag = null, int? Okey101Match = null);

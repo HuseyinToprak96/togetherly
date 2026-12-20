@@ -3,6 +3,7 @@ export const GAMES = [
   { id: 'backgammon', name: 'Tavla', icon: '🎲', description: '2 kişilik klasik tavla' },
   { id: 'memory-match', name: 'Eşini Bul', icon: '🃏', description: '2 kişilik hafıza oyunu' },
   { id: 'taboo', name: 'Tabu', icon: '🗣️', description: 'Takımını kelimeyi söylemeden yönlendir' },
+  { id: 'okey101', name: 'Eşli 101 Okey', icon: '🀄', description: 'Dört kişi, eşli 101 Okey' },
 ] as const
 
 export type GameId = typeof GAMES[number]['id']

@@ -1,0 +1,290 @@
+using System.Collections.Concurrent;
+
+namespace WatchTogether.Api.Realtime;
+
+public sealed record Okey101Flag(
+    Guid Id,
+    Guid RoomId,
+    string RoomName,
+    string JoinCode,
+    Guid OwnerAccountId,
+    string OwnerName,
+    bool PairRoom,
+    long CreatedAt,
+    long ExpiresAt);
+
+public sealed record Okey101PairQueue(
+    Guid RoomId,
+    Guid[] PlayerIds,
+    Guid[] ConsentedPlayerIds,
+    long CreatedAt,
+    long ExpiresAt);
+
+public sealed class Okey101Table
+{
+    public Guid Id { get; }
+    public Guid[] RoomIds { get; }
+    public Guid[] PlayerIds { get; }
+    public Okey101Match Match { get; }
+    public ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> Connections { get; } = new();
+
+    public Okey101Table(Guid id, Guid[] roomIds, Guid[] playerIds, Okey101Match match)
+    {
+        Id = id;
+        RoomIds = roomIds;
+        PlayerIds = playerIds;
+        Match = match;
+    }
+
+    public bool ContainsPlayerInRoom(Guid accountId, Guid roomId)
+    {
+        var index = Array.IndexOf(PlayerIds, accountId);
+        return index >= 0 && RoomIds[index % 2] == roomId;
+    }
+}
+
+public sealed class Okey101MatchmakingService
+{
+    private readonly object _sync = new();
+    private readonly Dictionary<Guid, Okey101Flag> _flags = [];
+    private readonly Dictionary<Guid, Okey101PairQueue> _pairQueue = [];
+    private readonly Dictionary<Guid, Okey101Table> _tables = [];
+    private readonly Dictionary<Guid, Guid> _accountTables = [];
+    private readonly Dictionary<string, (Guid AccountId, Guid RoomId)> _connectionAccounts = [];
+    public SemaphoreSlim FlagChange { get; } = new(1, 1);
+    private const long FlagLifetimeMilliseconds = 30 * 60 * 1000;
+    private const long PairLifetimeMilliseconds = 20 * 60 * 1000;
+
+    public IReadOnlyList<Okey101Flag> GetFlags()
+    {
+        lock (_sync)
+        {
+            var now = Now();
+            var expired = _flags.Where(item => item.Value.ExpiresAt <= now).Select(item => item.Key).ToArray();
+            foreach (var id in expired) _flags.Remove(id);
+            return _flags.Values
+                .Where(flag => !flag.PairRoom)
+                .OrderByDescending(flag => flag.CreatedAt)
+                .ToArray();
+        }
+    }
+
+    public Okey101Flag? PostFlag(Guid roomId, string roomName, string joinCode, Guid ownerAccountId, string ownerName)
+    {
+        lock (_sync)
+        {
+            var existing = _flags.Values.FirstOrDefault(flag => flag.RoomId == roomId);
+            if (existing is not null) return existing;
+            var now = Now();
+            var flag = new Okey101Flag(Guid.NewGuid(), roomId, roomName, joinCode, ownerAccountId, ownerName, false, now, now + FlagLifetimeMilliseconds);
+            _flags[flag.Id] = flag;
+            return flag;
+        }
+    }
+
+    public bool HasFlag(Guid roomId)
+    {
+        lock (_sync)
+        {
+            var now = Now();
+            var expired = _flags.Where(item => item.Value.ExpiresAt <= now).Select(item => item.Key).ToArray();
+            foreach (var id in expired) _flags.Remove(id);
+            return _flags.Values.Any(flag => flag.RoomId == roomId);
+        }
+    }
+
+    public bool CancelFlag(Guid roomId, Guid accountId, bool isRoomManager = false)
+    {
+        lock (_sync)
+        {
+            var flag = _flags.Values.FirstOrDefault(item => item.RoomId == roomId);
+            if (flag is null || flag.OwnerAccountId != accountId && !isRoomManager) return false;
+            return _flags.Remove(flag.Id);
+        }
+    }
+
+    public Okey101Flag? GetFlag(Guid flagId)
+    {
+        lock (_sync)
+        {
+            if (!_flags.TryGetValue(flagId, out var flag) || flag.ExpiresAt <= Now())
+            {
+                _flags.Remove(flagId);
+                return null;
+            }
+            return flag;
+        }
+    }
+
+    public Okey101PairQueue? SetPairConsent(Guid roomId, Guid[] playerIds, Guid accountId, bool consent)
+    {
+        lock (_sync)
+        {
+            var now = Now();
+            var existing = _pairQueue.TryGetValue(roomId, out var queue) ? queue : null;
+            if (consent && playerIds.Any(_accountTables.ContainsKey))
+                throw new InvalidOperationException("Oyunculardan biri zaten bir 101 Okey masasında.");
+            if (existing is not null && existing.ExpiresAt > now)
+            {
+                if (!consent)
+                {
+                    _pairQueue.Remove(roomId);
+                    return null;
+                }
+                if (!existing.PlayerIds.Contains(accountId)) throw new InvalidOperationException("Bu ikili odanın oyuncusu değilsin.");
+                if (!existing.PlayerIds.ToHashSet().SetEquals(playerIds))
+                    throw new InvalidOperationException("Odadaki oyuncular değişti; eşleşmeyi iptal edip yeniden onaylayın.");
+                var consented = existing.ConsentedPlayerIds.Append(accountId).Distinct().ToArray();
+                existing = existing with { ConsentedPlayerIds = consented };
+                _pairQueue[roomId] = existing;
+            }
+            else
+            {
+                if (!consent) return null;
+                if (playerIds.Length != 2 || playerIds.Any(id => id == Guid.Empty) || playerIds.Distinct().Count() != 2)
+                    throw new InvalidOperationException("İkili oda eşleşmesi için iki oyuncu gerekir.");
+                if (!playerIds.Contains(accountId))
+                    throw new InvalidOperationException("Bu ikili odanın oyuncusu değilsin.");
+                existing = new Okey101PairQueue(roomId, playerIds, [accountId], now, now + PairLifetimeMilliseconds);
+                _pairQueue[roomId] = existing;
+            }
+            return existing;
+        }
+    }
+
+    public Okey101Table? ConsumeOpposingPair(Guid roomId, Okey101Ruleset rules)
+    {
+        lock (_sync)
+        {
+            var now = Now();
+            if (!_pairQueue.TryGetValue(roomId, out var first) ||
+                first.ConsentedPlayerIds.Length != 2 ||
+                first.ExpiresAt <= now)
+                return null;
+            var second = _pairQueue.Values.FirstOrDefault(other =>
+                other.RoomId != roomId &&
+                other.ConsentedPlayerIds.Length == 2 &&
+                other.ExpiresAt > now &&
+                other.PlayerIds.All(id => !_accountTables.ContainsKey(id)) &&
+                !other.PlayerIds.Intersect(first.PlayerIds).Any() &&
+                other.PlayerIds.All(id => _connectionAccounts.Values.Any(connection => connection.AccountId == id && connection.RoomId == other.RoomId)));
+            if (second is null) return null;
+            if (first.PlayerIds.Any(_accountTables.ContainsKey) ||
+                !first.PlayerIds.All(id => _connectionAccounts.Values.Any(connection => connection.AccountId == id && connection.RoomId == first.RoomId))) return null;
+
+            _pairQueue.Remove(roomId);
+            _pairQueue.Remove(second.RoomId);
+            var playerIds = new[] { first.PlayerIds[0], second.PlayerIds[0], first.PlayerIds[1], second.PlayerIds[1] };
+            var table = new Okey101Table(Guid.NewGuid(), [first.RoomId, second.RoomId], playerIds,
+                new Okey101Match(playerIds, Random.Shared.Next(4), rules));
+            _tables[table.Id] = table;
+            foreach (var playerId in playerIds) _accountTables[playerId] = table.Id;
+            foreach (var (connectionId, connection) in _connectionAccounts)
+                if (table.ContainsPlayerInRoom(connection.AccountId, connection.RoomId))
+                    table.Connections.GetOrAdd(connection.AccountId, _ => new()).TryAdd(connectionId, 0);
+            return table;
+        }
+    }
+
+    public Okey101PairQueue? GetPairQueue(Guid roomId)
+    {
+        lock (_sync)
+        {
+            if (!_pairQueue.TryGetValue(roomId, out var queue) || queue.ExpiresAt <= Now())
+            {
+                _pairQueue.Remove(roomId);
+                return null;
+            }
+
+            return queue;
+        }
+    }
+
+    public bool RemovePairConsent(Guid roomId, Guid accountId)
+    {
+        lock (_sync)
+        {
+            if (!_pairQueue.TryGetValue(roomId, out var queue) || !queue.PlayerIds.Contains(accountId))
+                return false;
+            return _pairQueue.Remove(roomId);
+        }
+    }
+
+    public bool HasCompleteOpposingPair(Guid roomId)
+    {
+        lock (_sync)
+        {
+            var now = Now();
+            if (!_pairQueue.TryGetValue(roomId, out var first) ||
+                first.ConsentedPlayerIds.Length != 2 ||
+                first.ExpiresAt <= now) return false;
+            return _pairQueue.Values.Any(other =>
+                other.RoomId != roomId &&
+                other.ConsentedPlayerIds.Length == 2 &&
+                other.ExpiresAt > now);
+        }
+    }
+
+    public Okey101Table? GetTableForAccount(Guid accountId)
+    {
+        lock (_sync)
+            return _accountTables.TryGetValue(accountId, out var tableId) ? _tables.GetValueOrDefault(tableId) : null;
+    }
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    public void RegisterConnection(Guid accountId, string connectionId, Guid roomId)
+    {
+        lock (_sync)
+        {
+            _connectionAccounts[connectionId] = (accountId, roomId);
+            if (_accountTables.TryGetValue(accountId, out var tableId) &&
+                _tables.TryGetValue(tableId, out var table) && table.ContainsPlayerInRoom(accountId, roomId))
+                table.Connections.GetOrAdd(accountId, _ => new()).TryAdd(connectionId, 0);
+        }
+    }
+
+    public void UnregisterConnection(string connectionId)
+    {
+        lock (_sync)
+        {
+            if (!_connectionAccounts.Remove(connectionId, out var connection)) return;
+            foreach (var table in _tables.Values)
+                if (table.Connections.TryGetValue(connection.AccountId, out var connections))
+                    connections.TryRemove(connectionId, out _);
+        }
+    }
+
+    public string[] GetTablePeerConnectionIds(Guid accountId)
+    {
+        lock (_sync)
+        {
+            if (!_accountTables.TryGetValue(accountId, out var tableId) ||
+                !_tables.TryGetValue(tableId, out var table)) return [];
+            return table.Connections
+                .Where(item => item.Key != accountId)
+                .SelectMany(item => item.Value.Keys)
+                .ToArray();
+        }
+    }
+
+    public bool IsTablePeer(Guid senderAccountId, string targetConnectionId)
+    {
+        lock (_sync)
+        {
+            if (!_accountTables.TryGetValue(senderAccountId, out var tableId) ||
+                !_tables.TryGetValue(tableId, out var table)) return false;
+            return table.Connections.Any(item => item.Value.ContainsKey(targetConnectionId));
+        }
+    }
+
+    public bool RemoveTable(Guid tableId)
+    {
+        lock (_sync)
+        {
+            if (!_tables.Remove(tableId, out var table)) return false;
+            foreach (var playerId in table.PlayerIds) _accountTables.Remove(playerId);
+            return true;
+        }
+    }
+}

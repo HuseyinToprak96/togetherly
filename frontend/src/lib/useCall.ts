@@ -13,12 +13,14 @@ type Peer = {
   stream: MediaStream | null
   queue: Promise<void>
   pendingCandidates: RTCIceCandidateInit[]
+  recoveryTimer: number | null
 }
 
 type CallOptions = {
   me: string | undefined
   members: Member[]
   signalPeerIds?: string[]
+  audioOnlyPeerIds?: string[]
   signal: (to: string, payload: SignalPayload) => void
   onSignal: (handler: SignalHandler) => () => void
   setMedia: (mic: boolean, cam: boolean) => Promise<void>
@@ -33,12 +35,13 @@ type CallOptions = {
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady }: CallOptions) {
+export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
   const [error, setError] = useState<string | null>(null)
   const [streams, setStreams] = useState<Record<string, MediaStream>>({})
+  const [peerStates, setPeerStates] = useState<Record<string, RTCPeerConnectionState>>({})
   const [speakingMembers, setSpeakingMembers] = useState<string[]>([])
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -49,6 +52,10 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
     return navigator.mediaDevices.getUserMedia(constraints)
   }))
   const peers = useRef(new Map<string, Peer>())
+  const getPeerRef = useRef<(id: string) => Peer>((id) => {
+    void id
+    throw new Error('WebRTC peer oluşturucu henüz hazır değil.')
+  })
   const local = useRef(new MediaStream())
   const iceServers = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }])
   const membersRef = useRef(members)
@@ -57,6 +64,7 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
     [members, signalPeerIds],
   )
   const peerIdsRef = useRef(peerIds)
+  const audioOnlyPeersRef = useRef(audioOnlyPeerIds ?? [])
   const media = useRef({ mic: false, cam: false })
   const toggling = useRef({ audio: false, video: false })
   const mediaGeneration = useRef({ audio: 0, video: 0 })
@@ -69,23 +77,62 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
 
   useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
   useEffect(() => { cameraAllowed.current = allowCamera }, [allowCamera])
+  useEffect(() => { audioOnlyPeersRef.current = audioOnlyPeerIds ?? [] }, [audioOnlyPeerIds])
 
   useEffect(() => {
-    void getIceServers().then((servers) => (iceServers.current = servers))
+    void getIceServers().then((servers) => {
+      iceServers.current = servers
+      peers.current.forEach((peer) => peer.pc.setConfiguration({ iceServers: servers }))
+    })
+  }, [])
+
+  const configureAudioSender = useCallback((pc: RTCPeerConnection, sender: RTCRtpSender) => {
+    const transceiver = pc.getTransceivers().find((item) => item.sender === sender)
+    const audioCapabilities = typeof RTCRtpSender.getCapabilities === 'function'
+      ? RTCRtpSender.getCapabilities('audio')
+      : null
+    const opusCodecs = audioCapabilities?.codecs.filter((codec) =>
+      codec.mimeType.toLowerCase() === 'audio/opus') ?? []
+    try {
+      if (opusCodecs.length > 0 && typeof transceiver?.setCodecPreferences === 'function')
+        transceiver.setCodecPreferences(opusCodecs)
+      const parameters = sender.getParameters()
+      if (!parameters.encodings?.length) parameters.encodings = [{}]
+      for (const encoding of parameters.encodings) {
+        encoding.maxBitrate = 128_000
+        encoding.priority = 'high'
+        encoding.networkPriority = 'high'
+      }
+      void sender.setParameters(parameters).catch((reason: unknown) =>
+        console.warn('Audio RTP preferences could not be applied.', reason))
+    } catch (reason) {
+      console.warn('Audio codec preferences could not be applied.', reason)
+    }
   }, [])
 
   const refreshStreams = useCallback(() => {
     const next: Record<string, MediaStream> = {}
     peers.current.forEach((peer, id) => {
-      if (peer.stream && peer.stream.getTracks().length > 0) next[id] = peer.stream
+      if (peer.stream) {
+        const liveTracks = peer.stream.getTracks().filter((track) => track.readyState === 'live')
+        if (liveTracks.length > 0) next[id] = peer.stream
+      }
     })
     setStreams(next)
   }, [])
 
   const closePeer = useCallback(
     (id: string) => {
-      peers.current.get(id)?.pc.close()
+      const peer = peers.current.get(id)
+      if (peer?.recoveryTimer != null) window.clearTimeout(peer.recoveryTimer)
+      peer?.pc.close()
       peers.current.delete(id)
+      setPeerStates((current) => {
+        if (!(id in current)) return current
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
       refreshStreams()
     },
     [refreshStreams],
@@ -96,11 +143,12 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
       const existing = peers.current.get(id)
       if (existing) return existing
       const pc = new RTCPeerConnection({ iceServers: iceServers.current })
-      const peer: Peer = { pc, polite: (me ?? '') < id, makingOffer: false, ignoreOffer: false, senders: new Map(), stream: null, queue: Promise.resolve(), pendingCandidates: [] }
+      const peer: Peer = { pc, polite: (me ?? '') < id, makingOffer: false, ignoreOffer: false, senders: new Map(), stream: null, queue: Promise.resolve(), pendingCandidates: [], recoveryTimer: null }
       peers.current.set(id, peer)
 
       pc.onnegotiationneeded = async () => {
         try {
+          if (pc.signalingState !== 'stable') return
           peer.makingOffer = true
           await pc.setLocalDescription()
           signal(id, { description: pc.localDescription!.toJSON() })
@@ -119,17 +167,57 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
         if (!peer.stream.getTracks().includes(track)) peer.stream.addTrack(track)
         peer.stream.onremovetrack = refreshStreams
         track.onunmute = refreshStreams
-        track.onended = refreshStreams
+        track.onended = () => {
+          if (peer.stream?.getTracks().includes(track)) peer.stream.removeTrack(track)
+          refreshStreams()
+        }
         refreshStreams()
       }
       pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'failed') pc.restartIce()
+        setPeerStates((current) => ({ ...current, [id]: pc.connectionState }))
+        if (peer.recoveryTimer !== null) {
+          window.clearTimeout(peer.recoveryTimer)
+          peer.recoveryTimer = null
+        }
+        if (pc.connectionState === 'disconnected') {
+          pc.restartIce()
+          peer.recoveryTimer = window.setTimeout(() => {
+            if (peers.current.get(id)?.pc !== pc) return
+            if (pc.connectionState === 'connected') return
+            pc.close()
+            peers.current.delete(id)
+            peer.stream = null
+            refreshStreams()
+            if (peerIdsRef.current.includes(id) && id !== me) getPeerRef.current(id)
+          }, 5000)
+        } else if (pc.connectionState === 'failed') {
+          pc.close()
+          peers.current.delete(id)
+          peer.stream = null
+          refreshStreams()
+          if (peerIdsRef.current.includes(id) && id !== me) getPeerRef.current(id)
+        } else if (pc.connectionState === 'closed') {
+          if (peers.current.get(id)?.pc === pc) {
+            peers.current.delete(id)
+            refreshStreams()
+          }
+        }
       }
-      for (const track of local.current.getTracks()) peer.senders.set(track.id, pc.addTrack(track, local.current))
+      for (const track of local.current.getTracks()) {
+        if (track.kind === 'video' && (audioOnlyPeersRef.current.includes(id) ||
+          !peerIdsRef.current.includes(id) && !membersRef.current.some((member) => member.connectionId === id))) continue
+        const sender = pc.addTrack(track, local.current)
+        peer.senders.set(track.id, sender)
+        if (track.kind === 'audio') configureAudioSender(pc, sender)
+      }
       return peer
     },
-    [me, signal, refreshStreams],
+    [me, signal, refreshStreams, configureAudioSender],
   )
+
+  useEffect(() => {
+    getPeerRef.current = getPeer
+  }, [getPeer])
 
   // Perfect-negotiation handling of offers/answers/candidates from other members.
   useEffect(() => {
@@ -237,7 +325,10 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
   useEffect(() => {
     const current = peers.current
     return () => {
-      current.forEach((p) => p.pc.close())
+      current.forEach((p) => {
+        if (p.recoveryTimer != null) window.clearTimeout(p.recoveryTimer)
+        p.pc.close()
+      })
       current.clear()
     }
   }, [me])
@@ -255,8 +346,13 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
     local.current.addTrack(track)
     for (const id of peerIdsRef.current) {
       if (id === me) continue
+      if (track.kind === 'video' && audioOnlyPeersRef.current.includes(id)) continue
       const peer = getPeer(id)
-      if (!peer.senders.has(track.id)) peer.senders.set(track.id, peer.pc.addTrack(track, local.current))
+      if (!peer.senders.has(track.id)) {
+        const sender = peer.pc.addTrack(track, local.current)
+        peer.senders.set(track.id, sender)
+        if (track.kind === 'audio') configureAudioSender(peer.pc, sender)
+      }
     }
     setLocalStream(new MediaStream(local.current.getTracks()))
   }
@@ -297,9 +393,13 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
   }, [stopCamera, removeTracks])
   const resetCall = useCallback(() => {
     stopAllMedia()
-    peers.current.forEach((peer) => peer.pc.close())
+    peers.current.forEach((peer) => {
+      if (peer.recoveryTimer != null) window.clearTimeout(peer.recoveryTimer)
+      peer.pc.close()
+    })
     peers.current.clear()
     setStreams({})
+    setPeerStates({})
   }, [stopAllMedia])
   const stopMicrophone = useCallback(() => {
     if (previousVoicePosition.current && microphoneAllowed.current && media.current.mic)
@@ -391,7 +491,15 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
           return false
         }
         const stream = await navigator.mediaDevices.getUserMedia(
-          isMic ? { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } } : { video: { facingMode: 'user' } },
+          isMic ? {
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+              channelCount: 1,
+              sampleRate: 48000,
+            },
+          } : { video: { facingMode: 'user' } },
         )
         pendingStream = stream
         if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
@@ -543,6 +651,7 @@ export function useCall({ me, members, signalPeerIds, signal, onSignal, setMedia
     error,
     localStream,
     streams,
+    peerStates,
     speakingMembers,
     previewOpen,
     previewStream,

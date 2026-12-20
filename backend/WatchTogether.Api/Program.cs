@@ -23,7 +23,12 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddAuthentication("Session")
     .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>("Session", _ => { });
 builder.Services.AddAuthorization();
-builder.Services.AddSignalR(o => o.MaximumReceiveMessageSize = 256 * 1024);
+builder.Services.AddSignalR(o =>
+{
+    o.MaximumReceiveMessageSize = 256 * 1024;
+    o.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
+    o.KeepAliveInterval = TimeSpan.FromSeconds(15);
+});
 builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8));
 builder.Services.AddSingleton<YouTubeDurationPolicy>();
 builder.Services.AddHttpClient<IyzicoCheckoutClient>();
@@ -105,6 +110,8 @@ builder.Services.AddScoped<UsernameRegistry>();
 builder.Services.AddScoped<ModerationService>();
 builder.Services.AddScoped<AdminRoomJoinRequestService>();
 builder.Services.AddScoped<GameVisibilityService>();
+builder.Services.AddScoped<Okey101SettingsService>();
+builder.Services.AddSingleton<Okey101MatchmakingService>();
 builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddSingleton<RoomThemeService>();
 builder.Services.AddScoped<TabooCardService>();

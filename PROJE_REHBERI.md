@@ -1,162 +1,250 @@
-# GatherMates proje rehberi
+# Togetherly proje rehberi
 
-Bu rehber, projeyi ilk kez açan bir geliştiricinin uygulamanın ne yaptığını, parçalarının nasıl haberleştiğini ve değişiklik yaparken nereden başlaması gerektiğini anlaması için hazırlanmıştır. Kurulum ve ürün özelliklerinin ayrıntıları için [ana README](README.md) ve [backend README](backend/README.md) dosyalarına bakın.
+Bu belge, Togetherly deposuna yeni katılan geliştiricilerin uygulamayı hızlıca kurması, mimariyi anlaması ve doğru dosyada değişiklik yapması için hazırlanmıştır. Depodaki mevcut iç sınıf ve proje adları `WatchTogether` olarak kullanılır; kullanıcıya görünen ürün adı Togetherly'dir.
 
-## 1. Proje ne yapıyor?
+## 1. Ürün özeti
 
-GatherMates, kullanıcıların odalarda buluşarak sesli veya görüntülü konuşmasını, sohbet etmesini, video oynatımını senkronlamasını ve oyun oynamasını sağlayan bir web uygulamasıdır.
+Togetherly arkadaşların odalarda buluşarak:
 
-- **Public odalar:** Kullanıcılar açık odalara katılır; oda ayarlarına göre ses koltuğu alır veya dinleyici olarak kalır. Public odalarda kamera kapalıdır.
-- **Özel odalar:** Sahip ve yetkili moderatörler oda etkinliğini yönetebilir. Tek arkadaşla sınırlı iki kişilik odalar da vardır.
-- **Oyunlar:** Tavla, Eşini Bul, Tabu ve görünürlüğü yönetilebilen İkili Element Parkuru bulunur. Oyunun hangi odada seçilebildiği oyuna göre değişir.
-- **Sosyal özellikler:** Hesap, arkadaşlık, davet, bildirim ve bire bir mesajlaşma bulunur.
-- **Yönetim:** `/admin` üzerinden yetkili hesaplar public odaları, oyun görünürlüğünü, Tabu kartlarını ve diğer yönetim işlemlerini kullanır.
-- **Avatarlar:** Yönetici panelinden kaldırılan avatarlar seçilemez; kullanan hesaplar sistem varsayılanına döner. Sistem varsayılanı kaldırılamaz ve kullanıcı seçim listesinde yer almaz.
+- sesli/görüntülü konuşmasını,
+- YouTube ve desteklenen diğer oynatıcılarla içeriği eşzamanlı izlemesini,
+- sohbetleşmesini ve bire bir mesajlaşmasını,
+- özel/public oda davetlerini ve arkadaşlık akışını,
+- Tavla, Eşini Bul, Tabu ve diğer oyunları,
+- ekran paylaşımını,
+- cüzdan, sosyal özellik, tema, avatar ve yönetim işlemlerini
 
-## 2. Genel mimari
+sağlayan bir React + ASP.NET Core uygulamasıdır.
+
+## 2. Mimari
 
 ```text
-Tarayıcı
-  React arayüzü
-    ├─ HTTP/JSON ────────> ASP.NET Core controller'ları
-    ├─ SignalR ──────────> RoomHub ──> canlı oda ve oyun durumu
-    └─ WebRTC <──────────> diğer katılımcıların tarayıcıları
-                              (bağlantı sinyalleri SignalR üzerinden)
+Tarayıcı / PWA / Capacitor
+  React + TypeScript
+    |-- REST /api/* ----------------> ASP.NET Core Controller'ları
+    |-- SignalR /hubs/room ---------> oda, oyun, sohbet, eşzamanlama
+    |-- SignalR /hubs/private-call -> bire bir sesli arama
+    `-- WebRTC ----------------------> kullanıcılar arası ses/görüntü/ekran
 
-ASP.NET Core ──> Firebase Realtime Database
-             ├─> YouTube Data API
-             └─> iyzico ve diğer medya sağlayıcıları
+ASP.NET Core
+  |-- Firebase Realtime Database -> hesaplar, odalar, mesajlar, ayarlar
+  |-- YouTube Data/oEmbed API ----> arama, süre ve oynatıcı bilgisi
+  |-- iyzico Checkout ----------- -> altın ödeme doğrulaması
+  `-- Web Push ------------------ -> çevrim dışı bildirimler
 ```
 
-**HTTP** hesap, oda yönetimi, yönetici işlemleri ve kalıcı veriler gibi istekler için kullanılır. **SignalR** odanın canlı olaylarını ve WebRTC bağlantı sinyallerini taşır. **WebRTC** ses ve görüntüyü tarayıcılar arasında aktarır; gerektiğinde yapılandırılmış TURN sunucusu kullanılabilir.
+### Kalıcı ve canlı durum
 
-### Kalıcı ve geçici durum ayrımı
+- **Firebase'de kalıcı:** hesaplar, oturumlar, arkadaşlıklar, odalar, mesajlar, kuyruklar, bildirim abonelikleri, engeller, cüzdanlar, sosyal ayarlar ve tema/avatar ayarlar.
+- **Sunucu belleğinde canlı:** katılımcılar, oda sohbeti, oynatma durumu, oyun oturumları, aramalar ve kısa süreli işlem/otorizasyon kayıtları.
+- Sunucu yeniden başlatıldığında canlı oda, oyun ve arama durumu kaybolur; kalıcı veriler Firebase'den yeniden kullanılabilir.
 
-- Firebase'de hesaplar, arkadaşlıklar, odalar, video kuyrukları, mesajlar, cüzdan verileri ve oyun ayarları gibi bilgiler saklanır.
-- Anlık katılımcılar, oda sohbeti, oynatma durumu ve devam eden oyunlar sunucu belleğinde tutulur. Sunucu yeniden başladığında canlı oturumlar ve devam eden oyun durumları kaybolur.
-- Tabu kartları Firebase'de kalıcıdır; bir oyun başlarken destenin kopyasını alır. Yönetici değişiklikleri devam eden oyunu değil, daha sonra başlayan oyunları etkiler.
-
-Bu ayrım önemlidir: Bir özelliğin sunucu yeniden başladıktan sonra korunması gerekiyorsa yalnızca `RoomPresence` içinde tutulması yeterli değildir.
+Bu ayrımı yeni özellik tasarımında göz önünde bulundurun: sunucu belleğine yazılan verinin yeniden başlamadan sonra korunması beklenmemelidir.
 
 ## 3. Dizin haritası
 
 | Konum | Görevi |
 |---|---|
-| [frontend/src](frontend/src) | React ve TypeScript arayüzü |
-| [frontend/src/components](frontend/src/components) | Lobi, oda, oyun, sohbet ve yönetim ekranları |
-| [frontend/src/lib](frontend/src/lib) | API istemcisi, SignalR ve WebRTC hook'ları, tipler ve yardımcılar |
-| [backend/WatchTogether.Api](backend/WatchTogether.Api) | HTTP controller'ları, SignalR hub'ı ve canlı oyun mantığı |
-| [backend/WatchTogether.Application](backend/WatchTogether.Application) | Uygulama sözleşmeleri ve medya sağlayıcısı arayüzleri |
-| [backend/WatchTogether.Domain](backend/WatchTogether.Domain) | Alan varlıkları ve ortak alan modelleri |
-| [backend/WatchTogether.Infrastructure](backend/WatchTogether.Infrastructure) | Firebase erişimi, oda servisi ve medya sağlayıcıları |
-| [backend/WatchTogether.Admin.Tests](backend/WatchTogether.Admin.Tests) | Yönetim ve ilişkili davranış testleri |
-| [backend/WatchTogether.Backgammon.Tests](backend/WatchTogether.Backgammon.Tests), [backend/WatchTogether.MemoryMatch.Tests](backend/WatchTogether.MemoryMatch.Tests) | Oyun motoru testleri |
-| [extension](extension) | Desteklenen yayın sekmelerindeki oynatımı eşitlemeye yardımcı tarayıcı eklentisi |
-| [Dockerfile](Dockerfile), [render.yaml](render.yaml) | Derleme ve yayın yapılandırması |
+| `frontend/src/components` | Lobby, Room, mesajlar, profil, oyunlar, arama ve yönetim bileşenleri |
+| `frontend/src/lib` | REST istemcisi, SignalR hook'ları, WebRTC, oynatıcı adaptörleri, ortak tipler |
+| `frontend/src/main.tsx` | React giriş noktası |
+| `frontend/src/App.tsx` | Üst düzey ekran yönlendirmesi |
+| `backend/WatchTogether.Api` | HTTP API, SignalR hub'ları, canlı oda ve oyun mantığı |
+| `backend/WatchTogether.Application` | Uygulama sözleşmeleri ve medya sağlayıcı arayüzleri |
+| `backend/WatchTogether.Domain` | Alan varlıkları ve ortak modeller |
+| `backend/WatchTogether.Infrastructure` | Firebase, oda, veri ve medya sağlayıcı uygulamaları |
+| `backend/WatchTogether.Admin.Tests` | Yönetim ve ilişkili davranışların executable testleri |
+| `backend/WatchTogether.Backgammon.Tests` | Tavla motoru executable testleri |
+| `backend/WatchTogether.MemoryMatch.Tests` | Eşini Bul motoru executable testleri |
+| `extension` | Desteklenen yayın sekmelerinin oynatma senkronizasyonu için tarayıcı eklentisi |
+| `Dockerfile`, `render.yaml` | Tek container derleme, yayınlama ve Render yapılandırması |
 
-## 4. Frontend nasıl çalışır?
+## 4. Frontend akışı
 
-1. [main.tsx](frontend/src/main.tsx), React uygulamasını başlatır.
-2. [App.tsx](frontend/src/App.tsx), lobi, oda ve `/admin` ekranı arasındaki üst düzey geçişleri yönetir.
-3. [Lobby.tsx](frontend/src/components/Lobby.tsx) oda seçimi ve giriş akışını; [Room.tsx](frontend/src/components/Room.tsx) oda içeriğini bir araya getirir.
-4. [api.ts](frontend/src/lib/api.ts), REST çağrıları ve oturum belirteci kullanımının ortak noktasıdır.
-5. [useRoom.ts](frontend/src/lib/useRoom.ts), SignalR bağlantısını kurar, oda olaylarını dinler ve oda eylemlerini hub'a iletir.
-6. [useCall.ts](frontend/src/lib/useCall.ts), medya ve WebRTC bağlantı mantığını içerir. Ortak oda ve oyun veri tipleri [types.ts](frontend/src/lib/types.ts) içindedir.
-7. Yönetim ekranının giriş noktası [AdminPanel.tsx](frontend/src/components/AdminPanel.tsx), stil dosyaları ise [App.css](frontend/src/App.css) ve [index.css](frontend/src/index.css) dosyalarıdır.
+- `main.tsx` React uygulamasını başlatır.
+- `App.tsx` Lobby, Room, mesaj/profil ve `/admin` ekranları arasındaki üst düzey geçişi yönetir.
+- `components/Lobby.tsx` oda seçimi ve oluşturma akışını, `components/Room.tsx` oda içeriğini oluşturur.
+- `lib/api.ts` REST çağrıları ve oturum belirtecini ortaklaştırır.
+- `lib/useRoom.ts` oda SignalR bağlantısını, oda olaylarını ve hub komutlarını yönetir.
+- `lib/useCall.ts` oda içi WebRTC medya katmanını yönetir.
+- `components/PrivateCall.tsx` bire bir sesli arama ekranını ve çağrı durumu/SignalR akışını yönetir.
+- `lib/types.ts` ve `lib/games.ts` istemcide kullanılan oda/oyun modellerini tutar.
+- Oda ekranı aktifken `Room.tsx`, oyun bileşenini `TabooGame`, `BackgammonGame`, `MemoryMatchGame` veya parkur bileşenlerinden seçer.
+- Mobil/PWA ve Capacitor yapılandırması `vite.config.ts`, `.env.mobile`, `capacitor.config.ts`, `android` ve `ios` altındadır.
 
-Örneğin Tabu kartı yönetimi `AdminPanel` → `AdminGames` → [AdminTabooCards.tsx](frontend/src/components/AdminTabooCards.tsx) zinciriyle açılır ve işlemler `api.ts` üzerinden sunucuya gönderilir.
+Yeni bir REST veya canlı özellik eklerken sunucu doğrulaması, istemci tipi, UI durumu ve hata gösterimi birlikte güncellenmelidir.
 
-## 5. Backend nasıl çalışır?
+## 5. Backend akışı
 
-- [Program.cs](backend/WatchTogether.Api/Program.cs): Servis kayıtları, kimlik doğrulama, CORS, hız sınırları, controller'lar ve `/hubs/room` uç noktasının başlangıç noktasıdır.
-- [Controllers](backend/WatchTogether.Api/Controllers): HTTP isteklerini karşılar. Örneğin `AuthController` hesap işlemlerini, `RoomsController` odaları, `AdminTabooCardsController` yönetici kart işlemlerini ele alır.
-- [RoomHub.cs](backend/WatchTogether.Api/Hubs/RoomHub.cs): Odaya katılma, mesaj, koltuk, oynatma, oyun ve sinyalleşme gibi gerçek zamanlı işlemleri yönetir.
-- [RoomPresence.cs](backend/WatchTogether.Api/Realtime/RoomPresence.cs): Sunucu belleğindeki canlı odaları ve katılımcıları tutar. [RoomLifecycleService.cs](backend/WatchTogether.Api/Realtime/RoomLifecycleService.cs) oda yaşam döngüsüyle ilgili arka plan işlemlerini yürütür.
-- [RoomService.cs](backend/WatchTogether.Infrastructure/RoomService.cs): Oda verileri için uygulama servisidir.
-- [FirebaseRealtimeDatabase.cs](backend/WatchTogether.Infrastructure/Persistence/FirebaseRealtimeDatabase.cs): Firebase REST erişimini ve eşzamanlı değişikliklerde kullanılan koşullu güncellemeleri sağlar.
+- `WatchTogether.Api/Program.cs` yapılandırma doğrulaması, DI, CORS, hız sınırı, controller, static dosya, Swagger ve hub kayıtlarını yapar.
+- `Controllers/` REST uçlarını; `Hubs/RoomHub.cs` oda olaylarını; `Hubs/PrivateCallHub.cs` bire bir arama sinyalleşmesini yönetir.
+- `Realtime/RoomPresence.cs` canlı odaları; `Realtime/RoomLifecycleService.cs` oda yaşam döngüsünü; `Realtime/*Game.cs` oyun motorlarını tutar.
+- `Infrastructure/RoomService.cs` oda kayıtlarını; `Infrastructure/Persistence/FirebaseRealtimeDatabase.cs` Firebase REST erişimini sağlar.
+- `Api/Moderation/` ve `Api/Controllers/ModerationController.cs` ban/admin yetkilerini yönetir.
+- `Api/Payments/` ve ödeme controller'ları iyzico mutabakatını ve cüzdan işlemlerini yürütür.
 
-### Bir odaya katılmanın akışı
+Bir oda katılım akışı:
 
-1. Kullanıcı lobiden oda seçer veya oda kodunu girer.
-2. `App` oda ekranını açar; `useRoom` `/hubs/room` bağlantısını başlatır ve `JoinRoom` çağırır.
-3. `RoomHub`, oda ve erişim kurallarını kontrol eder; canlı oda durumunu hazırlar ve istemciye anlık görüntüyü döndürür.
-4. Sonraki katılımcı, sohbet, oynatma ve oyun değişiklikleri SignalR olaylarıyla oda ekranlarına yansıtılır.
-5. Ses/görüntü için tarayıcılar WebRTC bağlantısı kurar; bağlantı kurulurken gerekli sinyaller hub üzerinden iletilir.
+1. İstemci odayı lobiden seçer veya kodla açar.
+2. `useRoom` `/hubs/room` bağlantısını kurar ve `JoinRoom` çağırır.
+3. `RoomHub` oturumu, oda erişimini, ban/kilit ve katılımcı durumunu doğrular.
+4. Oda görüntüsü ve ilk olaylar istemciye döner.
+5. Sonraki sohbet, koltuk, oynatma ve oyun olayları SignalR üzerinden yayınlanır.
+6. Ses, görüntü ve ekran akışı WebRTC ile kullanıcılar arasında kurulur.
 
-## 6. Tabu örneği: bir özelliği uçtan uca takip etmek
+## 6. Geliştirme ortamı
 
-1. [games.ts](frontend/src/lib/games.ts), arayüzde kullanılabilen oyun tanımlarını içerir.
-2. [Room.tsx](frontend/src/components/Room.tsx), Tabu seçildiğinde [TabooGame.tsx](frontend/src/components/TabooGame.tsx) bileşenini gösterir.
-3. `useRoom`, `StartTaboo`, `TabooCorrect`, `TabooSkip` ve diğer eylemleri `RoomHub` üzerindeki karşılıklarına iletir.
-4. [TabooGame.cs](backend/WatchTogether.Api/Realtime/TabooGame.cs), takımlar, tur, süre, kart ve puanlama durumunu yönetir. Normal Tabu'da anlatan ve rakip takım kartı görebilir, anlatanın takım arkadaşı göremez. İki kişilik özel odada yalnızca anlatan hedef kelimeyi görür; yasaklı kelimeler ve zil kullanılmaz.
-5. [TabooCardService.cs](backend/WatchTogether.Api/Realtime/TabooCardService.cs), kartları Firebase'den okur; yeni kartları doğrular ve değişiklikleri kaydeder. Varsayılan kartlar, henüz kayıtlı deste yokken kullanılır.
-6. [AdminTabooCardsController.cs](backend/WatchTogether.Api/Controllers/AdminTabooCardsController.cs), kart listeleme, ekleme, düzenleme ve silme işlemlerini yalnızca yöneticiye açar.
+### Gereksinimler
 
-Tabu, iki kişilik özel odada iki oyuncu; diğer uygun odalarda en az dört oyuncu eşit takımları seçince başlar. Ses alanındaki kişiler mikrofon kapalı olsa da takım seçebilir. Seçimlerde takım sayıları arasındaki fark en fazla bir olur; ayrılmalar farkı büyütürse sonraki seçim farkı azaltmalıdır. Oyun sürerken yeni oyuncular katılabilir ama takım değiştiremez. Ayrılan oyuncular oyundan çıkarılır; bir takım boşsa oyun süreyi dondurup oyuncu bekler. Turlar 60 saniye, tur geçişi beş saniyedir; kurucu ve moderatör süreyi durdurabilir. İki kişilik oyunda oyuncular sırayla birbirine kelime anlatır ve doğru cevap anlatana puan kazandırır.
+- .NET 10 SDK
+- Node.js 20 veya üzeri
+- npm
+- Firebase Realtime Database
+- Firebase servis hesabı JSON anahtarı
+- İsteğe bağlı: YouTube Data API anahtarı, TURN sunucusu, iyzico hesabı
 
-## 7. Yerelde çalıştırma
+API başlangıcında Firebase ayarları zorunludur; eksik veya geçersiz değerlerde uygulama çalışmayabilir.
 
-Gerekenler: **.NET 10 SDK**, **Node.js 20+**, npm ve API için bir Firebase Realtime Database ile uygun servis hesabı. Firebase yapılandırması olmadan backend başlangıcı başarısız olur. Gizli anahtarları depoya, frontend'e veya sohbete koymayın.
+### Firebase ortam değişkenleri
 
-İlk terminalde, Firebase ortam değişkenlerini güvenli biçimde ayarladıktan sonra:
+PowerShell örneği:
 
 ```powershell
-dotnet --list-sdks
-dotnet run --project backend\WatchTogether.Api
+$env:Firebase__DatabaseUrl = "https://<database-id>.firebasedatabase.app"
+$env:Firebase__ServiceAccountJsonBase64 =
+  [Convert]::ToBase64String([IO.File]::ReadAllBytes("<firebase-service-account.json-yolu>"))
 ```
 
-İkinci terminalde:
+Servis hesabı JSON dosyasını depoya koymayın ve base64 değerini istemciye göndermeyin. Servis hesabına Firebase Realtime Database erişim yetkisi verilmelidir.
 
-```powershell
+`appsettings.json` içinde varsayılan CORS kaynakları `localhost:5173`, `capacitor://localhost` ve `https://localhost` değerleridir. Üretim alan adını `Cors:Origins` altında ortam değişkenleriyle veya yapılandırmayla ekleyin.
+
+### İsteğe bağlı API yapılandırması
+
+| Anahtar | Kullanım |
+|---|---|
+| `YouTube__ApiKey` | YouTube arama ve süre doğrulama |
+| `Moderation__AdminAccountIds` | Başlangıçtaki Asıl Admin hesap kimlikleri |
+| `Ice__Servers` | TURN/STUN sunucuları |
+| `Iyzico__ApiKey`, `Iyzico__SecretKey` | iyzico ödeme istemcisi |
+| `Iyzico__BaseUrl` | Ödeme API tabanı |
+| `Iyzico__CallbackUrl`, `Iyzico__ReturnUrl` | iyzico callback ve dönüş adresleri |
+| `WebPush__Enabled`, `WebPush__Subject` | Web Push bildirimi |
+| `Cors__Origins__0` | Ek CORS alan adı |
+| `VITE_API_URL` | Frontend'in ayrı API adresi |
+| `VITE_API_PROXY` | Vite geliştirme proxy hedefi |
+
+Geliştirme için varsayılan API adresi `http://localhost:5287`; frontend adresi `http://localhost:5173`.
+
+### Backend'i çalıştırma
+
+PowerShell veya bash:
+
+```bash
+cd backend
+dotnet run --project WatchTogether.Api
+```
+
+Geliştirmede Swagger `http://localhost:5287/swagger`, sağlık kontrolü `http://localhost:5287/health` adresinde açılır.
+
+### Frontend'i çalıştırma
+
+```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Varsayılan geliştirme adresleri frontend için `http://localhost:5173`, API için `http://localhost:5287`'dir. [vite.config.ts](frontend/vite.config.ts), `/api` ve `/hubs` isteklerini API'ye yönlendirir; hedef `VITE_API_PROXY` ile değiştirilebilir. Firebase ve isteğe bağlı YouTube, TURN ve ödeme ayarlarının adları ve örnekleri [ana README'de](README.md) bulunur.
+API ayrı adreste çalışıyorsa frontend'te `.env.local` dosyasına `VITE_API_URL=http://localhost:5287` ekleyin. Vite proxy hedefini terminal ortamında `VITE_API_PROXY=http://localhost:5287 npm run dev` biçiminde değiştirebilirsiniz.
 
-Tarayıcıda “Sunucuya ulaşılamadı” görülürse önce API'nin çalıştığını, Firebase yapılandırmasını ve Vite proxy hedefini kontrol edin. Mikrofon/kamera erişimi tarayıcı izni ve uygun güvenli bağlam gerektirir.
-
-## 8. Test ve derleme
+## 7. Derleme ve test
 
 Frontend:
 
-```powershell
+```bash
 cd frontend
 npm run lint
 npm run build
 ```
 
-Build, TypeScript kontrolünü çalıştırır ve çıktıyı API'nin `wwwroot` dizinine yazar. Bu dizin API tarafından statik site olarak sunulur.
+Normal build çıktısı `backend/WatchTogether.Api/wwwroot` içine yazılır. Mobil build için:
 
-Depo kökünden backend testleri:
-
-```powershell
-dotnet run --project backend\WatchTogether.Admin.Tests
-dotnet run --project backend\WatchTogether.Backgammon.Tests
-dotnet run --project backend\WatchTogether.MemoryMatch.Tests
+```bash
+cd frontend
+npm run build:mobile
+npm run cap:sync
 ```
 
-Bu projeler `.NET 10` hedefler; daha eski SDK ile testlerin çalıştırılması hedef ortam doğrulaması yerine geçmez. Bir değişiklik yaparken önce ilgili en küçük test veya derlemeyi çalıştırın; oda/oyun protokolü değişiyorsa hem sunucudaki davranışı hem de frontend olay ve tiplerini kontrol edin.
+`cap sync` Android/iOS Capacitor projelerini günceller.
 
-## 9. Nerede değişiklik yapmalıyım?
+Backend ve executable testleri depo kökünden çalıştırma:
+
+```bash
+dotnet build backend/WatchTogether.sln
+dotnet run --project backend/WatchTogether.Admin.Tests
+dotnet run --project backend/WatchTogether.Backgammon.Tests
+dotnet run --project backend/WatchTogether.MemoryMatch.Tests
+```
+
+Bu test projeleri derleme sırasında kod çalıştıran konsol executable'larıdır; ortak `dotnet test` yapılandırması değildir.
+
+Değişiklikten sonra en az ilgili build/testi çalıştırın. Oda, hub veya oyun protokolü değiştiyse istemcideki tip/hook davranışını ve sunucu doğrulamasını birlikte kontrol edin.
+
+## 8. Yayınlama
+
+Kök `Dockerfile`, React'i node imajında derleyip API `wwwroot` içine kopyalar; ardından tek ASP.NET Core image olarak yayınlar.
+
+```bash
+docker build -t togetherly .
+docker run --rm -p 8080:8080 \
+  -e ASPNETCORE_HTTP_PORTS=8080 \
+  -e Firebase__DatabaseUrl="<firebase-url>" \
+  -e Firebase__ServiceAccountJsonBase64="<base64-json>" \
+  togetherly
+```
+
+`render.yaml`, Togetherly için Docker tabanlı Frankfurt bölgesinde web service tanımını ve gerekli Firebase/ödeme/YouTube ortam anahtarlarını içerir. Production için CORS, HTTPS, TURN, Web Push VAPID ve gerçek ödeme callback adreslerini yapılandırın.
+
+Tek API örneği varsayımı canlı aramalar, eşzamanlama kilitleri ve anlık oda belleği için önemlidir. Birden fazla API örneğine ölçeklenmeden önce oda belleği ve arama registry'lerinin dağıtık hale getirilmesi gerekir.
+
+101 Okey bayrakları, eşleşme kuyruğu ve masaları bellektedir; API yeniden başladığında kaybolur. Bayrak ve eşleşme ücretleri yönetim panelindeki işlem ücretlerinden gelir; varsayılan değer 0'dır. Bayrak ücreti bayrak başına, eşleşme ücreti oyuncu başına tahsil edilir; bayrak iptalinde iade yapılmaz. Oyun aktivasyon ücreti mevcut oda etkinliği ödeme akışını kullanır.
+
+## 9. Özellik eşlemesi
 
 | İstek | Başlangıç noktaları |
 |---|---|
-| Oda görünümü veya koltuk arayüzü | `Room.tsx`, `RoomSeats.tsx`, `App.css` |
-| Yeni oda olayı veya eylemi | `RoomHub.cs`, `useRoom.ts`, gerekirse `types.ts` |
-| Yeni REST yönetim işlemi | İlgili controller ve servis, `api.ts`, ilgili admin bileşeni |
-| Tabu kuralları | `TabooGame.cs`, `RoomHub.cs`, `TabooGame.tsx`, yönetim testleri |
-| Kalıcı veri yapısı | İlgili servis, `FirebaseRealtimeDatabase.cs` ve çağrı noktaları |
-| Ses/görüntü | `useCall.ts`, `CallPanel.tsx`, hub sinyalleşmesi ve ICE yapılandırması |
-| Senkron oynatma | `Player.tsx`, `useRoom.ts`, `RoomHub.cs`; eklenti gerektiren platformlar için [extension README](extension/README.md) |
+| Oda görünümü veya koltuklar | `frontend/src/components/Room.tsx`, `RoomSeats.tsx`, `App.css` |
+| Yeni oda SignalR olayı | `backend/WatchTogether.Api/Hubs/RoomHub.cs`, `frontend/src/lib/useRoom.ts`, gerekli ortak tipler |
+| Yeni REST işlemi | İlgili controller + servis, `frontend/src/lib/api.ts` |
+| Tabu | `Realtime/TabooGame.cs`, `RoomHub.cs`, `components/TabooGame.tsx` |
+| 101 Okey | `Realtime/Okey101Round.cs`, `Realtime/Okey101MatchmakingService.cs`, `RoomHub.cs`, `components/Okey101Game.tsx` |
+| Tavla | `Realtime/Backgammon.cs`, `RoomHub.cs`, `components/Backgammon.tsx` |
+| Eşini Bul | `Realtime/MemoryMatch.cs`, `RoomHub.cs`, `components/MemoryMatch.tsx` |
+| Ses/görüntü | `frontend/src/lib/useCall.ts`, `RoomHub.cs`, ICE yapılandırması |
+| Bire bir arama | `frontend/src/components/PrivateCall.tsx`, `Hubs/PrivateCallHub.cs` |
+| Senkron oynatma | `components/Player.tsx`, `useRoom.ts`, `RoomHub.cs`, gerekirse `extension` |
+| Mesajlaşma ve bildirim | `Controllers/MessagesController.cs`, `NotificationsController.cs`, `Realtime/WebPushService.cs` |
+| Yönetim/ban/avatarlar | `Controllers/Admin*Controller.cs`, `Controllers/ModerationController.cs`, `components/AdminPanel.tsx` |
+| Kalıcı veri | İlgili servis/controller ve `Infrastructure/Persistence/FirebaseRealtimeDatabase.cs` |
 
-Yeni bir özellik eklerken önce hangi verinin kalıcı, hangisinin canlı olduğunu belirleyin. Ardından sunucu doğrulaması ve yetkilendirmesini, istemci tiplerini ve kullanıcıya gösterilen hata durumlarını birlikte ele alın.
+## 10. Güvenlik ve operasyon kontrolleri
 
-## 10. Önerilen okuma sırası
+- `.env`, servis hesabı JSON, API anahtarları veya ödeme sırlarını hiçbir commit'e eklemeyin.
+- Firebase verilerinde admin/ödeme alanlarına istemciden doğrudan yazma yetkisi vermeyin.
+- İstemci tarafından gönderilen fiyat, süre, izin ve oyun durumu değerleri sunucuda yeniden doğrulanmalıdır.
+- Yeni ücretli işlem eklerken bekleyen işlem kimliği, oturum doğrulaması, iade ve tekrar işleme senaryosu birlikte tasarlanmalıdır.
+- Web Push abonelikleri hesap oturumuna bağlanır; çıkış veya oturum değişikliğinde eski cihaz kaydı temizlenmelidir.
+- WebRTC, HTTPS ve tarayıcı izinleri gerektirir. TURN yapılandırılması yalnızca STUN'a yeterli olmayan NAT ağlarında yardımcı olur.
+- WebRTC odada mevcut mesh mimarisini kullanır: her kullanıcı mikrofonunu odadaki diğer kullanıcılarla ayrı peer bağlantısıyla paylaşır. 2–6 kullanıcı için uygundur; bundan sonraki ölçekte bağlantı ve NAT yükü artar. Kaliteli ses için TURN relay'i zorunlu/opsiyonel değil, erişilemeyen STUN peer bağlantılarında en azından fallback olarak yapılandırılmalıdır.
+- Mikrofon akışı Opus odaklı 128 kbps'e kadar RTP tercihi, 48 kHz mono ve echo/noise/AGC ile gönderilir. Peer `disconnected` olduğunda ICE yeniden başlatılır; `failed` olduğunda bağlantı kaldırılıp yeniden kurulmaya çalışılır.
+- TURN yapılandırması `Ice:Servers` altındaki kullanıcı adı ve geçici credential ile tanımlanır; örnek ortam anahtarı yapısı `Ice__Servers__0__Urls__0=turn:turn.example.com:3478`, `Ice__Servers__0__Username=<kullanıcı>`, `Ice__Servers__0__Credential=<credential>`. TURN anahtarları tarayıcıya verildiği için uzun ömürlü statik sırlar yerine kısa ömürlü credential kullanın.
+- Daha yüksek ölçek/kalite için SFU (LiveKit, mediasoup veya Janus) değerlendirilmelidir. Aday yapı ilk aşamada LiveKit/LiveKit Cloud ile mesh'lerin SFU relayiyle değiştirilmesi; ses oda başına tek çıkış değil, sunucu üzerinden tek up-link ve optimize subscription aboneliği ile çoğaltılmasıdır.
+- Büyük dosya veya görsel yüklemelerinde boyut, tip ve piksel doğrulaması hem istemci hem sunucuda yapılmalıdır.
 
-1. Bu rehber ve [ana README](README.md).
-2. `App.tsx` → `Lobby.tsx` → `Room.tsx`.
-3. `useRoom.ts` → `RoomHub.cs` → `RoomPresence.cs`.
-4. `api.ts` → ilgili controller → servis → Firebase erişimi.
-5. İlgilendiğiniz oyun veya özellik ve ona ait test projesi.
+## 11. Önerilen okuma sırası
+
+1. Bu rehber ve ana `README.md`
+2. `frontend/src/App.tsx` → `Lobby.tsx` → `Room.tsx`
+3. `frontend/src/lib/useRoom.ts` → `backend/WatchTogether.Api/Hubs/RoomHub.cs` → `Realtime/RoomPresence.cs`
+4. `frontend/src/lib/api.ts` → ilgili controller → servis → Firebase erişimi
+5. İlgilendiğiniz oyun ve test executable'ı

@@ -74,6 +74,40 @@ export type MemoryMatchState = {
   winner: number | null
 }
 
+export type Okey101Color = 0 | 1 | 2 | 3
+export type Okey101Tile = { id: number; color: Okey101Color; number: number; isJoker: boolean; isFalseJoker: boolean }
+export type Okey101Placement = { tile: Okey101Tile; color: Okey101Color; number: number }
+export type Okey101RoundState = {
+  indicator: Okey101Tile
+  players: { accountId: string; tileCount: number; opened: boolean }[]
+  myTiles: Okey101Tile[]
+  melds: { owner: string; isPair: boolean; tiles: Okey101Placement[] }[]
+  lastDiscard: Okey101Tile | null
+  stockCount: number
+  turn: string
+  mustDraw: boolean
+  finished: boolean
+  winner: string | null
+  stockExhausted: boolean
+  playerScores: number[] | null
+  teamScores: number[] | null
+}
+export type Okey101State = {
+  roundNumber: number
+  completedRounds: number
+  finished: boolean
+  playerScores: number[]
+  teamScores: number[]
+  round: Okey101RoundState
+}
+export type Okey101PairQueue = {
+  roomId: string
+  playerIds: string[]
+  consentedPlayerIds: string[]
+  createdAt: number
+  expiresAt: number
+}
+
 export type TabooPlayer = { connectionId: string; displayName: string; avatarId: string | null; team: number }
 export type TabooState = {
   players: TabooPlayer[]
@@ -129,6 +163,10 @@ export type RoomSnapshot = {
   activeGame: GameId | null
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null
+  okey101: Okey101State | null
+  okey101Table: Okey101State | null
+  okey101TablePeerConnectionIds: string[]
+  okey101PairQueue: Okey101PairQueue | null
   taboo: TabooState | null
   tabooSelections: TabooPlayer[]
   tabooBlockedAccounts: string[]

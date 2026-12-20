@@ -11,6 +11,7 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         ["backgammon"] = true,
         ["memory-match"] = true,
         ["taboo"] = true,
+        ["okey101"] = true,
     };
 
     public static bool IsKnown(string game) => Defaults.ContainsKey(game);

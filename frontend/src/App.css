@@ -1498,7 +1498,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-admin-background .room-person-avatar,
 .app-shell[data-room-themed] .room-person-avatar,
 .room-admin-background .room-person-video video,
-.app-shell[data-room-themed] .room-person-video video { opacity: .68; }
+.app-shell[data-room-themed] .room-person-video video { opacity: 1; }
 .app-shell[data-room-themed][data-room-one-to-one] .room-person-avatar,
 .app-shell[data-room-themed][data-room-one-to-one] .room-person-video video { opacity: 1; }
 .room-admin-background .room-seat,
@@ -1510,7 +1510,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-admin-background .room-seat.occupied .room-seat-avatar,
 .app-shell[data-room-themed] .room-seat.occupied .room-seat-avatar,
 .room-admin-background .room-seat.occupied .room-seat-avatar-wrap video,
-.app-shell[data-room-themed] .room-seat.occupied .room-seat-avatar-wrap video { opacity: .68; }
+.app-shell[data-room-themed] .room-seat.occupied .room-seat-avatar-wrap video { opacity: 1; }
 :root[data-app-theme="day"] .room-admin-background .room-person-card,
 :root[data-app-theme="day"] .app-shell[data-room-themed] .room-person-card { background: rgba(232,229,224,.78); }
 :root[data-app-theme="day"] .room-admin-background .room-seat,
@@ -1529,7 +1529,7 @@ select:focus { outline: 1px solid #6f7450; }
 .public-room-themed .room-person-video video,
 .public-room-themed .room-seat.occupied .room-seat-avatar,
 .public-room-themed .room-seat.occupied .room-seat-avatar-wrap video,
-.public-room-themed .cinema-seat-avatar { opacity: .35; }
+.public-room-themed .cinema-seat-avatar { opacity: 1; }
 .room-admin-background .room-person-card { opacity: 1; }
 .room-admin-background .room-person-avatar,
 .room-admin-background .room-person-video video,

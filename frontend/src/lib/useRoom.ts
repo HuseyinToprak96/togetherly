@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import type { GameVisibility } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 
@@ -205,7 +205,7 @@ export function useRoom(code: string, displayName: string) {
       })
       announceSetting('Oda yönetici yetkileri değiştirildi.')
     })
-    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch'>) => {
+    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
       update((r) => ({ ...r, ...activity }))
       announceSetting(activity.canUseYouTube ? 'YouTube açıldı.' : activity.activeGame ? 'Oda oyunu değiştirildi.' : 'Oda etkinliği kapatıldı.')
     })
@@ -215,6 +215,13 @@ export function useRoom(code: string, displayName: string) {
     })
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
+    connection.on('okey101Changed', (okey101: Okey101State) => update((r) => ({ ...r, okey101 })))
+    connection.on('okey101TableChanged', (okey101: Okey101State, peerConnectionIds: string[] = []) => {
+      update((r) => ({ ...r, okey101Table: okey101, okey101TablePeerConnectionIds: peerConnectionIds }))
+    })
+    connection.on('okey101FlagsChanged', () => window.dispatchEvent(new Event('togetherly:okey101-flags-changed')))
+    connection.on('okey101PairConsentChanged', (okey101PairQueue: Okey101PairQueue | null) =>
+      update((r) => ({ ...r, okey101PairQueue })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
     connection.on('tabooSelectionsChanged', (tabooSelections: RoomSnapshot['tabooSelections']) => update((r) => ({ ...r, tabooSelections })))
     connection.on('tabooBlockedAccountsChanged', (tabooBlockedAccounts: string[]) => update((r) => ({ ...r, tabooBlockedAccounts })))
@@ -488,7 +495,7 @@ export function useRoom(code: string, displayName: string) {
         if (price !== null) await invoke('SetYouTubeEnabledWithPrice', enabled, price)
       },
       setActiveGame: async (game: RoomSnapshot['activeGame']) => {
-        const price = game && roomRef.current?.isOneToOne ? await confirmActivityPrice(game) : 0
+        const price = game && (roomRef.current?.isOneToOne || game === 'okey101') ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
       startBackgammon: () => invoke('StartBackgammon'),
@@ -496,6 +503,25 @@ export function useRoom(code: string, displayName: string) {
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
       startMemoryMatch: () => invoke('StartMemoryMatch'),
       flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
+      startOkey101: (expectedMatchFee: number) => invoke('StartOkey101', expectedMatchFee),
+      drawOkey101FromStock: () => invoke('DrawOkey101FromStock'),
+      takeOkey101Discard: () => invoke('TakeOkey101Discard'),
+      openOkey101: (pairs: boolean, groups: { tileId: number; color: Okey101Color; number: number }[][]) => invoke('OpenOkey101', pairs, groups),
+      playOkey101Meld: (tiles: { tileId: number; color: Okey101Color; number: number }[]) => invoke('PlayOkey101Meld', tiles),
+      addOkey101ToMeld: (meldIndex: number, tiles: { tileId: number; color: Okey101Color; number: number }[]) => invoke('AddOkey101ToMeld', meldIndex, tiles),
+      discardOkey101: (tileId: number) => invoke('DiscardOkey101', tileId),
+      advanceOkey101Round: () => invoke('AdvanceOkey101Round'),
+      postOkey101Flag: (expectedPrice: number) => invoke('PostOkey101Flag', expectedPrice),
+      cancelOkey101Flag: () => invoke('CancelOkey101Flag'),
+      setOkey101PairConsent: (consent: boolean) => invoke('SetOkey101PairConsent', consent),
+      drawOkey101TableFromStock: () => invoke('DrawOkey101TableFromStock'),
+      takeOkey101TableDiscard: () => invoke('TakeOkey101TableDiscard'),
+      openOkey101Table: (pairs: boolean, groups: { tileId: number; color: Okey101Color; number: number }[][]) => invoke('OpenOkey101Table', pairs, groups),
+      playOkey101TableMeld: (tiles: { tileId: number; color: Okey101Color; number: number }[]) => invoke('PlayOkey101TableMeld', tiles),
+      addOkey101TableToMeld: (meldIndex: number, tiles: { tileId: number; color: Okey101Color; number: number }[]) => invoke('AddOkey101TableToMeld', meldIndex, tiles),
+      discardOkey101Table: (tileId: number) => invoke('DiscardOkey101Table', tileId),
+      advanceOkey101TableRound: () => invoke('AdvanceOkey101TableRound'),
+      dismissOkey101Table: () => setRoom((r) => r ? { ...r, okey101Table: null, okey101TablePeerConnectionIds: [] } : r),
       startTaboo: () => invoke('StartTaboo'),
       selectTabooTeam: async (team: number) => {
         try {

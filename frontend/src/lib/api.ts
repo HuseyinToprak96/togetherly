@@ -103,6 +103,35 @@ export type OperationTariffs = {
   privateBackgammon: number
   privateMemoryMatch: number
   privateTaboo: number
+  privateOkey101: number
+  okey101Flag: number
+  okey101Match: number
+}
+export type Okey101Ruleset = {
+  openingPoints: number
+  openingPairs: number
+  allowPairOpening: boolean
+  unopenedPenalty: number
+  winnerBonus: number
+  rounds: number
+}
+export type Okey101Flag = {
+  id: string
+  roomId: string
+  roomName: string
+  joinCode: string
+  ownerAccountId: string
+  ownerName: string
+  pairRoom: boolean
+  createdAt: number
+  expiresAt: number
+}
+export type Okey101PairQueue = {
+  roomId: string
+  playerIds: string[]
+  consentedPlayerIds: string[]
+  createdAt: number
+  expiresAt: number
 }
 export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number | null }
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
@@ -616,6 +645,16 @@ export const setGameVisibility = (game: GameId, visible: boolean) =>
     method: 'PUT',
     body: JSON.stringify({ visible }),
   })
+export const getOkey101Settings = () => request<Okey101Ruleset>('/api/games/okey101/settings', { cache: 'no-store' })
+export const setOkey101Settings = (settings: Okey101Ruleset) =>
+  request<Okey101Ruleset>('/api/admin/games/okey101/settings', { method: 'PUT', body: JSON.stringify(settings) })
+export const getOkey101Flags = () => request<Okey101Flag[]>('/api/okey101/flags', { cache: 'no-store' })
+export const postOkey101Flag = (roomId: string, expectedPrice: number) =>
+  request<Okey101Flag>('/api/okey101/flags', { method: 'POST', body: JSON.stringify({ roomId, expectedPrice }) })
+export const cancelOkey101Flag = (flagId: string) =>
+  request<void>(`/api/okey101/flags/${encodeURIComponent(flagId)}`, { method: 'DELETE' })
+export const joinOkey101Flag = (flagId: string) =>
+  request<{ flagId: string; roomId: string; roomName: string; joinCode: string }>(`/api/okey101/flags/${encodeURIComponent(flagId)}/join`, { method: 'POST' })
 export const getAdminTabooCards = () => request<AdminTabooCard[]>('/api/admin/taboo-cards', { cache: 'no-store' })
 export const saveAdminTabooCard = (id: string | null, word: string, forbiddenWords: string[]) =>
   request<void>(id ? `/api/admin/taboo-cards/${encodeURIComponent(id)}` : '/api/admin/taboo-cards', {
