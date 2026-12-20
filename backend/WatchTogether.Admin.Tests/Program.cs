@@ -309,7 +309,8 @@ using (var botServices = new ServiceCollection()
           await botFriends.Poke(targetId, new(null, 0)) is NoContentResult &&
           await botWallet.GetBalanceAsync(humanAccount) == 0,
         "bot pokes and calls are quoted free and pokes do not charge");
-    var botMessages = new MessagesController(botDatabase, botHubContext, botFeatures, botOperations);
+    var botMessages = new MessagesController(botDatabase, botHubContext, botFeatures, botOperations,
+        new ModerationService(botDatabase, config));
     As(botMessages, humanAccount);
     var botAccess = (MessageAccess)((OkObjectResult)await botMessages.Access(targetId)).Value!;
     var botMessageId = Guid.NewGuid();
@@ -1184,6 +1185,83 @@ Check(await roomsController.Create(new("Invalid category", 10, Category: "Invali
     "admin cannot create a room with an unknown category");
 var openMicRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Open microphone", 10, false, Category: "Müzik"))).Value!;
 Check(!(await rooms.GetByCodeAsync(openMicRoom.JoinCode))!.SeatsRequired, "open microphone mode is stored on creation");
+var chatNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var oldRoomMessage = new FirebaseRoomChatMessageRecord("old-room-message", "former", "Former", "Old", chatNow - 16 * 60 * 1000);
+var deletedRoomMessage = new FirebaseRoomChatMessageRecord("deleted-room-message", "former", "Former", "Review text",
+    chatNow - 60_000, IsDeleted: true);
+await database.TryCreateAsync($"roomChats/{openMicRoom.Id:N}",
+    new FirebaseRoomChatRecord { Messages = [oldRoomMessage, deletedRoomMessage] });
+var adminRoomChatHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
+    database: database)
+{
+    Context = new TestContext("room-chat-admin", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+        new Claim(ClaimTypes.Name, "Admin"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var adminChatSnapshot = await adminRoomChatHub.JoinRoom(openMicRoom.JoinCode, "Admin", 0);
+Check(adminChatSnapshot.Chat.Single(message => message.Id == deletedRoomMessage.Id) is
+        { IsDeleted: true, Text: "Review text" } &&
+      adminChatSnapshot.Chat.All(message => message.Id != oldRoomMessage.Id) &&
+      (await database.GetAsync<FirebaseRoomChatRecord>($"roomChats/{openMicRoom.Id:N}"))!.Messages
+        .All(message => message.Id != oldRoomMessage.Id),
+    "admins see room messages deleted within 15 minutes while older history is purged");
+await adminRoomChatHub.LeaveRoom();
+var roomChatMemberId = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{roomChatMemberId:N}",
+    new FirebaseAccountRecord(roomChatMemberId, "", "", "Member", "", chatNow));
+var nonAdminRoomChatHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
+    database: database)
+{
+    Context = new TestContext("room-chat-member", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, roomChatMemberId.ToString()),
+        new Claim(ClaimTypes.Name, "Member"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+var nonAdminChatSnapshot = await nonAdminRoomChatHub.JoinRoom(openMicRoom.JoinCode, "Member", 0);
+Check(nonAdminChatSnapshot.Chat.All(message => message.Id != deletedRoomMessage.Id),
+    "regular room members cannot see the admin-only recent chat history");
+await nonAdminRoomChatHub.SendChat("Member message for admin review");
+var memberRoomMessage = presence.ForRoom(openMicRoom.Id)!.Chat.Last();
+var adminDuringChatHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
+    database: database)
+{
+    Context = new TestContext("room-chat-admin-during", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+        new Claim(ClaimTypes.Name, "Admin"),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+await adminDuringChatHub.JoinRoom(openMicRoom.JoinCode, "Admin", 0);
+try
+{
+    await adminDuringChatHub.DeleteChat(memberRoomMessage.Id);
+    throw new Exception("admin deleted another member's message");
+}
+catch (HubException) { }
+await nonAdminRoomChatHub.DeleteChat(memberRoomMessage.Id);
+var storedRoomMessage = (await database.GetAsync<FirebaseRoomChatRecord>($"roomChats/{openMicRoom.Id:N}"))!
+    .Messages.Single(message => message.Id == memberRoomMessage.Id);
+Check(storedRoomMessage is { IsDeleted: true, Text: "Member message for admin review" },
+    "room deletion preserves the original message and does not grant admins delete rights");
+await adminDuringChatHub.LeaveRoom();
+await nonAdminRoomChatHub.LeaveRoom();
+var adminAfterDelete = await adminRoomChatHub.JoinRoom(openMicRoom.JoinCode, "Admin", 0);
+Check(adminAfterDelete.Chat.Single(message => message.Id == memberRoomMessage.Id) is
+        { IsDeleted: true, Text: "Member message for admin review" },
+    "admins can inspect deleted room messages after rejoining");
+await adminRoomChatHub.LeaveRoom();
 Check(openMicRoom.Category == "Müzik" &&
       (await rooms.GetPublicRoomsAsync()).Single(room => room.Id == openMicRoom.Id).Category == "Müzik",
     "chosen category is stored and shown on the public room card");
@@ -3971,19 +4049,20 @@ Check(latestPage.Messages.Count == 10 && latestPage.Messages[0].Text == "Page 12
     "direct-message history returns the latest ten messages and stable ten-message older pages");
 Check((await messagesController.Get(other, Guid.NewGuid())).Result is NotFoundObjectResult,
     "an unknown history cursor is rejected");
-Check(await messagesController.Delete(other, sentMessage.Id) is NoContentResult,
+var deletableMessage = latestPage.Messages.Last();
+Check(await messagesController.Delete(other, deletableMessage.Id) is NoContentResult,
     "a sender can soft-delete their own direct message");
 var storedDeletedMessage = (await database.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(admin, other)))!
-    .Messages.Single(message => message.Id == sentMessage.Id);
+    .Messages.Single(message => message.Id == deletableMessage.Id);
 As(messagesController, other);
 var deletedMessageForUser = ((DirectMessagesPage)((OkObjectResult)(await messagesController.Get(admin)).Result!).Value!)
-    .Messages.Single(message => message.Id == sentMessage.Id);
+    .Messages.Single(message => message.Id == deletableMessage.Id);
 As(messagesController, admin);
 var deletedMessageForAdmin = ((DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other)).Result!).Value!)
-    .Messages.Single(message => message.Id == sentMessage.Id);
-Check(storedDeletedMessage is { IsDeleted: true, Text: "Latest" } &&
+    .Messages.Single(message => message.Id == deletableMessage.Id);
+Check(storedDeletedMessage is { IsDeleted: true, Text: "Page 21" } &&
       deletedMessageForUser is { IsDeleted: true, Text: "" } &&
-      deletedMessageForAdmin is { IsDeleted: true, Text: "Latest" },
+      deletedMessageForAdmin is { IsDeleted: true, Text: "Page 21" },
     "deleted direct messages remain visible to admins while other users receive a tombstone");
 
 var avatarController = new AvatarVisibilityController(avatars, moderation, hub, socialFeatures, roomThemes);
@@ -4588,8 +4667,10 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"wallets/{concurrentA:N}"] = new FirebaseWalletRecord { Balance = 10 },
     [$"wallets/{concurrentB:N}"] = new FirebaseWalletRecord { Balance = 10 }
 });
-var concurrentControllerA = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub, socialFeatures));
-var concurrentControllerB = new MessagesController(database, hub, socialFeatures, new SocialOperations(database, wallet, hub, socialFeatures));
+var concurrentControllerA = new MessagesController(database, hub, socialFeatures,
+    new SocialOperations(database, wallet, hub, socialFeatures), moderation);
+var concurrentControllerB = new MessagesController(database, hub, socialFeatures,
+    new SocialOperations(database, wallet, hub, socialFeatures), moderation);
 As(concurrentControllerA, concurrentA);
 As(concurrentControllerB, concurrentB);
 await socialFeatures.ChangeGate.WaitAsync();

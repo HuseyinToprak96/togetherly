@@ -18,7 +18,7 @@ public sealed class MessagesController(
     IHubContext<RoomHub> hub,
     SocialFeatureSettings features,
     SocialOperations operations,
-    ModerationService? moderation = null) : ControllerBase
+    ModerationService moderation) : ControllerBase
 {
     private const int MessagePageSize = 10;
 
@@ -26,8 +26,7 @@ public sealed class MessagesController(
     public async Task<ActionResult<IReadOnlyList<DirectConversationSummary>>> List()
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
-        var isAdministrator = moderation is not null &&
-            await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
+        var isAdministrator = await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
         var friendships = await db.GetAsync<Dictionary<string, bool>>($"friendships/{accountId:N}");
         var friendIds = (friendships ?? [])
             .Where(pair => pair.Value && Guid.TryParseExact(pair.Key, "N", out _))
@@ -54,8 +53,7 @@ public sealed class MessagesController(
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
-        var isAdministrator = moderation is not null &&
-            await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
+        var isAdministrator = await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
 
         var conversation = await db.GetAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId));
         var messages = (conversation?.Messages ?? [])
@@ -151,10 +149,8 @@ public sealed class MessagesController(
             return NotFound(new { detail = "Mesaj bulunamadı veya silme yetkin yok." });
         }
         var message = deleted ?? throw new InvalidOperationException("Silinen mesaj kaydı bulunamadı.");
-        var senderIsAdmin = moderation is not null &&
-            await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
-        var recipientIsAdmin = moderation is not null &&
-            await moderation.IsAdministratorAsync(friendId, HttpContext.RequestAborted);
+        var senderIsAdmin = await moderation.IsAdministratorAsync(accountId, HttpContext.RequestAborted);
+        var recipientIsAdmin = await moderation.IsAdministratorAsync(friendId, HttpContext.RequestAborted);
         await Task.WhenAll(
             hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageEdited",
                 ProjectMessages([message], senderIsAdmin)[0]),
