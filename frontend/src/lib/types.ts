@@ -130,6 +130,45 @@ export type TabooState = {
   manuallyPaused: boolean
 }
 
+export type TeamGameState =
+  | { game: 'batak'; state: {
+      round: number; phase: 'auction' | 'trump' | 'playing' | 'roundFinished' | 'finished'
+      players: { accountId: string; cardCount: number; tricks: number }[]; turn: string
+      teamScores: [number, number]; teamTricks: [number, number]; highestBid: number | null; bidder: string | null
+      trump: 'clubs' | 'diamonds' | 'hearts' | 'spades' | null
+      trick: { player: string; card: { id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number } }[]
+      hand: { id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number }[]; legalCardIds: string[]
+    } }
+  | { game: 'pisti'; state: {
+      round: number; phase: 'playing' | 'finished'; players: { accountId: string; cardCount: number }[]; turn: string
+      teamScores: [number, number]; captured: [number, number]; stockCount: number
+      pile: { id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number }[]
+      hand: { id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number }[]
+      lastCapture: { team: number; points: number; pisti: boolean } | null
+    } }
+  | { game: 'draw-guess'; state: {
+      round: number; phase: 'drawing' | 'guessing' | 'finished'; players: { accountId: string; score: number }[]
+      currentArtist: string; currentTeam: number; teamScores: [number, number]; prompt: string | null
+      strokes: { points: { x: number; y: number }[]; color: string; width: number }[]
+      guessedBy: string[]; remainingSeconds: number
+    } }
+  | { game: 'team-quiz'; state: {
+      round: number; phase: 'answering' | 'revealed' | 'finished'
+      players: { accountId: string; score: number; answered: boolean }[]; turn: string; teamScores: [number, number]
+      category: string; question: string; options: string[]
+      answeredOption: number | null; correctOption: number | null; remainingSeconds: number
+    } }
+  | { game: 'team-ludo'; state: {
+      players: { accountId: string; color: 'coral' | 'blue' | 'green' | 'gold'; tokensHome: number; tokensFinished: number; tokens: number[] }[]
+      turn: string; teamScores: [number, number]; die: number | null
+      phase: 'rolling' | 'moving' | 'finished'; legalTokens: number[]; lastMove: string | null
+    } }
+  | { game: 'word-chain'; state: {
+      players: { accountId: string; score: number; wordsPlayed: number }[]; turn: string; teamScores: [number, number]
+      currentWord: string; requiredLetter: string; remainingSeconds: number
+      recentWords: { word: string; accountId: string; valid: boolean }[]; phase: 'playing' | 'finished'
+    } }
+
 export type RoomSnapshot = {
   roomId: string
   name: string
@@ -170,6 +209,7 @@ export type RoomSnapshot = {
   okey101TablePeers?: Okey101TablePeer[]
   okey101PairQueue: Okey101PairQueue | null
   taboo: TabooState | null
+  teamGame: TeamGameState | null
   tabooSelections: TabooPlayer[]
   tabooBlockedAccounts: string[]
   isLocked: boolean

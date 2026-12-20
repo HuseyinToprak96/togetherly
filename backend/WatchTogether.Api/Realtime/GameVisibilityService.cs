@@ -11,6 +11,12 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         ["backgammon"] = true,
         ["memory-match"] = true,
         ["taboo"] = true,
+        ["batak"] = true,
+        ["pisti"] = true,
+        ["draw-guess"] = true,
+        ["team-quiz"] = true,
+        ["team-ludo"] = true,
+        ["word-chain"] = true,
         ["okey101"] = true,
     };
 

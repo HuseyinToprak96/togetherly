@@ -14,11 +14,13 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
     public static bool IsTheme(string activity) => activity.StartsWith("theme-", StringComparison.Ordinal);
     public static bool IsKnown(string activity) =>
         activity is "youtube" or "element-parkour" or "backgammon" or "memory-match" or "taboo" or "okey101" ||
+        PrivateTeamGame.IsKnown(activity) ||
         IsTheme(activity) && activity.Length <= 80 && activity.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
     private static bool IsRoomActivity(string activity) => activity == "okey101" || activity.StartsWith("theme-", StringComparison.Ordinal);
     private static bool CanPurchaseInRoom(FirebaseRoomRecord room, string activity) =>
         IsTheme(activity) ? room.OwnerAccountId is not null :
+        PrivateTeamGame.IsKnown(activity) ? room.OwnerAccountId is not null && !room.IsPublic && !room.IsOneToOne :
         activity == "okey101" ? room.OwnerAccountId is not null :
         room.IsOneToOne;
 
@@ -30,6 +32,12 @@ public sealed class RoomActivityPayments(FirebaseRealtimeDatabase database, Gold
         "memory-match" => tariffs.PrivateMemoryMatch,
         "taboo" => tariffs.PrivateTaboo,
         "okey101" => tariffs.PrivateOkey101,
+        "batak" => tariffs.PrivateBatak,
+        "pisti" => tariffs.PrivatePisti,
+        "draw-guess" => tariffs.PrivateDrawGuess,
+        "team-quiz" => tariffs.PrivateTeamQuiz,
+        "team-ludo" => tariffs.PrivateTeamLudo,
+        "word-chain" => tariffs.PrivateWordChain,
         _ => throw new ArgumentException("Bilinmeyen oda etkinliği.")
     };
 

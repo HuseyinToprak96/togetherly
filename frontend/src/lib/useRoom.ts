@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
-import type { GameVisibility } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState } from './types'
+import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 
@@ -206,7 +206,7 @@ export function useRoom(code: string, displayName: string) {
       announceSetting('Oda yönetici yetkileri değiştirildi.')
     })
     connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
-      update((r) => ({ ...r, ...activity }))
+      update((r) => ({ ...r, ...activity, teamGame: r.activeGame === activity.activeGame ? r.teamGame : null }))
       announceSetting(activity.canUseYouTube ? 'YouTube açıldı.' : activity.activeGame ? 'Oda oyunu değiştirildi.' : 'Oda etkinliği kapatıldı.')
     })
     connection.on('roomLockChanged', (isLocked: boolean) => {
@@ -223,6 +223,7 @@ export function useRoom(code: string, displayName: string) {
     connection.on('okey101PairConsentChanged', (okey101PairQueue: Okey101PairQueue | null) =>
       update((r) => ({ ...r, okey101PairQueue })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
+    connection.on('teamGameChanged', (teamGame: TeamGameState | null) => update((r) => ({ ...r, teamGame })))
     connection.on('tabooSelectionsChanged', (tabooSelections: RoomSnapshot['tabooSelections']) => update((r) => ({ ...r, tabooSelections })))
     connection.on('tabooBlockedAccountsChanged', (tabooBlockedAccounts: string[]) => update((r) => ({ ...r, tabooBlockedAccounts })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
@@ -261,6 +262,7 @@ export function useRoom(code: string, displayName: string) {
       const { serverTime, ...rest } = snapshot
       setRoom({
         ...rest,
+        teamGame: snapshot.teamGame ?? null,
         additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners,
         cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats,
         cinemaSeatCount: cinemaSeatCountDuringJoin ?? snapshot.cinemaSeatCount,
@@ -495,7 +497,11 @@ export function useRoom(code: string, displayName: string) {
         if (price !== null) await invoke('SetYouTubeEnabledWithPrice', enabled, price)
       },
       setActiveGame: async (game: RoomSnapshot['activeGame']) => {
-        const price = game && (roomRef.current?.isOneToOne || game === 'okey101') ? await confirmActivityPrice(game) : 0
+        const current = roomRef.current
+        const privateTeamGame = PRIVATE_TEAM_GAME_IDS.includes(game as PrivateTeamGameId) &&
+          current !== null && !current.isPublic && !current.isOneToOne
+        const price = game && (current?.isOneToOne || game === 'okey101' || privateTeamGame)
+          ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
       startBackgammon: () => invoke('StartBackgammon'),
@@ -523,6 +529,20 @@ export function useRoom(code: string, displayName: string) {
       advanceOkey101TableRound: () => invoke('AdvanceOkey101TableRound'),
       dismissOkey101Table: () => setRoom((r) => r ? { ...r, okey101Table: null, okey101TablePeerConnectionIds: [], okey101TablePeers: [] } : r),
       startTaboo: () => invoke('StartTaboo'),
+      startTeamGame: () => invoke('StartPrivateTeamGame'),
+      bidBatak: (bid: number | null) => invoke('BidPrivateTeamGame', bid),
+      chooseBatakTrump: (suit: string) => invoke('ChoosePrivateTeamGameTrump', suit),
+      playBatakCard: (cardId: string) => invoke('PlayPrivateTeamGameCard', cardId),
+      advanceBatakRound: () => invoke('AdvancePrivateTeamGameRound'),
+      playPistiCard: (cardId: string) => invoke('PlayPrivateTeamPistiCard', cardId),
+      addDrawingStroke: (stroke: { points: { x: number; y: number }[]; color: string; width: number }) => invoke('AddPrivateTeamDrawingStroke', stroke),
+      clearDrawing: () => invoke('ClearPrivateTeamDrawing'),
+      guessDrawing: (guess: string) => invoke('GuessPrivateTeamDrawing', guess),
+      answerTeamQuiz: (option: number) => invoke('AnswerPrivateTeamQuiz', option),
+      advanceTeamQuiz: () => invoke('AdvancePrivateTeamQuiz'),
+      rollTeamLudo: () => invoke('RollPrivateTeamLudo'),
+      moveTeamLudo: (token: number) => invoke('MovePrivateTeamLudo', token),
+      submitWordChain: (word: string) => invoke('SubmitPrivateWordChain', word),
       selectTabooTeam: async (team: number) => {
         try {
           const current = roomRef.current

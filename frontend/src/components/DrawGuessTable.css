@@ -1,0 +1,46 @@
+.drawguess-game { padding: 18px; border: 1px solid #554b34; border-radius: 18px; color: #f7f3e5; background: #17191d; }
+.drawguess-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.drawguess-header h2 { margin: 4px 0; font-size: 22px; }
+.drawguess-header > div:first-child > span { color: #c9c4b5; font-size: 12px; }
+.drawguess-eyebrow { margin: 0; color: #d3b982; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+.drawguess-scores { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border: 1px solid #8a754f66; border-radius: 11px; background: #25241f; }
+.drawguess-scores div { display: grid; justify-items: center; gap: 2px; }
+.drawguess-scores small { color: #c7b898; font-size: 9px; font-weight: 700; }
+.drawguess-scores strong { font-size: 20px; }
+.drawguess-scores b { color: #b7a785; }
+.drawguess-players { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.drawguess-player { display: flex; align-items: center; gap: 7px; padding: 7px 9px; border: 1px solid #ffffff24; border-radius: 9px; background: #24262b; }
+.drawguess-player.artist { border-color: #e8cb7c; }
+.drawguess-player > div { display: grid; gap: 3px; }
+.drawguess-player strong { font-size: 11px; }
+.drawguess-player div > span { color: #c1c4c0; font-size: 9px; }
+.drawguess-avatar { width: 30px; height: 30px; overflow: hidden; border-radius: 50%; }
+.drawguess-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
+.drawguess-canvas { position: relative; overflow: hidden; min-height: 300px; border: 1px solid #d8d2c4; border-radius: 14px; background: #fffdf8; }
+.drawguess-canvas svg { display: block; width: 100%; height: 100%; min-height: 300px; }
+.drawguess-canvas svg:has(polyline) { cursor: crosshair; }
+.drawguess-word { position: absolute; top: 12px; left: 50%; display: grid; gap: 3px; padding: 7px 14px; border: 1px solid #d9c99c; border-radius: 9px; color: #413b2b; background: #fff8dfef; text-align: center; transform: translateX(-50%); }
+.drawguess-word small { color: #887b59; font-size: 9px; font-weight: 700; }
+.drawguess-word strong { font-size: 14px; }
+.drawguess-mask { position: absolute; top: 12px; left: 50%; padding: 8px 12px; border: 1px solid #d9d4c8; border-radius: 9px; color: #59615e; background: #fffffff0; font-size: 11px; text-align: center; transform: translateX(-50%); white-space: nowrap; }
+.drawguess-side { display: flex; flex-direction: column; gap: 12px; }
+.drawguess-turn { display: grid; align-content: start; gap: 8px; padding: 11px; border: 1px solid #ffffff20; border-radius: 12px; background: #24262b; }
+.drawguess-turn > span { color: #d3b982; font-size: 9px; font-weight: 700; }
+.drawguess-turn strong { font-size: 11px; }
+.drawguess-turn small { color: #aaa99f; font-size: 10px; line-height: 1.4; }
+.drawguess-tools { display: flex; align-items: center; gap: 9px; margin-top: 11px; }
+.drawguess-colors { display: flex; gap: 5px; }
+.drawguess-color { width: 23px; height: 23px; border: 2px solid #ffffff45; border-radius: 50%; }
+.drawguess-color.selected { outline: 2px solid #e8cb7c; outline-offset: 2px; }
+.drawguess-hint { margin-left: auto; color: #aaa99f; font-size: 10px; }
+.drawguess-input { display: flex; gap: 8px; margin-top: 12px; }
+.drawguess-input input { flex: 1; min-width: 0; padding: 11px 12px; border: 1px solid #ffffff2a; border-radius: 9px; color: #f7f3e5; background: #24262b; }
+@media (max-width: 650px) {
+  .drawguess-game { padding: 12px; }
+  .drawguess-workspace { grid-template-columns: minmax(0,1fr) 75px; gap: 7px; }
+  .drawguess-canvas, .drawguess-canvas svg { min-height: 220px; }
+  .drawguess-side { gap: 7px; }
+  .drawguess-turn { padding: 7px; }
+  .drawguess-mask { max-width: 85%; white-space: normal; }
+  .drawguess-player { padding: 5px; }
+}

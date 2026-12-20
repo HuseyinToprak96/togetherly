@@ -270,7 +270,9 @@ export function AdminPublicRooms({ isPrimaryAdmin, onEnterRoom }: Props) {
           }}><option value="chat">Sohbet</option><option value="game">Oyun</option><option value="youtube">YouTube</option></select></label>
           {activity === 'game' && (
             <label>Oyun<select value={game} onChange={(event) => setGame(event.target.value)}>
-              {GAMES.filter((item) => item.id !== 'element-parkour' && gameVisibility?.[item.id]).map((item) => (
+              {GAMES.filter((item) => item.id !== 'element-parkour' &&
+                !['batak', 'pisti', 'draw-guess', 'team-quiz', 'team-ludo', 'word-chain'].includes(item.id) &&
+                gameVisibility?.[item.id]).map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
               ))}
             </select></label>

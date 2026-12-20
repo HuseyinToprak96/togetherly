@@ -28,6 +28,7 @@ const api = moduleUrl(`
 const { ApiError } = await import(api)
 const typing = moduleUrl('export const useTypingState=()=>globalThis.typing')
 const unread = moduleUrl('export const roomChatUnreadReducer=(state)=>state')
+const games = moduleUrl("export const PRIVATE_TEAM_GAME_IDS=['batak','pisti','draw-guess','team-quiz','team-ludo','word-chain']")
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -35,6 +36,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${react}'`)
   .replace("from '@microsoft/signalr'", `from '${signalr}'`)
   .replace("from './api'", `from '${api}'`)
+  .replace("from './games'", `from '${games}'`)
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
 const { useRoom } = await import(moduleUrl(compiled))
@@ -45,11 +47,13 @@ function harness() {
   let effects = []
   const cleanups = []
   const timers = new Map()
+  const confirmations = []
   let nextTimer = 0
   let token = 'session'
   globalThis.window = Object.assign(new EventTarget(), {
     setTimeout: (callback, delay) => { timers.set(++nextTimer, { callback, delay }); return nextTimer },
     clearTimeout: (id) => timers.delete(id),
+    confirm: (message) => { confirmations.push(message); return true },
   })
   globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => true })
   globalThis.localStorage = { getItem: () => token }
@@ -57,7 +61,7 @@ function harness() {
   globalThis.typing = { names: [], update() {}, clear() {} }
   const callbacks = new Map()
   const hub = {
-    state: 'Disconnected', starts: 0, stops: 0, joins: [], failStart: false, failJoin: false,
+    state: 'Disconnected', starts: 0, stops: 0, joins: [], invocations: [], activityPrice: 0, failStart: false, failJoin: false,
     on(name, callback) { callbacks.set(name, callback) },
     onreconnecting(callback) { this.reconnecting = callback },
     onreconnected(callback) { this.reconnected = callback },
@@ -72,11 +76,13 @@ function harness() {
       if (this.state !== 'Disconnected') { this.state = 'Disconnected'; this.closed() }
     },
     async invoke(method, ...args) {
+      this.invocations.push([method, ...args])
       if (method === 'JoinRoom') {
         this.joins.push(args)
         if (this.failJoin) throw new Error('Room access revoked')
-        return { you: `me-${this.joins.length}`, members: [], serverTime: Date.now(), chat: [], ...this.snapshot }
+        return { you: `me-${this.joins.length}`, members: [], isPublic: false, isOneToOne: false, serverTime: Date.now(), chat: [], ...this.snapshot }
       }
+      if (method === 'GetActivityPrice') return this.activityPrice
     },
     disconnect() { this.state = 'Disconnected'; this.closed() },
     event(name, ...args) { callbacks.get(name)(...args) },
@@ -134,11 +140,24 @@ function harness() {
   }
   render()
   return {
-    hub, timers, render, settle,
+    hub, timers, confirmations, render, settle,
     dispose() { for (const cleanup of cleanups) cleanup() },
     changeSession() { token = 'different-session' },
   }
 }
+
+test('private group team games quote and confirm the server price before starting', async () => {
+  const h = harness()
+  h.hub.activityPrice = 37
+  await h.settle()
+  await h.render().setActiveGame('batak')
+  assert.deepEqual(h.hub.invocations.filter(([method]) => method === 'GetActivityPrice' || method === 'SetActiveGameWithPrice'), [
+    ['GetActivityPrice', 'batak'],
+    ['SetActiveGameWithPrice', 'batak', 37],
+  ])
+  assert.match(h.confirmations[0], /37 altın/)
+  h.dispose()
+})
 
 test('pair table peer account mappings follow updates and reconnection snapshots', async () => {
   const h = harness()

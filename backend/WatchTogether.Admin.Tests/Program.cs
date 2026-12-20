@@ -136,7 +136,7 @@ using (var moderationControllerServices = new ServiceCollection()
            .BuildServiceProvider())
     Check(moderationControllerServices.GetRequiredService<ModerationController>() is not null,
         "moderation controller resolves using the registered room service interface");
-var gamesController = new GameVisibilityController(games, moderation, hub);
+var gamesController = new GameVisibilityController(games, socialFeatures, moderation, hub);
 var roomsController = new AdminPublicRoomsController(rooms, database, moderation, presence, hub, games);
 
 void As(ControllerBase controller, Guid id) => controller.ControllerContext = new ControllerContext
@@ -1083,14 +1083,25 @@ Check(await tabooCardsController.Delete(addedCard.Id, default) is NoContentResul
       await tabooCardsController.Update(addedCard.Id, new("Deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is NotFoundObjectResult,
     "deleted Taboo cards cannot be edited");
 var defaults = await games.GetAsync();
-Check(!defaults["element-parkour"] && defaults["backgammon"] && defaults["memory-match"] && defaults["taboo"], "game defaults hide parkour only");
+Check(!defaults["element-parkour"] && defaults["backgammon"] && defaults["memory-match"] && defaults["taboo"] &&
+      defaults["batak"] && defaults["pisti"] && defaults["draw-guess"] && defaults["team-quiz"] &&
+      defaults["team-ludo"] && defaults["word-chain"], "team game defaults are visible and parkour is hidden");
 Check(await gamesController.Set("unknown", new(true), default) is BadRequestObjectResult, "unknown game rejected");
 Check(await gamesController.Set("element-parkour", new(null), default) is BadRequestObjectResult, "missing visibility rejected");
 As(gamesController, other);
 Check(await gamesController.Set("element-parkour", new(true), default) is ForbidResult, "non-admin cannot change game visibility");
+Check(await gamesController.GetTariffs(default) is ForbidResult &&
+      await gamesController.SetTariffs(new(1, 2, 3, 4, 5, 6), default) is ForbidResult,
+    "non-admin cannot manage team game prices");
 As(gamesController, admin);
 Check(await gamesController.Set("element-parkour", new(true), default) is OkObjectResult &&
       (await games.GetAsync())["element-parkour"] && hub.Proxy.Events.Contains("gameVisibilityChanged"), "game visibility persists and notifies");
+Check(await gamesController.SetTariffs(new(1, 2, 3, 4, 5, 6), default) is OkObjectResult &&
+      await socialFeatures.GetPrivateTeamGameTariffsAsync() == new PrivateTeamGameTariffs(1, 2, 3, 4, 5, 6),
+    "authorized admin can configure team game prices");
+Check(await gamesController.SetTariffs(new(-1, 2, 3, 4, 5, 6), default) is BadRequestObjectResult &&
+      await socialFeatures.GetPrivateTeamGameTariffsAsync() == new PrivateTeamGameTariffs(1, 2, 3, 4, 5, 6),
+    "invalid team game prices do not overwrite saved tariffs");
 
 var roomId = Guid.NewGuid();
 await database.TryCreateAsync($"rooms/{roomId:N}", new FirebaseRoomRecord { Id = roomId, OwnerAccountId = admin, IsOneToOne = true });
@@ -1830,7 +1841,28 @@ await persistentFriendHub.LeaveRoom();
 await persistentOwnerHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 Check(await persistentOwnerHub.GetActivityPrice("youtube") == 0, "purchased room activities survive leaving and rejoining");
+try { await persistentOwnerHub.GetActivityPrice("batak"); throw new Exception("team game price quoted in a two-person room"); }
+catch (HubException) { Console.WriteLine("PASS team game price is unavailable in two-person rooms"); }
 await persistentOwnerHub.LeaveRoom();
+var privateTeamGameOwner = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{privateTeamGameOwner:N}"] = new FirebaseAccountRecord(privateTeamGameOwner, "", "", "Team owner", "", 0),
+    [$"wallets/{privateTeamGameOwner:N}"] = new FirebaseWalletRecord { Balance = 10 }
+});
+var privateTeamGameRoom = await rooms.CreateAsync(new CreateRoomRequest("Private team game", "Team owner", privateTeamGameOwner));
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(PrivateBatak: 4));
+var privateTeamGameHub = PrivateLeaveHub("private-team-game-owner", privateTeamGameOwner);
+await privateTeamGameHub.JoinRoom(privateTeamGameRoom.JoinCode, "Team owner");
+Check(await privateTeamGameHub.GetActivityPrice("batak") == 4, "private group room quotes configured team game tariff");
+try { await privateTeamGameHub.SetActiveGameWithPrice("batak", 3); throw new Exception("stale team game price accepted"); }
+catch (HubException) { Check(await wallet.GetBalanceAsync(privateTeamGameOwner) == 10, "stale team game quote does not charge"); }
+await privateTeamGameHub.SetActiveGameWithPrice("batak", 4);
+Check(await wallet.GetBalanceAsync(privateTeamGameOwner) == 6, "starting a team game charges the configured tariff");
+await privateTeamGameHub.SetActiveGameWithPrice(null, 0);
+await privateTeamGameHub.SetActiveGameWithPrice("batak", 0);
+Check(await wallet.GetBalanceAsync(privateTeamGameOwner) == 6, "a team game is charged once per room");
+await privateTeamGameHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
 await persistentOwnerHub.SetRoomLocked(true);

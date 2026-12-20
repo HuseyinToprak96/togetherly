@@ -1,4 +1,4 @@
-﻿import type { GameId, GameVisibility } from './games'
+﻿import type { GameId, GameVisibility, PrivateTeamGameTariffs } from './games'
 import type { RoomIconId } from './roomIcons'
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
@@ -106,6 +106,12 @@ export type OperationTariffs = {
   privateOkey101: number
   okey101Flag: number
   okey101Match: number
+  privateBatak: number
+  privatePisti: number
+  privateDrawGuess: number
+  privateTeamQuiz: number
+  privateTeamLudo: number
+  privateWordChain: number
 }
 export type Okey101Ruleset = {
   openingPoints: number
@@ -663,6 +669,10 @@ export const setGameVisibility = (game: GameId, visible: boolean) =>
     method: 'PUT',
     body: JSON.stringify({ visible }),
   })
+export const getPrivateTeamGameTariffs = () =>
+  request<PrivateTeamGameTariffs>('/api/admin/games/tariffs', { cache: 'no-store' })
+export const setPrivateTeamGameTariffs = (tariffs: PrivateTeamGameTariffs) =>
+  request<PrivateTeamGameTariffs>('/api/admin/games/tariffs', { method: 'PUT', body: JSON.stringify(tariffs) })
 export const getOkey101Settings = () => request<Okey101Ruleset>('/api/games/okey101/settings', { cache: 'no-store' })
 export const setOkey101Settings = (settings: Okey101Ruleset) =>
   request<Okey101Ruleset>('/api/admin/games/okey101/settings', { method: 'PUT', body: JSON.stringify(settings) })

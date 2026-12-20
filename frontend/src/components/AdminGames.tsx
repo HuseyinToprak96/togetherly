@@ -1,24 +1,37 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getGameVisibility, getOkey101Settings, setGameVisibility, setOkey101Settings, type Okey101Ruleset } from '../lib/api'
-import { GAMES, type GameId, type GameVisibility } from '../lib/games'
+import { getGameVisibility, getOkey101Settings, getPrivateTeamGameTariffs, setGameVisibility, setOkey101Settings, setPrivateTeamGameTariffs, type Okey101Ruleset } from '../lib/api'
+import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type GameVisibility, type PrivateTeamGameId, type PrivateTeamGameTariffs } from '../lib/games'
 import { AdminTabooCards } from './AdminTabooCards'
 import { GameIcon } from './GameIcon'
 
 export function AdminGames() {
   const [visibility, setVisibility] = useState<GameVisibility | null>(null)
-  const [busy, setBusy] = useState<GameId | null>(null)
+  const [tariffs, setTariffs] = useState<PrivateTeamGameTariffs | null>(null)
+  const [priceDrafts, setPriceDrafts] = useState<Partial<Record<PrivateTeamGameId, string>>>({})
+  const [busy, setBusy] = useState<GameId | 'tariffs' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
 
   const load = async () => {
     setError(null)
-    try { setVisibility(await getGameVisibility()) }
+    try {
+      const [nextVisibility, nextTariffs] = await Promise.all([getGameVisibility(), getPrivateTeamGameTariffs()])
+      setVisibility(nextVisibility)
+      setTariffs(nextTariffs)
+      setPriceDrafts(Object.fromEntries(PRIVATE_TEAM_GAME_IDS.map((id) => [id, String(nextTariffs[id])])))
+    }
     catch (e) { setError(e instanceof Error ? e.message : 'Oyun ayarları alınamadı.') }
   }
 
   useEffect(() => {
     let active = true
-    getGameVisibility().then((result) => { if (active) setVisibility(result) })
+    Promise.all([getGameVisibility(), getPrivateTeamGameTariffs()]).then(([nextVisibility, nextTariffs]) => {
+      if (!active) return
+      setVisibility(nextVisibility)
+      setTariffs(nextTariffs)
+      setPriceDrafts(Object.fromEntries(PRIVATE_TEAM_GAME_IDS.map((id) => [id, String(nextTariffs[id])])))
+    })
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Oyun ayarları alınamadı.') })
     return () => { active = false }
   }, [])
@@ -31,12 +44,43 @@ export function AdminGames() {
     finally { setBusy(null) }
   }
 
+  const saveTariffs = async () => {
+    if (!tariffs || busy) return
+    const invalid = PRIVATE_TEAM_GAME_IDS.some((id) => {
+      const value = priceDrafts[id]
+      const price = Number(value)
+      return value === undefined || value.trim() === '' || !Number.isInteger(price) || price < 0 || price > 1000000
+    })
+    if (invalid) {
+      setError('Her oyun ücreti 0 ile 1000000 arasında bir tam sayı olmalı.')
+      return
+    }
+    const next: PrivateTeamGameTariffs = {
+      batak: Number(priceDrafts.batak),
+      pisti: Number(priceDrafts.pisti),
+      'draw-guess': Number(priceDrafts['draw-guess']),
+      'team-quiz': Number(priceDrafts['team-quiz']),
+      'team-ludo': Number(priceDrafts['team-ludo']),
+      'word-chain': Number(priceDrafts['word-chain']),
+    }
+    setBusy('tariffs')
+    setError(null)
+    setSaved(false)
+    try {
+      const updated = await setPrivateTeamGameTariffs(next)
+      setTariffs(updated)
+      setPriceDrafts(Object.fromEntries(PRIVATE_TEAM_GAME_IDS.map((id) => [id, String(updated[id])])))
+      setSaved(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Oyun ücretleri kaydedilemedi.') }
+    finally { setBusy(null) }
+  }
+
   return (
     <section className="admin-section">
       <h2>Oyunlar</h2>
-      <p className="account-empty">Gizlenen oyunlar odalarda yeni oyun olarak seçilemez; devam eden oyunlar kapanmaz.</p>
+      <p className="account-empty">Gizlenen oyunlar odalarda yeni oyun olarak seçilemez; devam eden oyunlar kapanmaz. Özel grup odalarındaki takım oyunlarının ücreti oda başına bir kez alınır; 0 ücretsizdir.</p>
       {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
-      {!visibility ? (
+      {!visibility || !tariffs ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Oyunlar yükleniyor…</p>
       ) : GAMES.map((game) => (
         <article className="admin-item" key={game.id}>
@@ -48,8 +92,32 @@ export function AdminGames() {
             disabled={busy !== null}
             onClick={() => void toggle(game.id, !visibility[game.id])}
           >{busy === game.id ? 'Kaydediliyor…' : visibility[game.id] ? 'Gizle' : 'Göster'}</button>
+          {PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId) && (
+            <label className="admin-social-tariff">
+              <span>Ücret (altın)</span>
+              <input
+                type="number"
+                min="0"
+                max="1000000"
+                step="1"
+                aria-label={`${game.name} ücreti (altın)`}
+                value={priceDrafts[game.id as PrivateTeamGameId] ?? ''}
+                disabled={busy !== null}
+                onChange={(event) => {
+                  setSaved(false)
+                  setPriceDrafts((current) => ({ ...current, [game.id as PrivateTeamGameId]: event.target.value }))
+                }}
+              />
+            </label>
+          )}
         </article>
       ))}
+      {visibility && tariffs && <>
+        <button type="button" className="secondary-button" disabled={busy !== null} onClick={() => void saveTariffs()}>
+          {busy === 'tariffs' ? 'Kaydediliyor…' : 'Takım oyunu ücretlerini kaydet'}
+        </button>
+        {saved && <p role="status">Takım oyunu ücretleri kaydedildi.</p>}
+      </>}
       <Okey101SettingsEditor />
       <AdminTabooCards />
     </section>

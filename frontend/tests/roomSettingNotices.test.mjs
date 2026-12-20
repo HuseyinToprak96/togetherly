@@ -32,6 +32,7 @@ const api = moduleUrl(`
 `)
 const typing = moduleUrl('const noop=()=>{}; export function useTypingState(){return {names:[],update:noop,clear:noop}}')
 const unread = moduleUrl('export function roomChatUnreadReducer(state){return state}')
+const games = moduleUrl("export const PRIVATE_TEAM_GAME_IDS=['batak','pisti','draw-guess','team-quiz','team-ludo','word-chain']")
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -39,6 +40,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${react}'`)
   .replace("from '@microsoft/signalr'", `from '${signalr}'`)
   .replace("from './api'", `from '${api}'`)
+  .replace("from './games'", `from '${games}'`)
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
 const { useRoom } = await import(moduleUrl(compiled))

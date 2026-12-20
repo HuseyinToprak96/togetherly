@@ -154,16 +154,20 @@ public sealed class SocialFeaturesController(
             request.PrivateBackgammon is null || request.PrivateMemoryMatch is null || request.PrivateTaboo is null ||
             request.PrivateOkey101 is null || request.Okey101Flag is null || request.Okey101Match is null)
             return BadRequest(new { detail = "Tüm ücretler belirtilmeli." });
-        var tariff = new OperationTariffs(request.Camera.Value, request.CallInvitation.Value, request.VoiceEntry.Value,
-            request.TimeExtension.Value, request.MemberTimeExtension.Value, request.RoomCreation.Value,
-            request.PrivateRoomCreation.Value, request.PrivateYouTube.Value, request.PrivateElementParkour.Value,
-            request.PrivateBackgammon.Value, request.PrivateMemoryMatch.Value, request.PrivateTaboo.Value,
-            request.PrivateOkey101.Value, request.Okey101Flag.Value, request.Okey101Match.Value);
-        if (!SocialFeatureSettings.ValidOperationTariffs(tariff))
-            return BadRequest(new { detail = "Ücretler 0 ile 1000000 arasında olmalı." });
         await features.ChangeGate.WaitAsync(cancellationToken);
         try
         {
+            var current = await features.GetOperationTariffsAsync(cancellationToken);
+            var tariff = new OperationTariffs(request.Camera.Value, request.CallInvitation.Value, request.VoiceEntry.Value,
+                request.TimeExtension.Value, request.MemberTimeExtension.Value, request.RoomCreation.Value,
+                request.PrivateRoomCreation.Value, request.PrivateYouTube.Value, request.PrivateElementParkour.Value,
+                request.PrivateBackgammon.Value, request.PrivateMemoryMatch.Value, request.PrivateTaboo.Value,
+                request.PrivateOkey101.Value, request.Okey101Flag.Value, request.Okey101Match.Value,
+                request.PrivateBatak ?? current.PrivateBatak, request.PrivatePisti ?? current.PrivatePisti,
+                request.PrivateDrawGuess ?? current.PrivateDrawGuess, request.PrivateTeamQuiz ?? current.PrivateTeamQuiz,
+                request.PrivateTeamLudo ?? current.PrivateTeamLudo, request.PrivateWordChain ?? current.PrivateWordChain);
+            if (!SocialFeatureSettings.ValidOperationTariffs(tariff))
+                return BadRequest(new { detail = "Ücretler 0 ile 1000000 arasında olmalı." });
             await features.SetOperationTariffsAsync(tariff);
             await roomHub.Clients.All.SendAsync("socialFeaturesChanged");
             return Ok(tariff);
@@ -354,6 +358,7 @@ public sealed class SocialFeaturesController(
                         live.Backgammon = null;
                         live.MemoryMatch = null;
                         live.TabooGame = null;
+                        live.TeamGame = null;
                         live.TabooSelections.Clear();
                         activity = new RoomActivity(live.CanUseYouTube, null, live.Playback, null, null);
                     }
@@ -396,4 +401,6 @@ public sealed record GiftTariffRequest(string? Id, string? Name, int? Amount, in
 public sealed record OperationTariffsRequest(int? Camera, int? CallInvitation, int? VoiceEntry, int? TimeExtension,
     int? MemberTimeExtension, int? RoomCreation, int? PrivateRoomCreation = null, int? PrivateYouTube = null,
     int? PrivateElementParkour = null, int? PrivateBackgammon = null, int? PrivateMemoryMatch = null,
-    int? PrivateTaboo = null, int? PrivateOkey101 = null, int? Okey101Flag = null, int? Okey101Match = null);
+    int? PrivateTaboo = null, int? PrivateOkey101 = null, int? Okey101Flag = null, int? Okey101Match = null,
+    int? PrivateBatak = null, int? PrivatePisti = null, int? PrivateDrawGuess = null, int? PrivateTeamQuiz = null,
+    int? PrivateTeamLudo = null, int? PrivateWordChain = null);

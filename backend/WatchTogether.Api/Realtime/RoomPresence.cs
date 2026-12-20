@@ -54,6 +54,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public MemoryMatch? MemoryMatch { get; set; }
     public Okey101Match? Okey101 { get; set; }
     public TabooGame? TabooGame { get; set; }
+    public PrivateTeamGame? TeamGame { get; set; }
     public Dictionary<string, int> TabooSelections { get; } = new();
     public HashSet<Guid> TabooBlockedAccounts { get; } = new();
     public Guid? OwnerAccountId { get; } = ownerAccountId;
@@ -384,6 +385,7 @@ public sealed class RoomPresence
             room.CinemaSeats.Clear();
             room.ScreenShare = null;
             room.TabooGame = null;
+            room.TeamGame = null;
             room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;
@@ -418,6 +420,7 @@ public sealed class RoomPresence
             room.ScreenShare = null;
             room.GameStateSentAt.Clear();
             room.TabooGame = null;
+            room.TeamGame = null;
             room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;

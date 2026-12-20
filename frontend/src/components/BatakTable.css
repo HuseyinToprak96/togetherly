@@ -1,0 +1,66 @@
+.batak-game { padding: 18px; border: 1px solid #554b34; border-radius: 18px; color: #f7f3e5; background: #17191d; }
+.batak-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.batak-header h2 { margin: 4px 0; font-size: 22px; }
+.batak-header p { margin: 0; color: #c9c4b5; font-size: 12px; }
+.batak-header .batak-eyebrow { color: #d3b982; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+.batak-scoreboard { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border: 1px solid #8a754f66; border-radius: 11px; background: #25241f; }
+.batak-scoreboard div { display: grid; justify-items: center; gap: 2px; }
+.batak-scoreboard small { color: #c7b898; font-size: 9px; font-weight: 700; }
+.batak-scoreboard strong { font-size: 20px; }
+.batak-scoreboard > span { color: #b7a785; }
+.batak-info { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
+.batak-info > span { padding: 6px 9px; border: 1px solid #ffffff18; border-radius: 7px; color: #bcb8ac; background: #24262b; font-size: 10px; letter-spacing: .03em; }
+.batak-info strong { margin-left: 4px; color: #f4e3b2; font-size: 11px; }
+.batak-info strong.hearts, .batak-info strong.diamonds, .batak-actions .hearts, .batak-actions .diamonds { color: #ef7373; }
+.batak-arena { display: grid; grid-template: ". top ." auto "left center right" minmax(160px, auto) ". bottom ." auto / minmax(100px, 1fr) minmax(160px, 2fr) minmax(100px, 1fr); align-items: center; gap: 8px; padding: 14px; border: 8px solid #70412b; border-radius: 22px; background: radial-gradient(ellipse at center, #297a5b, #104832 78%); box-shadow: inset 0 0 34px #071f19aa; }
+.batak-player { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 7px; border: 1px solid #ffffff2a; border-radius: 9px; background: #0e2d25df; }
+.batak-player.seat-0 { grid-area: bottom; justify-self: center; }
+.batak-player.seat-1 { grid-area: left; }
+.batak-player.seat-2 { grid-area: top; justify-self: center; }
+.batak-player.seat-3 { grid-area: right; }
+.batak-player.active { border-color: #e8cb7c; box-shadow: 0 0 0 1px #e8cb7c77; }
+.batak-player > div { display: grid; min-width: 0; gap: 3px; }
+.batak-player strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.batak-player div > span { color: #c1d4c9; font-size: 10px; }
+.batak-avatar { flex: 0 0 34px; width: 34px; height: 34px; overflow: hidden; border: 1px solid #ffffff45; border-radius: 50%; }
+.batak-avatar.placeholder { display: grid; place-items: center; background: #294d3f; }
+.batak-center { position: relative; grid-area: center; min-height: 165px; }
+.batak-center-label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #c8d6bf45; }
+.batak-center-label > strong { font-size: 32px; letter-spacing: .12em; }
+.batak-center-label > strong strong { color: #e1ca8c55; }
+.batak-center-label span { font-size: 9px; letter-spacing: .18em; }
+.batak-played-card { position: absolute; width: 49px; height: 68px; }
+.batak-played-card.seat-0 { left: calc(50% - 24px); bottom: 0; }
+.batak-played-card.seat-1 { top: calc(50% - 34px); left: calc(50% - 83px); transform: rotate(-8deg); }
+.batak-played-card.seat-2 { left: calc(50% - 24px); top: 0; transform: rotate(4deg); }
+.batak-played-card.seat-3 { top: calc(50% - 34px); right: calc(50% - 83px); transform: rotate(8deg); }
+.batak-card-face { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; border: 1px solid #e6d9bf; border-radius: 6px; color: #27292d; background: linear-gradient(145deg, #fffefa, #f3ead9); box-shadow: 0 3px 7px #0006; }
+.batak-card-face.hearts, .batak-card-face.diamonds { color: #bd3537; }
+.batak-card-corner { position: absolute; top: 4px; left: 5px; display: grid; justify-items: center; font-size: 13px; font-weight: 800; line-height: 1; }
+.batak-card-corner small { font-size: 10px; }
+.batak-card-corner.bottom { inset: auto 5px 4px auto; transform: rotate(180deg); }
+.batak-card-symbol { font-size: 27px; line-height: 1; }
+.batak-hand-heading { display: flex; justify-content: space-between; align-items: end; gap: 10px; margin: 17px 0 9px; }
+.batak-hand-heading > div { display: grid; gap: 3px; }
+.batak-hand-heading strong { font-size: 14px; }
+.batak-hand-heading small, .batak-hand-heading > span { color: #a9a9a4; font-size: 11px; }
+.batak-hand-scroll { overflow-x: auto; padding: 4px 3px 10px; }
+.batak-hand { display: flex; width: max-content; min-width: 100%; justify-content: center; padding: 2px 6px; }
+.batak-hand-card { flex: 0 0 58px; width: 58px; height: 82px; margin-left: -4px; padding: 0; border: 0; border-radius: 6px; background: transparent; transition: transform .15s; }
+.batak-hand-card:enabled { cursor: pointer; }
+.batak-hand-card:enabled:hover, .batak-hand-card:enabled:focus-visible { z-index: 1; transform: translateY(-5px); }
+.batak-hand-card:disabled { opacity: .8; }
+.batak-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 12px; }
+.batak-actions > span { margin-right: 5px; color: #d6cfbf; font-size: 12px; font-weight: 700; }
+@media (max-width: 600px) {
+  .batak-game { padding: 12px; }
+  .batak-arena { grid-template-columns: minmax(74px, 1fr) minmax(120px, 2fr) minmax(74px, 1fr); gap: 4px; padding: 8px; border-width: 5px; }
+  .batak-player { flex-wrap: wrap; justify-content: center; gap: 3px; padding: 4px; text-align: center; }
+  .batak-avatar { flex-basis: 27px; width: 27px; height: 27px; }
+  .batak-player strong { font-size: 10px; }
+  .batak-player div > span { font-size: 9px; }
+  .batak-center { min-height: 145px; }
+  .batak-center-label > strong { font-size: 20px; }
+  .batak-played-card.seat-1 { left: calc(50% - 65px); }
+  .batak-played-card.seat-3 { right: calc(50% - 65px); }
+}

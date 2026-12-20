@@ -38,6 +38,12 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'privateMemoryMatch', name: 'İki kişilik odada Eşini Bul' },
   { id: 'privateTaboo', name: 'İki kişilik odada Tabu' },
   { id: 'privateOkey101', name: 'Özel odada Eşli 101 Okey açma' },
+  { id: 'privateBatak', name: 'Özel grup odasında Eşli Batak' },
+  { id: 'privatePisti', name: 'Özel grup odasında Eşli Pişti' },
+  { id: 'privateDrawGuess', name: 'Özel grup odasında Çiz & Tahmin Et' },
+  { id: 'privateTeamQuiz', name: 'Özel grup odasında Takım Bilgi Yarışı' },
+  { id: 'privateTeamLudo', name: 'Özel grup odasında Takım Ludo' },
+  { id: 'privateWordChain', name: 'Özel grup odasında Kelime Zinciri' },
   { id: 'okey101Flag', name: '101 Okey eşleşme bayrağı gönderme' },
   { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
@@ -70,6 +76,8 @@ function OperationTariffSettings() {
       privateElementParkour: prices.privateElementParkour, privateBackgammon: prices.privateBackgammon,
       privateMemoryMatch: prices.privateMemoryMatch, privateTaboo: prices.privateTaboo,
       privateOkey101: prices.privateOkey101, okey101Flag: prices.okey101Flag, okey101Match: prices.okey101Match,
+      privateBatak: prices.privateBatak, privatePisti: prices.privatePisti, privateDrawGuess: prices.privateDrawGuess,
+      privateTeamQuiz: prices.privateTeamQuiz, privateTeamLudo: prices.privateTeamLudo, privateWordChain: prices.privateWordChain,
     }
     setBusy(true)
     setError(null)
@@ -84,7 +92,7 @@ function OperationTariffSettings() {
   return <section className="admin-section">
     <h2>İşlem ücretleri</h2>
     <p className="account-empty">0 ücretsizdir. Yöneticiler bu işlemleri ücretsiz kullanır.</p>
-    <p className="account-empty">İki kişilik odalarda YouTube ve her oyun için ücret oda başına yalnızca bir kez alınır.</p>
+    <p className="account-empty">İki kişilik oda etkinlikleri ve özel grup takım oyunları oda başına yalnızca bir kez ücretlendirilir.</p>
     {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
     {!loaded ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
       {OPERATION_PRICES.map(({ id, name }) => <div className="admin-social-tariff" key={id}>

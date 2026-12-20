@@ -5,13 +5,21 @@ import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
-import { GAMES, type GameId } from '../lib/games'
+import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } from '../lib/games'
 import { GameIcon } from './GameIcon'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
 import { Okey101Game } from './Okey101Game'
+import { BatakTable } from './BatakTable'
+import { TeamPistiTable } from './TeamPistiTable'
+import { DrawGuessTable } from './DrawGuessTable'
+import { TeamQuizTable } from './TeamQuizTable'
+import { TeamLudoTable } from './TeamLudoTable'
+import { WordChainTable } from './WordChainTable'
+import { PrivateTeamGameLobby } from './PrivateTeamGameLobby'
+import './PrivateTeamGameRoom.css'
 import { CountdownOverlay } from './CountdownOverlay'
 import { Player } from './Player'
 import { Queue } from './Queue'
@@ -429,6 +437,13 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
+  const availableRoomGames = state ? GAMES.filter((game) => PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId)
+    ? !state.isPublic && !state.isOneToOne
+    : game.id === 'taboo' || state.isOneToOne ||
+      game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
+  const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
+    ? state.activeGame as PrivateTeamGameId : null
+  const privateTeamPlayerCount = Math.min(4, new Set(state?.members.map((member) => member.accountId).filter(Boolean)).size)
   const canManageSeats = canManageRoom || me?.canInvite === true
   const adminAccess = roomAdmin && me?.accountId && roomAdmin.accountId === me.accountId
     ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
@@ -1252,9 +1267,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             </div>
           ) : !room.gameVisibility ? (
             <p className="room-settings-description">Oyunlar yükleniyor…</p>
-          ) : GAMES.filter((game) => game.id === 'taboo' || state.isOneToOne || game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne).every((game) => !room.gameVisibility?.[game.id]) ? (
+          ) : availableRoomGames.every((game) => !room.gameVisibility?.[game.id]) ? (
             <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
-          ) : GAMES.filter((game) => (game.id === 'taboo' || state.isOneToOne || game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) && room.gameVisibility?.[game.id]).map((game) => (
+          ) : availableRoomGames.filter((game) => room.gameVisibility?.[game.id]).map((game) => (
             <button
               key={game.id}
               className="room-settings-choice"
@@ -1505,6 +1520,39 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
+        {gamesEnabled && privateTeamGame && !state.isPublic && !state.isOneToOne && (
+          <div className="private-team-game-room">
+            {canModerate && <button type="button" className="secondary-button private-team-game-close"
+              onClick={() => void selectGame(null)}>Oyunu kapat</button>}
+            {!state.teamGame ? (
+              <PrivateTeamGameLobby game={privateTeamGame} playerCount={privateTeamPlayerCount}
+                canStart={canModerate} connected={status === 'online'} onStart={() => void room.startTeamGame()}
+                onClose={canModerate ? () => void selectGame(null) : undefined} />
+            ) : state.teamGame.game === 'batak' ? (
+              <BatakTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
+                connected={status === 'online'} onBid={room.bidBatak} onChooseTrump={room.chooseBatakTrump}
+                onPlayCard={room.playBatakCard} onAdvance={room.advanceBatakRound} />
+            ) : state.teamGame.game === 'pisti' ? (
+              <TeamPistiTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
+                connected={status === 'online'} canStart={canModerate} onPlay={room.playPistiCard}
+                onNewGame={() => void room.startTeamGame()} />
+            ) : state.teamGame.game === 'draw-guess' ? (
+              <DrawGuessTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
+                connected={status === 'online'} onStroke={room.addDrawingStroke} onClear={room.clearDrawing}
+                onGuess={room.guessDrawing} />
+            ) : state.teamGame.game === 'team-quiz' ? (
+              <TeamQuizTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
+                connected={status === 'online'} canAdvance={state.teamGame.state.turn === me?.accountId}
+                onAnswer={room.answerTeamQuiz} onNext={room.advanceTeamQuiz} />
+            ) : state.teamGame.game === 'team-ludo' ? (
+              <TeamLudoTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
+                connected={status === 'online'} onRoll={room.rollTeamLudo} onMove={room.moveTeamLudo} />
+            ) : (
+              <WordChainTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
+                connected={status === 'online'} onSubmit={room.submitWordChain} />
+            )}
+          </div>
+        )}
         {gamesEnabled && state.activeGame === 'element-parkour' && state.isOneToOne && (
           <CoopGame
             members={state.members}

@@ -21,7 +21,20 @@ public sealed record OperationTariffs(
     int PrivateTaboo = 0,
     int PrivateOkey101 = 0,
     int Okey101Flag = 0,
-    int Okey101Match = 0);
+    int Okey101Match = 0,
+    int PrivateBatak = 0,
+    int PrivatePisti = 0,
+    int PrivateDrawGuess = 0,
+    int PrivateTeamQuiz = 0,
+    int PrivateTeamLudo = 0,
+    int PrivateWordChain = 0);
+public sealed record PrivateTeamGameTariffs(
+    int Batak,
+    int Pisti,
+    int DrawGuess,
+    int TeamQuiz,
+    int TeamLudo,
+    int WordChain);
 
 public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 {
@@ -114,8 +127,34 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public static bool ValidOperationTariffs(OperationTariffs tariff) =>
         new[] { tariff.Camera, tariff.CallInvitation, tariff.VoiceEntry, tariff.TimeExtension, tariff.MemberTimeExtension, tariff.RoomCreation,
             tariff.PrivateRoomCreation, tariff.PrivateYouTube, tariff.PrivateElementParkour, tariff.PrivateBackgammon,
-            tariff.PrivateMemoryMatch, tariff.PrivateTaboo, tariff.PrivateOkey101, tariff.Okey101Flag, tariff.Okey101Match }
+            tariff.PrivateMemoryMatch, tariff.PrivateTaboo, tariff.PrivateOkey101, tariff.Okey101Flag, tariff.Okey101Match,
+            tariff.PrivateBatak, tariff.PrivatePisti, tariff.PrivateDrawGuess, tariff.PrivateTeamQuiz, tariff.PrivateTeamLudo,
+            tariff.PrivateWordChain }
             .All(price => price is >= 0 and <= 1000000);
+
+    public async Task<PrivateTeamGameTariffs> GetPrivateTeamGameTariffsAsync(CancellationToken cancellationToken = default)
+    {
+        var tariffs = await GetOperationTariffsAsync(cancellationToken);
+        return new(tariffs.PrivateBatak, tariffs.PrivatePisti, tariffs.PrivateDrawGuess, tariffs.PrivateTeamQuiz,
+            tariffs.PrivateTeamLudo, tariffs.PrivateWordChain);
+    }
+
+    public async Task SetPrivateTeamGameTariffsAsync(PrivateTeamGameTariffs tariffs, CancellationToken cancellationToken = default)
+    {
+        if (tariffs is null || new[] { tariffs.Batak, tariffs.Pisti, tariffs.DrawGuess, tariffs.TeamQuiz, tariffs.TeamLudo, tariffs.WordChain }
+                .Any(price => price is < 0 or > 1000000))
+            throw new ArgumentException("Takım oyunu ücret ayarları geçersiz.", nameof(tariffs));
+        var current = await GetOperationTariffsAsync(cancellationToken);
+        await SetOperationTariffsAsync(current with
+        {
+            PrivateBatak = tariffs.Batak,
+            PrivatePisti = tariffs.Pisti,
+            PrivateDrawGuess = tariffs.DrawGuess,
+            PrivateTeamQuiz = tariffs.TeamQuiz,
+            PrivateTeamLudo = tariffs.TeamLudo,
+            PrivateWordChain = tariffs.WordChain
+        });
+    }
 
     public Task SetOperationTariffsAsync(OperationTariffs tariff)
     {
