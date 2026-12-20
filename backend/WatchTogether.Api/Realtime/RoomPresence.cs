@@ -27,7 +27,8 @@ public sealed record LiveMember(
     bool InTabooVoice = false,
     bool IsMuted = false,
     bool CanUseMicrophone = false,
-    bool IsHiddenFromListeners = false);
+    bool IsHiddenFromListeners = false,
+    bool IsAdminMonitor = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record ChatMessage(
     string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null,

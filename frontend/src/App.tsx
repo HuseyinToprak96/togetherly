@@ -316,6 +316,8 @@ function App() {
                   setRoomMinimized(true)
                 }}
                 onLeave={leaveRoom}
+                onEnterRoom={(code, returnToAdminRoomCode, isAdminControlRoom) =>
+                  enterRoom(code, session.name, undefined, undefined, returnToAdminRoomCode, isAdminControlRoom)}
                 onSessionReplaced={handleRoomSessionReplaced}
               />
             </div>

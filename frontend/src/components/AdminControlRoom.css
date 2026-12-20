@@ -10,6 +10,15 @@
     color-mix(in srgb, var(--surface, #171820) 96%, transparent);
 }
 
+.admin-control-room-flow > .room-content {
+  order: -1;
+}
+
+.admin-control-room-live { order: 1; }
+.admin-control-room-games { order: 2; }
+.admin-game-preview { order: 3; }
+.admin-control-room-backdrop { order: 4; }
+
 .admin-control-room-heading,
 .admin-control-room-subheading,
 .admin-control-room-dialog > header,

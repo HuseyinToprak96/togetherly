@@ -22,3 +22,20 @@ test('every game renders its real screen with offline sample data', async () => 
     await server.close()
   }
 })
+
+test('the control room displays public room and game sections without a redundant join button', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { AdminControlRoom } = await server.ssrLoadModule('/src/components/AdminControlRoom.tsx')
+    const props = { isPrimaryAdmin: true, canViewReports: true, onEnterRoom: async () => true }
+    const inside = renderToStaticMarkup(React.createElement(AdminControlRoom, { ...props, controlRoomCode: 'ADMIN' }))
+    assert.match(inside, /Public odalar/)
+    assert.match(inside, /Oyun önizlemeleri/)
+    assert.match(inside, /101 Okey/)
+    assert.doesNotMatch(inside, /Yönetim odasına gir/)
+    const panel = renderToStaticMarkup(React.createElement(AdminControlRoom, props))
+    assert.match(panel, /Yönetim odasına gir/)
+  } finally {
+    await server.close()
+  }
+})

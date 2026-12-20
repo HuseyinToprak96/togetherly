@@ -3177,7 +3177,7 @@ catch (HubException) { }
 var sharedAdminRoomHub = ManagedHub("shared-admin-room", admin);
 var sharedAdminRoomSnapshot = await sharedAdminRoomHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
 var sharedAdminLiveRoom = presence.ForConnection("shared-admin-room");
-Check(sharedAdminRoomSnapshot.RoomId == sharedAdminRoom.Id &&
+Check(sharedAdminRoomSnapshot.RoomId == sharedAdminRoom.Id && sharedAdminRoomSnapshot.IsAdminControlRoom &&
       sharedAdminLiveRoom is { IsAdminControlRoom: true, IsGroupRoom: true } &&
       sharedAdminLiveRoom.Members["shared-admin-room"].CanKick,
     "authorized administrators join the persistent shared room with normal group moderation features");
@@ -3193,10 +3193,67 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 });
 var delegatedControlHub = ManagedHub("delegated-control-room", publicRoomControlAdmin);
 var delegatedControlSnapshot = await delegatedControlHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
-Check(delegatedControlSnapshot.RoomId == sharedAdminRoom.Id &&
+Check(delegatedControlSnapshot.RoomId == sharedAdminRoom.Id && delegatedControlSnapshot.IsAdminControlRoom &&
       presence.ForConnection("delegated-control-room")?.IsAdminControlRoom == true,
     "delegated admins with public-room permission can join the shared room");
-await delegatedControlHub.LeaveRoom();
+var monitoringHub = ManagedHub("delegated-monitor", publicRoomControlAdmin);
+var usageBeforeMonitoring = await usage.GetTodayUsageAsync(publicRoomControlAdmin);
+var monitorSnapshot = await monitoringHub.JoinRoom(openMicRoom.JoinCode, "Admin", forceVisibleAdmin: true);
+Check(!monitorSnapshot.IsAdminControlRoom &&
+      presence.ForConnection("delegated-control-room")?.Id == sharedAdminRoom.Id &&
+      presence.ForConnection("delegated-monitor")?.Id == openMicRoom.Id &&
+      monitorSnapshot.Members.Single(member => member.ConnectionId == "delegated-monitor") is
+          { IsAdminMonitor: true, IsHiddenFromListeners: false, ExpiresAt: null } &&
+      (await usage.GetTodayUsageAsync(publicRoomControlAdmin)).PublicRoomJoins == usageBeforeMonitoring.PublicRoomJoins,
+    "visible monitoring preserves the control room and does not charge or start voice time");
+var reconnectedControlHub = ManagedHub("delegated-control-reconnected", publicRoomControlAdmin);
+await reconnectedControlHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
+Check(presence.ForConnection("delegated-control-reconnected")?.Id == sharedAdminRoom.Id &&
+      presence.ForConnection("delegated-monitor")?.Id == openMicRoom.Id,
+    "rejoining the control room keeps the separate monitoring connection");
+await monitoringHub.LeaveRoom();
+Check(presence.ForConnection("delegated-control-reconnected")?.Id == sharedAdminRoom.Id,
+    "stopping monitoring leaves the control room connected");
+await reconnectedControlHub.LeaveRoom();
+var primaryControlHub = ManagedHub("primary-control-room", admin);
+var primaryMonitorHub = ManagedHub("primary-monitor", admin);
+await primaryControlHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
+await primaryMonitorHub.JoinRoom(openMicRoom.JoinCode, "Admin", forceVisibleAdmin: true);
+var primaryControlReconnect = ManagedHub("primary-control-reconnected", admin);
+await primaryControlReconnect.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
+Check(presence.ForConnection("primary-monitor")?.Members["primary-monitor"].IsHiddenFromListeners == false,
+    "reconnecting a primary admin's control room does not hide the visible monitor");
+await primaryMonitorHub.LeaveRoom();
+await primaryControlReconnect.LeaveRoom();
+try
+{
+    await ManagedHub("unauthorized-monitor", other).JoinRoom(openMicRoom.JoinCode, "Member", forceVisibleAdmin: true);
+    throw new Exception("non-admin started monitoring");
+}
+catch (HubException) { }
+try
+{
+    await ManagedHub("invalid-monitor", publicRoomControlAdmin).JoinRoom(sharedAdminRoom.JoinCode, "Admin", forceVisibleAdmin: true);
+    throw new Exception("admin control room was accepted as a monitoring target");
+}
+catch (HubException) { }
+try
+{
+    await ManagedHub("private-monitor", admin).JoinRoom(privatePreviewRoom.JoinCode, "Admin", forceVisibleAdmin: true);
+    throw new Exception("private room was accepted as a monitoring target");
+}
+catch (HubException) { }
+var transitioningControl = ManagedHub("transitioning-control", publicRoomControlAdmin);
+var transitioningMonitor = ManagedHub("transitioning-monitor", publicRoomControlAdmin);
+var transitioningRoom = ManagedHub("transitioning-room", publicRoomControlAdmin);
+await transitioningControl.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
+await transitioningMonitor.JoinRoom(openMicRoom.JoinCode, "Admin", forceVisibleAdmin: true);
+await transitioningRoom.JoinRoom(created.JoinCode, "Admin");
+Check(presence.ForConnection("transitioning-control") is null &&
+      presence.ForConnection("transitioning-monitor") is null &&
+      presence.ForConnection("transitioning-room")?.Id == created.Id,
+    "normal room transitions still replace both control and monitor sessions");
+await transitioningRoom.LeaveRoom();
 var playlistQueueOwner = Guid.NewGuid();
 var playlistQueueRoom = await rooms.CreateAsync(new CreateRoomRequest("Playlist test", "Owner", playlistQueueOwner, IsPublic: true));
 Check(await rooms.SetYouTubeEnabledAsync(playlistQueueRoom.Id, playlistQueueOwner, true), "playlist test room enables YouTube");

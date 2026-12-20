@@ -39,6 +39,7 @@ import { mergeTablePeers, mutedTableConnections } from '../lib/okey101Audio'
 import type { Okey101TablePeer } from '../lib/types'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
+import { AdminControlRoom } from './AdminControlRoom'
 
 type Props = {
   code: string
@@ -47,6 +48,7 @@ type Props = {
   returnToAdmin?: boolean
   returnToAdminRoom?: boolean
   onLeave: () => void
+  onEnterRoom: (joinCode: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
   onSessionReplaced: () => void
   onMinimize: (summary: MinimizedRoomSummary) => void
   onRoomSummaryChange: (summary: MinimizedRoomSummary) => void
@@ -55,7 +57,7 @@ type Props = {
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
-export function Room({ code, name, backgrounded = false, returnToAdmin = false, returnToAdminRoom = false, onLeave, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
+export function Room({ code, name, backgrounded = false, returnToAdmin = false, returnToAdminRoom = false, onLeave, onEnterRoom, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const room = useRoom(code, name)
@@ -961,7 +963,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     </div>
   )
 
-  const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly
+  const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly && !state.isAdminControlRoom
   const listenerMembers = state.members.filter((member) => !member.isHiddenFromListeners && !isVoiceMember(state, member, serverNow))
   const listenerCount = listenerMembers.length + state.additionalListeners.length
 
@@ -1387,7 +1389,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         </section>
       )}
 
-      <div className="room-main-flow">
+      <div className={`room-main-flow${state.isAdminControlRoom ? ' admin-control-room-flow' : ''}`}>
       {canUseYouTube && (
         <section className="cinema-stage" aria-label={state.cinemaMode ? 'YouTube sineması' : 'YouTube oynatıcı'}>
           <div className="player-card">
@@ -1536,6 +1538,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
           chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
+        {state.isAdminControlRoom && (adminAccess
+          ? canAccessAdminSection(adminAccess, 'public-rooms')
+            ? <AdminControlRoom isPrimaryAdmin={adminAccess.isPrimaryAdmin}
+                canViewReports={canAccessAdminSection(adminAccess, 'reports')} onEnterRoom={onEnterRoom}
+                controlRoomCode={state.joinCode} />
+            : <p className="form-error" role="alert">Public oda yönetimi yetkin bulunmuyor.</p>
+          : adminAccessError
+            ? <div><p className="form-error" role="alert">{adminAccessError}</p>
+                <button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button></div>
+            : <p className="account-empty">Yönetici yetkileri yükleniyor…</p>)}
         {!showRoomSettings && screen.error && <TransientError message={screen.error} onDismiss={screen.clearError}><p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p></TransientError>}
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}

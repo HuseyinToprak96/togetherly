@@ -14,6 +14,7 @@ import './AdminControlRoom.css'
 type Props = {
   isPrimaryAdmin: boolean
   canViewReports: boolean
+  controlRoomCode?: string
   onEnterRoom: (joinCode: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
 }
 
@@ -142,7 +143,7 @@ function AdminRoomMonitor({ joinCode, onStop }: { joinCode: string; onStop: (err
   return <AdminRoomMonitorConnection joinCode={joinCode} displayName={displayName} onStop={onStop} />
 }
 
-export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }: Props) {
+export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom, controlRoomCode }: Props) {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
   const [adminRoom, setAdminRoom] = useState<AdminPublicRoom | null>(null)
   const [reports, setReports] = useState<ModerationReport[] | null>(null)
@@ -170,24 +171,29 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
     let request = 0
     const refresh = async () => {
       const currentRequest = ++request
-      try {
-        const [roomData, reportData, alertData, adminRoomData] = await Promise.all([
-          getAdminPublicRooms(),
-          canViewReports ? getModerationReports() : Promise.resolve(null),
-          canViewReports ? getPublicRoomReportAlerts() : Promise.resolve(null),
-          getAdminControlRoom(),
-        ])
-        if (!active || currentRequest !== request) return
-        setRooms(roomData)
-        setReports(reportData)
-        setRoomAlerts(alertData)
-        setAdminRoom(adminRoomData)
-        setLoadingError(null)
-        setSelectedRoom((current) => current ? roomData.find((room) => room.id === current.id) ?? null : null)
-      } catch (error) {
-        if (active && currentRequest === request)
-          setLoadingError(error instanceof Error ? error.message : 'Yönetim odası verileri alınamadı.')
+      const [roomResult, reportResult, alertResult, adminRoomResult] = await Promise.allSettled([
+        getAdminPublicRooms(),
+        canViewReports ? getModerationReports() : Promise.resolve(null),
+        canViewReports ? getPublicRoomReportAlerts() : Promise.resolve(null),
+        controlRoomCode ? Promise.resolve(null) : getAdminControlRoom(),
+      ])
+      if (!active || currentRequest !== request) return
+      const errors: string[] = []
+      const failure = (label: string, reason: unknown) =>
+        errors.push(`${label}: ${reason instanceof Error ? reason.message : 'Veriler alınamadı.'}`)
+      if (roomResult.status === 'fulfilled') {
+        setRooms(roomResult.value)
+        setSelectedRoom((current) => current ? roomResult.value.find((room) => room.id === current.id) ?? null : null)
+      } else {
+        failure('Public odalar', roomResult.reason)
       }
+      if (reportResult.status === 'fulfilled') setReports(reportResult.value)
+      else failure('Raporlar', reportResult.reason)
+      if (alertResult.status === 'fulfilled') setRoomAlerts(alertResult.value)
+      else failure('Rapor uyarıları', alertResult.reason)
+      if (adminRoomResult.status === 'fulfilled') setAdminRoom(adminRoomResult.value)
+      else failure('Yönetim odası', adminRoomResult.reason)
+      setLoadingError(errors.length ? errors.join(' ') : null)
     }
     void refresh()
     const timer = window.setInterval(() => void refresh(), 15000)
@@ -195,7 +201,7 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
       active = false
       window.clearInterval(timer)
     }
-  }, [canViewReports])
+  }, [canViewReports, controlRoomCode])
 
   useEffect(() => {
     if (!selectedRoomId) return
@@ -270,7 +276,7 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
     setBusy(true)
     setActionError(null)
     try {
-      if (await onEnterRoom(room.joinCode, adminRoom?.joinCode)) setSelectedRoom(null)
+      if (await onEnterRoom(room.joinCode, controlRoomCode ?? adminRoom?.joinCode)) setSelectedRoom(null)
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Odaya katılınamadı.')
     } finally {
@@ -332,10 +338,10 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
           <h2 id="admin-control-room-title">Public oda yönetimi</h2>
           <p>Public odaların canlı özeti, rapor yoğunluğu ve oyun arayüzü önizlemeleri.</p>
         </div>
-        <button type="button" className="primary-button" disabled={!adminRoom}
+        {!controlRoomCode && <button type="button" className="primary-button" disabled={!adminRoom}
           onClick={() => adminRoom && void onEnterRoom(adminRoom.joinCode, undefined, true)}>
           Yönetim odasına gir
-        </button>
+        </button>}
         <span className="admin-control-room-lock" aria-label="Yalnızca adminler görebilir">🔒 Admin erişimi</span>
       </header>
 
@@ -373,7 +379,7 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
           <div><h3 id="admin-control-live-title">Public odalar</h3><p>Kullanıcıların gördüğü kartı, katılımcıları, raporları ve oda hareketlerini incele.</p></div>
         </div>
         {loadingError && <p className="form-error" role="alert">{loadingError}</p>}
-        {!rooms ? <p className="account-empty">Oda verileri yükleniyor…</p> : rooms.length === 0
+        {!rooms ? <p className="account-empty">{loadingError ? 'Oda verileri alınamadı.' : 'Oda verileri yükleniyor…'}</p> : rooms.length === 0
           ? <p className="account-empty">Public oda bulunamadı.</p>
           : <>
           <div className="admin-control-room-card-grid" aria-label="Kullanıcıların gördüğü public oda kartları">
@@ -485,7 +491,7 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom }
               if (error) setActionError(error)
               setMonitoringRoomId(null)
             }} />
-            : <p className="admin-control-room-visible-note">Dinlemeye başladığında admin hesabın odada görünür. Gizli dinleme yapılmaz; başka bir cihazdaki oda oturumun sonlandırılır.</p>}
+            : <p className="admin-control-room-visible-note">Dinlemeye başladığında admin hesabın odada görünür. Yönetim odasındaki bağlantın korunur; diğer oda oturumların sonlandırılır.</p>}
           {canViewReports && <div className="admin-control-room-dialog-reports">
             <h4>Mevcut katılımcıların açık raporları</h4>
             {selectedAlert && selectedAlert.targets.map((target) => (

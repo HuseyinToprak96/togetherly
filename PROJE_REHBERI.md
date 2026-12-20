@@ -74,6 +74,8 @@ Bu ayrımı yeni özellik tasarımında göz önünde bulundurun: sunucu belleğ
 
 Yeni bir REST veya canlı özellik eklerken sunucu doğrulaması, istemci tipi, UI durumu ve hata gösterimi birlikte güncellenmelidir.
 
+Public oda yönetimi yetkisi olan adminler lobideki yönetim odasına girdiklerinde oda içinde public oda kartlarını ve örnek oyunculu oyun önizlemelerini görür. Oda detayındaki görünür dinleme ayrı bir bağlantı kullanır; yönetim odası bağlantısı korunur ve dinleyici hedef odada admin olarak görünür. Başka oda oturumları sonlandırılır. Bir odaya geçip ayrılınca yönetim odasına dönülür. Oyun önizlemeleri yerel simülasyondur; gerçek oyun motoru veya canlı kullanıcılarla bağlantılı değildir.
+
 İkili odada 101 paneli başlangıçta kapalıdır. Oyun menüsünden açılır; eşleşme daveti/kuyruğu veya masa geldiğinde de açılır. Beklerken kapatmak kişinin bekleyen onayını iptal eder; devam eden masayı kapatmak ise oyundan çıkmadan yalnızca paneli gizler.
 İkili eşleşme masasında rakiplerin üzerindeki sessize alma düğmesi yalnızca kendi cihazınızdaki sesi kapatır; tekrar açılabilir ve bağlantı yenilense de masa boyunca korunur.
 

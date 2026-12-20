@@ -172,6 +172,7 @@ export type TeamGameState =
 
 export type RoomSnapshot = {
   roomId: string
+  isAdminControlRoom: boolean
   name: string
   joinCode: string
   you: string

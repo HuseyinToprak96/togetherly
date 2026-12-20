@@ -58,7 +58,8 @@ public sealed record RoomSnapshot(
     TeamGameView? TeamGame = null,
     TeamGamePairQueue? TeamGamePairQueue = null,
     string[]? TeamGameTablePeerConnectionIds = null,
-    TeamGameTablePeer[]? TeamGameTablePeers = null);
+    TeamGameTablePeer[]? TeamGameTablePeers = null,
+    bool IsAdminControlRoom = false);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -103,8 +104,8 @@ public sealed class RoomHub(
             throw new HubException("Odaya katılmak için üye ol veya giriş yap.");
         if (forceVisibleAdmin &&
             (!Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var adminAccountId) ||
-             !await moderation.IsAdministratorAsync(adminAccountId, Context.ConnectionAborted)))
-            throw new HubException("Görünür oda izleme yalnızca admin hesabıyla kullanılabilir.");
+             !await moderation.CanAccessAdminMenuAsync(adminAccountId, "public-rooms", Context.ConnectionAborted)))
+            throw new HubException("Görünür oda izleme için public oda yönetimi yetkisi gerekir.");
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -161,6 +162,8 @@ public sealed class RoomHub(
         }
         var room = await GetRoomForJoinAsync()
             ?? throw new HubException("Oda bulunamadı veya bu özel odaya erişim iznin yok.");
+        if (forceVisibleAdmin && (!room.IsPublic || room.IsAdminControlRoom || room.IsOneToOne || room.OwnerAccountId == accountId))
+            throw new HubException("Yalnızca başka bir herkese açık oda izlenebilir.");
         if (room.IsLocked && !hasAdminRoomAccess())
             throw new HubException("Oda kilitli; yeni katılımcı kabul edilmiyor.");
         if (room.IsPublic && room.OwnerAccountId is not null && accountId is null)
@@ -179,7 +182,7 @@ public sealed class RoomHub(
             savedAvatar = await avatars.GetAccountAvatarAsync(avatarAccount, Context.ConnectionAborted);
         var replacingSameRoom = false;
         if (accountId is { } joiningAccount)
-            replacingSameRoom = await ReplaceAccountSessionsAsync(joiningAccount, room.Id);
+            replacingSameRoom = await ReplaceAccountSessionsAsync(joiningAccount, room.Id, room.IsAdminControlRoom, forceVisibleAdmin);
         else
         {
             var previous = presence.Untrack(Context.ConnectionId);
@@ -297,7 +300,7 @@ public sealed class RoomHub(
                 presence.TryGetReconnectOwner(live, reconnectingAccountId, LiveRoom.Now(), out var restoredOwner)
                     ? restoredOwner
                     : null;
-            var reconnectingVoice = accountId is { } reconnectingVoiceAccount
+            var reconnectingVoice = !forceVisibleAdmin && accountId is { } reconnectingVoiceAccount
                 ? presence.TakeReconnectVoice(live, reconnectingVoiceAccount, LiveRoom.Now())
                 : null;
             if (live.IsGroupRoom && reconnectingOwner is not null && reconnectingVoice is null && accountId is { } returningOwner)
@@ -315,7 +318,7 @@ public sealed class RoomHub(
                     reconnectingVoice is null && !live.Members.Values.Any(existing => existing.SeatIndex == 0);
             var dailyUsage = (FirebaseDailyRoomUsageRecord?)null;
             string? voiceEntryError = null;
-            if (live.HasVoiceLimit && !live.ListenerOnly && accountId is { } voiceAccountId)
+            if (!forceVisibleAdmin && live.HasVoiceLimit && !live.ListenerOnly && accountId is { } voiceAccountId)
             {
                 try
                 {
@@ -361,12 +364,13 @@ public sealed class RoomHub(
                     IsMuted: room.IsMuted,
                     CanUseMicrophone: accountId is { } microphoneAccountId &&
                         live.MicrophoneLockExceptions.Contains(microphoneAccountId),
-                    IsHiddenFromListeners: isHiddenFromListeners);
+                    IsHiddenFromListeners: isHiddenFromListeners,
+                    IsAdminMonitor: forceVisibleAdmin);
                 if (reconnectingVoice is { } restoredVoice)
                     member = member with { ExpiresAt = restoredVoice.ExpiresAt, SeatIndex = restoredVoice.SeatIndex, InTabooVoice = restoredVoice.InTabooVoice };
                 else if (autoSeatOwner && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()), SeatIndex = 0 };
-                else if (live.HasVoiceLimit && !live.ListenerOnly && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
+                else if (!forceVisibleAdmin && live.HasVoiceLimit && !live.ListenerOnly && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()) };
                 if (member.IsRoomOwner) live.OwnerInitialSeatPending = false;
                 live.Members[Context.ConnectionId] = member;
@@ -451,7 +455,8 @@ public sealed class RoomHub(
                     live.IsOneToOne && PrivateTeamGame.IsKnown(live.ActiveGame)
                         ? okey101Matchmaking.GetTeamGamePairQueue(live.Id, live.ActiveGame!) : null,
                     teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
-                    teamGameTablePeersForSnapshot);
+                    teamGameTablePeersForSnapshot,
+                    room.IsAdminControlRoom);
             }
         }
         finally
@@ -1750,7 +1755,7 @@ public sealed class RoomHub(
         };
     }
 
-    private async Task<bool> ReplaceAccountSessionsAsync(Guid accountId, Guid destinationRoomId)
+    private async Task<bool> ReplaceAccountSessionsAsync(Guid accountId, Guid destinationRoomId, bool destinationIsControlRoom, bool isAdminMonitor)
     {
         var replacingSameRoom = false;
         foreach (var previous in presence.Rooms)
@@ -1760,7 +1765,10 @@ public sealed class RoomHub(
             {
                 LiveMember[] matches;
                 lock (previous.Sync)
-                    matches = previous.Members.Values.Where(member => member.AccountId == accountId).ToArray();
+                    matches = previous.Members.Values.Where(member => member.AccountId == accountId &&
+                        (member.ConnectionId == Context.ConnectionId ||
+                         !(isAdminMonitor && previous.IsAdminControlRoom ||
+                           destinationIsControlRoom && member.IsAdminMonitor))).ToArray();
                 if (matches.Length == 0) continue;
 
                 if (previous.Id != destinationRoomId && previous.IsGroupRoom &&
@@ -3482,7 +3490,7 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("roomAdminBackgroundChanged", false);
         }
         if (removed.AccountId is { } accountId &&
-            moderation.IsAdmin(accountId) && !removed.IsHiddenFromListeners)
+            moderation.IsAdmin(accountId) && !removed.IsHiddenFromListeners && !removed.IsAdminMonitor)
             await ResetPrimaryAdminVisibilityAsync(accountId);
     }
 
@@ -3497,7 +3505,7 @@ public sealed class RoomHub(
             {
                 if (room.IsClosed) continue;
                 updated = room.Members.Values
-                    .Where(member => member.AccountId == accountId && !member.IsHiddenFromListeners)
+                    .Where(member => member.AccountId == accountId && !member.IsHiddenFromListeners && !member.IsAdminMonitor)
                     .Select(member => member with { IsHiddenFromListeners = true })
                     .ToArray();
                 foreach (var member in updated)
