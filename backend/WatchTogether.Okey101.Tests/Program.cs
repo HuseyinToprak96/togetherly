@@ -199,6 +199,19 @@ Check(table.ContainsPlayerInRoom(players[0], roomA) && !table.ContainsPlayerInRo
     "Masa erişimi oyuncunun eşleştiği odayla sınırlandırılmalı.");
 Check(matchmaking.GetTablePeerConnectionIds(players[0]).Order().SequenceEqual(new[] { "peer-1", "peer-2", "peer-3" }),
     "Masa oluşturulurken mevcut bağlantılar eşlere bildirilmelidir.");
+var tablePeers = matchmaking.GetTablePeers(players[0]);
+Check(tablePeers.Length == 3 && tablePeers.Any(peer => peer.AccountId == players[2] && peer.ConnectionId == "peer-2") &&
+    tablePeers.Any(peer => peer.AccountId == players[3] && peer.ConnectionId == "peer-3") &&
+    tablePeers.Any(peer => peer.AccountId == players[1] && peer.ConnectionId == "peer-1"),
+    "Ses bağlantıları doğru oyuncu hesaplarıyla eşleşmelidir.");
+Check(matchmaking.GetTablePeers(Guid.NewGuid()).Length == 0, "Masa dışındaki kullanıcı eş bağlantılarını görememeli.");
+matchmaking.RegisterConnection(players[2], "peer-2-extra", roomB);
+Check(matchmaking.GetTablePeers(players[0]).Count(peer => peer.AccountId == players[2]) == 2,
+    "Aynı oyuncunun bütün bağlantıları eşleştirilmelidir.");
+matchmaking.RegisterConnection(players[2], "peer-2-wrong-room", roomA);
+Check(!matchmaking.GetTablePeers(players[0]).Any(peer => peer.ConnectionId == "peer-2-wrong-room"),
+    "Rakibin farklı odadaki bağlantısı masa sesine eklenmemelidir.");
+matchmaking.UnregisterConnection("peer-2-wrong-room");
 Reject(() => matchmaking.SetPairConsent(roomA, players[..2], players[0], true),
     "Masa oyuncusu aynı anda başka eşleşmeye katılamamalı.");
 matchmaking.UnregisterConnection("peer-2");
@@ -206,6 +219,9 @@ Check(!matchmaking.GetTablePeerConnectionIds(players[0]).Contains("peer-2"), "Ay
 matchmaking.RegisterConnection(players[2], "peer-2-new", roomB);
 Check(matchmaking.GetTablePeerConnectionIds(players[0]).Contains("peer-2-new"),
     "Yeniden bağlanan oyuncu tekrar masanın ses eşlerine eklenmeli.");
+Check(matchmaking.GetTablePeers(players[0]).Any(peer => peer.AccountId == players[2] && peer.ConnectionId == "peer-2-new") &&
+    !matchmaking.GetTablePeers(players[0]).Any(peer => peer.ConnectionId == "peer-2"),
+    "Yeniden bağlantının hesap eşlemesi güncellenmelidir.");
 Check(matchmaking.RemoveTable(table.Id), "Tamamlanan masa kaldırılabilmeli.");
 matchmaking.SetPairConsent(roomA, players[..2], players[0], true);
 Check(matchmaking.RemovePairConsent(roomA, players[0]), "Oyuncu ayrıldığında bekleyen onay kaldırılmalı.");

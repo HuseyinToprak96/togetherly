@@ -75,11 +75,11 @@ function harness() {
       if (method === 'JoinRoom') {
         this.joins.push(args)
         if (this.failJoin) throw new Error('Room access revoked')
-        return { you: `me-${this.joins.length}`, members: [], serverTime: Date.now(), chat: [] }
+        return { you: `me-${this.joins.length}`, members: [], serverTime: Date.now(), chat: [], ...this.snapshot }
       }
     },
     disconnect() { this.state = 'Disconnected'; this.closed() },
-    event(name) { callbacks.get(name)() },
+    event(name, ...args) { callbacks.get(name)(...args) },
   }
   globalThis.hub = hub
   const memo = (fn, dependencies) => {
@@ -139,6 +139,33 @@ function harness() {
     changeSession() { token = 'different-session' },
   }
 }
+
+test('pair table peer account mappings follow updates and reconnection snapshots', async () => {
+  const h = harness()
+  await h.settle()
+  const game = { roundNumber: 1 }
+  const original = [{ accountId: 'opponent', connectionId: 'peer-old' }]
+  h.hub.event('okey101TableChanged', game, ['peer-old'], original)
+  let room = h.render().room
+  assert.deepEqual(room.okey101TablePeers, original)
+  assert.deepEqual(room.okey101TablePeerConnectionIds, ['peer-old'])
+
+  const replacement = [{ accountId: 'opponent', connectionId: 'peer-new' }]
+  h.hub.snapshot = { okey101Table: game, okey101TablePeerConnectionIds: ['peer-new'], okey101TablePeers: replacement }
+  h.hub.state = 'Reconnecting'
+  h.hub.reconnecting()
+  h.hub.state = 'Connected'
+  h.hub.reconnected()
+  room = (await h.settle()).room
+  assert.deepEqual(room.okey101TablePeers, replacement)
+  assert.deepEqual(room.okey101TablePeerConnectionIds, ['peer-new'])
+
+  h.render().dismissOkey101Table()
+  room = h.render().room
+  assert.deepEqual(room.okey101TablePeers, [])
+  assert.deepEqual(room.okey101TablePeerConnectionIds, [])
+  h.dispose()
+})
 
 test('room retries do not expire after a short background interruption and retain the snapshot while reconnecting', async () => {
   const h = harness()

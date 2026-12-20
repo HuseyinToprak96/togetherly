@@ -53,7 +53,8 @@ public sealed record RoomSnapshot(
     Okey101MatchView? Okey101 = null,
     Okey101MatchView? Okey101Table = null,
     string[]? Okey101TablePeerConnectionIds = null,
-    Okey101PairQueue? Okey101PairQueue = null);
+    Okey101PairQueue? Okey101PairQueue = null,
+    Okey101TablePeer[]? Okey101TablePeers = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -379,6 +380,10 @@ public sealed class RoomHub(
             lock (live.Sync)
             {
                 live.CurrentItem ??= room.Queue.FirstOrDefault(x => x.Id == live.Playback.ItemId);
+                var tablePeersForSnapshot = member.AccountId is { } tablePeerAccountId &&
+                    okey101Matchmaking.GetTableForAccount(tablePeerAccountId) is { } peerInfoTable &&
+                    peerInfoTable.ContainsPlayerInRoom(tablePeerAccountId, room.Id)
+                    ? okey101Matchmaking.GetTablePeers(tablePeerAccountId) : [];
                 return new RoomSnapshot(
                     room.Id, room.Name, room.JoinCode, Context.ConnectionId, live.Members.Values.ToList(),
                     room.Queue, live.CurrentItem, live.Playback, live.Chat.ToList(), LiveRoom.Now(),
@@ -395,9 +400,9 @@ public sealed class RoomHub(
                         okey101Matchmaking.GetTableForAccount(tableAccountIdForSnapshot) is { } tableForSnapshot &&
                         tableForSnapshot.ContainsPlayerInRoom(tableAccountIdForSnapshot, room.Id)
                         ? tableForSnapshot.Match.Snapshot(tableAccountIdForSnapshot) : null,
-                    member.AccountId is { } tableAccountId && okey101Matchmaking.GetTableForAccount(tableAccountId) is { } peerTable &&
-                        peerTable.ContainsPlayerInRoom(tableAccountId, room.Id) ? okey101Matchmaking.GetTablePeerConnectionIds(tableAccountId) : [],
-                    live.IsOneToOne ? okey101Matchmaking.GetPairQueue(live.Id) : null);
+                    tablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
+                    live.IsOneToOne ? okey101Matchmaking.GetPairQueue(live.Id) : null,
+                    tablePeersForSnapshot);
             }
         }
         finally
@@ -789,11 +794,13 @@ public sealed class RoomHub(
     {
         foreach (var playerId in table.PlayerIds)
         {
+            var peers = okey101Matchmaking.GetTablePeers(playerId);
             if (table.Connections.TryGetValue(playerId, out var connections))
                 foreach (var connectionId in connections.Keys)
                     await Clients.Client(connectionId).SendAsync("okey101TableChanged",
                         table.Match.Snapshot(playerId),
-                        okey101Matchmaking.GetTablePeerConnectionIds(playerId));
+                        peers.Select(peer => peer.ConnectionId).ToArray(),
+                        peers);
         }
     }
 

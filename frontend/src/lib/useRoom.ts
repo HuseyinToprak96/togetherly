@@ -216,8 +216,8 @@ export function useRoom(code: string, displayName: string) {
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('okey101Changed', (okey101: Okey101State) => update((r) => ({ ...r, okey101 })))
-    connection.on('okey101TableChanged', (okey101: Okey101State, peerConnectionIds: string[] = []) => {
-      update((r) => ({ ...r, okey101Table: okey101, okey101PairQueue: null, okey101TablePeerConnectionIds: peerConnectionIds }))
+    connection.on('okey101TableChanged', (okey101: Okey101State, peerConnectionIds: string[] = [], peers?: RoomSnapshot['okey101TablePeers']) => {
+      update((r) => ({ ...r, okey101Table: okey101, okey101PairQueue: null, okey101TablePeerConnectionIds: peerConnectionIds, okey101TablePeers: peers }))
     })
     connection.on('okey101FlagsChanged', () => window.dispatchEvent(new Event('togetherly:okey101-flags-changed')))
     connection.on('okey101PairConsentChanged', (okey101PairQueue: Okey101PairQueue | null) =>
@@ -521,7 +521,7 @@ export function useRoom(code: string, displayName: string) {
       addOkey101TableToMeld: (meldIndex: number, tiles: { tileId: number; color: Okey101Color; number: number }[]) => invoke('AddOkey101TableToMeld', meldIndex, tiles),
       discardOkey101Table: (tileId: number) => invoke('DiscardOkey101Table', tileId),
       advanceOkey101TableRound: () => invoke('AdvanceOkey101TableRound'),
-      dismissOkey101Table: () => setRoom((r) => r ? { ...r, okey101Table: null, okey101TablePeerConnectionIds: [] } : r),
+      dismissOkey101Table: () => setRoom((r) => r ? { ...r, okey101Table: null, okey101TablePeerConnectionIds: [], okey101TablePeers: [] } : r),
       startTaboo: () => invoke('StartTaboo'),
       selectTabooTeam: async (team: number) => {
         try {

@@ -60,6 +60,17 @@ test('leave-seat control appears at the end of the dock only when available', ()
   assert.doesNotMatch(markup, />Kalk</)
 })
 
+test('only the selected remote audio elements are muted and can be unmuted again', () => {
+  const props = {
+    call: { cam: false, mic: false, streams: { opponent: {}, partner: {} }, previewOpen: false },
+    members: [me], me: 'me', allowCamera: false, allowMicrophone: false,
+  }
+  const muted = renderToStaticMarkup(createElement(CallPanel, { ...props, mutedPeerIds: ['opponent'] }))
+  assert.match(muted, /<audio autoplay="" muted=""><\/audio><audio autoplay=""><\/audio>/i)
+  const unmuted = renderToStaticMarkup(createElement(CallPanel, { ...props, mutedPeerIds: [] }))
+  assert.equal((unmuted.match(/<audio autoplay=""><\/audio>/gi) ?? []).length, 2)
+})
+
 test('the community control precedes chat without changing the existing media or leave-seat controls', () => {
   const markup = renderToStaticMarkup(createElement(CallPanel, {
     call: { cam: false, mic: true, streams: {}, previewOpen: false },

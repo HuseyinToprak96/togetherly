@@ -66,8 +66,31 @@ function harness(onOpen, onDiscard = async () => {}) {
     assert.ok(found, `button ${label}`)
     return found
   }
-  return { render, elements, button, game }
+  return { render, elements, button, game, props }
 }
+
+test('pair match mute controls target only opposing players and reflect the local selection', () => {
+  const h = harness(async () => {})
+  h.game.round.players = ['me', 'opponent-a', 'partner', 'opponent-b'].map((accountId) =>
+    ({ accountId, tileCount: 20, opened: false }))
+  h.props.mutedOpponentIds = []
+  h.props.onToggleOpponentMute = (id) => {
+    h.props.mutedOpponentIds = h.props.mutedOpponentIds.includes(id)
+      ? h.props.mutedOpponentIds.filter((current) => current !== id) : [...h.props.mutedOpponentIds, id]
+  }
+  assert.equal(h.button('Oyuncu 2 sessize al').props['aria-pressed'], false)
+  assert.equal(h.button('Oyuncu 4 sessize al').props['aria-pressed'], false)
+  assert.equal(h.elements(h.render()).filter((item) => item.props.className === 'okey101-mute').length, 2)
+  h.button('Oyuncu 2 sessize al').props.onClick()
+  assert.equal(h.button('Oyuncu 2 sesini aç').props['aria-pressed'], true)
+  assert.equal(h.button('Oyuncu 4 sessize al').props['aria-pressed'], false)
+  h.button('Oyuncu 4 sessize al').props.onClick()
+  h.button('Oyuncu 2 sesini aç').props.onClick()
+  assert.equal(h.button('Oyuncu 2 sessize al').props['aria-pressed'], false)
+  assert.equal(h.button('Oyuncu 4 sesini aç').props['aria-pressed'], true)
+  h.props.onToggleOpponentMute = undefined
+  assert.equal(h.elements(h.render()).filter((item) => item.props.className === 'okey101-mute').length, 0)
+})
 
 test('table places the draw pile, indicator and discard together between four seats', () => {
   const h = harness(async () => {})

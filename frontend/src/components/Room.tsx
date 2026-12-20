@@ -27,6 +27,8 @@ import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
 import { hasActiveCinemaSeat, isVoiceMember, roomPresenceCounts } from '../lib/roomMembers'
+import { mergeTablePeers, mutedTableConnections } from '../lib/okey101Audio'
+import type { Okey101TablePeer } from '../lib/types'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 
@@ -70,9 +72,21 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     ? Boolean(me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice))
     : undefined
   const tablePeerIds = state?.okey101TablePeerConnectionIds
+  const tablePeers = state?.okey101TablePeers
   const roomMembers = state?.members
   const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds])
   const audioOnlyPeers = useMemo(() => (tablePeerIds ?? []).filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, roomMembers])
+  const [mutedOpponents, setMutedOpponents] = useState<string[]>([])
+  const [knownTablePeers, setKnownTablePeers] = useState<Okey101TablePeer[]>([])
+  const pairTableActive = Boolean(state?.okey101Table)
+  useEffect(() => {
+    if (!pairTableActive) {
+      setMutedOpponents([])
+      setKnownTablePeers([])
+    } else if (tablePeers) {
+      setKnownTablePeers((known) => mergeTablePeers(known, tablePeers))
+    }
+  }, [pairTableActive, tablePeers])
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
@@ -87,6 +101,10 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
     microphoneMuted: me?.isMuted === true,
     signalingReady: status === 'online',
   })
+  const mutedTablePeerIds = mutedTableConnections(
+    mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
+    pairTableActive ? Object.keys(call.streams) : [], room.hiddenPeerConnectionIds,
+  )
   const screen = useScreenShare({
     enabled: privateRoom && status === 'online' && !room.roomClosed && !room.roomRemoved && !room.roomExpired,
     me: state?.you,
@@ -105,7 +123,6 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
   const [showPairOkey, setShowPairOkey] = useState(false)
   const [playlistAddOpen, setPlaylistAddOpen] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
-  const pairTableActive = Boolean(state?.okey101Table)
   const pairQueueActive = Boolean(state?.okey101PairQueue)
   useEffect(() => {
     if (pairTableActive) setShowPairOkey(true)
@@ -1467,6 +1484,7 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
 
       <div className="room-content">
         <CallPanel call={call} members={cameraMembers} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}
+          mutedPeerIds={mutedTablePeerIds}
           embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && canUseYouTube && state.cinemaMode}
           listenerMemberIds={listenerMemberIds}
           timeExtension={timeExtension} microphoneHint={microphoneLockedForMe ? 'Mikrofonlar oda kurucusu tarafından kilitlendi.' : state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
@@ -1565,6 +1583,9 @@ export function Room({ code, name, backgrounded = false, onLeave, onSessionRepla
             onAddToMeld={room.addOkey101TableToMeld}
             onDiscard={room.discardOkey101Table}
             onAdvance={room.advanceOkey101TableRound}
+            mutedOpponentIds={mutedOpponents}
+            onToggleOpponentMute={tablePeers ? (accountId) => setMutedOpponents((current) =>
+              current.includes(accountId) ? current.filter((id) => id !== accountId) : [...current, accountId]) : undefined}
             onClose={() => void closePairOkey()}
             onDismiss={() => { room.dismissOkey101Table(); setShowPairOkey(false) }}
           />

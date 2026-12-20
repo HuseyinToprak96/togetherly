@@ -107,6 +107,7 @@ export type Okey101PairQueue = {
   createdAt: number
   expiresAt: number
 }
+export type Okey101TablePeer = { accountId: string; connectionId: string }
 
 export type TabooPlayer = { connectionId: string; displayName: string; avatarId: string | null; team: number }
 export type TabooState = {
@@ -166,6 +167,7 @@ export type RoomSnapshot = {
   okey101: Okey101State | null
   okey101Table: Okey101State | null
   okey101TablePeerConnectionIds: string[]
+  okey101TablePeers?: Okey101TablePeer[]
   okey101PairQueue: Okey101PairQueue | null
   taboo: TabooState | null
   tabooSelections: TabooPlayer[]

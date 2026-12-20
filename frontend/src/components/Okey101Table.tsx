@@ -18,6 +18,8 @@ type Props = {
   onDiscard: (tileId: number) => Promise<void | undefined>
   onAdvance: () => Promise<void | undefined>
   onDismiss?: () => void
+  mutedOpponentIds?: string[]
+  onToggleOpponentMute?: (accountId: string) => void
 }
 
 const colors: Record<Okey101Color, string> = { 0: 'Kırmızı', 1: 'Mavi', 2: 'Siyah', 3: 'Sarı' }
@@ -35,7 +37,7 @@ function TileFace({ tile, color = tile.color, number = tile.number }: { tile: Ok
 }
 
 export function Okey101Table({ game, members, myAccountId, canAct, connected, onDraw, onTakeDiscard,
-  onOpen, onPlayMeld, onAddToMeld, onDiscard, onAdvance, onDismiss }: Props) {
+  onOpen, onPlayMeld, onAddToMeld, onDiscard, onAdvance, onDismiss, mutedOpponentIds = [], onToggleOpponentMute }: Props) {
   const [order, setOrder] = useState<number[]>([])
   const [selected, setSelected] = useState<number[]>([])
   const [groups, setGroups] = useState<Okey101MoveTile[][]>([])
@@ -130,7 +132,14 @@ export function Okey101Table({ game, members, myAccountId, canAct, connected, on
             {member ? <Avatar avatarId={member.avatarId} name={member.displayName} className="okey101-player-avatar" /> :
               <span className="okey101-player-avatar placeholder" aria-hidden="true">?</span>}
             <div><strong>{nameFor(player.accountId)}{player.accountId === myAccountId ? ' (sen)' : ''}</strong>
-              <span>{player.tileCount} taş · {index % 2 === 0 ? 'Takım 1' : 'Takım 2'}{player.opened ? ' · Açtı' : ''}</span></div>
+              <span>{player.tileCount} taş · {index % 2 === 0 ? 'Takım 1' : 'Takım 2'}{player.opened ? ' · Açtı' : ''}</span>
+              {onToggleOpponentMute && playerIndex >= 0 && index % 2 !== playerIndex % 2 && <button type="button"
+                className="okey101-mute" aria-pressed={mutedOpponentIds.includes(player.accountId)}
+                aria-label={`${nameFor(player.accountId)} ${mutedOpponentIds.includes(player.accountId) ? 'sesini aç' : 'sessize al'}`}
+                onClick={() => onToggleOpponentMute(player.accountId)}>
+                {mutedOpponentIds.includes(player.accountId) ? 'Sesi aç' : 'Sessize al'}
+              </button>}
+            </div>
           </div>
         })}
         <div className={`okey101-center${dragged ? ' drop-ready' : ''}`} aria-label="Taş atma alanı">

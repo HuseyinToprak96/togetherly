@@ -30,12 +30,15 @@ type Props = {
   flagActive?: boolean
   onClose?: () => void
   onDismiss?: () => void
+  mutedOpponentIds?: string[]
+  onToggleOpponentMute?: (accountId: string) => void
 }
 
 export function Okey101Game({
   game, members, myAccountId, isPublic = false, crossRoom = false, canStart, matchFee, pairQueue, onPairConsent,
   onPostFlag, onCancelFlag, flagFee, flagActive = false, connected,
   onStart, onDraw, onTakeDiscard, onOpen, onPlayMeld, onAddToMeld, onDiscard, onAdvance, onClose, onDismiss,
+  mutedOpponentIds, onToggleOpponentMute,
 }: Props) {
   const [busy, setBusy] = useState(false)
   const [pairQueueStats, setPairQueueStats] = useState<Okey101PairQueueStats | null>(null)
@@ -149,7 +152,8 @@ export function Okey101Game({
       ) : round && <Okey101Table key={`${game.roundNumber}-${round.indicator.id}-${myAccountId ?? 'spectator'}`} game={game}
         members={members} myAccountId={myAccountId} canAct={canAct} connected={connected} onDraw={onDraw}
         onTakeDiscard={onTakeDiscard} onOpen={onOpen} onPlayMeld={onPlayMeld} onAddToMeld={onAddToMeld}
-        onDiscard={onDiscard} onAdvance={onAdvance} onDismiss={onDismiss} />}
+        onDiscard={onDiscard} onAdvance={onAdvance} onDismiss={onDismiss}
+        mutedOpponentIds={mutedOpponentIds} onToggleOpponentMute={crossRoom ? onToggleOpponentMute : undefined} />}
       <p className="memory-rules">Taş çekip sıranı bir taş atarak bitir. 101 puanlık geçerli perlerle açıl; beş çiftle açılış da desteklenir. Eşler 1–3 ve 2–4 olarak oynar.</p>
     </section>
   )

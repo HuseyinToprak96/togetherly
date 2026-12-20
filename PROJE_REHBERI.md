@@ -75,6 +75,7 @@ Bu ayrımı yeni özellik tasarımında göz önünde bulundurun: sunucu belleğ
 Yeni bir REST veya canlı özellik eklerken sunucu doğrulaması, istemci tipi, UI durumu ve hata gösterimi birlikte güncellenmelidir.
 
 İkili odada 101 paneli başlangıçta kapalıdır. Oyun menüsünden açılır; eşleşme daveti/kuyruğu veya masa geldiğinde de açılır. Beklerken kapatmak kişinin bekleyen onayını iptal eder; devam eden masayı kapatmak ise oyundan çıkmadan yalnızca paneli gizler.
+İkili eşleşme masasında rakiplerin üzerindeki sessize alma düğmesi yalnızca kendi cihazınızdaki sesi kapatır; tekrar açılabilir ve bağlantı yenilense de masa boyunca korunur.
 
 101 masasında oyuncular taşları iki sıralı ıstakada sürükleyerek veya taşı seçip sağa/sola taşıyarak düzenleyebilir; sıra kendilerindeyken taşı masanın ortasına sürükleyerek veya seçip atma düğmesini kullanarak atabilirler. **Seri diz** mevcut ardışık dizileri ve aynı sayılı renk gruplarını, **Çift diz** aynı renk ve sayı çiftlerini öne alır; diziliş yalnızca yereldir. Açılış için taşları seçip per olarak hazırlayın, gerekiyorsa okey taşının temsil edeceği renk ve sayıyı seçin; ardından seri veya çift açın. Açılmış perler seçilerek taş işlenebilir. Hamlelerin, açılış eşiğinin ve perlerin doğruluğunu sunucu belirler.
 

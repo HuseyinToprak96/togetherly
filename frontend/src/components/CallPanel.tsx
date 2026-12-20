@@ -124,6 +124,7 @@ export function CallPanel({
   embedVideos,
   leaveSeat,
   listenerMemberIds,
+  mutedPeerIds,
 }: {
   call: Call
   members: Member[]
@@ -137,6 +138,7 @@ export function CallPanel({
   embedVideos?: boolean
   leaveSeat?: { disabled: boolean; onClick: () => Promise<void | undefined> }
   listenerMemberIds?: string[]
+  mutedPeerIds?: string[]
 }) {
   const [leavingSeat, setLeavingSeat] = useState(false)
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
@@ -225,7 +227,7 @@ export function CallPanel({
         </div>
       )}
       {Object.entries(call.streams).map(([id, stream]) => (
-        <MediaElement key={id} stream={stream} kind="audio" />
+        <MediaElement key={id} stream={stream} kind="audio" muted={mutedPeerIds?.includes(id)} />
       ))}
     </div>
   )

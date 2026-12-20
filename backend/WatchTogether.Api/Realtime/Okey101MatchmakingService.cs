@@ -25,6 +25,8 @@ public sealed record Okey101PairQueue(
 
 public sealed record Okey101PairQueueStats(int WaitingRooms, int WaitingPlayers, int PendingRooms);
 
+public sealed record Okey101TablePeer(Guid AccountId, string ConnectionId);
+
 public sealed class Okey101Table
 {
     public Guid Id { get; }
@@ -288,6 +290,9 @@ public sealed class Okey101MatchmakingService
     }
 
     public string[] GetTablePeerConnectionIds(Guid accountId)
+        => GetTablePeers(accountId).Select(peer => peer.ConnectionId).ToArray();
+
+    public Okey101TablePeer[] GetTablePeers(Guid accountId)
     {
         lock (_sync)
         {
@@ -295,7 +300,7 @@ public sealed class Okey101MatchmakingService
                 !_tables.TryGetValue(tableId, out var table)) return [];
             return table.Connections
                 .Where(item => item.Key != accountId)
-                .SelectMany(item => item.Value.Keys)
+                .SelectMany(item => item.Value.Keys.Select(connectionId => new Okey101TablePeer(item.Key, connectionId)))
                 .ToArray();
         }
     }

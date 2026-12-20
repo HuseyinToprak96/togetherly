@@ -64,6 +64,8 @@ async Task CheckDurationPolicy()
 }
 var handler = new FakeFirebase();
 var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
+var okey101Settings = new Okey101SettingsService(database);
+var okey101Matchmaking = new Okey101MatchmakingService();
 await CheckWebPushSubscriptions();
 
 async Task CheckWebPushSubscriptions()
@@ -151,6 +153,8 @@ void Check(bool valid, string message)
 }
 var botHandler = new FakeFirebase();
 var botDatabase = new FirebaseRealtimeDatabase(new HttpClient(botHandler), GoogleCredential.FromAccessToken("test"), config);
+var botOkey101Settings = new Okey101SettingsService(botDatabase);
+var botOkey101Matchmaking = new Okey101MatchmakingService();
 var botRooms = new RoomService(botDatabase, Array.Empty<IMediaProvider>());
 var botPresence = new RoomPresence();
 var botHubContext = new TestHubContext();
@@ -204,7 +208,7 @@ using (var botServices = new ServiceCollection()
           botPresence.ForRoom(unrelatedPrivateRoom.Id) is null &&
           publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
         "bots have unique nicknames and avatars and count only as listeners");
-    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, new Okey101MatchmakingService());
+    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, botOkey101Matchmaking);
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
     var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
     Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
@@ -226,7 +230,7 @@ using (var botServices = new ServiceCollection()
     {
         [$"accounts/{humanAccount:N}"] = new FirebaseAccountRecord(humanAccount, "", "", "Human", "", start)
     });
-    var realJoin = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+    var realJoin = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
         Context = new TestContext("bot-test-human", new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, humanAccount.ToString()),
@@ -369,7 +373,7 @@ using (var botServices = new ServiceCollection()
     catch (HubException) { }
     var musicLive = botPresence.ForRoom(musicSnapshot.RoomId)!;
     var otherMusicAccount = Guid.NewGuid();
-    var otherMusicHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+    var otherMusicHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
         Context = new TestContext("other-music-listener"),
         Clients = new TestCallerClients(botHubContext.Proxy),
@@ -388,7 +392,7 @@ using (var botServices = new ServiceCollection()
         "the music room card exposes the currently playing track title");
     var adminBackgroundCaller = new TestCallerClients(botHubContext.Proxy);
     var adminBackgroundHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars,
-        privateCalls, socialFeatures, activityPayments, durationPolicy)
+        privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
         Context = new TestContext("primary-admin-background", new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
@@ -408,7 +412,7 @@ using (var botServices = new ServiceCollection()
         "primary admin entry persists the shared room background and broadcasts it to room members and cards");
     var lateViewerId = Guid.NewGuid();
     var lateViewerHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars,
-        privateCalls, socialFeatures, activityPayments, durationPolicy)
+        privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
         Context = new TestContext("late-background-viewer", new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, lateViewerId.ToString()),
@@ -419,17 +423,18 @@ using (var botServices = new ServiceCollection()
     };
     Check((await lateViewerHub.JoinRoom("PUB003", "Late viewer")).AdminBackgroundEnabled,
         "later room participants receive the persisted admin background in their snapshot");
+    await lateViewerHub.LeaveRoom();
     var visibilityController = new ModerationController(botDatabase, botRooms, moderation, botPresence, wallet,
         new UsernameRegistry(botDatabase), botHubContext);
     As(visibilityController, admin);
     var adminBackgroundLive = botPresence.Rooms.Single(room => room.Id == musicSnapshot.RoomId);
-    Check(await visibilityController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+    Check((await visibilityController.SetInvisibleMode(new(true), default)).Result is OkObjectResult &&
           adminBackgroundLive.Members.Values.Single(member => member.AccountId == admin).IsHiddenFromListeners &&
           !adminBackgroundLive.AdminBackgroundEnabled &&
           (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}"))?.AdminBackgroundEnabled == false &&
           botHubContext.GroupEvents.Contains(($"room:{musicSnapshot.RoomId}", "roomAdminBackgroundChanged")),
         "hiding the primary admin in an active room restores the room theme and broadcasts the change");
-    Check(await visibilityController.SetInvisibleMode(new(false), default) is OkObjectResult &&
+    Check((await visibilityController.SetInvisibleMode(new(false), default)).Result is OkObjectResult &&
           !adminBackgroundLive.Members.Values.Single(member => member.AccountId == admin).IsHiddenFromListeners &&
           adminBackgroundLive.AdminBackgroundEnabled &&
           (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}"))?.AdminBackgroundEnabled == true &&
@@ -555,7 +560,7 @@ using (var botServices = new ServiceCollection()
     {
         var emptyMusicLifecycle = new RoomLifecycleService(botPresence,
             emptyMusicServices.GetRequiredService<IServiceScopeFactory>(), botHubContext,
-            NullLogger<RoomLifecycleService>.Instance, durationPolicy, new Okey101MatchmakingService());
+            NullLogger<RoomLifecycleService>.Instance, durationPolicy, botOkey101Matchmaking);
         musicLive.Playback = new PlaybackState(boundarySong.Id, false, 1, LiveRoom.Now());
         await emptyMusicLifecycle.ProcessEmptyMusicRoomsAsync(default);
         Check(musicLive.Playback is { Playing: true, Position: 1 } && musicLive.Playback.ItemId == boundarySong.Id,
@@ -779,7 +784,7 @@ var giftingRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false)
 giftingRoom.Members["gifting-sender"] = new LiveMember("gifting-sender", "Sender", false, false, false, giftingSender);
 giftingRoom.Members["gifting-recipient"] = new LiveMember("gifting-recipient", "Recipient", false, false, false, giftingRecipient);
 presence.Track("gifting-sender", giftingRoom.Id);
-var giftingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var giftingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("gifting-sender"),
     Clients = new TestCallerClients(hub.Proxy)
@@ -827,12 +832,12 @@ Check(await socialController.SetCallDuration(new(5), default) is ForbidResult,
     "non-admin cannot change call duration");
 Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is ForbidResult,
     "non-admin cannot set social tariffs");
-Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0), default) is ForbidResult,
+Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0), default) is ForbidResult,
     "non-admin cannot change operation tariffs");
 As(socialController, admin);
-Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, -1, 0, 0, 0, 0, 0, 0), default) is BadRequestObjectResult,
+Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0), default) is BadRequestObjectResult,
     "invalid operation tariffs are rejected");
-Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0), default) is OkObjectResult &&
+Check(await socialController.SetOperationTariffs(new(1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0), default) is OkObjectResult &&
       ((OperationTariffs)((OkObjectResult)await socialController.GetOperationTariffs(default)).Value!) == new OperationTariffs() &&
       ((OperationTariffs)((OkObjectResult)await socialController.GetAdminOperationTariffs(default)).Value!).RoomCreation == 6,
     "administrators see their free prices while the settings retain configured prices");
@@ -895,7 +900,7 @@ catch (GoldWalletInsufficientFundsException)
     Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{unfundedId:N}") is null,
         "insufficient funds cannot create a paid room");
 }
-var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
+var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
 void CreationAs(Guid id) => creationController.ControllerContext = new ControllerContext
 {
     HttpContext = new DefaultHttpContext
@@ -942,6 +947,7 @@ Check(hub.GroupEvents.Skip(invitationEventsBefore)
     "one-to-one room creation notifies only the invited friend");
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 CreationAs(creationOwner);
+Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, paidCreated.Id), "paid public room closes before opening another");
 var publicRoomNotificationResult = await creationController.Create(new CreateRoomRequest(
     "Friend room", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0));
 var publicRoomNotification = (RoomDto)((CreatedAtActionResult)publicRoomNotificationResult.Result!).Value!;
@@ -967,6 +973,7 @@ Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, 
     "admins can disable public friend-room notifications");
 CreationAs(creationOwner);
 var publicRoomEventCount = hub.GroupEvents.Count(item => item.Method == "friendRoomOpened");
+Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, publicRoomNotification.Id), "notification room closes before opening another");
 var disabledNotificationRoomResult = await creationController.Create(new CreateRoomRequest(
     "Notifications off", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0));
 var disabledNotificationRoom = (RoomDto)((CreatedAtActionResult)disabledNotificationRoomResult.Result!).Value!;
@@ -1090,7 +1097,7 @@ await database.TryCreateAsync($"rooms/{roomId:N}", new FirebaseRoomRecord { Id =
 var live = presence.GetOrCreate(roomId, false, false, admin, true);
 live.Members.Add("player", new LiveMember("player", "Player", false, false, true, admin));
 presence.Track("player", roomId);
-var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var roomHub = new RoomHub(rooms, presence, null!, null!, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("player"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -1221,7 +1228,7 @@ Check(removedLoser.SeatIndex is null && !removedLoser.Mic && removedLoser.SeatCo
       audienceRoom.SeatCooldowns[seatedLoser] == cooldownNow + 60_000,
     "loser leaves the seat and receives a 60-second cooldown when listeners are present");
 presence.Track("loser", audienceRoom.Id);
-var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var cooldownHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("loser"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -1243,7 +1250,7 @@ publicGameLive.Members["public-player-two"] = new LiveMember("public-player-two"
 publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", "Spectator", false, false, false, spectatorAccount);
 presence.Track("public-player-one", publicGameLive.Id);
 presence.Track("public-spectator", publicGameLive.Id);
-var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("public-spectator"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -1260,7 +1267,7 @@ try
     throw new Exception("spectator changed the configured public game");
 }
 catch (HubException) { Console.WriteLine("PASS public room game selection is fixed"); }
-var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -1387,7 +1394,7 @@ Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the 
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
-var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
+var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
 Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
       publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
@@ -1555,7 +1562,7 @@ var privateRoomJoiner = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim("username_unique", "true")
 ], "test"));
 var privateRoomClients = new TestCallerClients(hub.Proxy);
-var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("private-invitee", privateRoomJoiner),
     Clients = privateRoomClients,
@@ -1563,10 +1570,10 @@ var privateRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation,
 };
 var privateRoomArrivalEvents = hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined");
 await privateRoomJoinHub.JoinRoom(privatePreviewRoom.JoinCode, "Friend");
-Check(!(await rooms.GetByCodeAsync(privatePreviewRoom.JoinCode, previewInvitee))!.CanUseCamera &&
-      await rooms.SetCameraPermissionAsync(privatePreviewRoom.Id, previewOwner, previewInvitee, true) &&
+Check((await rooms.GetByCodeAsync(privatePreviewRoom.JoinCode, previewInvitee))!.CanUseCamera &&
+      !await rooms.SetCameraPermissionAsync(privatePreviewRoom.Id, previewOwner, previewInvitee, false) &&
       (await rooms.GetByCodeAsync(privatePreviewRoom.JoinCode, previewInvitee))!.CanUseCamera,
-    "one-to-one private rooms also require the founder to grant camera access");
+    "accepted one-to-one participants retain camera access without a separate grant");
 Check(hub.Proxy.Events.Count(name => name == "privateRoomParticipantJoined") == privateRoomArrivalEvents,
     "private room owner already in the room receives no arrival notification");
 privatePreviewLive.Members.Remove("owner");
@@ -1577,7 +1584,7 @@ Check(privateRoomClients.GroupEvents.Where(e => e.Method == "privateRoomParticip
         .Select(e => e.Group).SequenceEqual([RoomHub.AccountGroup(previewOwner)]),
     "invitee arrival is sent to the owner's account group");
 var privateRoomOwnerClients = new TestCallerClients(hub.Proxy);
-var privateRoomOwnerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var privateRoomOwnerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("private-owner", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, previewOwner.ToString()),
@@ -1615,7 +1622,7 @@ Check(adminRoomAccess?.JoinCode == privatePreviewRoom.JoinCode,
     "authorized administrators receive short-lived access to the called room");
 var delegatedRoomJoinClients = new TestCallerClients(hub.Proxy);
 var delegatedRoomJoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
-    privateCalls, socialFeatures, activityPayments, durationPolicy, adminRoomJoinRequests: adminRoomJoinRequests)
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, adminRoomJoinRequests: adminRoomJoinRequests)
 {
     Context = new TestContext("buttons-admin", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, buttonAdmin.ToString()),
@@ -1661,11 +1668,11 @@ Check(await notificationsController.DeleteArrival(arrival.GetProperty("id").GetG
           .GetProperty("arrivals").GetArrayLength() == 0,
     "opening a room arrival removes only that account's notification");
 As(notificationsController, creationFriend);
-var friendRoomData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value);
+var friendRoomData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 Check(friendRoomData.GetProperty("friendRooms").EnumerateArray()
         .Any(item => item.GetProperty("roomId").GetGuid() == publicRoomNotification.Id) &&
       await notificationsController.DeleteFriendRoom(publicRoomNotification.Id) is NoContentResult &&
-      !JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value)
+      !JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web))
           .GetProperty("friendRooms").EnumerateArray()
           .Any(item => item.GetProperty("roomId").GetGuid() == publicRoomNotification.Id),
     "friend-room notifications are returned and removed only for their recipient");
@@ -1699,7 +1706,7 @@ catch (ArgumentException) { }
 Check(!await rooms.CanKickAsync(persistentRoom.Id, persistentFriend),
     "invited pair participant has no management rights before accepting");
 Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
-RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext(connectionId, new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, accountId.ToString()),
@@ -1836,7 +1843,7 @@ catch (HubException) { }
 await moderation.SetInvisibleModeAsync(admin, true);
 var primaryAdminPrivateClients = new TestCallerClients(hub.Proxy);
 var primaryAdminPrivateHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
-    privateCalls, socialFeatures, activityPayments, durationPolicy)
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("primary-admin-private", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
@@ -1863,7 +1870,7 @@ Check(!primaryAdminPrivateClients.OtherGroupEvents.Any(item => item.Method == "c
 await moderation.SetInvisibleModeAsync(admin, false);
 var visibleAdminClients = new TestCallerClients(hub.Proxy);
 var visibleAdminHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
-    privateCalls, socialFeatures, activityPayments, durationPolicy)
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("primary-admin-visible-private", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
@@ -1890,12 +1897,12 @@ await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await moderation.SetInvisibleModeAsync(admin, true);
 var peerJoinEventCount = primaryAdminPrivateClients.OtherGroupEvents.Count;
 var ownerAndAdminSnapshot = await primaryAdminPrivateHub.JoinRoom(persistentRoom.JoinCode, "Admin");
-Check(ownerAndAdminSnapshot.Members.Count == 2 &&
+Check(ownerAndAdminSnapshot.Members.Count() == 2 &&
       primaryAdminPrivateClients.OtherGroupEvents.Skip(peerJoinEventCount)
           .Any(item => item.Method == "signalPeerJoined"),
     "hidden admin joins without exposing their member profile while announcing a media peer");
 var pairWithAdminSnapshot = await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
-Check(pairWithAdminSnapshot.Members.Count == 3 &&
+Check(pairWithAdminSnapshot.Members.Count() == 3 &&
       pairWithAdminSnapshot.Members.Any(member => member.AccountId == persistentOwner) &&
       pairWithAdminSnapshot.Members.Any(member => member.AccountId == persistentFriend) &&
       pairWithAdminSnapshot.Members.Single(member => member.AccountId == admin).IsHiddenFromListeners,
@@ -2128,7 +2135,7 @@ As(socialController, admin);
 Check(await socialController.Set(SocialFeatureSettings.Gold, new(false), default) is OkObjectResult,
     "administrators can disable gold");
 Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is OkObjectResult &&
-      await socialController.SetOperationTariffs(new(0, 0, 3, 0, 0, 4, 0, 0, 0, 0, 0, 0), default) is OkObjectResult,
+      await socialController.SetOperationTariffs(new(0, 0, 3, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0), default) is OkObjectResult,
     "administrators can change tariffs while gold is disabled");
 As(socialController, previewOwner);
 Check(((OperationTariffs)((OkObjectResult)await socialController.GetOperationTariffs(default)).Value!).VoiceEntry == 0 &&
@@ -2461,7 +2468,7 @@ catch (HubException) { }
 Check(!groupHubRegistry.IsInCall(groupPayer), "a room member cannot start a call");
 occupiedRoom.Members.Remove("payer-room");
 await payerHub.Start(paidGroupId, groupSecond);
-var callRoomHub = new RoomHub(rooms, callTestPresence, usage, wallet, moderation, games, tabooCards, avatars, groupHubRegistry, socialFeatures, activityPayments, durationPolicy)
+var callRoomHub = new RoomHub(rooms, callTestPresence, usage, wallet, moderation, games, tabooCards, avatars, groupHubRegistry, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("payer-room", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, groupPayer.ToString()), new Claim(ClaimTypes.Name, "Payer"),
@@ -2588,7 +2595,7 @@ var simultaneousHubs = Enumerable.Range(0, 2).Select(index =>
     var id = $"simultaneous-{index}";
     simultaneousRoom.Members[id] = new LiveMember(id, id, false, false, false, Guid.NewGuid(), SeatIndex: index);
     presence.Track(id, simultaneousRoom.Id);
-    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
     {
         Context = new TestContext(id),
         Clients = new TestCallerClients(hub.Proxy)
@@ -2614,7 +2621,7 @@ foreach (var (member, index) in tabooMembers.Select((member, index) => (member, 
 }
 leavingRoom.TabooGame = new TabooGame(tabooMembers, LiveRoom.Now(), teams: leavingRoom.TabooSelections);
 presence.Track(tabooMembers[0].ConnectionId, leavingRoom.Id);
-var leavingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var leavingHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext(tabooMembers[0].ConnectionId),
     Clients = new TestCallerClients(hub.Proxy)
@@ -2639,12 +2646,12 @@ Check(TabooGame.CanStart(twoPlayerPrivate, TabooGame.EligiblePlayers(twoPlayerPr
     "two-player private rooms can start Taboo");
 presence.Track("private-one", twoPlayerPrivate.Id);
 presence.Track("private-two", twoPlayerPrivate.Id);
-var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var twoPlayerTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("private-one"),
     Clients = new TestCallerClients(hub.Proxy),
 };
-var secondTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var secondTabooHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("private-two"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2718,7 +2725,7 @@ circleRoom.Members["circle-other"] = new LiveMember("circle-other", "Other", fal
 RoomHub CircleHub(string id)
 {
     presence.Track(id, circleRoom.Id);
-    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+    return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
     {
         Context = new TestContext(id),
         Clients = new TestCallerClients(hub.Proxy),
@@ -2758,7 +2765,7 @@ Check(circleRoom.TabooBlockedAccounts.Contains(circleListener) &&
       (await rooms.GetTabooBlockedAccountsAsync(circleRoom.Id)).Contains(circleListener),
     "founder removal persists the block until the founder allows rejoining");
 var restartedPresence = new RoomPresence();
-var restartedListener = new RoomHub(rooms, restartedPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var restartedListener = new RoomHub(rooms, restartedPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("restarted-listener", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, circleListener.ToString()), new Claim("username_unique", "true")
@@ -2822,7 +2829,7 @@ var paidCircleRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, fal
 paidCircleRoom.ActiveGame = "taboo";
 paidCircleRoom.Members["paid-circle"] = new LiveMember("paid-circle", "Paid", false, false, false, paidCircleAccount);
 presence.Track("paid-circle", paidCircleRoom.Id);
-var paidCircleHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var paidCircleHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("paid-circle"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2844,7 +2851,7 @@ timeNoticeRoom.Members["time-sender"] = new LiveMember("time-sender", "Uzatıcı
 timeNoticeRoom.Members["time-target"] = new LiveMember("time-target", "Hedef", false, false, false, Guid.NewGuid(), SeatIndex: 0, ExpiresAt: LiveRoom.Now() + 30_000);
 presence.Track("time-sender", timeNoticeRoom.Id);
 var timeNoticeClients = new TestCallerClients(hub.Proxy);
-var timeNoticeHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var timeNoticeHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("time-sender"),
     Clients = timeNoticeClients,
@@ -2877,7 +2884,7 @@ groupCapacityCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsContro
 Check(groupCapacityCards.Single(room => room.Id == managedRoom.Id) is { VoiceCount: 2, VoiceCapacity: 10 },
     "group room cards show occupied seats and capacity");
 groupCapacityLive.Members.Clear();
-RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext(connectionId, accountId is { } id
         ? new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, id.ToString()), new Claim("username_unique", "true")], "test"))
@@ -2959,14 +2966,16 @@ Check(cinemaRoom.CinemaSeats.Count == 3 &&
 Check(cinemaRoom.CinemaSeatCount == 20, "cinema mode starts with twenty seats");
 try { await cinemaGuestHub.RemoveCinemaSeat(19); throw new Exception("guest closed a cinema seat"); }
 catch (HubException) { }
-try { await cinemaOwnerHub.RemoveCinemaSeat(0); throw new Exception("founder seat was closed"); }
+try { await cinemaOwnerHub.RemoveCinemaSeat(cinemaRoom.CinemaSeats["cinema-0"]); throw new Exception("founder seat was closed"); }
 catch (HubException) { }
-await cinemaOwnerHub.RemoveCinemaSeat(19);
+var emptyCinemaSeat = Enumerable.Range(0, cinemaRoom.CinemaSeatCount).Last(seat => !cinemaRoom.CinemaSeats.ContainsValue(seat));
+await cinemaOwnerHub.RemoveCinemaSeat(emptyCinemaSeat);
 Check(cinemaRoom.CinemaSeatCount == 19, "room owner can close an empty cinema seat");
 await cinemaOwnerHub.AddCinemaSeat();
 Check(cinemaRoom.CinemaSeatCount == 20, "room owner can reopen a cinema seat");
 cinemaRoom.Members["cinema-3"] = cinemaRoom.Members["cinema-3"] with { CanInvite = true };
-await cinemaUnseatedHub.RemoveCinemaSeat(19);
+emptyCinemaSeat = Enumerable.Range(0, cinemaRoom.CinemaSeatCount).Last(seat => !cinemaRoom.CinemaSeats.ContainsValue(seat));
+await cinemaUnseatedHub.RemoveCinemaSeat(emptyCinemaSeat);
 Check(cinemaRoom.CinemaSeatCount == 19, "moderator can close a cinema seat");
 await cinemaUnseatedHub.AddCinemaSeat();
 Check(cinemaRoom.CinemaSeatCount == 20, "moderator can reopen a cinema seat");
@@ -3024,10 +3033,11 @@ Check(!cinemaRoom.CameraLocked && !cinemaRoom.Members["cinema-1"].Cam && cinemaR
     "unlocking cameras permits later use without reopening them or muting microphones");
 await cinemaGuestHub.SetMedia(true, true);
 await cinemaGuestHub.SetMedia(false, false);
+var cinemaGuestBeforeListener = cinemaRoom.CinemaSeats["cinema-1"] < cinemaRoom.CinemaSeats["cinema-2"];
 await cinemaOwnerHub.SetYouTubeEnabled(false);
 Check(!cinemaRoom.CanUseYouTube && !cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats.Count == 0 && cinemaRoom.MicrophoneSeats == 3 &&
-      cinemaRoom.Members["cinema-0"].SeatIndex == 0 && cinemaRoom.Members["cinema-1"].SeatIndex == 1 &&
-      cinemaRoom.Members["cinema-2"].SeatIndex == 2,
+      cinemaRoom.Members["cinema-0"].SeatIndex == 0 && cinemaRoom.Members["cinema-1"].SeatIndex == (cinemaGuestBeforeListener ? 1 : 2) &&
+      cinemaRoom.Members["cinema-2"].SeatIndex == (cinemaGuestBeforeListener ? 2 : 1),
     "disabling YouTube exits cinema mode, moves cinema occupants into voice seats, and sizes capacity to occupied seats");
 await cinemaGuestHub.SetMedia(true, false);
 Check(cinemaRoom.Members["cinema-1"].Mic, "a cinema occupant can speak after moving to a voice seat");
@@ -3419,7 +3429,7 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
-var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
+var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
 As(managedController, managedModerator);
 Check(await managedController.Rename(managedRoom.Id, new("Live room")) is OkObjectResult &&
       hub.Proxy.Events.Contains("roomNameChanged"),
@@ -3516,7 +3526,7 @@ var joiningUser = new ClaimsPrincipal(new ClaimsIdentity([
     new Claim(ClaimTypes.Name, "Joining"),
     new Claim("username_unique", "true")
 ], "test"));
-var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var joiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("joining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -3526,7 +3536,7 @@ var joinedOpen = await joiningHub.JoinRoom(openMicRoom.JoinCode, "Joining");
 Check(joinedOpen.Members.Single().ExpiresAt is not null && (await usage.GetTodayUsageAsync(joiningAccount)).PublicRoomJoins == 1,
     "entering a seatless room starts voice time and consumes one allowance");
 await joiningHub.OnDisconnectedAsync(null);
-var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var rejoiningHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("rejoining", joiningUser),
     Clients = new TestCallerClients(hub.Proxy),
@@ -3538,7 +3548,7 @@ Check(rejoinedOpen.Members.Single().ExpiresAt == joinedOpen.Members.Single().Exp
     "reconnecting restores the active voice timer without another charge");
 var limitedAccount = Guid.NewGuid();
 for (var index = 0; index < 10; index++) await usage.RecordVoiceJoinAsync(limitedAccount);
-var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var limitedHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("limited", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, limitedAccount.ToString()), new Claim("username_unique", "true")
@@ -3550,7 +3560,7 @@ var limitedSnapshot = await limitedHub.JoinRoom(openMicRoom.JoinCode, "Limited")
 Check(limitedSnapshot.VoiceEntryError is not null &&
       limitedSnapshot.Members.Single(member => member.ConnectionId == "limited").ExpiresAt is null,
     "a user without remaining voice allowance can still join as a listener");
-var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("anonymous"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -3558,7 +3568,7 @@ var anonymousHub = new RoomHub(rooms, presence, usage, wallet, moderation, games
 };
 try { await anonymousHub.JoinRoom(openMicRoom.JoinCode, "Anonymous"); throw new Exception("anonymous joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS admin rooms also require membership"); }
-var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("legacy-guest", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
@@ -3569,14 +3579,14 @@ var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, g
 };
 try { await guestIdentityHub.JoinRoom(openMicRoom.JoinCode, "Guest"); throw new Exception("guest joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS legacy guest identity cannot join"); }
-var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
+var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking)
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };
 Check((await guestJoinController.Join(openMicRoom.JoinCode, new JoinRoomRequest("Anonymous"))).Result is UnauthorizedObjectResult,
     "REST room entry also requires membership");
 var listenerAccount = Guid.NewGuid();
-var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var listenerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("listener", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -3590,7 +3600,7 @@ Check(listenerSnapshot.Members.Single().ExpiresAt is null && (await usage.GetTod
 await listenerHub.TakeSeat(0);
 var seatedExpiry = presence.ForConnection("listener")!.Members["listener"].ExpiresAt;
 await listenerHub.OnDisconnectedAsync(null);
-var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+var seatRejoinHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext("listener-rejoin", new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, listenerAccount.ToString()), new Claim("username_unique", "true")
@@ -3611,7 +3621,7 @@ publicLive.Members.Add("visitor2", new LiveMember("visitor2", "Second", false, f
 presence.Track("visitor2", created.Id);
 publicLive.Members.Add("visitor3", new LiveMember("visitor3", "Third", false, false, false, Guid.NewGuid()));
 presence.Track("visitor3", created.Id);
-RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+RoomHub PublicHub(string id) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
     Context = new TestContext(id),
     Clients = new TestCallerClients(hub.Proxy),
@@ -3880,7 +3890,7 @@ var avatarController = new AvatarVisibilityController(avatars, moderation, hub, 
 As(avatarController, other);
 Check(await avatarController.Remove("mushroom", default) is ForbidResult,
     "non-admin cannot remove avatars");
-Check(await avatarController.AddGroup(new("Unauthorized"), default) is ForbidResult &&
+Check(await avatarController.AddGroup(new("Unauthorized", null), default) is ForbidResult &&
       await avatarController.SetOptions("bee", new("general", 1), default) is ForbidResult,
     "non-admin cannot change avatar groups or prices");
 As(avatarController, admin);
@@ -3889,12 +3899,12 @@ Check((await avatars.GetGroupsAsync()).Single() is { Key: "general", Value: "Gen
       (await avatars.GetOptionsAsync())["night-explorer-woman"].ThemeId == "night-lounge" &&
       await avatars.GetPriceAsync("aurora-fox") == 0,
     "the initial catalog has free avatars and both night explorer packages");
-var addedAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Koleksiyon"), default);
+var addedAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Koleksiyon", null), default);
 var avatarGroupId = JsonSerializer.SerializeToElement(addedAvatarGroup.Value).GetProperty("id").GetString()!;
-Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon"), default) is OkObjectResult &&
+Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon", null), default) is OkObjectResult &&
       (await avatars.GetGroupsAsync())[avatarGroupId] == "Özel Koleksiyon" &&
-      await avatarController.AddGroup(new("Özel Koleksiyon"), default) is ConflictObjectResult &&
-      await avatarController.AddGroup(new(" "), default) is BadRequestObjectResult,
+      await avatarController.AddGroup(new("Özel Koleksiyon", null), default) is ConflictObjectResult &&
+      await avatarController.AddGroup(new(" ", null), default) is BadRequestObjectResult,
     "avatar groups can be created and renamed but duplicate or empty names are rejected");
 Check(await avatarController.SetOptions("bee", new("missing", 3), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("bee", new("general", -1), default) is BadRequestObjectResult &&
@@ -4009,22 +4019,22 @@ Check(!registeredResponse.Account.IsGuest &&
     var invisibleRoom = invisiblePresence.GetOrCreate(invisibleRoomId, true, false, null, false);
     invisibleRoom.Members["invisible-admin"] = new LiveMember("invisible-admin", "Admin", false, false, false, admin);
     As(invisibleController, admin);
-    Check(await invisibleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+    Check((await invisibleController.SetInvisibleMode(new(true), default)).Result is OkObjectResult &&
           await moderation.IsInvisibleModeEnabledAsync(admin) &&
           invisibleRoom.Members["invisible-admin"].IsHiddenFromListeners &&
           invisibleHub.GroupEvents.Contains(($"room:{invisibleRoom.Id}", "memberUpdated")) &&
           ((ModerationAccessDto)((OkObjectResult)(await invisibleController.Me(default)).Result!).Value!).IsInvisible,
         "admin invisible mode persists and updates active room members");
-    Check(await invisibleController.SetInvisibleMode(new(false), default) is OkObjectResult &&
+    Check((await invisibleController.SetInvisibleMode(new(false), default)).Result is OkObjectResult &&
           !await moderation.IsInvisibleModeEnabledAsync(admin) &&
           !invisibleRoom.Members["invisible-admin"].IsHiddenFromListeners,
         "turning off admin invisible mode restores visibility in active rooms");
-    Check(await invisibleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+    Check((await invisibleController.SetInvisibleMode(new(true), default)).Result is OkObjectResult &&
           invisibleRoom.AdminBackgroundEnabled == false &&
           (await database.GetAsync<FirebaseRoomRecord>($"rooms/{invisibleRoomId:N}"))?.AdminBackgroundEnabled == false,
         "hiding the final visible primary admin restores the persisted room background");
     As(roleController, other);
-    Check(await roleController.SetInvisibleMode(new(true), default) is ForbidResult &&
+    Check((await roleController.SetInvisibleMode(new(true), default)).Result is ForbidResult &&
           await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is ForbidResult &&
           await roleController.Administrators(default) is ForbidResult,
         "non-admins cannot change invisible mode or manage administrators");
@@ -4044,9 +4054,9 @@ Check(!registeredResponse.Account.IsGuest &&
           await roleController.RemoveAdministrator(delegatedId, default) is ForbidResult &&
           (await roleController.Reports(default)).Result is ForbidResult,
         "delegated admins cannot elevate themselves or read unassigned sections");
-    Check(await roleController.SetInvisibleMode(new(true), default) is OkObjectResult &&
+    Check((await roleController.SetInvisibleMode(new(true), default)).Result is OkObjectResult &&
           ((ModerationAccessDto)((OkObjectResult)(await roleController.Me(default)).Result!).Value!).IsInvisible &&
-          await roleController.SetInvisibleMode(new(false), default) is OkObjectResult,
+          (await roleController.SetInvisibleMode(new(false), default)).Result is OkObjectResult,
         "delegated administrators can control their own invisible mode");
     As(avatarController, delegatedId);
     Check(await avatarController.Add("Test avatar", null, default) is BadRequestObjectResult,
@@ -4118,7 +4128,7 @@ async Task CheckPublicAccountModeration()
     privateLive.Members["ban-private"] = new LiveMember("ban-private", "Private", false, false, false, target);
     testPresence.Track("ban-private", privateLive.Id);
     RoomHub TestBanHub(string connection, Guid account) => new(rooms, testPresence, usage, wallet, moderation, games,
-        tabooCards, avatars, privateCalls, socialFeatures, activityPayments, durationPolicy)
+        tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
     {
         Context = new TestContext(connection, new ClaimsPrincipal(new ClaimsIdentity([
             new Claim(ClaimTypes.NameIdentifier, account.ToString()), new Claim("username_unique", "true")], "test"))),
