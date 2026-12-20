@@ -204,7 +204,7 @@ using (var botServices = new ServiceCollection()
           botPresence.ForRoom(unrelatedPrivateRoom.Id) is null &&
           publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
         "bots have unique nicknames and avatars and count only as listeners");
-    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase);
+    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, new Okey101MatchmakingService());
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
     var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
     Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
@@ -555,7 +555,7 @@ using (var botServices = new ServiceCollection()
     {
         var emptyMusicLifecycle = new RoomLifecycleService(botPresence,
             emptyMusicServices.GetRequiredService<IServiceScopeFactory>(), botHubContext,
-            NullLogger<RoomLifecycleService>.Instance, durationPolicy);
+            NullLogger<RoomLifecycleService>.Instance, durationPolicy, new Okey101MatchmakingService());
         musicLive.Playback = new PlaybackState(boundarySong.Id, false, 1, LiveRoom.Now());
         await emptyMusicLifecycle.ProcessEmptyMusicRoomsAsync(default);
         Check(musicLive.Playback is { Playing: true, Position: 1 } && musicLive.Playback.ItemId == boundarySong.Id,
@@ -895,7 +895,7 @@ catch (GoldWalletInsufficientFundsException)
     Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{unfundedId:N}") is null,
         "insufficient funds cannot create a paid room");
 }
-var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database);
+var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
 void CreationAs(Guid id) => creationController.ControllerContext = new ControllerContext
 {
     HttpContext = new DefaultHttpContext
@@ -1387,7 +1387,7 @@ Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the 
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
-var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database);
+var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
 Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
       publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
@@ -3419,7 +3419,7 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
-var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database);
+var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
 As(managedController, managedModerator);
 Check(await managedController.Rename(managedRoom.Id, new("Live room")) is OkObjectResult &&
       hub.Proxy.Events.Contains("roomNameChanged"),
@@ -3569,7 +3569,7 @@ var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, g
 };
 try { await guestIdentityHub.JoinRoom(openMicRoom.JoinCode, "Guest"); throw new Exception("guest joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS legacy guest identity cannot join"); }
-var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database)
+var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, new Okey101MatchmakingService());
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };

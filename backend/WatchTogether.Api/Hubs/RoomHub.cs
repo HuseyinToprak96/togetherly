@@ -342,6 +342,7 @@ public sealed class RoomHub(
                 notice = isHiddenFromListeners ? null : SystemMessage($"{name} odaya katıldı");
                 if (notice is not null) live.AddChat(notice);
             }
+            await RemoveUnavailableOkey101FlagsAsync(live);
             presence.Track(Context.ConnectionId, room.Id);
             lock (live.Sync)
             {
@@ -536,6 +537,7 @@ public sealed class RoomHub(
                     live.ActiveGame = game;
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
+                await RemoveUnavailableOkey101FlagsAsync(live);
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
@@ -640,25 +642,33 @@ public sealed class RoomHub(
             throw new HubException("Bayrak göndermek için üye hesabı gerekli.");
         if (live.OwnerAccountId is null || live.IsOneToOne || !me.IsRoomOwner && !me.CanKick)
             throw new HubException("Bayrağı yalnızca oda sahibi veya moderatörü gönderebilir.");
-        await okey101Matchmaking.FlagChange.WaitAsync(Context.ConnectionAborted);
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
-            if (okey101Matchmaking.HasFlag(live.Id))
-                throw new HubException("Bu oda için bayrak zaten açık.");
-            var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
-            var price = moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
-            if (price != expectedPrice)
-                throw new HubException("Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
-            if (price > 0)
-                await wallet.DebitAsync(accountId, price,
-                    $"okey101-flag:{live.Id:N}:{accountId:N}",
-                    "101 Okey eşleşme bayrağı");
-            EnsureCurrentMember(live, me);
-            var flag = okey101Matchmaking.PostFlag(live.Id, live.Name, live.JoinCode, accountId, me.DisplayName);
-            if (flag is null)
-                throw new HubException("Bu oda için bayrak zaten açık.");
+            await okey101Matchmaking.FlagChange.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                EnsureCurrentMember(live, me);
+                if (!presence.IsOkey101FlagAvailable(live.Id))
+                    throw new HubException("Oda kapalı, dolu veya 101 Okey açık değil.");
+                if (okey101Matchmaking.HasFlag(live.Id))
+                    throw new HubException("Bu oda için bayrak zaten açık.");
+                var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
+                var price = moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
+                if (price != expectedPrice)
+                    throw new HubException("Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
+                if (price > 0)
+                    await wallet.DebitAsync(accountId, price,
+                        $"okey101-flag:{live.Id:N}:{accountId:N}",
+                        "101 Okey eşleşme bayrağı");
+                EnsureCurrentMember(live, me);
+                var flag = okey101Matchmaking.PostFlag(live.Id, live.Name, live.JoinCode, accountId, me.DisplayName);
+                if (flag is null)
+                    throw new HubException("Bu oda için bayrak zaten açık.");
+            }
+            finally { okey101Matchmaking.FlagChange.Release(); }
         }
-        finally { okey101Matchmaking.FlagChange.Release(); }
+        finally { live.ActivityChange.Release(); }
         await Clients.All.SendAsync("okey101FlagsChanged");
     }
 
@@ -1503,6 +1513,14 @@ public sealed class RoomHub(
         return replacingSameRoom;
     }
 
+    private async Task RemoveUnavailableOkey101FlagsAsync(LiveRoom live)
+    {
+        var removed = false;
+        foreach (var flag in okey101Matchmaking.GetFlags().Where(flag => flag.RoomId == live.Id))
+            removed |= presence.RemoveUnavailableOkey101Flag(flag, okey101Matchmaking);
+        if (removed) await Clients.All.SendAsync("okey101FlagsChanged");
+    }
+
     private async Task CloseOwnedRoomLockedAsync(LiveRoom live, Guid ownerAccountId, string[]? replacedConnections = null)
     {
         bool resetAdminVisibility;
@@ -1511,6 +1529,7 @@ public sealed class RoomHub(
                 live.Members.Values.Any(member => member.AccountId == ownerAccountId && !member.IsHiddenFromListeners);
         var closure = presence.RequestClose(live, ownerAccountId);
         if (closure is null) return;
+        await RemoveUnavailableOkey101FlagsAsync(live);
         if (!await rooms.CloseOwnedPublicRoomAsync(ownerAccountId, live.Id))
             throw new HubException("Herkese açık oda kapatılamadı.");
         if (replacedConnections is not null)
@@ -2566,6 +2585,7 @@ public sealed class RoomHub(
                 };
                 live.Members[me.ConnectionId] = updated;
             }
+            await RemoveUnavailableOkey101FlagsAsync(live);
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
             await Clients.Group(AccountGroup(me.AccountId!.Value)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(me.AccountId.Value));
         }

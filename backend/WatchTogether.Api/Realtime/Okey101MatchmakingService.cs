@@ -108,6 +108,11 @@ public sealed class Okey101MatchmakingService
         }
     }
 
+    public bool RemoveFlag(Guid flagId)
+    {
+        lock (_sync) return _flags.Remove(flagId);
+    }
+
     public Okey101Flag? GetFlag(Guid flagId)
     {
         lock (_sync)

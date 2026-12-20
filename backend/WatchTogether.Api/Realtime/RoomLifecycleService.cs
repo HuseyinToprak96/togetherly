@@ -10,7 +10,8 @@ public sealed class RoomLifecycleService(
     IServiceScopeFactory scopeFactory,
     IHubContext<RoomHub> hub,
     ILogger<RoomLifecycleService> logger,
-    YouTubeDurationPolicy youTubeDurationPolicy) : BackgroundService
+    YouTubeDurationPolicy youTubeDurationPolicy,
+    Okey101MatchmakingService matchmaking) : BackgroundService
 {
     private readonly ConcurrentDictionary<Guid, TimeSpan> _durations = new();
     private readonly ConcurrentDictionary<Guid, byte> _unplayable = new();
@@ -25,6 +26,10 @@ public sealed class RoomLifecycleService(
                 await ProcessExpiredMembersAsync(stoppingToken);
                 await ProcessEmptyMusicRoomsAsync(stoppingToken);
                 await ProcessClosuresAsync(stoppingToken);
+                var flagsRemoved = false;
+                foreach (var flag in matchmaking.GetFlags())
+                    flagsRemoved |= presence.RemoveUnavailableOkey101Flag(flag, matchmaking);
+                if (flagsRemoved) await hub.Clients.All.SendAsync("okey101FlagsChanged", stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {

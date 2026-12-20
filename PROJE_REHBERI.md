@@ -211,6 +211,8 @@ Tek API örneği varsayımı canlı aramalar, eşzamanlama kilitleri ve anlık o
 
 Aktif bayraklar, oda dışında bildirimlerin yanındaki bayrak düğmesinde listelenir. Sayaç aktif bayrakları gösterir; listede 101 Okey masası ile public odadaki oturan oyuncuların avatarları, koltuk dağılımı, 4 kişilik kuyruk doluluğu ve boş koltuk sayısı gösterilir. İkili odalarda eşleşme onay durumu, canlı eşleşme kuyruğundaki oyuncu/oda sayısı ve eşleşme bulundu bilgisi oyun ekranında görünür. Bayrak listesi odadayken gizlenir; bu gösterim uygulama içindedir, cihaz bildirimi değildir.
 
+Oda kapandığında, 101 Okey kapatıldığında, dört farklı oyuncu oturduğunda veya odanın koltukları dolduğunda bayrak kaldırılır. Yer tekrar açılsa bile eski bayrak geri gelmez; oda yöneticisi gerekirse yeni bayrak açabilir.
+
 Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyut ve konumda kalır; YouTube ve oyunlar koltukların altında kaydırılarak görüntülenir. Film ve Tabu modlarında koltuk değişiklikleri bu alandan yapılamaz.
 
 ## 9. Özellik eşlemesi

@@ -20,6 +20,7 @@ public sealed class RoomsController(
     ModerationService moderation,
     RoomCreationPayments creationPayments,
     FirebaseRealtimeDatabase database,
+    Okey101MatchmakingService matchmaking,
     WebPushQueue? push = null) : ControllerBase
 {
     [Authorize]
@@ -177,10 +178,30 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        if (!await rooms.DeleteOwnedAsync(accountId, roomId))
-            return NotFound();
-        await hub.Clients.Group($"room:{roomId}").SendAsync("roomDeleted");
-        return NoContent();
+        var live = presence.ForRoom(roomId);
+        if (live is not null) await live.ActivityChange.WaitAsync(HttpContext.RequestAborted);
+        try
+        {
+            if (!await rooms.DeleteOwnedAsync(accountId, roomId))
+                return NotFound();
+            IReadOnlyList<string> connections = [];
+            if (live is { IsGroupRoom: true } && presence.BeginAdminClose(live))
+                connections = presence.FinishAdminClose(live);
+            var removed = false;
+            foreach (var flag in matchmaking.GetFlags().Where(flag => flag.RoomId == roomId))
+                removed |= matchmaking.RemoveFlag(flag.Id);
+            try
+            {
+                if (removed) await hub.Clients.All.SendAsync("okey101FlagsChanged");
+                await hub.Clients.Group($"room:{roomId}").SendAsync("roomDeleted");
+            }
+            finally
+            {
+                await Task.WhenAll(connections.Select(connection => hub.Groups.RemoveFromGroupAsync(connection, $"room:{roomId}")));
+            }
+            return NoContent();
+        }
+        finally { if (live is not null) live.ActivityChange.Release(); }
     }
 
     [HttpGet("{id:guid}")]

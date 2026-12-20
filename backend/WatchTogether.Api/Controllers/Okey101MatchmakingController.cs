@@ -24,8 +24,23 @@ public sealed class Okey101MatchmakingController(
     IHubContext<RoomHub> roomHub) : ControllerBase
 {
     [HttpGet("flags")]
-    public ActionResult<IReadOnlyList<Okey101Flag>> GetFlags() =>
-        Ok(matchmaking.GetFlags().Select(flag => flag with { Players = presence.GetOkey101FlagPlayers(flag.RoomId) }).ToArray());
+    public async Task<ActionResult<IReadOnlyList<Okey101Flag>>> GetFlags()
+    {
+        var result = new List<Okey101Flag>();
+        var removed = false;
+        foreach (var flag in matchmaking.GetFlags())
+        {
+            if (presence.RemoveUnavailableOkey101Flag(flag, matchmaking))
+            {
+                removed = true;
+                continue;
+            }
+            if (matchmaking.GetFlag(flag.Id) is not null)
+                result.Add(flag with { Players = presence.GetOkey101FlagPlayers(flag.RoomId) });
+        }
+        if (removed) await roomHub.Clients.All.SendAsync("okey101FlagsChanged");
+        return Ok(result);
+    }
 
     [HttpGet("pair-queue")]
     public ActionResult<Okey101PairQueueStats> GetPairQueueStats() =>
@@ -40,24 +55,33 @@ public sealed class Okey101MatchmakingController(
         var room = await rooms.GetAsync(request.RoomId, accountId);
         if (room is null || room.OwnerAccountId != accountId || room.IsOneToOne)
             return Forbid();
-        await matchmaking.FlagChange.WaitAsync(cancellationToken);
+        var live = presence.ForRoom(room.Id);
+        if (live is null) return Conflict(new { detail = "Oda açık değil." });
+        await live.ActivityChange.WaitAsync(cancellationToken);
         Okey101Flag? flag;
         try
         {
-            if (matchmaking.HasFlag(request.RoomId))
-                return Conflict(new { detail = "Bu oda için bayrak zaten açık." });
-            var tariffs = await features.GetEffectiveOperationTariffsAsync(cancellationToken);
-            var price = moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
-            if (request.ExpectedPrice != price)
-                return Conflict(new { detail = "Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
-            if (price > 0)
-                await wallet.DebitAsync(accountId, price,
-                    $"okey101-flag:{room.Id:N}:{accountId:N}",
-                    "101 Okey eşleşme bayrağı");
-            flag = matchmaking.PostFlag(room.Id, room.Name, room.JoinCode, accountId,
-                User.FindFirstValue(ClaimTypes.Name) ?? "Bir oda");
+            await matchmaking.FlagChange.WaitAsync(cancellationToken);
+            try
+            {
+                if (!presence.IsOkey101FlagAvailable(room.Id))
+                    return Conflict(new { detail = "Oda kapalı, dolu veya 101 Okey açık değil." });
+                if (matchmaking.HasFlag(request.RoomId))
+                    return Conflict(new { detail = "Bu oda için bayrak zaten açık." });
+                var tariffs = await features.GetEffectiveOperationTariffsAsync(cancellationToken);
+                var price = moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
+                if (request.ExpectedPrice != price)
+                    return Conflict(new { detail = "Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
+                if (price > 0)
+                    await wallet.DebitAsync(accountId, price,
+                        $"okey101-flag:{room.Id:N}:{accountId:N}",
+                        "101 Okey eşleşme bayrağı");
+                flag = matchmaking.PostFlag(room.Id, room.Name, room.JoinCode, accountId,
+                    User.FindFirstValue(ClaimTypes.Name) ?? "Bir oda");
+            }
+            finally { matchmaking.FlagChange.Release(); }
         }
-        finally { matchmaking.FlagChange.Release(); }
+        finally { live.ActivityChange.Release(); }
         if (flag is null) return Conflict(new { detail = "Bu oda için bayrak zaten açık." });
         await roomHub.Clients.All.SendAsync("okey101FlagsChanged", cancellationToken);
         return Ok(flag);
@@ -91,8 +115,20 @@ public sealed class Okey101MatchmakingController(
             return Unauthorized();
         var flag = matchmaking.GetFlag(flagId);
         if (flag is null) return NotFound();
+        if (presence.RemoveUnavailableOkey101Flag(flag, matchmaking))
+        {
+            await roomHub.Clients.All.SendAsync("okey101FlagsChanged");
+            return Conflict(new { detail = "Oda kapandı veya doldu; bayrak artık kullanılamıyor." });
+        }
         if (await rooms.GetByCodeAsync(flag.JoinCode, accountId) is not { } room)
             return Conflict(new { detail = "Bu bayrak artık kullanılabilir değil." });
+        if (presence.RemoveUnavailableOkey101Flag(flag, matchmaking))
+        {
+            await roomHub.Clients.All.SendAsync("okey101FlagsChanged");
+            return Conflict(new { detail = "Oda kapandı veya doldu; bayrak artık kullanılamıyor." });
+        }
+        if (matchmaking.GetFlag(flagId) is null)
+            return Conflict(new { detail = "Oda kapandı veya doldu; bayrak artık kullanılamıyor." });
         return Ok(new Okey101FlagJoinResponse(flag.Id, room.Id, room.Name, room.JoinCode));
     }
 }

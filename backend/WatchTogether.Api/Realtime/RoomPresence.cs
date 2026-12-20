@@ -312,6 +312,29 @@ public sealed class RoomPresence
         }
     }
 
+    public bool IsOkey101FlagAvailable(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return false;
+        lock (room.Sync)
+        {
+            if (room.IsClosed || !room.IsGroupRoom || room.ActiveGame != "okey101") return false;
+            var members = room.Members.Values;
+            var players = members.Where(member => member.AccountId is not null && member.SeatIndex is not null)
+                .Select(member => member.AccountId!.Value).Distinct().Take(4).Count();
+            if (players >= 4) return false;
+            return !room.SeatsRequired || members.Where(member => member.SeatIndex is not null)
+                .Select(member => member.SeatIndex).Distinct().Count() < room.MicrophoneSeats;
+        }
+    }
+
+    public bool RemoveUnavailableOkey101Flag(Okey101Flag flag, Okey101MatchmakingService matchmaking)
+    {
+        if (!_rooms.TryGetValue(flag.RoomId, out var room))
+            return matchmaking.RemoveFlag(flag.Id);
+        lock (room.Sync)
+            return !IsOkey101FlagAvailable(flag.RoomId) && matchmaking.RemoveFlag(flag.Id);
+    }
+
     public IReadOnlyList<LiveMember> ApplyPublicGameLoss(LiveRoom room, Guid[] players, int winner, long now)
     {
         lock (room.Sync)
