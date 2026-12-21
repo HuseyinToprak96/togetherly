@@ -402,7 +402,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'friends' | 'wallet' | 'calls' | 'rooms' | 'gold-history'>('friends')
-  const [friendListTab, setFriendListTab] = useState<'friends' | 'requests'>('friends')
   const [friendSearch, setFriendSearch] = useState('')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'friends' : profileSubtab
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
@@ -1995,23 +1994,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             )}
             {visibleProfileSubtab === 'friends' && (
             <div id="account-friends-panel" role="tabpanel" aria-labelledby="account-friends-tab">
-            <div className="profile-friend-tabs" role="tablist" aria-label="Arkadaş bölümleri">
-              <button id="account-friend-list-tab" type="button" role="tab" aria-controls="account-friend-list-panel"
-                aria-selected={friendListTab === 'friends'}
-                className={friendListTab === 'friends' ? 'active' : ''} onClick={() => setFriendListTab('friends')}>
-                Arkadaşlar <span>{friends.length}</span>
-              </button>
-              <button id="account-friend-requests-tab" type="button" role="tab" aria-controls="account-friend-requests-panel"
-                aria-selected={friendListTab === 'requests'}
-                className={friendListTab === 'requests' ? 'active' : ''} onClick={() => setFriendListTab('requests')}>
-                İstekler <span>{incomingRequests.length + outgoingRequests.length}</span>
-              </button>
-            </div>
             {socialFeaturesError && <div><TransientError message={socialFeaturesError}><p className="form-error">Sosyal ayarlar alınamadı: {socialFeaturesError}</p></TransientError><button className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
             {socialFeatures && !socialFeatures['friend-requests'] && <p className="account-empty">Arkadaşlık istekleri yönetici tarafından kapatıldı.</p>}
-            {friendListTab === 'requests' && <div id="account-friend-requests-panel" role="tabpanel" aria-labelledby="account-friend-requests-tab">
+            {(incomingRequests.length > 0 || outgoingRequests.length > 0) && (
+            <section className="friend-request-inbox" aria-labelledby="friend-request-inbox-title">
+              <div className="friend-request-inbox-heading">
+                <h3 id="friend-request-inbox-title">Arkadaşlık istekleri</h3>
+                <span>{incomingRequests.length + outgoingRequests.length}</span>
+              </div>
             {incomingRequests.length > 0 && (
-              <div className="friend-request-list">
+              <div className="friend-request-group">
                 <p className="account-list-label">Gelen istekler</p>
                 {incomingRequests.map((request) => (
                   <article className="owned-room" key={request.accountId}>
@@ -2024,7 +2016,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </div>
             )}
             {outgoingRequests.length > 0 && (
-              <div className="friend-request-list">
+              <div className="friend-request-group">
                 <p className="account-list-label">Gönderilen istekler</p>
                 {outgoingRequests.map((request) => (
                   <article className="owned-room" key={request.accountId}>
@@ -2033,11 +2025,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 ))}
               </div>
             )}
-            {incomingRequests.length === 0 && outgoingRequests.length === 0 && (
-              <p className="account-empty">Bekleyen arkadaşlık isteğin yok.</p>
+            </section>
             )}
-            </div>}
-            {friendListTab === 'friends' && <div id="account-friend-list-panel" role="tabpanel" aria-labelledby="account-friend-list-tab">
             <label className="profile-friend-search">
               <span aria-hidden="true">⌕</span>
               <input value={friendSearch} onChange={(event) => setFriendSearch(event.target.value)} placeholder="Arkadaş ara"
@@ -2086,7 +2075,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               <p className="account-empty">Aramanla eşleşen arkadaş yok.</p>
             )}
             {friends.length === 0 && <p className="account-empty">Henüz arkadaşın yok.</p>}
-            </div>}
             </div>
             )}
           </>

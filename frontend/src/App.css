@@ -154,10 +154,12 @@ textarea::placeholder { color: #5f5e66; }
 .action-menu-list button:hover:not(:disabled), .action-menu-list a:hover { background: rgba(var(--accent-rgb),.14); }
 .action-menu-list .danger { color: var(--danger); }
 .action-menu-list .friend-actions { display: grid; justify-content: stretch; }
-.profile-friend-tabs { display: flex; width: fit-content; max-width: 100%; gap: 4px; margin: 0 0 18px; padding: 3px; border-radius: 12px; background: #2d2d2f; }
-.profile-friend-tabs button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 9px; color: var(--ink); background: transparent; font-size: 13px; }
-.profile-friend-tabs button.active { color: #24261e; background: var(--lime); }
-.profile-friend-tabs button span { min-width: 22px; padding: 2px 6px; border-radius: 12px; color: inherit; background: rgba(0,0,0,.16); font-size: 12px; }
+.friend-request-inbox { margin: 0 0 20px; padding: 14px; border: 1px solid rgba(var(--accent-rgb),.28); border-radius: 12px; background: linear-gradient(125deg, rgba(var(--accent-rgb),.09), var(--panel) 72%); }
+.friend-request-inbox-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.friend-request-inbox-heading h3 { font-size: 15px; letter-spacing: -.02em; }
+.friend-request-inbox-heading > span { display: grid; min-width: 22px; height: 22px; place-items: center; padding: 0 6px; border-radius: 12px; color: #20241a; background: var(--lime); font-size: 11px; font-weight: 700; }
+.friend-request-group + .friend-request-group { margin-top: 12px; }
+.friend-request-group .account-list-label { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; }
 .profile-friend-search { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 0 17px; border: 1px solid rgba(255,255,255,.18); border-radius: 99px; background: #2d2d2f; }
 .profile-friend-search > span { color: var(--muted); font-size: 26px; line-height: 1; }
 .profile-friend-search input { width: 100%; min-height: 50px; padding: 0; border: 0; color: var(--ink); background: transparent; font-size: 16px; }
@@ -498,7 +500,7 @@ textarea::placeholder { color: #5f5e66; }
 .voice-avatar-preview-card strong { max-width: 100%; overflow: hidden; color: var(--ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .voice-avatar-preview-card small { color: var(--muted); font-size: 10px; }
 .username-form input { text-transform: none; }
-.friend-request-list, .friend-list { margin-top: 14px; }
+.friend-list { margin-top: 14px; }
 .account-list-label { margin: 0; }
 .social-message { margin: 12px 0 0; color: var(--lime); font-size: 13px; }
 .notification-host { display: flex; flex: 0 0 auto; align-items: center; }
@@ -1681,9 +1683,7 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .gold-package span { color: #536474; }
 :root[data-app-theme="day"] .wallet-history-list li { border-color: var(--line); }
 :root[data-app-theme="day"] .room-seat { background: #e8e5e0; }
-:root[data-app-theme="day"] .profile-friend-tabs { background: #d3d9df; }
-:root[data-app-theme="day"] .profile-friend-tabs button { color: #27394b; }
-:root[data-app-theme="day"] .profile-friend-tabs button.active { color: #fff; background: var(--lime); }
+:root[data-app-theme="day"] .friend-request-inbox-heading > span { color: #fff; }
 :root[data-app-theme="day"] .profile-friend-search { border-color: rgba(48,63,88,.2); background: #e8e5de; }
 :root[data-app-theme="day"] .profile-friend-search input { color: #243247; background: transparent; }
 :root[data-app-theme="day"] .friend-row.profile-friend-card { background: #e8e5de; box-shadow: 0 3px 6px rgba(46,66,79,.12); }

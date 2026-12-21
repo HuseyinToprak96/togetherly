@@ -55,6 +55,16 @@ test('room rights remain available in the profile header and rooms follow calls'
   assert.match(lobby, /sortRooms\(ownPairs\)/)
 })
 
+test('friend requests are visible above the friend list without nested tabs', () => {
+  assert.doesNotMatch(lobby, /friendListTab|profile-friend-tabs|account-friend-requests-tab/)
+  assert.match(lobby, /\(incomingRequests\.length > 0 \|\| outgoingRequests\.length > 0\)/)
+  assert.match(lobby, /<section className="friend-request-inbox" aria-labelledby="friend-request-inbox-title">/)
+  assert.match(lobby, /incomingRequests\.map\(\(request\) => \(/)
+  assert.match(lobby, /outgoingRequests\.map\(\(request\) => \(/)
+  assert.match(lobby, /<small>Yanıt bekleniyor<\/small>/)
+  assert.match(lobby, /placeholder="Arkadaş ara"/)
+})
+
 test('registration and profile username fields enforce the 15-character alphanumeric rule', () => {
   assert.equal((lobby.match(/maxLength=\{15\} minLength=\{2\} pattern=\{USERNAME_PATTERN\}/g) ?? []).length, 2)
   assert.match(lobby, /if \(accountMode === 'register' && !isValidUsername\(accountName\)\)/)

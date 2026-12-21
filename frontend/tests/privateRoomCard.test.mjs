@@ -10,11 +10,12 @@ const avatar = 'data:text/javascript,export function Avatar(props){globalThis.ca
 const lock = 'data:text/javascript,export function RoomLockIcon(){return null}'
 const counts = 'data:text/javascript,export function RoomActivityBadge(){return null};export function RoomCardCounts(){return null}'
 const icons = 'data:text/javascript,export const ROOM_ICONS=[{id:"couple",label:"Sevgili",icon:"❤️"}]'
+const hooks = 'data:text/javascript,export function useEffect(){};export function useRef(initial){return {current:initial}};export function useState(initial){return [typeof initial==="function"?initial():initial,()=>{}]}'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
-  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from 'react'", `from '${hooks}'`)
   .replace("from '../lib/avatars'", `from '${avatar}'`)
   .replace("from '../lib/roomIcons'", `from '${icons}'`)
   .replace("from './RoomLockIcon'", `from '${lock}'`)
@@ -85,7 +86,7 @@ test('one-to-one cards place the two present participants on opposite sides', ()
   assert.doesNotMatch(markup, /Odayı sil/)
   assert.match(markup, /private-room-card one-to-one/)
   assert.equal((markup.match(/class="private-room-portrait"/g) ?? []).length, 2)
-  assert.match(markup, /Deniz<\/span>.*Ege<\/span>.*Sevgili odası.*private-room-pair-counts/)
+  assert.match(markup, /<strong>Deniz<\/strong>.*<strong>Ege<\/strong>.*Sevgili odası.*private-room-pair-counts/)
   delete globalThis.cardAvatars
 })
 
