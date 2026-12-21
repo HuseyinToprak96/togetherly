@@ -1498,8 +1498,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   return (
     <main className={`lobby${activeTab === 'profile' ? ' profile-lobby' : ''}`}>
       <header className="lobby-topbar">
-        <div className={`lobby-brand${activeTab === 'profile' ? ' profile-lobby-title' : ''}`}>
-          {activeTab === 'profile' ? 'Profil' : <><span className="brand-mark">◒</span> MIMO</>}
+        <div className="lobby-brand"><span className="brand-mark">◒</span> MIMO</div>
+        <div className="lobby-page-title" aria-live="polite">
+          {activeTab === 'rooms' ? 'Odalar' : activeTab === 'messages' ? 'Mesajlar' : 'Profil'}
         </div>
         <div className="lobby-topbar-actions">
           {!account && appearanceAvailable && <button type="button" className="app-display-button"
