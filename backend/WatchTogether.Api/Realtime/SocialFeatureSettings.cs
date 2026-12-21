@@ -5,6 +5,7 @@ namespace WatchTogether.Api.Realtime;
 public sealed record SocialTariff(int Price, int? DurationMinutes);
 public sealed record GiftTariff(string Id, string Name, int Amount, int Fee);
 public sealed record GiftPrice(int Amount, int Fee);
+public sealed record DailyRoomUsageLimits(int VoiceJoins = 10, int TimeExtensions = 5);
 public sealed record WelcomePopupSettings(bool Enabled, string Title, string Message, long Revision);
 public sealed record OperationTariffs(
     int Camera = 0,
@@ -39,6 +40,7 @@ public sealed record PrivateTeamGameTariffs(
 public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 {
     private const string Path = "settings/socialFeatures";
+    private const string DailyRoomUsageLimitsPath = "settings/dailyRoomUsageLimits";
     public const string Calls = "private-calls";
     public const string Pokes = "pokes";
     public const string Messages = "direct-messages";
@@ -96,6 +98,27 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
         if (limit is < 0 or > 10000) throw new ArgumentOutOfRangeException(nameof(limit));
         return database.PatchRootAsync(new Dictionary<string, object?> { ["settings/dailyFriendRequestLimit"] = limit });
     }
+
+    public async Task<DailyRoomUsageLimits> GetDailyRoomUsageLimitsAsync(CancellationToken cancellationToken = default)
+    {
+        var limits = await database.GetAsync<DailyRoomUsageLimits>(DailyRoomUsageLimitsPath, cancellationToken) ?? new();
+        if (!ValidDailyRoomUsageLimits(limits))
+            throw new InvalidOperationException("Günlük oda kullanım sınırı ayarları geçersiz.");
+        return limits;
+    }
+
+    public Task SetDailyRoomUsageLimitsAsync(DailyRoomUsageLimits limits, CancellationToken cancellationToken = default)
+    {
+        if (!ValidDailyRoomUsageLimits(limits))
+            throw new ArgumentException("Günlük oda kullanım sınırı ayarları geçersiz.", nameof(limits));
+        return database.PatchRootAsync(
+            new Dictionary<string, object?> { [DailyRoomUsageLimitsPath] = limits }, cancellationToken);
+    }
+
+    public static bool ValidDailyRoomUsageLimits(DailyRoomUsageLimits? limits) =>
+        limits is not null && limits.VoiceJoins is >= 0 and <= 10000 &&
+        limits.TimeExtensions is >= 0 and <= 10000;
+
     public static bool IsKnown(string feature) => Features.Contains(feature);
     public static bool IsButtonFeature(string feature) => ButtonFeatures.Contains(feature);
     public static bool HasTariff(string feature) => TariffFeatures.Contains(feature);

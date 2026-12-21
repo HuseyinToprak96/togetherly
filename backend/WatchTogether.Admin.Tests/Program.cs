@@ -140,8 +140,8 @@ var games = new GameVisibilityService(database);
 var tabooCards = new TabooCardService(database);
 var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
-var wallet = new GoldWalletService(database);
 var socialFeatures = new SocialFeatureSettings(database);
+var wallet = new GoldWalletService(database, socialFeatures);
 var adminRoomJoinRequests = new AdminRoomJoinRequestService(database, presence, moderation, socialFeatures);
 Check(await moderation.CanAccessAdminMenuAsync(admin, "buttons") &&
       !await moderation.CanAccessAdminMenuAsync(other, "buttons"),
@@ -410,7 +410,7 @@ using (var botServices = new ServiceCollection()
     var targetId = Guid.ParseExact(targetBot.Id, "N");
     var botAccount = await botDatabase.GetAsync<FirebaseAccountRecord>($"accounts/{targetBot.Id}");
     var botFeatures = new SocialFeatureSettings(botDatabase);
-    var botWallet = new GoldWalletService(botDatabase);
+    var botWallet = new GoldWalletService(botDatabase, botFeatures);
     var botOperations = new SocialOperations(botDatabase, botWallet, botHubContext, botFeatures);
     var botFriends = new FriendsController(botDatabase, botPresence, botHubContext, botFeatures,
         botOperations, privateCalls, moderation);
@@ -914,15 +914,47 @@ Check(walletHistory.Length == 0, "wallet history only returns the signed-in acco
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
 var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
+Check(await socialFeatures.GetDailyRoomUsageLimitsAsync() == new DailyRoomUsageLimits(10, 5),
+    "daily room usage limits retain the existing default values");
 Check(await socialFeatures.GetDailyFriendRequestLimitAsync() == 0, "friend request allowance defaults to zero");
 As(socialController, other);
 Check(await socialController.SetFriendRequestLimit(new(1), default) is ForbidResult,
     "non-admin cannot change friend request allowance");
+Check(await socialController.SetDailyRoomUsageLimits(new(1, 1), default) is ForbidResult,
+    "non-admin cannot change daily room usage limits");
 As(socialController, admin);
 Check(await socialController.SetFriendRequestLimit(new(-1), default) is BadRequestObjectResult &&
       await socialController.SetFriendRequestLimit(new(1), default) is OkObjectResult &&
       await new SocialFeatureSettings(database).GetDailyFriendRequestLimitAsync() == 1,
     "admin can configure a valid persistent friend request allowance");
+Check(await socialController.SetDailyRoomUsageLimits(new(-1, 1), default) is BadRequestObjectResult &&
+      await socialController.SetDailyRoomUsageLimits(new(1, 0), default) is OkObjectResult &&
+      await socialFeatures.GetDailyRoomUsageLimitsAsync() == new DailyRoomUsageLimits(1, 0),
+    "admin can configure validated persistent daily room usage limits");
+var limitedUsageAccount = Guid.NewGuid();
+await wallet.CreditAsync(limitedUsageAccount, 10, "daily-room-limit-test", "Test bakiyesi");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 2, TimeExtension: 3));
+await usage.RecordVoiceJoinAsync(limitedUsageAccount);
+await usage.RecordVoiceJoinAsync(limitedUsageAccount, expectedPrice: 2);
+await usage.RecordTimeExtensionAsync(limitedUsageAccount, expectedPrice: 3);
+Check(await wallet.GetBalanceAsync(limitedUsageAccount) == 5 &&
+      (await usage.GetTodayUsageAsync(limitedUsageAccount)) is { PublicRoomJoins: 2, TimeExtensions: 1 },
+    "configured daily limits are enforced for voice entry and time-extension charges");
+var roomRightsController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database);
+As(roomRightsController, limitedUsageAccount);
+var configuredRights = JsonSerializer.SerializeToElement(
+    ((OkObjectResult)await roomRightsController.Rights(default)).Value);
+Check(configuredRights.GetProperty("voiceRemaining").GetInt32() == 0 &&
+      configuredRights.GetProperty("extensionsRemaining").GetInt32() == 0,
+    "room rights report remaining usage from the configured daily limits");
+var cardExtensionPayment = await wallet.ReserveCardTimeExtensionAsync(Guid.NewGuid(),
+    new FirebaseCardTimeExtensionOperation(Guid.NewGuid(), limitedUsageAccount, limitedUsageAccount, 4, 4,
+        GoldWalletService.TurkeyDay()));
+Check(cardExtensionPayment.Amount == 4 && cardExtensionPayment.UsageCount == 2 &&
+      await wallet.GetBalanceAsync(limitedUsageAccount) == 1,
+    "card-room time extensions apply the configured daily allowance before charging");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
+await socialFeatures.SetDailyRoomUsageLimitsAsync(new DailyRoomUsageLimits());
 var allowanceOwner = Guid.NewGuid();
 var allowanceTarget = Guid.NewGuid();
 var paidTarget = Guid.NewGuid();

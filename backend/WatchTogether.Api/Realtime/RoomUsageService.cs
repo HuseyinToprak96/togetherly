@@ -9,21 +9,20 @@ public sealed class RoomUsageLimitException(string message) : Exception(message)
 public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWalletService wallet,
     SocialFeatureSettings features, ModerationService moderation)
 {
-    public const int DailyVoiceJoinLimit = 10;
-    public const int DailyTimeExtensionLimit = 5;
-
     public async Task<FirebaseDailyRoomUsageRecord> RecordVoiceJoinAsync(Guid accountId, int? expectedPrice = null)
     {
         var price = moderation.IsAdmin(accountId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).VoiceEntry;
-        return await wallet.RecordDailyUsageAsync(accountId, DailyVoiceJoinLimit, extendTime: false, price, expectedPrice)
-            ?? await IncrementAsync(accountId, DailyVoiceJoinLimit, extendTime: false, price);
+        var limits = await features.GetDailyRoomUsageLimitsAsync();
+        return await wallet.RecordDailyUsageAsync(accountId, limits.VoiceJoins, extendTime: false, price, expectedPrice)
+            ?? await IncrementAsync(accountId, limits.VoiceJoins, extendTime: false, price);
     }
 
     public async Task<FirebaseDailyRoomUsageRecord> RecordTimeExtensionAsync(Guid accountId, int? expectedPrice = null)
     {
         var price = moderation.IsAdmin(accountId) ? 0 : (await features.GetEffectiveOperationTariffsAsync()).TimeExtension;
-        return await wallet.RecordDailyUsageAsync(accountId, DailyTimeExtensionLimit, extendTime: true, price, expectedPrice)
-            ?? await IncrementAsync(accountId, DailyTimeExtensionLimit, extendTime: true, price);
+        var limits = await features.GetDailyRoomUsageLimitsAsync();
+        return await wallet.RecordDailyUsageAsync(accountId, limits.TimeExtensions, extendTime: true, price, expectedPrice)
+            ?? await IncrementAsync(accountId, limits.TimeExtensions, extendTime: true, price);
     }
 
     public async Task<FirebaseDailyRoomUsageRecord> GetTodayUsageAsync(Guid accountId) =>
@@ -43,8 +42,8 @@ public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWall
                     if (count >= limit && price > 0)
                     {
                         var detail = extendTime
-                            ? $"Bugünkü {DailyTimeExtensionLimit} ücretsiz süre uzatma hakkını kullandın."
-                            : $"Bugünkü {DailyVoiceJoinLimit} ücretsiz sese çıkış hakkını kullandın.";
+                            ? $"Bugünkü {limit} ücretsiz süre uzatma hakkını kullandın."
+                            : $"Bugünkü {limit} ücretsiz sese çıkış hakkını kullandın.";
                         throw new RoomUsageLimitException(detail);
                     }
 

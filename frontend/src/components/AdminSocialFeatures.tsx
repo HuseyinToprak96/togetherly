@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getFriendRequestLimit, getGifts, getRoomCardSettings, getSocialFeatures, getWelcomePopup, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getRoomCardSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -87,6 +87,66 @@ function FriendRequestLimitSettings() {
       </div>
       <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
       {saved && <p role="status">Arkadaşlık hakkı ayarı kaydedildi.</p>}
+    </>}
+  </section>
+}
+
+function DailyRoomUsageLimitSettings() {
+  const [values, setValues] = useState({ voiceJoins: '10', timeExtensions: '5' })
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = async () => {
+    setError(null)
+    try {
+      const limits = await getDailyRoomUsageLimits()
+      setValues({ voiceJoins: String(limits.voiceJoins), timeExtensions: String(limits.timeExtensions) })
+      setLoaded(true)
+    }
+    catch (e) { setError(e instanceof Error ? e.message : 'Günlük oda kullanım hakları alınamadı.') }
+  }
+  useEffect(() => { void load() }, [])
+  const save = async () => {
+    const limits = { voiceJoins: Number(values.voiceJoins), timeExtensions: Number(values.timeExtensions) }
+    if ([values.voiceJoins, values.timeExtensions].some((value) => value === '') ||
+      [limits.voiceJoins, limits.timeExtensions].some((value) =>
+        !Number.isInteger(value) || value < 0 || value > 10000)) {
+      setError('Günlük haklar 0 ile 10000 arasında tam sayı olmalı.')
+      return
+    }
+    setBusy(true); setError(null); setSaved(false)
+    try {
+      const savedLimits = await setDailyRoomUsageLimits(limits)
+      setValues({ voiceJoins: String(savedLimits.voiceJoins), timeExtensions: String(savedLimits.timeExtensions) })
+      setSaved(true)
+    }
+    catch (e) { setError(e instanceof Error ? e.message : 'Günlük oda kullanım hakları kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>Günlük oda kullanım hakları</h2>
+    <p className="account-empty">Ücretsiz sese çıkış ve süre uzatma haklarını belirler. Haklar bittikten sonra ilgili altın ücreti uygulanır. Ücret 0 ise kullanım ücretsiz devam eder. Varsayılanlar sırasıyla 10 ve 5’tir.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!loaded ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      <div className="admin-social-tariff">
+        <label htmlFor="daily-room-voice-joins">Günlük ücretsiz sese çıkış hakkı</label>
+        <input id="daily-room-voice-joins" type="number" min="0" max="10000" step="1" value={values.voiceJoins}
+          disabled={busy} onChange={(event) => {
+            setValues((current) => ({ ...current, voiceJoins: event.target.value }))
+            setSaved(false)
+          }} />
+      </div>
+      <div className="admin-social-tariff">
+        <label htmlFor="daily-room-time-extensions">Günlük ücretsiz süre uzatma hakkı</label>
+        <input id="daily-room-time-extensions" type="number" min="0" max="10000" step="1" value={values.timeExtensions}
+          disabled={busy} onChange={(event) => {
+            setValues((current) => ({ ...current, timeExtensions: event.target.value }))
+            setSaved(false)
+          }} />
+      </div>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+      {saved && <p role="status">Günlük oda kullanım hakları kaydedildi.</p>}
     </>}
   </section>
 }
@@ -436,6 +496,7 @@ export function AdminSocialFeatures() {
       </button>}
     </section>
     <FriendRequestLimitSettings />
+    <DailyRoomUsageLimitSettings />
     <RoomCardSettings />
     <section className="admin-section">
       <h2>Oda oluşturma</h2>

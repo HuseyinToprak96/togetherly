@@ -74,6 +74,11 @@ export const setRoomCardSettings = (settings: RoomCardSettings) =>
 export const getFriendRequestLimit = () => request<{ dailyLimit: number }>('/api/admin/social/friend-request-limit', { cache: 'no-store' })
 export const setFriendRequestLimit = (dailyLimit: number) =>
   request<{ dailyLimit: number }>('/api/admin/social/friend-request-limit', { method: 'PUT', body: JSON.stringify({ dailyLimit }) })
+export type DailyRoomUsageLimits = { voiceJoins: number; timeExtensions: number }
+export const getDailyRoomUsageLimits = () =>
+  request<DailyRoomUsageLimits>('/api/admin/social/room-usage-limits', { cache: 'no-store' })
+export const setDailyRoomUsageLimits = (limits: DailyRoomUsageLimits) =>
+  request<DailyRoomUsageLimits>('/api/admin/social/room-usage-limits', { method: 'PUT', body: JSON.stringify(limits) })
 export const grantRoomCard = (accountId: string, operationId: string, unlimited: boolean) =>
   request<{ detail: string }>('/api/admin/room-cards/grant', { method: 'POST', body: JSON.stringify({ accountId, operationId, unlimited }) })
 export type Account = {

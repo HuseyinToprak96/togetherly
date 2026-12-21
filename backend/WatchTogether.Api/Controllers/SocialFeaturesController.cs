@@ -113,6 +113,37 @@ public sealed class SocialFeaturesController(
     }
 
     [Authorize]
+    [HttpGet("api/admin/social/room-usage-limits")]
+    public async Task<IActionResult> GetDailyRoomUsageLimits(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetDailyRoomUsageLimitsAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/social/room-usage-limits")]
+    public async Task<IActionResult> SetDailyRoomUsageLimits(
+        RoomUsageLimitsRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        if (request.VoiceJoins is null or < 0 or > 10000 ||
+            request.TimeExtensions is null or < 0 or > 10000)
+            return BadRequest(new { detail = "Günlük sese çıkış ve süre uzatma hakları 0 ile 10000 arasında olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var limits = new DailyRoomUsageLimits(request.VoiceJoins.Value, request.TimeExtensions.Value);
+            await features.SetDailyRoomUsageLimitsAsync(limits, cancellationToken);
+            await roomHub.Clients.All.SendAsync("socialFeaturesChanged", cancellationToken);
+            return Ok(limits);
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    [Authorize]
     [HttpGet("api/admin/social/tariffs")]
     public async Task<IActionResult> GetAdminTariffs(CancellationToken cancellationToken)
     {
@@ -422,6 +453,7 @@ public sealed class SocialFeaturesController(
 
 public sealed record SocialFeatureRequest(bool? Enabled);
 public sealed record FriendRequestLimitRequest(int? DailyLimit);
+public sealed record RoomUsageLimitsRequest(int? VoiceJoins, int? TimeExtensions);
 public sealed record CallDurationRequest(int? DurationMinutes);
 public sealed record WelcomePopupRequest(bool? Enabled, string? Title, string? Message);
 public sealed record CallDurationResponse(int? DurationMinutes);

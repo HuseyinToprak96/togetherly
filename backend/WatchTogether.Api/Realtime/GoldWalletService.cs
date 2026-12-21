@@ -13,7 +13,7 @@ public sealed class GoldWalletInsufficientFundsException(string message) : Excep
 public sealed class FriendRequestAllowanceChangedException(string message) : Exception(message) { }
 public sealed class GoldGiftTransferException(string message, Exception? innerException = null) : Exception(message, innerException) { }
 
-public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
+public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialFeatureSettings features)
 {
     public static IReadOnlyList<GoldPackage> Packages { get; } =
     [
@@ -340,6 +340,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
         var path = WalletPath(operation.PayerAccountId);
         var legacy = await database.GetAsync<FirebaseDailyRoomUsageRecord>(
             $"dailyRoomUsage/{operation.PayerAccountId:N}/{operation.Day}") ?? new();
+        var limits = await features.GetDailyRoomUsageLimitsAsync();
         var key = operation.Id.ToString("N");
         var wallet = await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
         {
@@ -361,7 +362,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
                 current.DailyUsage[operation.Day] = usage;
             }
             var amount = !operation.UseDailyAllowance ||
-                usage.TimeExtensions >= RoomUsageService.DailyTimeExtensionLimit ? operation.Price : 0;
+                usage.TimeExtensions >= limits.TimeExtensions ? operation.Price : 0;
             if (amount > 0 && operation.ExpectedPrice != amount)
                 throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
             if (current.Balance < amount)

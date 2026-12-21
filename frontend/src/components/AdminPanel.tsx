@@ -306,8 +306,19 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
         <button className="ghost-button admin-close" onClick={onClose}>Siteye dön</button>
       </header>
       <section className="admin-panel">
-        <p className="eyebrow">YÖNETİM</p>
-        <h1>Yönetim paneli</h1>
+        <header className="admin-panel-header">
+          <div>
+            <p className="eyebrow">YÖNETİM MERKEZİ</p>
+            <h1>Yönetim paneli</h1>
+            <p className="admin-panel-description">Uygulama ayarlarını, kullanıcıları ve odaları tek yerden yönetin.</p>
+          </div>
+          {access && (access.isAdmin || access.canBan) && (
+            <span className="admin-role-chip">
+              <span aria-hidden="true" />
+              {access.isPrimaryAdmin ? 'Asıl Admin' : access.isAdmin ? 'Admin' : 'Ban moderatörü'}
+            </span>
+          )}
+        </header>
         {currentAccount && (
           <div className="admin-account-id">
             <small>Giriş yapılan hesabın ID’si: <code>{currentAccount.id}</code></small>
@@ -319,14 +330,15 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
           <p className="form-error">Bu paneli kullanma yetkin yok. Yönetici hesabı yapılandırılmamış veya hesabına ban yetkisi verilmemiş.</p>
         )}
         {access && (access.isAdmin || access.canBan) && (
-          <>
+          <div className="admin-panel-layout">
             <nav className="admin-navigation" aria-label="Yönetim bölümleri">
+              <span className="admin-navigation-heading">BÖLÜMLER</span>
               {allowedSections.map(([key, label]) => (
                 <button key={key} data-audit-action={`section-${key}`} className={section === key ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
               ))}
             </nav>
-            {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
-            <p className="account-empty">{access.isPrimaryAdmin ? 'Asıl Admin' : access.isAdmin ? 'Admin' : 'Ban moderatörü'}</p>
+            <div className="admin-panel-content">
+              {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
             {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}
             {access.isPrimaryAdmin && section === 'activity' && <AdminActivity />}
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
@@ -493,7 +505,8 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
                 </section>}
               </>
             )}
-          </>
+            </div>
+          </div>
         )}
         {message && <p className="social-message">{message}</p>}
         {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}

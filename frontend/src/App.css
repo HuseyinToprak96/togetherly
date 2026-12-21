@@ -764,11 +764,17 @@ textarea::placeholder { color: #5f5e66; }
 .room-report-panel > div { flex: 1; min-width: 190px; }
 .room-report-panel strong { color: #dedde1; font-size: 13px; }
 .room-report-panel input { flex: 1; }
-.admin-panel { width: min(1100px, 100%); margin-top: 32px; padding: 28px; border: 1px solid var(--line); border-radius: 16px; background: #16171c; }
-.admin-panel h1 { font-size: clamp(28px, 5vw, 38px); }
+.admin-panel { position: relative; isolation: isolate; width: min(1160px, 100%); margin-top: 32px; padding: clamp(20px, 4vw, 36px); border: 1px solid rgba(var(--accent-rgb), .2); border-radius: 24px; background: radial-gradient(ellipse at 94% 0%, rgba(var(--accent-rgb), .11), transparent 34%), linear-gradient(155deg, #1b1c22, #141519 68%); box-shadow: 0 24px 70px rgba(0,0,0,.24); }
+.admin-panel::before { position: absolute; z-index: -1; top: 0; right: 0; width: min(360px, 100%); height: 300px; border-radius: inherit; background: radial-gradient(ellipse at top right, rgba(var(--accent-rgb), .08), transparent 68%); content: ""; pointer-events: none; }
+.admin-panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.admin-panel-header .eyebrow { margin-bottom: 10px; color: var(--lime); }
+.admin-panel h1 { font-size: clamp(30px, 5vw, 42px); }
+.admin-panel-description { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.admin-role-chip { display: inline-flex; flex: none; align-items: center; gap: 8px; margin-top: 5px; padding: 9px 13px; border: 1px solid rgba(var(--accent-rgb), .24); border-radius: 999px; color: var(--ink); background: rgba(var(--accent-rgb), .08); font-size: 11px; font-weight: 700; }
+.admin-role-chip > span { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); box-shadow: 0 0 12px rgba(var(--accent-rgb), .7); }
 .admin-close { margin-left: auto; }
-.admin-section { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--line); }
-.admin-section h2 { display: flex; align-items: center; gap: 8px; font-size: 19px; }
+.admin-section { margin-top: 20px; padding: 22px; border: 1px solid rgba(var(--accent-rgb), .13); border-radius: 18px; background: linear-gradient(145deg, rgba(var(--accent-rgb), .035), rgba(0,0,0,.08) 80%); }
+.admin-section h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 19px; }
 .admin-item { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .admin-item:first-of-type { margin-top: 12px; }
 .admin-item p { margin: 7px 0 0; color: #c6c5ca; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -824,9 +830,16 @@ textarea::placeholder { color: #5f5e66; }
 .admin-preview-chat { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; }
 .admin-preview-chat small { color: var(--muted); }
 .admin-report-duration { display: grid; gap: 6px; max-width: 240px; margin-top: 16px; color: var(--muted); font-size: 12px; font-weight: 600; }
-.admin-navigation { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
-.admin-navigation button { border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; background: #202127; color: var(--muted); font-weight: 600; }
-.admin-navigation button.active { background: var(--lime); border-color: var(--lime); color: #24261e; }
+.admin-account-id { background: rgba(0,0,0,.16); }
+.admin-panel-layout { display: grid; grid-template-columns: minmax(190px, 220px) minmax(0, 1fr); align-items: start; gap: 20px; margin-top: 26px; }
+.admin-navigation { position: sticky; top: 16px; display: grid; align-content: start; gap: 5px; margin: 0; padding: 8px; border: 1px solid rgba(var(--accent-rgb), .14); border-radius: 15px; background: rgba(0,0,0,.19); }
+.admin-navigation-heading { padding: 6px 10px 8px; color: var(--dim); font-size: 9px; font-weight: 800; letter-spacing: .14em; }
+.admin-navigation button { width: 100%; min-height: 40px; border: 1px solid transparent; border-radius: 10px; padding: 9px 12px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 650; text-align: left; transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease; }
+.admin-navigation button:hover:not(:disabled):not(.active) { border-color: var(--line); color: var(--ink); background: rgba(255,255,255,.045); }
+.admin-navigation button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.admin-navigation button.active { border-color: rgba(var(--accent-rgb), .35); color: #20241a; background: var(--lime); box-shadow: 0 5px 16px rgba(var(--accent-rgb), .15); }
+.admin-panel-content { min-width: 0; }
+.admin-panel-content > .admin-section:first-child { margin-top: 0; }
 .admin-season-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-top: 16px; }
 .admin-season-option { display: grid; gap: 7px; padding: 14px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: #202127; text-align: left; }
 .admin-season-option:hover, .admin-season-option.selected { border-color: var(--lime); background: var(--season-surface); }
@@ -1209,6 +1222,12 @@ select:focus { outline: 1px solid #6f7450; }
 @media (max-width: 960px) {
   .chat-list { max-height: 380px; }
 }
+@media (max-width: 760px) {
+  .admin-panel-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 20px; }
+  .admin-navigation { position: static; display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 5px; }
+  .admin-navigation-heading { display: flex; flex: none; align-items: center; padding: 0 8px; }
+  .admin-navigation button { width: auto; flex: none; min-height: 38px; padding: 8px 11px; text-align: center; }
+}
 @media (max-width: 640px) {
   .notification-panel { position: fixed; top: 76px; right: auto; left: 50%; transform: translateX(-50%); }
   .lobby-topbar .notification-panel, .topbar .notification-panel { top: calc(100% + 8px); }
@@ -1257,12 +1276,14 @@ select:focus { outline: 1px solid #6f7450; }
   .room-person-actions .member-action.icon-only { width: 36px; height: 36px; flex-basis: 36px; min-height: 36px; }
   .avatar-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .room-report-panel { align-items: stretch; flex-direction: column; margin: 12px; }
-  .admin-panel { margin-top: 20px; padding: 20px; }
+  .admin-panel { margin-top: 20px; padding: 18px; border-radius: 20px; }
+  .admin-panel-header { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .admin-panel-description { max-width: 38ch; }
+  .admin-role-chip { margin-top: 0; }
+  .admin-section { padding: 17px; border-radius: 15px; }
   .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-chart-grid { grid-template-columns: 1fr; }
-  .admin-navigation { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 5px; }
   .admin-navigation { scrollbar-width: thin; scrollbar-color: #55575d #202127; }
-  .admin-navigation button { flex: none; }
   .admin-item { align-items: flex-start; flex-direction: column; }
   .admin-item-actions { flex-wrap: wrap; }
   .account-header-actions { align-items: center; flex-direction: row; }
@@ -1581,6 +1602,12 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .admin-panel { border-color: var(--line); background: linear-gradient(145deg, rgba(229,211,189,.98), rgba(197,213,231,.98)); box-shadow: 0 16px 42px rgba(47,68,83,.16); }
 :root[data-app-theme="day"] .public-room { --room-accent: #386c69; --room-glow: rgba(76,154,144,.29); --room-border: rgba(62,107,119,.34); background: linear-gradient(135deg, var(--room-glow), #cedce4 72%); }
 :root[data-app-theme="day"] .public-room:hover { box-shadow: 0 10px 24px rgba(48,77,56,.14); }
+:root[data-app-theme="day"] .admin-panel { background: radial-gradient(ellipse at 94% 0%, rgba(var(--accent-rgb), .14), transparent 34%), linear-gradient(155deg, #f1eee8, #dce5ed 75%); }
+:root[data-app-theme="day"] .admin-section { border-color: rgba(48,63,88,.13); background: linear-gradient(145deg, rgba(255,255,255,.52), rgba(214,224,235,.54) 80%); }
+:root[data-app-theme="day"] .admin-account-id,
+:root[data-app-theme="day"] .admin-navigation { background: rgba(255,255,255,.42); }
+:root[data-app-theme="day"] .admin-role-chip { color: #263d4b; background: rgba(var(--accent-rgb), .1); }
+:root[data-app-theme="day"] .admin-navigation button.active { border-color: rgba(var(--accent-rgb), .42); color: #fff; background: var(--lime); }
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) { border-color: rgba(66,111,111,.38); background: radial-gradient(ellipse at 92% 8%, rgba(245,176,112,.56), transparent 42%), radial-gradient(ellipse at 4% 100%, rgba(75,151,143,.46), transparent 48%), linear-gradient(132deg, #acd1c7 2%, #b8b5d3 54%, #e7bd92); box-shadow: 0 17px 40px rgba(51,72,93,.24); }
 :root[data-app-theme="day"] .private-room-card[data-room-theme] { border-color: rgba(255,255,255,.66); box-shadow: 0 14px 36px rgba(38,63,78,.2), inset 0 0 0 1px rgba(255,255,255,.16); }
 :root[data-app-theme="day"] .private-room-card:not([data-room-theme]) .room-card-counts,
