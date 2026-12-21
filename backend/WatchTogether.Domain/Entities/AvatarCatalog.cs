@@ -16,6 +16,8 @@ public static class AvatarCatalog
         "sun-lion", "ocean-cat",
         "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
         "violet-portrait-man", "violet-portrait-woman",
+        "moon-wolf-woman", "moon-wolf-man", "golden-portrait-man", "flower-portrait-woman",
+        "redhead-portrait-woman", "amber-portrait-woman", "brunette-portrait-woman",
         "admin-gold", "admin-crimson", "admin-sovereign", DefaultId
     };
 

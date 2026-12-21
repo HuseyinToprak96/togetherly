@@ -1541,7 +1541,9 @@ foreach (var avatarId in new[]
 {
     "snow-leopard", "detective-raccoon", "space-explorer", "night-explorer",
     "night-explorer-woman", "sun-lion", "ocean-cat",
-    "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet"
+    "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
+    "moon-wolf-woman", "moon-wolf-man", "golden-portrait-man", "flower-portrait-woman",
+    "redhead-portrait-woman", "amber-portrait-woman", "brunette-portrait-woman"
 })
 {
     Check(AvatarCatalog.IsSelectable(avatarId) && await avatars.GetPriceAsync(avatarId) == 0,
