@@ -403,7 +403,7 @@ export const uploadAdminAvatar = (name: string, image: File) => {
   form.append('image', image)
   return request<{ id: `upload-${string}`; name: string }>('/api/admin/avatars', { method: 'POST', body: form })
 }
-export const getCurrentAccount = () => request<Account>('/api/auth/me')
+export const getCurrentAccount = (signal?: AbortSignal) => request<Account>('/api/auth/me', { signal })
 export const getUpdateNotesSeen = (version: string) =>
   request<{ seen: boolean }>(`/api/auth/update-notes/seen?version=${encodeURIComponent(version)}`, { cache: 'no-store' })
 export const markUpdateNotesSeen = (version: string) =>
@@ -607,8 +607,8 @@ export const dismissMissedCall = (id: string) =>
   request<void>(`/api/friends/missed-calls/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getDirectConversationSummaries = () =>
   request<DirectConversationSummary[]>('/api/messages', { cache: 'no-store' })
-export const getDirectMessages = (friendId: string, beforeMessageId?: string) =>
-  request<DirectMessagesPage>(`/api/messages/${encodeURIComponent(friendId)}${beforeMessageId ? `?beforeMessageId=${encodeURIComponent(beforeMessageId)}` : ''}`)
+export const getDirectMessages = (friendId: string, beforeMessageId?: string, signal?: AbortSignal) =>
+  request<DirectMessagesPage>(`/api/messages/${encodeURIComponent(friendId)}${beforeMessageId ? `?beforeMessageId=${encodeURIComponent(beforeMessageId)}` : ''}`, { signal })
 export const setDirectTyping = (friendId: string, typing: boolean) =>
   request<void>(`/api/messages/${encodeURIComponent(friendId)}/typing`, { method: 'POST', body: JSON.stringify({ typing }) })
 export const markDirectMessagesRead = (friendId: string, throughMessageId: string) =>
@@ -616,8 +616,25 @@ export const markDirectMessagesRead = (friendId: string, throughMessageId: strin
     method: 'POST',
     body: JSON.stringify({ throughMessageId }),
   })
-export const getMessageAccess = (friendId: string) =>
-  request<MessageAccess>(`/api/messages/${encodeURIComponent(friendId)}/access`, { cache: 'no-store' })
+export const getMessageAccess = (friendId: string, signal?: AbortSignal) =>
+  request<MessageAccess>(`/api/messages/${encodeURIComponent(friendId)}/access`, { cache: 'no-store', signal })
+export type QueuedMessageTerms = {
+  operationId: string
+  expectedPrice: number
+  expectedDurationMinutes: number | null
+  confirmStart: boolean
+}
+export function sendQueuedDirectMessage(
+  friendId: string, text: string, replyToMessageId: string | undefined,
+  terms: QueuedMessageTerms, sessionToken: string, signal?: AbortSignal,
+) {
+  if (localStorage.getItem(AUTH_TOKEN_KEY) !== sessionToken) throw new Error('Oturum değişti; mesaj beklemede tutuluyor.')
+  return request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
+    method: 'POST',
+    body: JSON.stringify({ text, ...terms, replyToMessageId }),
+    signal,
+  })
+}
 export async function sendDirectMessage(friendId: string, text: string, replyToMessageId?: string) {
   const access = await getMessageAccess(friendId)
   return socialAction('direct-messages', friendId, text, access, !access.active && access.price > 0,

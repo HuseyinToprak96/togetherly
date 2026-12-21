@@ -13,6 +13,7 @@ import { MinimizedRoomBar, type MinimizedRoomSummary } from './components/Minimi
 import { TransientError } from './components/TransientError'
 import { activityAction, recordUiActivity } from './lib/activityAudit'
 import { AUTH_TOKEN_KEY } from './lib/api'
+import { observeAppViewportHeight } from './lib/appViewport'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import { useAppearance } from './lib/useAppearance'
 import './App.css'
@@ -31,6 +32,7 @@ const weatherParticles = Array.from({ length: 24 }, (_, index) => index)
 function App() {
   const { appearanceEnabled } = useSocialFeatures()
   const appearance = useAppearance(appearanceEnabled)
+  useEffect(() => observeAppViewportHeight(document.documentElement, window), [])
   const [welcomePopupActive, setWelcomePopupActive] = useState(true)
   const [session, setSession] = useState<Session | null>(null)
   const [inviteCode, setInviteCode] = useState(codeFromUrl)

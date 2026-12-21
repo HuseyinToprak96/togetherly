@@ -633,8 +633,8 @@ textarea::placeholder { color: #5f5e66; }
 .message-action-icons button.danger { color: #ff8585; }
 .message-action-icons svg { display: block; width: 18px; height: 18px; }
 .direct-message-form { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
-.direct-message-form input { flex: 1; padding: 11px 12px; }
-.direct-message-form .primary-button { padding: 9px 13px; }
+.direct-message-form input { flex: 1 1 120px; min-width: 0; padding: 11px 12px; }
+.direct-message-form .primary-button { flex: 0 0 auto; min-width: 76px; padding: 9px 13px; white-space: nowrap; }
 .lobby-sub { margin: 14px 0 26px; color: var(--muted); font-size: 15px; line-height: 1.5; }
 .lobby-form { display: flex; flex-direction: column; gap: 14px; }
 .lobby-form label { display: flex; flex-direction: column; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -1071,7 +1071,7 @@ select:focus { outline: 1px solid #6f7450; }
 .cinema-seat small { position: absolute; right: 3px; bottom: 3px; left: 3px; overflow: hidden; padding: 2px 3px; border-radius: 4px; color: #fff; background: rgba(0,0,0,.7); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .cinema-seat .cinema-seat-expiry { top: 6px; right: auto; bottom: auto; left: 6px; z-index: 1; width: auto; padding: 3px 5px; font-size: 10px; }
 .cinema-seat:focus-visible, .cinema-shuffle:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
-.room-call-dock { position: fixed; z-index: 30; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 120px); padding: 8px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background: rgba(25,26,31,.97); box-shadow: 0 8px 28px rgba(0,0,0,.5); }
+.room-call-dock { position: fixed; z-index: 30; bottom: calc(12px + env(safe-area-inset-bottom) + var(--app-viewport-bottom-inset, 0px)); left: 50%; display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 120px); padding: 8px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background: rgba(25,26,31,.97); box-shadow: 0 8px 28px rgba(0,0,0,.5); }
 .room-call-dock .call-hint { margin: 0; }
 .room-call-dock .form-error { max-width: 320px; margin: 0; }
 .room-call-dock .call-buttons { min-width: 0; overflow-x: auto; }
