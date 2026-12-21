@@ -5,3 +5,4 @@ body { margin: 0; min-width: 0; height: 100%; overflow: hidden; background: #101
 :root { --app-height: 100vh; }
 @supports (height: 100dvh) { :root { --app-height: 100dvh; } }
 #root { height: var(--app-height); overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; touch-action: pan-x pan-y; }
+:root[data-drawguess-active] #root { overflow: hidden; touch-action: none; }

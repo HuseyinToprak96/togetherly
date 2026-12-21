@@ -1,4 +1,5 @@
 .drawguess-game { padding: 18px; border: 1px solid #554b34; border-radius: 18px; color: #f7f3e5; background: #17191d; }
+.room-drawguess-active .drawguess-game { display: flex; flex-direction: column; }
 .drawguess-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .drawguess-header h2 { margin: 4px 0; font-size: 22px; }
 .drawguess-header > div:first-child > span { color: #c9c4b5; font-size: 12px; }
@@ -17,7 +18,7 @@
 .drawguess-avatar { width: 30px; height: 30px; overflow: hidden; border-radius: 50%; }
 .drawguess-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
 .drawguess-canvas { position: relative; overflow: hidden; min-height: 300px; border: 1px solid #d8d2c4; border-radius: 14px; background: #fffdf8; }
-.drawguess-canvas svg { display: block; width: 100%; height: 100%; min-height: 300px; }
+.drawguess-canvas svg { display: block; width: 100%; height: 100%; min-height: 300px; touch-action: none; user-select: none; }
 .drawguess-canvas svg:has(polyline) { cursor: crosshair; }
 .drawguess-word { position: absolute; top: 12px; left: 50%; display: grid; gap: 3px; padding: 7px 14px; border: 1px solid #d9c99c; border-radius: 9px; color: #413b2b; background: #fff8dfef; text-align: center; transform: translateX(-50%); }
 .drawguess-word small { color: #887b59; font-size: 9px; font-weight: 700; }
@@ -43,4 +44,45 @@
   .drawguess-turn { padding: 7px; }
   .drawguess-mask { max-width: 85%; white-space: normal; }
   .drawguess-player { padding: 5px; }
+}
+
+.room-drawguess-active .drawguess-game { min-height: 0; gap: 0; }
+.room-drawguess-active .drawguess-header,
+.room-drawguess-active .drawguess-players,
+.room-drawguess-active .drawguess-tools,
+.room-drawguess-active .drawguess-input { flex: none; }
+.room-drawguess-active .drawguess-players {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  max-height: 100px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+.room-drawguess-active .drawguess-player { min-width: 0; }
+.room-drawguess-active .drawguess-player > div { min-width: 0; }
+.room-drawguess-active .drawguess-player strong,
+.room-drawguess-active .drawguess-player div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-drawguess-active .drawguess-workspace { flex: 1; min-height: 0; }
+.room-drawguess-active .drawguess-canvas { min-height: 0; }
+.room-drawguess-active .drawguess-canvas svg { min-height: 0; }
+.room-drawguess-active .drawguess-side { min-height: 0; overflow: hidden; }
+
+@media (max-width: 500px) {
+  .room-drawguess-active .drawguess-players { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-height: 560px) {
+  .room-drawguess-active .drawguess-game { padding: 6px; }
+  .room-drawguess-active .drawguess-header h2 { font-size: 17px; }
+  .room-drawguess-active .drawguess-eyebrow { display: none; }
+  .room-drawguess-active .drawguess-header > div:first-child > span { font-size: 10px; }
+  .room-drawguess-active .drawguess-players { max-height: 62px; margin: 4px 0; }
+  .room-drawguess-active .drawguess-player { padding: 3px 5px; }
+  .room-drawguess-active .drawguess-avatar { width: 24px; height: 24px; }
+  .room-drawguess-active .drawguess-tools { margin-top: 5px; }
+}
+
+@media (max-height: 400px) {
+  .room-drawguess-active .drawguess-players { display: none; }
 }

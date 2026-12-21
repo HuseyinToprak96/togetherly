@@ -6,6 +6,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/DrawGuessTable.tsx', import.meta.url), 'utf8')
+const styles = await readFile(new URL('../src/components/DrawGuessTable.css', import.meta.url), 'utf8')
+const appStyles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const rootStyles = await readFile(new URL('../src/index.css', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -54,4 +57,15 @@ test('opponents can watch without a guessing input or access to the secret', () 
     game, members: [], myAccountId: 'opponent', connected: true, onStroke() {}, onClear() {}, onGuess() {},
   }))
   assert.doesNotMatch(markup, /aria-label="Tahminin"|ÇİZMEN GEREKEN|Deniz feneri/)
+})
+
+test('active drawing game prevents page scrolling and keeps the canvas touch-action-free for drawing', async () => {
+  assert.match(styles, /\.drawguess-canvas svg\s*\{[^}]*touch-action:\s*none/)
+  assert.match(styles, /\.room-drawguess-active \.drawguess-workspace\s*\{[^}]*flex:\s*1; min-height:\s*0/)
+  assert.match(styles, /\.room-drawguess-active \.drawguess-canvas\s*\{[^}]*min-height:\s*0/)
+  assert.match(appStyles, /\.room-game-active \.private-team-game-room > \.drawguess-game\s*\{[^}]*overflow:\s*hidden/)
+  assert.match(rootStyles, /:root\[data-drawguess-active\]\s+#root\s*\{\s*overflow:\s*hidden;\s*touch-action:\s*none;/)
+  const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  assert.match(room, /document\.documentElement\.dataset\.drawguessActive = 'true'/)
+  assert.match(room, /drawGuessActive \? ' room-drawguess-active' : ''/)
 })

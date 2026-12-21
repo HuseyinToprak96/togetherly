@@ -460,6 +460,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
   const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
     ? state.activeGame as PrivateTeamGameId : null
+  const drawGuessActive = Boolean(gamesEnabled && state?.teamGame?.game === 'draw-guess')
   const roomGameActive = Boolean(gamesEnabled && state && (
     tabooActive ||
     privateTeamGame && Boolean(state.teamGame) ||
@@ -469,6 +470,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     state.activeGame === 'okey101' ||
     pairTableActive
   ))
+  useLayoutEffect(() => {
+    if (!drawGuessActive) return
+    document.documentElement.dataset.drawguessActive = 'true'
+    return () => { delete document.documentElement.dataset.drawguessActive }
+  }, [drawGuessActive])
   const privateTeamPlayerCount = Math.min(4, new Set(state?.members
     .filter((member) => !state.isPublic || !state.seatsRequired || member.seatIndex != null)
     .map((member) => member.accountId).filter(Boolean)).size)
@@ -982,7 +988,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const listenerCount = listenerMembers.length + state.additionalListeners.length
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
       data-room-one-to-one={state.isOneToOne ? '' : undefined} data-audit-room-id={state.roomId}>
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}

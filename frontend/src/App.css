@@ -993,10 +993,10 @@ select:focus { outline: 1px solid #6f7450; }
 .room-game-active .private-team-game-room { display: flex; flex-direction: column; }
 .room-game-active .private-team-game-room > .batak-game,
 .room-game-active .private-team-game-room > .pisti-game,
-.room-game-active .private-team-game-room > .drawguess-game,
 .room-game-active .private-team-game-room > .teamquiz-game,
 .room-game-active .private-team-game-room > .teamludo-game,
 .room-game-active .private-team-game-room > .wordchain-game { width: 100%; min-height: 0; flex: 1; overflow: auto; }
+.room-game-active .private-team-game-room > .drawguess-game { width: 100%; min-height: 0; flex: 1; overflow: hidden; }
 .room-game-active .batak-arena,
 .room-game-active .pisti-arena { min-height: clamp(260px, calc(var(--app-height) - 330px), 560px); }
 @media (max-width: 640px) {
