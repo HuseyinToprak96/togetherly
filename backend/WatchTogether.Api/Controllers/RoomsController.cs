@@ -21,6 +21,7 @@ public sealed class RoomsController(
     RoomCreationPayments creationPayments,
     FirebaseRealtimeDatabase database,
     Okey101MatchmakingService matchmaking,
+    PrivateCallRegistry calls,
     WebPushQueue? push = null) : ControllerBase
 {
     [Authorize]
@@ -132,23 +133,24 @@ public sealed class RoomsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return Ok((await rooms.GetOwnedRoomsAsync(accountId))
-            .Select(room => WithVoicePreview(room, includeParticipants: !room.IsPublic)).ToArray());
+        var ownedRooms = await rooms.GetOwnedRoomsAsync(accountId);
+        return Ok(await WithRoomPreviewsAsync(ownedRooms, room => !room.IsPublic));
     }
 
     [HttpGet("groups")]
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Groups()
     {
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
-        var result = (await rooms.GetGroupRoomsAsync(accountId))
-            .Select(room => WithVoicePreview(room, includeParticipants: true)).ToArray();
-        return Ok(result);
+        var groupRooms = await rooms.GetGroupRoomsAsync(accountId);
+        return Ok(await WithRoomPreviewsAsync(groupRooms, _ => true));
     }
 
     [HttpGet("visible-pairs")]
-    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> VisiblePairs() =>
-        Ok((await rooms.GetVisiblePairRoomsAsync())
-            .Select(room => WithVoicePreview(room, includeParticipants: true)).ToArray());
+    public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> VisiblePairs()
+    {
+        var pairRooms = await rooms.GetVisiblePairRoomsAsync();
+        return Ok(await WithRoomPreviewsAsync(pairRooms, _ => true));
+    }
 
     [Authorize]
     [HttpPut("{roomId:guid}/pair-visibility")]
@@ -166,7 +168,30 @@ public sealed class RoomsController(
         finally { if (live is not null) live.ActivityChange.Release(); }
     }
 
-    private RoomSummaryDto WithVoicePreview(RoomSummaryDto room, bool includeParticipants = false)
+    private async Task<RoomSummaryDto[]> WithRoomPreviewsAsync(
+        IReadOnlyList<RoomSummaryDto> rooms, Func<RoomSummaryDto, bool> includeParticipants)
+    {
+        var pairRooms = rooms.Where(room => room.IsOneToOne && includeParticipants(room)).ToArray();
+        var pairRecords = await Task.WhenAll(pairRooms.Select(async room =>
+            (room.Id, Record: await database.GetAsync<FirebaseRoomRecord>($"rooms/{room.Id:N}"))));
+        var records = pairRecords.Where(item => item.Record is not null)
+            .ToDictionary(item => item.Id, item => item.Record!);
+        var accountIds = records.Values.SelectMany(GetPairParticipantIds).Distinct().ToArray();
+        var accountRecords = await Task.WhenAll(accountIds.Select(async id =>
+            (Id: id, Account: await database.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}"))));
+        var accounts = accountRecords.ToDictionary(account => account.Id, account => account.Account);
+
+        return rooms.Select(room =>
+        {
+            IReadOnlyList<RoomCardMemberDto>? pairParticipants = null;
+            if (includeParticipants(room) && records.TryGetValue(room.Id, out var record))
+                pairParticipants = GetPairCardParticipants(record, accounts);
+            return WithVoicePreview(room, includeParticipants(room), pairParticipants);
+        }).ToArray();
+    }
+
+    private RoomSummaryDto WithVoicePreview(RoomSummaryDto room, bool includeParticipants = false,
+        IReadOnlyList<RoomCardMemberDto>? pairParticipants = null)
     {
         var (preview, participants) = includeParticipants
             ? presence.GetRoomCardPreview(room.Id)
@@ -180,11 +205,43 @@ public sealed class RoomsController(
             Activity = preview.Activity,
             CurrentTrackTitle = preview.CurrentTrackTitle,
             OwnerExpiresAt = preview.OwnerExpiresAt,
-            Participants = participants,
+            Participants = pairParticipants ?? participants,
             OwnerDisplayName = null,
             OwnerAvatarId = null
         };
     }
+
+    private static Guid[] GetPairParticipantIds(FirebaseRoomRecord room) =>
+        room.IsOneToOne
+            ? (room.OwnerAccountId is { } ownerId ? new[] { ownerId } : [])
+                .Concat(room.InvitedAccountIds)
+                .Where(id => !room.KickedAccountIds.Contains(id))
+                .Distinct()
+                .ToArray()
+            : [];
+
+    private RoomCardMemberDto[] GetPairCardParticipants(
+        FirebaseRoomRecord room, IReadOnlyDictionary<Guid, FirebaseAccountRecord?> accounts) =>
+        GetPairParticipantIds(room)
+            .Select(id =>
+            {
+                var account = accounts.GetValueOrDefault(id);
+                var displayName = account?.DisplayName ?? room.Members.FirstOrDefault(member => member.Id == id)?.DisplayName;
+                var live = presence.ForRoom(room.Id);
+                LiveMember? liveMember = null;
+                if (live is not null)
+                {
+                    lock (live.Sync)
+                        liveMember = live.Members.Values.FirstOrDefault(member =>
+                            member.AccountId == id && !member.IsHiddenFromListeners && !member.IsAdminMonitor);
+                }
+                return string.IsNullOrWhiteSpace(displayName) ? null :
+                    new RoomCardMemberDto(liveMember?.DisplayName ?? displayName,
+                        liveMember?.AvatarId ?? account?.AvatarId, room.OwnerAccountId == id,
+                        calls.IsOnline(id) || presence.IsInRoom(id));
+            })
+            .OfType<RoomCardMemberDto>()
+            .ToArray();
 
     [Authorize]
     [HttpDelete("{roomId:guid}")]

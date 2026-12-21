@@ -9,10 +9,44 @@ namespace WatchTogether.Infrastructure;
 
 public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers) : IRoomService
 {
-    public async Task RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification)
+    public async Task<RoomArrivalNotification> RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification)
     {
-        if (!await db.TryCreateAsync($"roomArrivalNotifications/{accountId:N}/{notification.Id:N}", notification))
-            throw new InvalidOperationException("Odaya katılım bildirimi kaydedilemedi.");
+        var path = $"roomArrivalNotifications/{accountId:N}";
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var arrivalsTask = db.GetAsync<Dictionary<string, RoomArrivalNotification>>(path);
+            var seenTask = db.GetAsync<Dictionary<string, string>>($"notificationSeen/{accountId:N}");
+            await Task.WhenAll(arrivalsTask, seenTask);
+            var arrivals = await arrivalsTask ?? [];
+            var seenIds = (await seenTask)?.Values.ToHashSet(StringComparer.Ordinal) ?? [];
+            var unread = arrivals.Values
+                .Where(arrival => arrival.RoomId == notification.RoomId && !seenIds.Contains($"arrival:{arrival.Id}"))
+                .OrderByDescending(arrival => arrival.CreatedAt)
+                .ToArray();
+
+            if (unread.Length > 0)
+            {
+                var latest = notification with { Id = unread[0].Id };
+                try
+                {
+                    await db.UpdateAsync<RoomArrivalNotification>(
+                        $"{path}/{unread[0].Id:N}", _ => latest);
+                }
+                catch (KeyNotFoundException)
+                {
+                    continue;
+                }
+
+                await Task.WhenAll(unread.Skip(1).Select(arrival =>
+                    db.DeleteAsync($"{path}/{arrival.Id:N}")));
+                return latest;
+            }
+
+            if (await db.TryCreateAsync($"{path}/{notification.Id:N}", notification))
+                return notification;
+        }
+
+        throw new InvalidOperationException("Odaya katılım bildirimi kaydedilemedi.");
     }
 
     private const string YouTubePublicRoomCode = "PUB003";

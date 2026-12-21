@@ -41,7 +41,7 @@ export type RoomSummary = RoomInfo & RoomVoicePreview & {
   isOwner?: boolean
   ownerDisplayName?: string | null
   ownerAvatarId?: string | null
-  participants?: { displayName: string; avatarId?: string | null; isOwner: boolean }[] | null
+  participants?: { displayName: string; avatarId?: string | null; isOwner: boolean; isOnline?: boolean }[] | null
   roomIcon?: RoomIconId | null
   isPairVisible?: boolean
   canEnter?: boolean

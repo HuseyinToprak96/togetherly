@@ -76,7 +76,7 @@ public record RoomSummaryDto(
     RoomCardKind? CardKind = null,
     long? CardRoomExpiresAt = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
-public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner);
+public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner, bool IsOnline = false);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
     string? Activity = null, long? OwnerExpiresAt = null, string? CurrentTrackTitle = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
@@ -135,7 +135,7 @@ public sealed class PublicRoomLimitException() : Exception("Aynı anda yalnızca
 
 public interface IRoomService
 {
-    Task RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification);
+    Task<RoomArrivalNotification> RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification);
     Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null);
     Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null);
     Task<RoomDto?> GetByCodeForPrimaryAdminAsync(string code, Guid adminAccountId);

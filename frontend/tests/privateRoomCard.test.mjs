@@ -118,3 +118,15 @@ test('publicly visible pair cards are view-only, including when locked', () => {
   assert.doesNotMatch(markup, /Odanın kilidini aç|private-room-swipe|Odayı sil/)
   assert.equal(elements(PrivateRoomCard(props)).find((node) => node.props?.className === 'private-room-entry').props.disabled, true)
 })
+
+test('empty public pair cards show both expected participants and their offline status', () => {
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, {
+    room: { ...room, isOneToOne: true, isOwner: false, canEnter: false, participants: [
+      { displayName: 'Deniz', isOwner: true, isOnline: false },
+      { displayName: 'Ege', isOwner: false, isOnline: false },
+    ] },
+    canJoin: false, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
+  }))
+  assert.match(markup, /Deniz<\/strong>.*Çevrim dışı.*Ege<\/strong>.*Çevrim dışı/)
+  assert.match(markup, /Yalnızca görüntülenebilir/)
+})

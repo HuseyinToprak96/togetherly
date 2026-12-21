@@ -1559,6 +1559,21 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </div>
             {publicRooms.length === 0 && <p className="account-empty">Public odalar yükleniyor…</p>}
           </section>
+          {visiblePairRooms.length > 0 && (
+            <section className="public-rooms-card" aria-labelledby="visible-pair-rooms-title">
+              <div className="account-room-heading">
+                <h3 id="visible-pair-rooms-title">Dışarıdan görülebilen ikili odalar</h3>
+                <span>{visiblePairRooms.length}</span>
+              </div>
+              <div className="private-room-list">
+                {sortRooms(visiblePairRooms).map((room) => (
+                  <PrivateRoomCard key={room.id} room={room} canJoin={false} roomAction={null}
+                    style={roomThemeStyle(room.themeId, roomThemes)}
+                    onJoin={() => {}} onUnlock={() => {}} onRemove={() => {}} />
+                ))}
+              </div>
+            </section>
+          )}
           {!showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
         </>
       ) : (
