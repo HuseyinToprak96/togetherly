@@ -10,5 +10,7 @@
     <Compile Include="..\WatchTogether.Api\Realtime\Okey101Round.cs" Link="Okey101Round.cs" />
     <Compile Include="..\WatchTogether.Api\Realtime\Okey101Match.cs" Link="Okey101Match.cs" />
     <Compile Include="..\WatchTogether.Api\Realtime\Okey101MatchmakingService.cs" Link="Okey101MatchmakingService.cs" />
+    <Compile Include="..\WatchTogether.Api\Realtime\BatakMatch.cs" Link="BatakMatch.cs" />
+    <Compile Include="..\WatchTogether.Api\Realtime\PrivateTeamGame.cs" Link="PrivateTeamGame.cs" />
   </ItemGroup>
 </Project>

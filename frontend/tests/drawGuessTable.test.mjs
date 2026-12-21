@@ -39,6 +39,16 @@ test('teammate sees the shared canvas and guessing input but never the secret pr
   assert.doesNotMatch(markup, /Deniz feneri/)
 })
 
+test('two players can compete directly and see the pair mode label', () => {
+  const pairGame = { ...game, players: [{ accountId: 'artist', score: 0 }, { accountId: 'opponent', score: 0 }], remainingSeconds: 42 }
+  const markup = renderToStaticMarkup(createElement(DrawGuessTable, {
+    game: pairGame, members: [], myAccountId: 'opponent', connected: true, onStroke() {}, onClear() {}, onGuess() {},
+  }))
+  assert.match(markup, /2 OYUNCU · İKİLİ ÇİZİM/)
+  assert.match(markup, /aria-label="Tahminin"/)
+  assert.match(markup, /42 saniye kaldı/)
+})
+
 test('opponents can watch without a guessing input or access to the secret', () => {
   const markup = renderToStaticMarkup(createElement(DrawGuessTable, {
     game, members: [], myAccountId: 'opponent', connected: true, onStroke() {}, onClear() {}, onGuess() {},

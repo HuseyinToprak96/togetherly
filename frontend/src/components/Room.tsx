@@ -455,8 +455,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const availableRoomGames = state ? GAMES.filter((game) => PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId)
-    ? Boolean(state.ownerAccountId)
-    : game.id === 'taboo' || state.isOneToOne ||
+    ? game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
+    : game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
       game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
   const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
     ? state.activeGame as PrivateTeamGameId : null
@@ -1576,8 +1576,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             {!state.teamGame ? (
               <PrivateTeamGameLobby game={privateTeamGame}
                 playerCount={state.isOneToOne ? Math.min(2, privateTeamPlayerCount) : privateTeamPlayerCount}
-                canStart={canModerate && !state.isOneToOne} connected={status === 'online'} onStart={() => void room.startTeamGame()}
-                pairMode={state.isOneToOne} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
+                canStart={canModerate && (!state.isOneToOne || ['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame))} connected={status === 'online'} onStart={() => void room.startTeamGame()}
+                pairMode={state.isOneToOne && !['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame)} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
+                directPairMode={['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && (state.isOneToOne || state.isPublic)}
                 onPairConsent={(consent) => room.setPrivateTeamGamePairConsent(privateTeamGame, consent)}
                 flagActive={okeyFlagActive}
                 flagFee={operationTariffs?.okey101Flag ?? null}

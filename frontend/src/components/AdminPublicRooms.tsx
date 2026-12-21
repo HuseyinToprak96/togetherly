@@ -281,7 +281,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
           {activity === 'game' && (
             <label>Oyun<select value={game} onChange={(event) => setGame(event.target.value)}>
               {GAMES.filter((item) => item.id !== 'element-parkour' &&
-                !['batak', 'pisti', 'draw-guess', 'team-quiz', 'team-ludo', 'word-chain'].includes(item.id) &&
+                !['batak', 'team-ludo', 'word-chain'].includes(item.id) &&
                 gameVisibility?.[item.id]).map((item) => (
                 <option key={item.id} value={item.id}>{item.name}</option>
               ))}

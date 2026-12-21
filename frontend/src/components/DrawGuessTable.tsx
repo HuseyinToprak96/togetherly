@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Avatar } from '../lib/avatars'
 import type { Member } from '../lib/types'
 import { GameInfo } from './GameInfo'
@@ -14,6 +14,7 @@ export type DrawGuessView = {
   prompt?: string | null
   strokes: { points: { x: number; y: number }[]; color: string; width: number }[]
   guessedBy: string[]
+  remainingSeconds?: number
 }
 
 type Props = {
@@ -31,11 +32,20 @@ const palette = ['#22242b', '#e34b48', '#3e79d7', '#25a477', '#edb846', '#9c62cf
 export function DrawGuessTable({ game, members, myAccountId, connected, onStroke, onClear, onGuess }: Props) {
   const [color, setColor] = useState(palette[0])
   const [draftStroke, setDraftStroke] = useState<DrawGuessView['strokes'][number] | null>(null)
+  const [remainingSeconds, setRemainingSeconds] = useState(game.remainingSeconds ?? 60)
   const drawing = useRef(false)
   const myIndex = game.players.findIndex((player) => player.accountId === myAccountId)
+  const twoPlayer = game.players.length === 2
   const artist = game.currentArtist === myAccountId
   const teammate = myIndex >= 0 && myIndex % 2 === game.currentTeam
   const nameFor = (id: string) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu'
+  useEffect(() => {
+    const deadline = Date.now() + (game.remainingSeconds ?? 60) * 1000
+    const updateRemaining = () => setRemainingSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
+    updateRemaining()
+    const timer = window.setInterval(updateRemaining, 250)
+    return () => window.clearInterval(timer)
+  }, [game.round, game.remainingSeconds, game.phase])
   const pointFor = (event: PointerEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect()
     return { x: Math.max(0, Math.min(100, (event.clientX - bounds.left) / bounds.width * 100)),
@@ -62,7 +72,7 @@ export function DrawGuessTable({ game, members, myAccountId, connected, onStroke
   }
   return <section className="drawguess-game" aria-label="Takım çiz ve tahmin et">
     <header className="drawguess-header">
-      <div><p className="drawguess-eyebrow">4 OYUNCU · TAKIMLI ÇİZİM</p><h2>Çiz &amp; Tahmin Et</h2>
+      <div><p className="drawguess-eyebrow">{twoPlayer ? '2 OYUNCU · İKİLİ ÇİZİM' : '4 OYUNCU · TAKIMLI ÇİZİM'}</p><h2>Çiz &amp; Tahmin Et</h2>
         <span>{game.phase === 'drawing' ? `${nameFor(game.currentArtist)} çiziyor` : 'Tahmin zamanı'} · El {game.round}</span></div>
       <div className="drawguess-scores"><div><small>TAKIM 1</small><strong>{game.teamScores[0]}</strong></div><b>:</b><div><small>TAKIM 2</small><strong>{game.teamScores[1]}</strong></div></div>
       <GameInfo game="drawguess" />
@@ -91,12 +101,12 @@ export function DrawGuessTable({ game, members, myAccountId, connected, onStroke
             fill="none" stroke={draftStroke.color} strokeWidth={draftStroke.width} strokeLinecap="round" strokeLinejoin="round" />}
         </svg>
         {artist && <div className="drawguess-word"><small>ÇİZMEN GEREKEN</small><strong>{game.prompt ?? 'Gizli kelime'}</strong></div>}
-        {!artist && <div className="drawguess-mask">Takım arkadaşının çizimini izle ve kelimeyi tahmin et</div>}
+        {!artist && <div className="drawguess-mask">{twoPlayer ? 'Rakibinin çizimini izle ve kelimeyi tahmin et' : 'Takım arkadaşının çizimini izle ve kelimeyi tahmin et'}</div>}
       </div>
       <aside className="drawguess-side">
         <div className="drawguess-turn"><span>TAHMİN EDENLER</span>
           {game.guessedBy.map((id) => <strong key={id}>✓ {nameFor(id)}</strong>)}
-          {!game.guessedBy.length && <small>İlk doğru tahmin puanı kapar.</small>}
+            {!game.guessedBy.length && <small>{twoPlayer ? `Tahmin puanı: ${remainingSeconds} saniye kaldı` : 'İlk doğru tahmin puanı kapar.'}</small>}
         </div>
       </aside>
     </div>
@@ -106,7 +116,7 @@ export function DrawGuessTable({ game, members, myAccountId, connected, onStroke
       <button type="button" className="secondary-button" disabled={!connected} onClick={onClear}>Temizle</button>
       <span className="drawguess-hint">Kalem · orta · silgi</span>
     </div> : null}
-    {teammate && !artist && <form className="drawguess-input" onSubmit={(event) => {
+    {(teammate || twoPlayer) && !artist && <form className="drawguess-input" onSubmit={(event) => {
       event.preventDefault()
       const input = event.currentTarget.elements.namedItem('guess')
       if (input instanceof HTMLInputElement && input.value.trim()) { onGuess(input.value.trim()); input.value = '' }

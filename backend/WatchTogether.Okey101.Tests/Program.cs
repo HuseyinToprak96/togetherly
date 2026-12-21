@@ -226,6 +226,65 @@ Check(matchmaking.RemoveTable(table.Id), "Tamamlanan masa kaldırılabilmeli.");
 matchmaking.SetPairConsent(roomA, players[..2], players[0], true);
 Check(matchmaking.RemovePairConsent(roomA, players[0]), "Oyuncu ayrıldığında bekleyen onay kaldırılmalı.");
 
+var teamRoomA = Guid.NewGuid();
+var teamRoomB = Guid.NewGuid();
+var teamPlayers = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+for (var index = 0; index < teamPlayers.Length; index++)
+    matchmaking.RegisterConnection(teamPlayers[index], $"team-peer-{index}", index < 2 ? teamRoomA : teamRoomB);
+matchmaking.SetTeamGamePairConsent(teamRoomA, "pisti", teamPlayers[..2], teamPlayers[0], true);
+matchmaking.SetTeamGamePairConsent(teamRoomA, "pisti", teamPlayers[..2], teamPlayers[1], true);
+matchmaking.SetTeamGamePairConsent(teamRoomB, "pisti", teamPlayers[2..], teamPlayers[2], true);
+matchmaking.SetTeamGamePairConsent(teamRoomB, "pisti", teamPlayers[2..], teamPlayers[3], true);
+var teamTable = matchmaking.ConsumeOpposingTeamGamePair(teamRoomA, "pisti") ??
+    throw new InvalidOperationException("İkili oda takım oyunu eşleşmesi oluşmalı.");
+Check(teamTable.PlayerIds.SequenceEqual([teamPlayers[0], teamPlayers[2], teamPlayers[1], teamPlayers[3]]),
+    "İkili oda takım eşleşmesi aynı odadaki oyuncuları karşılıklı takım yapmalı.");
+Check(teamTable.ContainsPlayerInRoom(teamPlayers[0], teamRoomA) &&
+    !teamTable.ContainsPlayerInRoom(teamPlayers[0], teamRoomB),
+    "Takım oyunu oyuncu oda erişimi doğru sınırlandırılmalı.");
+Check(matchmaking.GetTeamGameTablePeers(teamPlayers[0]).Length == 3,
+    "Takım oyunu masasında üç rakip/eş ses bağlantısı bulunmalı.");
+Check(matchmaking.RemoveTeamGameTable(teamTable.Id),
+    "Tamamlanan ikili oda takım oyunu masası kaldırılmalı.");
+
+var pistiPlayers = teamPlayers[..2];
+var pistiMatch = PrivateTeamGame.Create("pisti", pistiPlayers);
+Check(pistiMatch.ContainsPlayer(pistiPlayers[0]) && pistiMatch.ContainsPlayer(pistiPlayers[1]),
+    "İki kişilik Pişti iki farklı oyuncuyla oluşturulmalı.");
+Check(pistiMatch.Snapshot(pistiPlayers[0]).State is PistiMatchView,
+    "İki kişilik Pişti görünümü alınabilmeli.");
+var pistiSnapshot = pistiMatch.Snapshot(pistiPlayers[0]).State as PistiMatchView ??
+    throw new InvalidOperationException("Pişti görünümü beklenmeli.");
+Check(pistiSnapshot.Players.Length == 2,
+    "İki kişilik Pişti iki oyuncu göstermeli.");
+
+var drawGuessMatch = PrivateTeamGame.Create("draw-guess", pistiPlayers);
+var drawSnapshot = drawGuessMatch.Snapshot(pistiPlayers[0]).State as DrawGuessMatchView ??
+    throw new InvalidOperationException("Çiz & Tahmin görünümü beklenmeli.");
+Check(drawSnapshot.Players.Length == 2 && drawSnapshot.RemainingSeconds is > 0 and <= 60,
+    "İki kişilik Çiz & Tahmin iki oyuncu ve geri sayım göstermeli.");
+long gameTime = 10_000;
+var quickGuess = new DrawGuessMatch(pistiPlayers, () => gameTime);
+var quickPrompt = quickGuess.Snapshot(pistiPlayers[0]).Prompt ??
+    throw new InvalidOperationException("Çizen oyuncu gizli kelimeyi görmeli.");
+quickGuess.Guess(pistiPlayers[1], quickPrompt);
+var quickScore = ((DrawGuessMatchView)quickGuess.Snapshot(pistiPlayers[1])).TeamScores[1];
+gameTime = 10_000;
+var lateGuess = new DrawGuessMatch(pistiPlayers, () => gameTime);
+var latePrompt = lateGuess.Snapshot(pistiPlayers[0]).Prompt ??
+    throw new InvalidOperationException("Çizen oyuncu gizli kelimeyi görmeli.");
+gameTime += 30_000;
+lateGuess.Guess(pistiPlayers[1], latePrompt);
+var lateScore = ((DrawGuessMatchView)lateGuess.Snapshot(pistiPlayers[1])).TeamScores[1];
+Check(quickScore == 100 && lateScore == 55 && quickScore > lateScore,
+    "Hızlı doğru tahmin daha yüksek puan kazandırmalı.");
+
+var quizMatch = PrivateTeamGame.Create("team-quiz", pistiPlayers);
+var quizSnapshot = quizMatch.Snapshot(pistiPlayers[0]).State as TeamQuizMatchView ??
+    throw new InvalidOperationException("Bilgi yarışması görünümü beklenmeli.");
+Check(quizSnapshot.Players.Length == 2 && quizSnapshot.Turn == pistiPlayers[0],
+    "İki kişilik bilgi yarışması sırayla iki oyuncuya dönmeli.");
+
 var oneRoundMatch = new Okey101Match(players, 0, upper => upper - 1, new Okey101Ruleset(Rounds: 1));
 var oneRound = oneRoundMatch.CurrentRound;
 while (!oneRound.Snapshot(players[0]).Finished)

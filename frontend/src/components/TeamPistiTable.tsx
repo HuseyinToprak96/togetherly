@@ -42,12 +42,13 @@ function PlayingCard({ card }: { card: PistiCard }) {
 
 export function TeamPistiTable({ game, members, myAccountId, connected, canStart = false, onPlay, onNewGame }: Props) {
   const playerIndex = game.players.findIndex((player) => player.accountId === myAccountId)
+  const twoPlayer = game.players.length === 2
   const canPlay = connected && playerIndex >= 0 && game.turn === myAccountId && game.phase === 'playing'
   const nameFor = (id: string) => members.find((member) => member.accountId === id)?.displayName ??
     `Oyuncu ${game.players.findIndex((player) => player.accountId === id) + 1}`
   return <section className="pisti-game" aria-label="Eşli Pişti">
     <header className="pisti-heading">
-      <div><p className="pisti-eyebrow">4 OYUNCU · TAKIMLI PİŞTİ</p><h2>Eşli Pişti</h2>
+      <div><p className="pisti-eyebrow">{twoPlayer ? '2 OYUNCU · İKİLİ PİŞTİ' : '4 OYUNCU · TAKIMLI PİŞTİ'}</p><h2>Eşli Pişti</h2>
         <span>{game.phase === 'finished' ? 'Oyun tamamlandı' : `${nameFor(game.turn)} oynuyor${canPlay ? ' · Sıra sende' : ''}`}</span></div>
       <div className="pisti-score"><div><small>TAKIM 1</small><strong>{game.teamScores[0]}</strong></div><b>:</b><div><small>TAKIM 2</small><strong>{game.teamScores[1]}</strong></div></div>
       <GameInfo game="pisti" />

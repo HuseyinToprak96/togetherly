@@ -595,12 +595,20 @@ public sealed class RoomHub(
         if (live.IsPublic && !live.IsGroupRoom)
         {
             if (game != live.ActiveGame)
-                throw new HubException("Bu public odanın oyunu yönetici tarafından belirlenmiştir.");
-            return;
+            {
+                if (me.AccountId is not { } adminAccountId ||
+                    !await CanManageRoomAsync(live, adminAccountId))
+                    throw new HubException("Bu public odanın oyunu yönetici tarafından belirlenmiştir.");
+            }
+            else
+            {
+                return;
+            }
         }
         var privateTeamGame = PrivateTeamGame.IsKnown(game);
         if ((privateTeamGame && !PrivateTeamGame.IsAllowedInRoom(game, live.OwnerAccountId)) ||
-            (!live.IsOneToOne && game is not null && game is not ("taboo" or "okey101") && !privateTeamGame) ||
+            (!live.IsOneToOne && game is not null &&
+             game is not ("taboo" or "backgammon" or "memory-match" or "okey101") && !privateTeamGame) ||
             (game is not null && !GameVisibilityService.IsKnown(game)))
             throw new HubException("Bu oyun bu odada kullanılamıyor.");
         if (!live.IsOneToOne && (game == "taboo" || live.ActiveGame == "taboo" && game is null) &&
@@ -609,7 +617,7 @@ public sealed class RoomHub(
         if (game == "okey101" && (live.OwnerAccountId is null || live.IsOneToOne ||
             !me.IsHost && !me.IsRoomOwner && !me.CanKick))
             throw new HubException("101 Okey'i yalnızca özel oda yöneticisi veya moderatörü açabilir.");
-        if ((privateTeamGame || PrivateTeamGame.IsKnown(live.ActiveGame)) &&
+        if (!live.IsOneToOne && (privateTeamGame || PrivateTeamGame.IsKnown(live.ActiveGame)) &&
             (!me.IsHost && !me.IsRoomOwner && !me.CanKick))
             throw new HubException("Takım oyununu yalnızca oda yöneticisi değiştirebilir.");
         if (live.ActiveGame == "okey101" && game is null && !me.IsHost && !me.IsRoomOwner && !me.CanKick)
@@ -696,7 +704,7 @@ public sealed class RoomHub(
     public async Task StartPrivateTeamGame()
     {
         var (live, me) = Current();
-        if (live.IsOneToOne)
+        if (live.IsOneToOne && live.ActiveGame is not ("pisti" or "draw-guess" or "team-quiz"))
             throw new HubException("İkili odalarda takım oyunu, eşleşme onaylandıktan sonra başlar.");
         if (me.AccountId is null)
             throw new HubException("Takım oyunu için üye hesabı gerekli.");
@@ -734,7 +742,8 @@ public sealed class RoomHub(
                             .ThenBy(member => member.AccountId)
                             .Select(member => member.AccountId!.Value)
                             .Distinct()
-                            .Take(4)
+                            .Take(live.IsOneToOne ||
+                                live.ActiveGame is "pisti" or "draw-guess" or "team-quiz" ? 2 : 4)
                             .ToArray();
                         try { game = PrivateTeamGame.Create(live.ActiveGame!, players); }
                         catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
@@ -830,10 +839,9 @@ public sealed class RoomHub(
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
             throw new HubException("Takım oyunu için üye hesabı gerekli.");
-        if (live.IsOneToOne)
+        if (live.IsOneToOne && okey101Matchmaking.GetTeamGameTable(accountId) is { } table)
         {
-            var table = okey101Matchmaking.GetTeamGameTable(accountId);
-            if (table is null || !table.ContainsPlayerInRoom(accountId, live.Id) || table.Game != live.ActiveGame)
+            if (!table.ContainsPlayerInRoom(accountId, live.Id) || table.Game != live.ActiveGame)
                 throw new HubException("Aktif takım oyunu eşleşmesi bulunamadı.");
             await table.ChangeGate.WaitAsync(Context.ConnectionAborted);
             try
@@ -855,6 +863,8 @@ public sealed class RoomHub(
             finally { table.ChangeGate.Release(); }
             return;
         }
+        if (live.IsOneToOne && live.ActiveGame is not ("pisti" or "draw-guess" or "team-quiz"))
+            throw new HubException("Aktif takım oyunu eşleşmesi bulunamadı.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {

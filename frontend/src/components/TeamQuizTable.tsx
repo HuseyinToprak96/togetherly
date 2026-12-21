@@ -30,12 +30,13 @@ const letters = ['A', 'B', 'C', 'D']
 
 export function TeamQuizTable({ game, members, myAccountId, connected, canAdvance = false, onAnswer, onNext }: Props) {
   const myIndex = game.players.findIndex((player) => player.accountId === myAccountId)
+  const twoPlayer = game.players.length === 2
   const current = game.players.find((player) => player.accountId === myAccountId)
   const canAnswer = connected && game.phase === 'answering' && game.turn === myAccountId && !current?.answered
   const nameFor = (id: string) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu'
   return <section className="teamquiz-game" aria-label="Takım bilgi yarışı">
     <header className="teamquiz-header">
-      <div><p className="teamquiz-eyebrow">4 OYUNCU · TAKIMLI BİLGİ YARIŞI</p><h2>Takım Bilgi Yarışı</h2>
+      <div><p className="teamquiz-eyebrow">{twoPlayer ? '2 OYUNCU · İKİLİ BİLGİ YARIŞI' : '4 OYUNCU · TAKIMLI BİLGİ YARIŞI'}</p><h2>Takım Bilgi Yarışı</h2>
         <span>El {game.round} · {nameFor(game.turn)} yanıtlıyor</span></div>
       <div className="teamquiz-scores"><div><small>TAKIM 1</small><strong>{game.teamScores[0]}</strong></div><b>:</b><div><small>TAKIM 2</small><strong>{game.teamScores[1]}</strong></div></div>
       <GameInfo game="quiz" />

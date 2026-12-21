@@ -29,6 +29,18 @@ test('only the active player can answer and the correct option is highlighted af
   assert.match(revealed, /class="teamquiz-next"/)
 })
 
+test('two players get pair competition labels and alternate turns', () => {
+  const pairGame = { ...game, players: [
+    { accountId: 'me', score: 2, answered: false },
+    { accountId: 'p2', score: 1, answered: false },
+  ], teamScores: [2, 1] }
+  const markup = renderToStaticMarkup(createElement(TeamQuizTable, {
+    game: pairGame, members: [], myAccountId: 'me', connected: true, onAnswer() {}, onNext() {},
+  }))
+  assert.match(markup, /2 OYUNCU · İKİLİ BİLGİ YARIŞI/)
+  assert.match(markup, /2 puan/)
+})
+
 test('a spectator can watch the question and answers but cannot submit an answer', () => {
   const markup = renderToStaticMarkup(createElement(TeamQuizTable, {
     game, members: [], myAccountId: 'spectator', connected: true, onAnswer() {}, onNext() {},

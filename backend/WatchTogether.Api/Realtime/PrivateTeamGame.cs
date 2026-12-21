@@ -14,7 +14,7 @@ public sealed record DrawingPoint(double X, double Y);
 public sealed record DrawingStrokeView(DrawingPoint[] Points, string Color, double Width);
 public sealed record DrawingPlayerView(Guid AccountId, int Score);
 public sealed record DrawGuessMatchView(int Round, string Phase, DrawingPlayerView[] Players, Guid CurrentArtist,
-    int CurrentTeam, int[] TeamScores, string? Prompt, DrawingStrokeView[] Strokes, Guid[] GuessedBy);
+    int CurrentTeam, int[] TeamScores, string? Prompt, DrawingStrokeView[] Strokes, Guid[] GuessedBy, int RemainingSeconds);
 public sealed record QuizPlayerView(Guid AccountId, int Score, bool Answered);
 public sealed record TeamQuizMatchView(int Round, string Phase, QuizPlayerView[] Players, Guid Turn, int[] TeamScores,
     string Category, string Question, string[] Options, int? AnsweredOption, int? CorrectOption);
@@ -57,7 +57,7 @@ public sealed class PrivateTeamGame
     public bool ContainsPlayer(Guid accountId) => _players.Contains(accountId);
     public static bool IsKnown(string? game) => game is "batak" or "pisti" or "draw-guess" or "team-quiz" or "team-ludo" or "word-chain";
     public static bool IsAllowedInRoom(string? game, Guid? ownerAccountId) =>
-        IsKnown(game) && ownerAccountId is not null;
+        IsKnown(game) && (game is "pisti" or "draw-guess" or "team-quiz" || ownerAccountId is not null);
     public bool IsFinished => _game switch
     {
         "batak" => _batak!.Snapshot(_players[0]).Phase == "finished",
@@ -74,8 +74,13 @@ public sealed class PrivateTeamGame
 
     public static PrivateTeamGame Create(string game, IReadOnlyList<Guid> players)
     {
-        if (players.Count != 4 || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != 4)
-            throw new InvalidOperationException("Takım oyunları için aynı özel odada dört farklı hesap bulunmalı.");
+        var validCount = game is "pisti" or "draw-guess" or "team-quiz"
+            ? players.Count is 2 or 4
+            : players.Count == 4;
+        if (!validCount || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Count)
+            throw new InvalidOperationException(game is "pisti" or "draw-guess" or "team-quiz"
+                ? "Bu oyun için oda içinde iki veya dört farklı hesap bulunmalı."
+                : "Takım oyunları için aynı özel odada dört farklı hesap bulunmalı.");
         return new PrivateTeamGame(game, players.ToArray());
     }
 
@@ -115,7 +120,7 @@ public sealed class TeamPistiMatch
 {
     private static readonly string[] Suits = ["spades", "hearts", "diamonds", "clubs"];
     private readonly Guid[] _players;
-    private readonly List<PistiCardView>[] _hands = [[], [], [], []];
+    private readonly List<PistiCardView>[] _hands;
     private readonly List<PistiCardView> _deck = [];
     private readonly List<PistiCardView> _pile = [];
     private readonly int[] _scores = [0, 0];
@@ -128,7 +133,10 @@ public sealed class TeamPistiMatch
 
     public TeamPistiMatch(Guid[] players)
     {
+        if (players.Length is not (2 or 4) || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
+            throw new ArgumentException("Pişti için iki veya dört farklı oyuncu gerekir.", nameof(players));
         _players = players;
+        _hands = players.Select(_ => new List<PistiCardView>()).ToArray();
         var cards = Suits.SelectMany(suit => Enumerable.Range(1, 13).Select(rank =>
             new PistiCardView($"{suit}-{rank}", suit, rank))).ToList();
         Shuffle(cards);
@@ -170,7 +178,7 @@ public sealed class TeamPistiMatch
             _pile.Add(card);
             _lastCapture = null;
         }
-        _turn = (_turn + 1) % 4;
+        _turn = (_turn + 1) % _players.Length;
         if (_hands.All(hand => hand.Count == 0))
         {
             if (_deckIndex < _deck.Count) Deal();
@@ -237,17 +245,30 @@ public sealed class DrawGuessMatch
     private int _round = 1;
     private int _artistIndex;
     private bool _finished;
+    private long _roundStartedAt;
+    private readonly Func<long> _now;
 
     public DrawGuessMatch(Guid[] players)
+        : this(players, () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) { }
+
+    internal DrawGuessMatch(Guid[] players, Func<long> now)
     {
+        if (players.Length is not (2 or 4) || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
+            throw new ArgumentException("Çiz & Tahmin için iki veya dört farklı oyuncu gerekir.", nameof(players));
         _players = players;
+        _now = now;
         StartRound();
     }
 
-    public DrawGuessMatchView Snapshot(Guid accountId) => new(_round, _finished ? "finished" : "drawing",
-        _players.Select((player, index) => new DrawingPlayerView(player, _scores[index % 2])).ToArray(),
-        _players[_artistIndex], _artistIndex % 2, (int[])_scores.Clone(),
-        accountId == _players[_artistIndex] ? _prompt : null, _strokes.ToArray(), _guessed.ToArray());
+    public DrawGuessMatchView Snapshot(Guid accountId)
+    {
+        var teamScores = (int[])_scores.Clone();
+        var remaining = _finished ? 0 : Math.Max(0, 60 - (int)((_now() - _roundStartedAt) / 1000));
+        return new DrawGuessMatchView(_round, _finished ? "finished" : "drawing",
+            _players.Select((player, index) => new DrawingPlayerView(player, _players.Length == 2 ? _scores[index] : _scores[index % 2])).ToArray(),
+            _players[_artistIndex], _artistIndex % 2, teamScores,
+            accountId == _players[_artistIndex] ? _prompt : null, _strokes.ToArray(), _guessed.ToArray(), remaining);
+    }
 
     public void AddStroke(Guid accountId, DrawingStrokeView stroke)
     {
@@ -272,18 +293,28 @@ public sealed class DrawGuessMatch
     {
         if (_finished) throw new InvalidOperationException("Oyun tamamlandı.");
         var seat = Array.IndexOf(_players, accountId);
-        if (seat < 0 || seat % 2 != _artistIndex % 2 || seat == _artistIndex)
-            throw new InvalidOperationException("Bu kelimeyi yalnızca takım arkadaşın tahmin edebilir.");
+        if (_players.Length == 2
+            ? seat < 0 || seat == _artistIndex
+            : seat < 0 || seat % 2 != _artistIndex % 2 || seat == _artistIndex)
+            throw new InvalidOperationException(_players.Length == 2
+                ? "Çizeni tahmin edemezsin."
+                : "Bu kelimeyi yalnızca takım arkadaşın tahmin edebilir.");
         if (string.IsNullOrWhiteSpace(guess) || guess.Length > 80) throw new InvalidOperationException("Tahmin geçersiz.");
         if (!StringComparer.Create(CultureInfo.GetCultureInfo("tr-TR"), true).Equals(Normalize(guess), _prompt))
             throw new InvalidOperationException("Tahmin doğru değil.");
         if (!_guessed.Add(accountId)) throw new InvalidOperationException("Bu turda zaten tahmin yaptın.");
-        _scores[_artistIndex % 2]++;
+        if (_players.Length == 2)
+        {
+            var elapsed = Math.Max(0, _now() - _roundStartedAt);
+            var points = Math.Max(10, 100 - (int)(elapsed * 90 / 60_000));
+            _scores[seat] += points;
+        }
+        else _scores[_artistIndex % 2] += 1;
         if (_round >= 8) _finished = true;
         else
         {
             _round++;
-            _artistIndex = (_artistIndex + 1) % 4;
+            _artistIndex = (_artistIndex + 1) % _players.Length;
             StartRound();
         }
     }
@@ -298,6 +329,7 @@ public sealed class DrawGuessMatch
     {
         _strokes.Clear();
         _guessed.Clear();
+        _roundStartedAt = _now();
         var available = Words.Where(word => !_usedWords.Contains(Normalize(word))).ToArray();
         _prompt = available[RandomNumberGenerator.GetInt32(available.Length)];
         _usedWords.Add(Normalize(_prompt));
@@ -320,20 +352,26 @@ public sealed class TeamQuizMatch
         ("BİLİM", "Suyun kimyasal formülü nedir?", ["CO2", "H2O", "O2", "NaCl"], 1),
     ];
     private readonly Guid[] _players;
-    private readonly int[] _playerScores = new int[4];
+    private readonly int[] _playerScores;
     private readonly int[] _teamScores = [0, 0];
     private int _questionIndex;
     private int? _answered;
     private bool _finished;
 
-    public TeamQuizMatch(Guid[] players) => _players = players;
+    public TeamQuizMatch(Guid[] players)
+    {
+        if (players.Length is not (2 or 4) || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
+            throw new ArgumentException("Bilgi yarışması için iki veya dört farklı oyuncu gerekir.", nameof(players));
+        _players = players;
+        _playerScores = new int[players.Length];
+    }
 
     public TeamQuizMatchView Snapshot(Guid accountId)
     {
         var question = Questions[_questionIndex];
         return new TeamQuizMatchView(_questionIndex + 1, _finished ? "finished" : _answered is null ? "answering" : "revealed",
-            _players.Select((player, index) => new QuizPlayerView(player, _playerScores[index], player == _players[_questionIndex % 4] && _answered is not null)).ToArray(),
-            _players[_questionIndex % 4], (int[])_teamScores.Clone(), question.Category, question.Question, question.Options,
+            _players.Select((player, index) => new QuizPlayerView(player, _playerScores[index], player == _players[_questionIndex % _players.Length] && _answered is not null)).ToArray(),
+            _players[_questionIndex % _players.Length], (int[])_teamScores.Clone(), question.Category, question.Question, question.Options,
             _answered, _answered is null ? null : question.Correct);
     }
 
@@ -345,15 +383,16 @@ public sealed class TeamQuizMatch
         _answered = option;
         if (option == question.Correct)
         {
-            _playerScores[_questionIndex % 4]++;
-            _teamScores[_questionIndex % 2]++;
+            var seat = _questionIndex % _players.Length;
+            _playerScores[seat]++;
+            _teamScores[_players.Length == 2 ? seat : seat % 2]++;
         }
     }
 
     public void Advance(Guid accountId)
     {
         if (_answered is null) throw new InvalidOperationException("Önce soruyu yanıtla.");
-        if (_players[_questionIndex % 4] != accountId) throw new InvalidOperationException("Sonraki soruya yalnızca yanıtlayan oyuncu geçebilir.");
+        if (_players[_questionIndex % _players.Length] != accountId) throw new InvalidOperationException("Sonraki soruya yalnızca yanıtlayan oyuncu geçebilir.");
         if (_questionIndex == Questions.Length - 1) _finished = true;
         else { _questionIndex++; _answered = null; }
     }
@@ -361,7 +400,7 @@ public sealed class TeamQuizMatch
     private void EnsureTurn(Guid accountId)
     {
         if (_finished || _answered is not null) throw new InvalidOperationException("Bu soru artık yanıtlanamıyor.");
-        if (_players[_questionIndex % 4] != accountId) throw new InvalidOperationException("Bu soruda yanıt sırası sende değil.");
+        if (_players[_questionIndex % _players.Length] != accountId) throw new InvalidOperationException("Bu soruda yanıt sırası sende değil.");
     }
 }
 
