@@ -138,10 +138,10 @@ textarea::placeholder { color: #5f5e66; }
 .profile-room-rights-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; max-width: 260px; }
 .profile-room-rights-grid > small { grid-column: 1 / -1; }
 .profile-room-rights-grid > details { min-width: 0; }
-.profile-room-rights-grid > details > summary { display: flex; min-width: 0; min-height: 42px; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 3px 1px; border: 1px solid rgba(var(--accent-rgb), .24); border-radius: 8px; color: var(--profile-text); background: rgba(var(--accent-rgb), .08); cursor: pointer; font-size: 16px; line-height: 1; list-style: none; }
+.profile-room-rights-grid > details > summary { position: relative; display: flex; min-width: 0; min-height: 42px; align-items: center; justify-content: center; gap: 2px; padding: 3px 1px; border: 1px solid rgba(var(--accent-rgb), .24); border-radius: 8px; color: var(--profile-text); background: rgba(var(--accent-rgb), .08); cursor: pointer; font-size: 16px; line-height: 1; list-style: none; }
 .profile-room-rights-grid > details > summary:hover, .profile-room-rights-grid > details[open] > summary { background: rgba(var(--accent-rgb), .18); }
 .profile-room-rights-grid > details > summary > svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
-.profile-room-rights-grid > details > summary > strong { max-width: 100%; color: var(--profile-text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.profile-room-rights-grid > details > summary > strong { position: absolute; right: -6px; bottom: -6px; z-index: 1; display: grid; min-width: 20px; height: 20px; place-items: center; padding: 0 4px; border: 2px solid var(--profile-text); border-radius: 999px; color: #fff; background: #245c9e; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
 .profile-room-rights-grid > details > summary::-webkit-details-marker { display: none; }
 .profile-hero.has-avatar-theme .profile-room-rights-grid > details > summary { color: #fff; }
 .profile-room-rights-grid > details > div { position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; width: min(300px, 100%); padding: 12px 38px 12px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; line-height: 1.5; }
