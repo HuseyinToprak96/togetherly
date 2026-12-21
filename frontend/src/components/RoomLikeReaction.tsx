@@ -1,4 +1,3 @@
-import { useRef } from 'react'
 import type { RoomLikeEffect } from '../lib/types'
 
 export function RoomLikeButton({
@@ -10,24 +9,14 @@ export function RoomLikeButton({
   liked?: boolean
   onLike: (connectionId: string) => void
 }) {
-  const previousTap = useRef(0)
   return (
     <button
       type="button"
-      className="room-like-button"
-      aria-label={liked ? `${likeCount} beğeni. Bu kişiyi zaten beğendin.` : `${likeCount} beğeni. Yeni beğeni göndermek için kalbe iki kez tıkla`}
-      title={liked ? 'Bu kişiyi zaten beğendin.' : 'Beğeni göndermek için iki kez tıkla'}
+      className={`room-like-button${liked ? ' liked' : ''}`}
+      aria-label={liked ? `${likeCount} beğeni. Beğeniyi geri almak için kalbe tıkla` : `${likeCount} beğeni. Kalbe tıklayarak beğen`}
+      title={liked ? 'Beğeniyi geri al' : 'Beğen'}
       disabled={disabled}
-      onClick={(event) => {
-        event.stopPropagation()
-        const now = Date.now()
-        if (now - previousTap.current < 400) {
-          previousTap.current = 0
-          onLike(targetConnectionId)
-        } else {
-          previousTap.current = now
-        }
-      }}
+      onClick={(event) => { event.stopPropagation(); onLike(targetConnectionId) }}
     >
       <svg aria-hidden="true" viewBox="0 0 24 24">
         <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />

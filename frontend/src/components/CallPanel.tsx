@@ -369,7 +369,6 @@ export function RoomPeopleGrid({
   const { catalog: roomThemes } = useRoomThemes()
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const [roomCardMemberId, setRoomCardMemberId] = useState<string | null>(null)
-  const [roomCardPreview, setRoomCardPreview] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
   const additionalMembers: Member[] = (additionalGuests ?? []).map((guest) => ({
     connectionId: guest.id, accountId: listenerAccountId(guest.id), displayName: guest.displayName, avatarId: guest.avatarId,
@@ -387,6 +386,8 @@ export function RoomPeopleGrid({
     const themeId = avatarOptions[displayId]?.themeId ?? null
     return roomThemeStyle(themeId, roomThemes)
   })()
+  const isSelectedMemberMe = selectedMember?.connectionId === me
+  const isSelectedMemberSameAccount = Boolean(selectedMember?.accountId && myAccountId && selectedMember.accountId === myAccountId)
 
   useEffect(() => {
     if (guestsOpen) guestsDialogRef.current?.focus()
@@ -455,7 +456,7 @@ export function RoomPeopleGrid({
               {onLikeMember && !isMe && (!member.accountId || !myAccountId || member.accountId !== myAccountId) && <RoomLikeButton targetConnectionId={member.connectionId}
                 likeCount={likeCounts[member.connectionId] ?? 0}
                 liked={likedMemberConnectionIds.includes(member.connectionId)}
-                disabled={!connected || likedMemberConnectionIds.includes(member.connectionId)} onLike={onLikeMember} />}
+                disabled={!connected} onLike={onLikeMember} />}
               <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
               <RoomLikeEffects effects={roomLikes} targetConnectionId={member.connectionId} />
             </article>
@@ -501,6 +502,19 @@ export function RoomPeopleGrid({
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
                 )}
               </div>
+              {!isSelectedMemberMe && !isSelectedMemberSameAccount && onLikeMember && (
+                <div className="room-person-sheet-like-actions">
+                  <RoomLikeButton
+                    targetConnectionId={selectedMember.connectionId}
+                    likeCount={likeCounts[selectedMember.connectionId] ?? 0}
+                    liked={likedMemberConnectionIds.includes(selectedMember.connectionId)}
+                    disabled={!connected}
+                    onLike={onLikeMember}
+                  />
+                  <RoomLikeCount count={likeCounts[selectedMember.connectionId] ?? 0} />
+                  <RoomLikeEffects effects={roomLikes} targetConnectionId={selectedMember.connectionId} />
+                </div>
+              )}
               <button type="button" className="ghost-button room-person-sheet-close" onClick={() => onSelectMember(null)} aria-label="Profili kapat" title="Profili kapat">×</button>
             </header>
             <div className="room-person-sheet-content">
@@ -619,7 +633,6 @@ export function RoomPeopleGrid({
                           aria-expanded={roomCardMemberId === selectedMember.connectionId}
                           onClick={() => {
                             setRoomCardMemberId(roomCardMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)
-                            setRoomCardPreview(null)
                           }}
                         >
                           <span aria-hidden="true">🎟️</span><span>Oda kartı gönder</span>
@@ -627,38 +640,19 @@ export function RoomPeopleGrid({
                       )}
                       {canSendRoomCard && roomCardMemberId === selectedMember.connectionId && (
                         <div className="room-card-gift-picker" aria-label="Oda kartı hediye seçenekleri">
-                          <strong>Gönderilecek kartı seç</strong>
+                          <strong>Oda kartını gönder</strong>
                           <div className="room-card-gift-options">
-                            {roomCards!.map((card) => (
+                            {[...new Map(roomCards!.map((card) => [card.expiresAt === null ? 'unlimited' : 'daily', card])).values()].map((card) => (
                               <button type="button" key={card.day}
-                                className={roomCardPreview === card.day ? 'selected' : ''}
-                                onClick={() => setRoomCardPreview(card.day)}>
+                                disabled={sendingRoomCardTo !== null}
+                                onClick={() => onSendRoomCard?.(selectedMember.connectionId, selectedMember.displayName, card.day)}>
                                 <span aria-hidden="true">🎟️</span>
-                                <span>{card.expiresAt === null ? 'Süresiz kart' : '24 saatlik kart'}</span>
+                                <span>{sendingRoomCardTo === selectedMember.connectionId ? 'Gönderiliyor…' : card.expiresAt === null ? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'}</span>
                               </button>
                             ))}
                           </div>
                         </div>
                       )}
-                      {canSendRoomCard && roomCardMemberId === selectedMember.connectionId && roomCardPreview && (() => {
-                        const card = roomCards!.find((item) => item.day === roomCardPreview)!
-                        return (
-                          <div className="room-card-gift-preview" role="dialog" aria-label="Oda kartı önizleme">
-                            <span className="room-card-gift-preview-icon" aria-hidden="true">🎟️</span>
-                            <strong>{card.expiresAt === null ? 'Süresiz herkese açık oda kartı' : '24 saatlik herkese açık oda kartı'}</strong>
-                            <small>{card.expiresAt === null ? 'Kart kullanıldığında süresi sınırsızdır.' : `Son kullanım: ${new Date(card.expiresAt).toLocaleString('tr-TR')}`}</small>
-                            <div>
-                              <button type="button" className="secondary-button"
-                                onClick={() => setRoomCardPreview(null)}>Geri</button>
-                              <button type="button" className="primary-button"
-                                disabled={sendingRoomCardTo !== null}
-                                onClick={() => onSendRoomCard?.(selectedMember.connectionId, selectedMember.displayName, card.day)}>
-                                {sendingRoomCardTo === selectedMember.connectionId ? 'Gönderiliyor…' : 'Kartı hediye et'}
-                              </button>
-                            </div>
-                          </div>
-                        )
-                      })()}
                       {canExtendTime && (
                         <button type="button" className="member-action icon-only action-time-extension"
                           aria-label={extendingMemberId === selectedMember.connectionId ? 'Süre uzatılıyor' : 'Süreyi uzat'}

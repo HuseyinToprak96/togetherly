@@ -53,6 +53,7 @@ export type RoomLikeEffect = {
   likeCount: number
   likerConnectionId: string
   likerAccountId: string | null
+  isLiked: boolean
 }
 export type RoomListener = { id: string; displayName: string; avatarId: string }
 

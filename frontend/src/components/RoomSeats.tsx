@@ -78,7 +78,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 targetConnectionId={occupant.connectionId}
                 likeCount={likeCounts[occupant.connectionId] ?? 0}
                 liked={likedMemberConnectionIds.includes(occupant.connectionId)}
-                disabled={!connected || likedMemberConnectionIds.includes(occupant.connectionId)}
+                disabled={!connected}
                 onLike={onLikeMember}
               />}
               <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />

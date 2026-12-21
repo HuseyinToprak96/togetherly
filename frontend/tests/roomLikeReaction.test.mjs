@@ -7,6 +7,7 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/RoomLikeReaction.tsx', import.meta.url), 'utf8')
 const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const callPanel = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -14,16 +15,19 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
 const { RoomLikeButton, RoomLikeEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
-test('like control is a red heart with double-tap instructions and a two-second rising effect', () => {
+test('like control toggles on one tap, stays outside the profile card, and has a two-second rising effect', () => {
   const button = renderToStaticMarkup(createElement(RoomLikeButton, {
     targetConnectionId: 'target', likeCount: 2, disabled: false, onLike() {},
   }))
   const effect = renderToStaticMarkup(createElement(RoomLikeEffects, {
     effects: [{ id: 'like-1', targetConnectionId: 'target' }], targetConnectionId: 'target',
   }))
-  assert.match(button, /Yeni beğeni göndermek için kalbe iki kez tıkla/)
+  assert.match(button, /Kalbe tıklayarak beğen/)
   assert.match(button, /room-like-button/)
   assert.match(button, /2 beğeni/)
   assert.match(effect, /class="room-like-effect"/)
   assert.match(styles, /animation: room-like-rise 2s ease-out forwards/)
+  assert.match(styles, /bottom: 8px/)
+  assert.match(styles, /\.room-like-button\.liked svg/)
+  assert.match(callPanel, /room-person-sheet-like-actions[\s\S]*RoomLikeButton/)
 })

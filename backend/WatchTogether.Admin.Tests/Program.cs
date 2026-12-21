@@ -2212,10 +2212,14 @@ Check(publicGameLive.Members["public-player-one"].SeatIndex == 0 &&
 await publicPlayerHub.LikeMember("public-player-two");
 Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 1,
     "liking another seated player increments their visible like count");
-try { await publicPlayerHub.LikeMember("public-player-two"); throw new Exception("duplicate like accepted"); }
-catch (HubException) { Console.WriteLine("PASS each member can like another member only once"); }
+await publicPlayerHub.LikeMember("public-player-two");
+Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 0 &&
+      !publicGameLive.PublicLikesGiven.Any(pair => pair.Liker == $"account:{publicPlayerOne:N}" &&
+                                                    pair.Target == $"account:{publicPlayerTwo:N}"),
+    "a member can toggle another member's like off");
+await publicPlayerHub.LikeMember("public-player-two");
 Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 1,
-    "duplicate likes do not increment the visible like count");
+    "a member can like the same person again after removing their like");
 publicGameLive.Members["public-player-one-alt"] = new LiveMember("public-player-one-alt", "One", false, false, false, publicPlayerOne, SeatIndex: 3);
 try { await publicPlayerHub.LikeMember("public-player-one-alt"); throw new Exception("account self-like accepted through another connection"); }
 catch (HubException) { Console.WriteLine("PASS members cannot like themselves through another connection"); }

@@ -250,8 +250,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         return {
           ...r,
           memberLikeCounts: { ...r.memberLikeCounts, [like.targetConnectionId]: like.likeCount },
-          likedMemberConnectionIds: isCurrentMember && !r.likedMemberConnectionIds.includes(like.targetConnectionId)
-            ? [...r.likedMemberConnectionIds, like.targetConnectionId]
+          likedMemberConnectionIds: isCurrentMember
+            ? like.isLiked
+              ? r.likedMemberConnectionIds.includes(like.targetConnectionId)
+                ? r.likedMemberConnectionIds
+                : [...r.likedMemberConnectionIds, like.targetConnectionId]
+              : r.likedMemberConnectionIds.filter((connectionId) => connectionId !== like.targetConnectionId)
             : r.likedMemberConnectionIds,
         }
       })

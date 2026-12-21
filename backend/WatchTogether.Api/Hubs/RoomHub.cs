@@ -68,7 +68,7 @@ public sealed record RoomSnapshot(
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
-public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId);
+public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId, bool IsLiked);
 
 public sealed class RoomHub(
     IRoomService rooms,
@@ -793,12 +793,24 @@ public sealed class RoomHub(
                 throw new HubException("Beğeni göndermek için odadaki başka bir kişiyi seç.");
             var likerKey = LikeIdentity(current);
             var targetKey = LikeIdentity(target);
-            if (!live.PublicLikesGiven.Add((likerKey, targetKey)))
-                throw new HubException("Bu kişiyi zaten beğendin.");
             var countKey = target.AccountId?.ToString("N") ?? $"connection:{target.ConnectionId}";
-            var count = live.PublicLikeCounts.GetValueOrDefault(countKey) + 1;
-            live.PublicLikeCounts[countKey] = count;
-            like = new RoomLikeEvent(Guid.NewGuid().ToString("N"), targetConnectionId, count, me.ConnectionId, me.AccountId);
+            int count;
+            bool isLiked;
+            if (live.PublicLikesGiven.Remove((likerKey, targetKey)))
+            {
+                count = Math.Max(0, live.PublicLikeCounts.GetValueOrDefault(countKey) - 1);
+                if (count == 0) live.PublicLikeCounts.Remove(countKey);
+                else live.PublicLikeCounts[countKey] = count;
+                isLiked = false;
+            }
+            else
+            {
+                live.PublicLikesGiven.Add((likerKey, targetKey));
+                count = live.PublicLikeCounts.GetValueOrDefault(countKey) + 1;
+                live.PublicLikeCounts[countKey] = count;
+                isLiked = true;
+            }
+            like = new RoomLikeEvent(Guid.NewGuid().ToString("N"), targetConnectionId, count, me.ConnectionId, me.AccountId, isLiked);
         }
 
         await Clients.Group(Group(live.Id)).SendAsync("roomLike", like, Context.ConnectionAborted);
