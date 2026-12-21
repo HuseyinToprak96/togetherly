@@ -35,5 +35,5 @@ export function RoomLikeEffects({ effects, targetConnectionId }: {
 }
 
 export function RoomLikeCount({ count }: { count: number }) {
-  return <span className="room-like-count" aria-label={`${count} beğeni`}>{count}</span>
+  return <span className="room-like-count" aria-label={`${count.toLocaleString('tr-TR')} beğeni`}>{count.toLocaleString('tr-TR')}</span>
 }

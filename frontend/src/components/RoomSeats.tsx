@@ -76,14 +76,16 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 </button>
               )}
               {details}
-              {onLikeMember && <RoomLikeButton
-                targetConnectionId={occupant.connectionId}
-                likeCount={likeCounts[occupant.connectionId] ?? 0}
-                liked={likedMemberConnectionIds.includes(occupant.connectionId)}
-                disabled={!connected || !canLikeOccupant}
-                onLike={onLikeMember}
-              />}
-              <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />
+              <div className="room-seat-reactions">
+                {onLikeMember && <RoomLikeButton
+                  targetConnectionId={occupant.connectionId}
+                  likeCount={likeCounts[occupant.connectionId] ?? 0}
+                  liked={likedMemberConnectionIds.includes(occupant.connectionId)}
+                  disabled={!connected || !canLikeOccupant}
+                  onLike={onLikeMember}
+                />}
+                <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />
+              </div>
               <RoomLikeEffects effects={roomLikes} targetConnectionId={occupant.connectionId} />
             </div>
           ) : (

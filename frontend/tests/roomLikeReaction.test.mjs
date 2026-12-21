@@ -14,7 +14,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
-const { RoomLikeButton, RoomLikeEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { RoomLikeButton, RoomLikeCount, RoomLikeEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('like control toggles on one tap, stays outside the profile card, and has a two-second rising effect', () => {
   const button = renderToStaticMarkup(createElement(RoomLikeButton, {
@@ -23,14 +23,18 @@ test('like control toggles on one tap, stays outside the profile card, and has a
   const effect = renderToStaticMarkup(createElement(RoomLikeEffects, {
     effects: [{ id: 'like-1', targetConnectionId: 'target' }], targetConnectionId: 'target',
   }))
+  const count = renderToStaticMarkup(createElement(RoomLikeCount, { count: 1975 }))
   assert.match(button, /Kalbe tıklayarak beğen/)
   assert.match(button, /room-like-button/)
   assert.match(button, /2 beğeni/)
+  assert.match(count, />1\.975</)
   assert.match(effect, /class="room-like-effect"/)
   assert.match(styles, /animation: room-like-rise 2s ease-out forwards/)
   assert.match(styles, /bottom: 8px/)
-  assert.match(styles, /\.room-seat\.occupied > \.room-like-button \{ top: auto; right: 8px; bottom: 8px; \}/)
-  assert.match(styles, /\.room-seat\.occupied > \.room-like-count \{ top: auto; right: 44px; bottom: 13px; \}/)
+  assert.match(styles, /\.room-seat-reactions \{[^}]*right: 16px; bottom: clamp\(56px, 14%, 112px\);[^}]*display: flex/)
+  assert.match(styles, /\.room-seat-reactions \.room-like-button \{ position: static;[^}]*background: transparent/)
+  assert.match(styles, /\.room-seat-reactions \.room-like-count \{ position: static;[^}]*color: #fff/)
+  assert.match(styles, /\.room-seats \.room-seat-person strong \{[^}]*right: 8px; bottom: 8px; left: 8px;[^}]*text-align: center/)
   assert.match(styles, /\.room-person-card\.without-like-button > \.room-like-count \{ right: 8px; \}/)
   assert.match(styles, /\.room-like-button \{[^}]*place-items: center/)
   assert.match(styles, /\.room-like-button\.liked svg/)
