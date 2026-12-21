@@ -2231,16 +2231,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         detail: { friendId: friend.id, friendName: friend.displayName },
                       }))}
                     >
-                      Mesaj yaz
+                      <ActionIcon name="message" />
                     </button>
                     <button aria-label={`${friend.displayName} kişisini dürt`} disabled={!socialFeatures?.pokes || friend.canPoke === false || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : friend.canPoke === false ? 'Tekrar dürtmek için geri dürtmesini veya 24 saat geçmesini bekle.' : 'Dürt'} onClick={() => void poke(friend)}>
-                      Dürt
+                      <ActionIcon name="poke" />
                     </button>
                     <button aria-label={`${friend.displayName} kişisini ara`} disabled={!socialFeatures?.['private-calls'] || !friend.isOnline} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : !friend.isOnline ? 'Çevrim dışı kişileri arayamazsın.' : 'Ara'} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
-                      Ara
+                      <ActionIcon name="call" />
                     </button>
                     <button className="danger" aria-label={`${friend.displayName} kişisini arkadaşlardan sil`} title="Arkadaşı sil" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
-                      Arkadaşı sil
+                      <ActionIcon name="delete" />
                     </button>
                     </div>
                     </ActionMenu>

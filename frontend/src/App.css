@@ -160,7 +160,12 @@ textarea::placeholder { color: #5f5e66; }
 .action-menu-list button > svg, .action-menu-list a > svg { width: 17px; height: 17px; flex: none; color: var(--muted); }
 .action-menu-list button:hover:not(:disabled), .action-menu-list a:hover { background: rgba(var(--accent-rgb),.14); }
 .action-menu-list .danger { color: var(--danger); }
-.action-menu-list .friend-actions { display: grid; justify-content: stretch; }
+.profile-friend-card .action-menu-list { min-width: 0; }
+.action-menu-list .friend-actions { display: flex; flex-wrap: nowrap; gap: 2px; }
+.action-menu-list .friend-actions button { justify-content: center; width: 40px; height: 40px; padding: 10px; }
+.action-menu-list .friend-actions button > svg { width: 20px; height: 20px; color: inherit; }
+.action-menu-list .friend-actions button:disabled { opacity: .4; cursor: not-allowed; }
+.action-menu-list .friend-actions button:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .friend-request-inbox { margin: 0 0 20px; padding: 14px; border: 1px solid rgba(var(--accent-rgb),.28); border-radius: 12px; background: linear-gradient(125deg, rgba(var(--accent-rgb),.09), var(--panel) 72%); }
 .friend-request-inbox-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
 .friend-request-inbox-heading h3 { font-size: 15px; letter-spacing: -.02em; }
