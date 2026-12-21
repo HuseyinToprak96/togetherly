@@ -27,3 +27,9 @@ test('legacy ban moderators retain only the ban menu and missing access grants n
     assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false, canBan: false }, section), false)
   }
 })
+
+test('bot settings use the existing public rooms permission', () => {
+  assert.equal(canAccessAdminSection({ ...delegated, menus: ['public-rooms'] }, 'bot-settings'), true)
+  assert.equal(canAccessAdminSection({ ...delegated, menus: ['bot-settings'] }, 'bot-settings'), false)
+  assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'bot-settings'), false)
+})

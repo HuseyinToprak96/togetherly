@@ -112,6 +112,15 @@ function PublicRoomBotSettings() {
   </section>
 }
 
+export function AdminBotSettings() {
+  return <section className="admin-section">
+    <h2>Bot ayarları</h2>
+    <p className="account-empty">Public oda botlarını ve özel bot odalarını buradan yönet.</p>
+    <PublicRoomBotSettings />
+    <AdminPrivateBotRooms />
+  </section>
+}
+
 type Props = {
   isPrimaryAdmin: boolean
   canViewReports: boolean
@@ -372,11 +381,6 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
           ))}
         </>
       )}
-      <details className="admin-public-room-bots">
-        <summary>Bot ayarları</summary>
-        <PublicRoomBotSettings />
-        <AdminPrivateBotRooms />
-      </details>
     </section>
   )
 }

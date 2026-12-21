@@ -6,7 +6,7 @@ import { AdminGames } from './AdminGames'
 import { AdminSocialFeatures } from './AdminSocialFeatures'
 import { AdminAvatars } from './AdminAvatars'
 import { AdminRoomThemes } from './AdminRoomThemes'
-import { AdminPublicRooms } from './AdminPublicRooms'
+import { AdminBotSettings, AdminPublicRooms } from './AdminPublicRooms'
 import { AdminAdministrators } from './AdminAdministrators'
 import { AdminButtons } from './AdminButtons'
 import { AdminActivity } from './AdminActivity'
@@ -350,6 +350,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             />}
             {access.isAdmin && section === 'avatars' && <AdminAvatars />}
             {access.isAdmin && section === 'room-themes' && <AdminRoomThemes />}
+            {access.isAdmin && section === 'bot-settings' && <AdminBotSettings />}
             {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms
               isPrimaryAdmin={access.isPrimaryAdmin}
               canViewReports={canAccessAdminSection(access, 'reports')}
