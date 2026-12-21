@@ -183,7 +183,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [friendsLoaded, setFriendsLoaded] = useState(() => !localStorage.getItem(AUTH_TOKEN_KEY))
   const [invitedFriendIds, setInvitedFriendIds] = useState<string[]>([])
   const [socialError, setSocialError] = useState<string | null>(null)
-  const [socialMessage, setSocialMessage] = useState<{ text: string } | null>(null)
+  const socialMessage = room.socialMessage
+  const setSocialMessage = (message: { text: string } | null) => {
+    if (message) room.setSocialNotice(message.text)
+    else room.dismissSocialNotice()
+  }
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [extendingMemberId, setExtendingMemberId] = useState<string | null>(null)
   const [sendingGiftTo, setSendingGiftTo] = useState<string | null>(null)
@@ -248,12 +252,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   useLayoutEffect(() => {
     if (publicBanTarget) publicBanDialogRef.current?.showModal()
   }, [publicBanTarget])
-
-  useEffect(() => {
-    if (!socialMessage) return
-    const timer = window.setTimeout(() => setSocialMessage(null), 3000)
-    return () => window.clearTimeout(timer)
-  }, [socialMessage])
 
   useEffect(() => {
     const leaveForCall = async () => {
@@ -982,6 +980,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={() => setSocialMessage(null)}>×</button>
     </div>
   )
+  const extensionNotice = room.timeExtensionNotice && (
+    <div className="banner" role="status">
+      {room.timeExtensionNotice.by} süreni 500 saniye uzattı.
+      <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={room.dismissTimeExtensionNotice}>×</button>
+    </div>
+  )
+  const actionNotice = settingNotice || socialNotice || extensionNotice
 
   const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly && !state.isAdminControlRoom
   const listenerMembers = state.members.filter((member) => !member.isHiddenFromListeners && !isVoiceMember(state, member, serverNow))
@@ -993,7 +998,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       data-room-one-to-one={state.isOneToOne ? '' : undefined} data-audit-room-id={state.roomId}>
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       <div className="room-toast-stack" aria-live="polite">
-        {!showRoomSettings && !showGames && settingNotice}
+        {!showRoomSettings && !showGames && actionNotice}
         {socialFeaturesError && (
           <div>
             <TransientError message={socialFeaturesError}><div className="banner error" role="alert">Sosyal ayarlar alınamadı: {socialFeaturesError}</div></TransientError>
@@ -1009,13 +1014,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           <TransientError message={socialError} onDismiss={() => setSocialError(null)}><div className="banner error" role="alert" onClick={() => setSocialError(null)}>
             {socialError} <span>✕</span>
           </div></TransientError>
-        )}
-        {!showRoomSettings && !showGames && socialNotice}
-        {room.timeExtensionNotice && (
-          <div className="banner" role="status">
-            {room.timeExtensionNotice.by} süreni 500 saniye uzattı.
-            <button type="button" className="banner-dismiss" aria-label="Bildirimi kapat" title="Kapat" onClick={room.dismissTimeExtensionNotice}>×</button>
-          </div>
         )}
       </div>
       <header className="topbar">
@@ -1118,8 +1116,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               setShowRoomSettings(false)
           }}
         >
-          {settingNotice}
-          {socialNotice}
+          {actionNotice}
           <header className="room-settings-heading">
             <div>
               <p className="eyebrow">ODA AYARLARI</p>
@@ -1292,8 +1289,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)
               setShowGames(false)
           }}>
-          {settingNotice}
-          {socialNotice}
+          {actionNotice}
           <header className="room-settings-heading">
             <h2 id="room-games-title">Oyunlar</h2>
             <button type="button" className="ghost-button room-toolbar-icon" onClick={() => setShowGames(false)} aria-label="Oyunları kapat" title="Kapat" autoFocus>

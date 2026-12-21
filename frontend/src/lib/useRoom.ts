@@ -31,9 +31,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const [roomClosed, setRoomClosed] = useState(false)
   const [roomExpired, setRoomExpired] = useState(false)
   const [voiceExpiryVersion, setVoiceExpiryVersion] = useState(0)
-  const [timeExtensionNotice, setTimeExtensionNotice] = useState<{ by: string } | null>(null)
-  const [settingNotices, setSettingNotices] = useState<{ message: string }[]>([])
-  const settingNotice = settingNotices[0]
+  const [notice, setNotice] = useState<
+    { kind: 'setting'; message: string } | { kind: 'extension'; by: string } | { kind: 'social'; text: string } | null
+  >(null)
+  const settingNotice = notice?.kind === 'setting' ? notice : undefined
+  const timeExtensionNotice = notice?.kind === 'extension' ? notice : null
+  const socialMessage = notice?.kind === 'social' ? notice : null
   const [unreadChatCount, updateUnreadChatCount] = useReducer(roomChatUnreadReducer, 0)
   const chatOpen = useRef(false)
   const connectionRef = useRef<HubConnection | null>(null)
@@ -89,7 +92,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connectionRef.current = connection
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
-    const announceSetting = (message: string) => setSettingNotices((notices) => [...notices, { message }])
+    const announceSetting = (message: string) => setNotice({ kind: 'setting', message })
     connection.on('roomSettingChanged', (message: string) => announceSetting(message))
     connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
     connection.on('signalPeerJoined', (id: string) => {
@@ -200,7 +203,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       void connection.stop()
     })
     connection.on('voiceExpired', () => setVoiceExpiryVersion((version) => version + 1))
-    connection.on('memberTimeExtended', (by: string) => setTimeExtensionNotice({ by }))
+    connection.on('memberTimeExtended', (by: string) => setNotice({ kind: 'extension', by }))
     connection.on('removedFromRoom', () => {
       terminal = true
       setRoomRemoved(true)
@@ -393,16 +396,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   }, [])
 
   useEffect(() => {
-    if (!timeExtensionNotice) return
-    const timer = window.setTimeout(() => setTimeExtensionNotice(null), 3000)
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice((current) => current === notice ? null : current), 3000)
     return () => window.clearTimeout(timer)
-  }, [timeExtensionNotice])
-
-  useEffect(() => {
-    if (!settingNotice) return
-    const timer = window.setTimeout(() => setSettingNotices((notices) => notices.slice(1)), 3000)
-    return () => window.clearTimeout(timer)
-  }, [settingNotice])
+  }, [notice])
 
   const setChatOpen = useCallback((open: boolean) => {
     chatOpen.current = open
@@ -670,14 +667,16 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         return () => void signalHandlers.current.delete(handler)
       },
       clearError: () => setError(null),
-      dismissTimeExtensionNotice: () => setTimeExtensionNotice(null),
-      dismissSettingNotice: () => setSettingNotices((notices) => notices.slice(1)),
+      dismissTimeExtensionNotice: () => setNotice((current) => current?.kind === 'extension' ? null : current),
+      dismissSettingNotice: () => setNotice((current) => current?.kind === 'setting' ? null : current),
+      setSocialNotice: (text: string) => setNotice({ kind: 'social', text }),
+      dismissSocialNotice: () => setNotice((current) => current?.kind === 'social' ? null : current),
       clearCountdown: () => setCountdown(null),
     }),
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

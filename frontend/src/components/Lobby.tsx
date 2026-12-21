@@ -1,5 +1,5 @@
 import { TransientError } from './TransientError'
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback, type SyntheticEvent } from 'react'
 import {
   AUTH_TOKEN_KEY,
   ApiError,
@@ -93,6 +93,14 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
+function closeOtherRights(event: SyntheticEvent<HTMLDetailsElement>) {
+  const opened = event.currentTarget
+  if (!opened.open) return
+  opened.parentElement?.querySelectorAll('details[open]').forEach((details) => {
+    if (details !== opened) details.removeAttribute('open')
+  })
+}
+
 function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' }) {
   const paths = {
     save: <path d="m5 12 4 4L19 6" />,
@@ -1880,19 +1888,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 <div className="profile-room-rights-grid">
                   {!roomRights && !roomRightsError && <small>Haklar yükleniyor…</small>}
                   {roomRights && <>
-                      <details><summary aria-label={`Sese çıkma hakkı: ${roomRights.voiceUnlimited ? 'sınırsız' : roomRights.voiceRemaining}`} title="Sese çıkma">
+                      <details name="profile-room-rights" onToggle={closeOtherRights}><summary aria-label={`Sese çıkma hakkı: ${roomRights.voiceUnlimited ? 'sınırsız' : roomRights.voiceRemaining}`} title="Sese çıkma">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2.5 21v-2a6.5 6.5 0 0 1 13 0v2M19 5v8m-4-4h8" /></svg>
                         <strong aria-hidden="true">{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
                         <div>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.</div></details>
-                      <details><summary aria-label={`Süre uzatma hakkı: ${roomRights.extensionsUnlimited ? 'sınırsız' : roomRights.extensionsRemaining}`} title="Süre uzatma">
+                      <details name="profile-room-rights" onToggle={closeOtherRights}><summary aria-label={`Süre uzatma hakkı: ${roomRights.extensionsUnlimited ? 'sınırsız' : roomRights.extensionsRemaining}`} title="Süre uzatma">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
                         <strong aria-hidden="true">{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
                         <div>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.</div></details>
-                      <details><summary aria-label={`Arkadaş ekleme hakkı: ${roomRights.friendRequestsUnlimited ? 'sınırsız' : roomRights.friendRequestsRemaining}`} title="Arkadaş ekleme">
+                      <details name="profile-room-rights" onToggle={closeOtherRights}><summary aria-label={`Arkadaş ekleme hakkı: ${roomRights.friendRequestsUnlimited ? 'sınırsız' : roomRights.friendRequestsRemaining}`} title="Arkadaş ekleme">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20v-1a7 7 0 0 1 14 0v1M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14a5.5 5.5 0 0 1 4 5.3V20" /></svg>
                         <strong aria-hidden="true">{roomRights.friendRequestsUnlimited ? '∞' : roomRights.friendRequestsRemaining}</strong></summary>
                         <div>Günlük ücretsiz arkadaşlık isteklerin bittiğinde mevcut ücret uygulanır.</div></details>
-                      {roomRights.cards.some((card) => card.expiresAt !== null) && <details>
+                      {roomRights.cards.some((card) => card.expiresAt !== null) && <details name="profile-room-rights" onToggle={closeOtherRights}>
                         <summary aria-label={`Süreli oda kartı: ${roomRights.cards.filter((card) => card.expiresAt !== null).length}`} title="Süreli oda kartı">
                           <span aria-hidden="true">🎟️</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
                         <div>Herkese açık grup odası açarken kartını kullanabilirsin. Bir kart bir oda için geçerlidir.
@@ -1900,7 +1908,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                             <p key={card.day}>Son kullanım: {new Date(card.expiresAt).toLocaleString('tr-TR')}</p>)}
                         </div>
                       </details>}
-                      {roomRights.cards.some((card) => card.expiresAt === null) && <details>
+                      {roomRights.cards.some((card) => card.expiresAt === null) && <details name="profile-room-rights" onToggle={closeOtherRights}>
                         <summary aria-label={`Süresiz oda kartı: ${roomRights.cards.filter((card) => card.expiresAt === null).length}`} title="Süresiz oda kartı">
                           <span aria-hidden="true">🎫</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt === null).length}</strong></summary>
                         <div>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.</div>

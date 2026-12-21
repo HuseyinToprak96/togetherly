@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import ts from 'typescript'
 
 const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const lobby = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
@@ -49,11 +50,40 @@ test('room rights remain available in the profile header and rooms follow calls'
   assert.match(hero, /aria-label=\{`Süre uzatma hakkı:/)
   assert.match(hero, /aria-label=\{`Arkadaş ekleme hakkı: \$\{roomRights\.friendRequestsUnlimited \? 'sınırsız' : roomRights\.friendRequestsRemaining\}`\}/)
   assert.match(hero, /className="profile-room-rights-grid"/)
+  assert.equal((hero.match(/<details name="profile-room-rights" onToggle=\{closeOtherRights\}>/g) ?? []).length, 5)
   assert.match(hero, /Süreli oda kartı/)
   assert.match(hero, /Süresiz oda kartı/)
   assert.ok(lobby.indexOf('id="account-rooms-tab"') > lobby.indexOf('id="account-calls-tab"'))
   assert.match(lobby, /id="account-rooms-panel" role="tabpanel" aria-labelledby="account-rooms-tab"/)
   assert.match(lobby, /sortRooms\(ownPairs\)/)
+})
+
+test('opening a profile right closes other open rights, including without native details grouping', () => {
+  const tree = ts.createSourceFile('Lobby.tsx', lobby, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const declaration = tree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'closeOtherRights')
+  assert.ok(declaration)
+  const js = ts.transpileModule(`${declaration.getText(tree)}\nexport { closeOtherRights }`, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`).then(({ closeOtherRights }) => {
+    const details = Array.from({ length: 5 }, () => ({
+      open: false,
+      removeAttribute(name) { if (name === 'open') this.open = false },
+    }))
+    const parent = { querySelectorAll: () => details.filter((item) => item.open) }
+    details.forEach((item) => { item.parentElement = parent })
+    details[0].open = true
+    closeOtherRights({ currentTarget: details[0] })
+    details[1].open = true
+    closeOtherRights({ currentTarget: details[1] })
+    assert.deepEqual(details.map((item) => item.open), [false, true, false, false, false])
+    details[1].open = false
+    closeOtherRights({ currentTarget: details[1] })
+    assert.equal(details.some((item) => item.open), false)
+    details[4].open = true
+    closeOtherRights({ currentTarget: details[4] })
+    assert.equal(details[4].open, true)
+  })
 })
 
 test('friend requests are visible above the friend list without nested tabs', () => {
