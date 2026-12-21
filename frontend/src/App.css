@@ -144,8 +144,11 @@ textarea::placeholder { color: #5f5e66; }
 .profile-room-rights-grid > details > summary > strong { max-width: 100%; color: var(--profile-text); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
 .profile-room-rights-grid > details > summary::-webkit-details-marker { display: none; }
 .profile-hero.has-avatar-theme .profile-room-rights-grid > details > summary { color: #fff; }
-.profile-room-rights-grid > details > div { position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; width: min(300px, 100%); padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; line-height: 1.5; }
+.profile-room-rights-grid > details > div { position: absolute; z-index: 4; top: calc(100% + 6px); left: 0; width: min(300px, 100%); padding: 12px 38px 12px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.25); font-size: 12px; line-height: 1.5; }
 .profile-room-rights-grid > details > div p { margin: 8px 0 0; }
+.profile-right-dismiss { position: absolute; top: 5px; right: 6px; display: grid; width: 26px; height: 26px; place-items: center; padding: 0; border: 0; border-radius: 6px; color: inherit; background: transparent; font-size: 19px; line-height: 1; cursor: pointer; }
+.profile-right-dismiss:hover { background: rgba(var(--accent-rgb), .14); }
+.profile-right-dismiss:focus-visible { outline: 2px solid var(--lime); outline-offset: 1px; }
 .action-menu { position: relative; flex: none; }
 .action-menu > summary { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 50%; color: var(--profile-text, var(--ink)); background: var(--season-surface); cursor: pointer; list-style: none; }
 .action-menu > summary::-webkit-details-marker { display: none; }
@@ -153,7 +156,8 @@ textarea::placeholder { color: #5f5e66; }
 .profile-hero.has-avatar-theme .action-menu > summary { color: #fff; background: #292a31; }
 .action-menu > summary:focus-visible, .profile-room-rights-grid summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .action-menu-list { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; display: grid; min-width: 200px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel); box-shadow: 0 10px 24px rgba(0,0,0,.25); }
-.action-menu-list button, .action-menu-list a { display: block; width: 100%; padding: 10px 12px; border: 0; border-radius: 7px; color: var(--ink); background: transparent; text-align: left; text-decoration: none; font-size: 13px; }
+.action-menu-list button, .action-menu-list a { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; border: 0; border-radius: 7px; color: var(--ink); background: transparent; text-align: left; text-decoration: none; font-size: 13px; }
+.action-menu-list button > svg, .action-menu-list a > svg { width: 17px; height: 17px; flex: none; color: var(--muted); }
 .action-menu-list button:hover:not(:disabled), .action-menu-list a:hover { background: rgba(var(--accent-rgb),.14); }
 .action-menu-list .danger { color: var(--danger); }
 .action-menu-list .friend-actions { display: grid; justify-content: stretch; }

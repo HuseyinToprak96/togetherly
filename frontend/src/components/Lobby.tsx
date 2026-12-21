@@ -93,15 +93,40 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
+const PROFILE_RIGHT_DISPLAY_MS = 3000
+const profileRightTimers = new WeakMap<HTMLDetailsElement, number>()
+
 function closeOtherRights(event: SyntheticEvent<HTMLDetailsElement>) {
   const opened = event.currentTarget
+  const existingTimer = profileRightTimers.get(opened)
+  if (existingTimer !== undefined) {
+    window.clearTimeout(existingTimer)
+    profileRightTimers.delete(opened)
+  }
   if (!opened.open) return
-  opened.parentElement?.querySelectorAll('details[open]').forEach((details) => {
-    if (details !== opened) details.removeAttribute('open')
+
+  opened.parentElement?.querySelectorAll<HTMLDetailsElement>('details[open]').forEach((details) => {
+    if (details !== opened) {
+      const timer = profileRightTimers.get(details)
+      if (timer !== undefined) {
+        window.clearTimeout(timer)
+        profileRightTimers.delete(details)
+      }
+      details.removeAttribute('open')
+    }
   })
+  profileRightTimers.set(opened, window.setTimeout(() => {
+    opened.open = false
+    profileRightTimers.delete(opened)
+  }, PROFILE_RIGHT_DISPLAY_MS))
 }
 
-function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' }) {
+function ProfileRightDismiss() {
+  return <button type="button" className="profile-right-dismiss" aria-label="Bilgiyi kapat" title="Kapat"
+    onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>×</button>
+}
+
+function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
   const paths = {
     save: <path d="m5 12 4 4L19 6" />,
     cancel: <path d="M18 6 6 18M6 6l12 12" />,
@@ -117,6 +142,10 @@ function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | '
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
+    edit: <><path d="m15 5 4 4M4 20l4-.8L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4Z" /></>,
+    blocked: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 9 6 6m0-6-6 6" /></>,
+    appearance: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>,
+    logout: <><path d="M10 17l5-5-5-5m5 5H3" /><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -1843,23 +1872,30 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <ActionMenu label="Profil işlemleri">
                           <button type="button"
                             onClick={() => { setNewUsername(account.displayName); setSocialError(null); setSocialMessage(null); setEditingUsername(true) }}>
-                            Kullanıcı adını düzenle
+                            <ActionIcon name="edit" /><span>Kullanıcı adını düzenle</span>
                           </button>
                           <button type="button"
                             onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
-                            Hakkında bilgisini düzenle
+                            <ActionIcon name="edit" /><span>Hakkında bilgisini düzenle</span>
                           </button>
-                          <button type="button" onClick={() => setBlockedDialogOpen(true)}>Engellediklerim</button>
+                          <button type="button" onClick={() => setBlockedDialogOpen(true)}>
+                            <ActionIcon name="blocked" /><span>Engellediklerim</span>
+                          </button>
                           {appearanceAvailable && <button type="button" onClick={() => onChooseAppearance(!modernAppearance)}>
-                            {modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
+                            <ActionIcon name="appearance" /><span>{modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}</span>
                           </button>}
                           {moderationAccess?.isAdmin && <button type="button"
                             aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
                             onClick={() => void toggleAdminInvisibleMode()}>
-                            {moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
+                            <ActionIcon name={moderationAccess.isInvisible ? 'eye' : 'eyeOff'} />
+                            <span>{moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}</span>
                           </button>}
-                          {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a href="/admin">Yönetim paneli</a>}
-                          <button type="button" onClick={() => setSignOutDialogOpen(true)}>Çıkış yap</button>
+                          {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a href="/admin">
+                            <ActionIcon name="admin" /><span>Yönetim paneli</span>
+                          </a>}
+                          <button type="button" onClick={() => setSignOutDialogOpen(true)}>
+                            <ActionIcon name="logout" /><span>Çıkış yap</span>
+                          </button>
                         </ActionMenu>
                       </>
                     )}
@@ -1891,27 +1927,36 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <details name="profile-room-rights" onToggle={closeOtherRights}><summary aria-label={`Sese çıkma hakkı: ${roomRights.voiceUnlimited ? 'sınırsız' : roomRights.voiceRemaining}`} title="Sese çıkma">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2.5 21v-2a6.5 6.5 0 0 1 13 0v2M19 5v8m-4-4h8" /></svg>
                         <strong aria-hidden="true">{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
-                        <div>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.</div></details>
+                        <div>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.
+                          <ProfileRightDismiss />
+                        </div></details>
                       <details name="profile-room-rights" onToggle={closeOtherRights}><summary aria-label={`Süre uzatma hakkı: ${roomRights.extensionsUnlimited ? 'sınırsız' : roomRights.extensionsRemaining}`} title="Süre uzatma">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
                         <strong aria-hidden="true">{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
-                        <div>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.</div></details>
+                        <div>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.
+                          <ProfileRightDismiss />
+                        </div></details>
                       <details name="profile-room-rights" onToggle={closeOtherRights}><summary aria-label={`Arkadaş ekleme hakkı: ${roomRights.friendRequestsUnlimited ? 'sınırsız' : roomRights.friendRequestsRemaining}`} title="Arkadaş ekleme">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20v-1a7 7 0 0 1 14 0v1M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14a5.5 5.5 0 0 1 4 5.3V20" /></svg>
                         <strong aria-hidden="true">{roomRights.friendRequestsUnlimited ? '∞' : roomRights.friendRequestsRemaining}</strong></summary>
-                        <div>Günlük ücretsiz arkadaşlık isteklerin bittiğinde mevcut ücret uygulanır.</div></details>
+                        <div>Günlük ücretsiz arkadaşlık isteklerin bittiğinde mevcut ücret uygulanır.
+                          <ProfileRightDismiss />
+                        </div></details>
                       {roomRights.cards.some((card) => card.expiresAt !== null) && <details name="profile-room-rights" onToggle={closeOtherRights}>
                         <summary aria-label={`Süreli oda kartı: ${roomRights.cards.filter((card) => card.expiresAt !== null).length}`} title="Süreli oda kartı">
                           <span aria-hidden="true">🎟️</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
                         <div>Herkese açık grup odası açarken kartını kullanabilirsin. Bir kart bir oda için geçerlidir.
                           {roomRights.cards.map((card) => card.expiresAt === null ? null :
                             <p key={card.day}>Son kullanım: {new Date(card.expiresAt).toLocaleString('tr-TR')}</p>)}
+                          <ProfileRightDismiss />
                         </div>
                       </details>}
                       {roomRights.cards.some((card) => card.expiresAt === null) && <details name="profile-room-rights" onToggle={closeOtherRights}>
                         <summary aria-label={`Süresiz oda kartı: ${roomRights.cards.filter((card) => card.expiresAt === null).length}`} title="Süresiz oda kartı">
                           <span aria-hidden="true">🎫</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt === null).length}</strong></summary>
-                        <div>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.</div>
+                        <div>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.
+                          <ProfileRightDismiss />
+                        </div>
                       </details>}
                   </>}
                 </div>

@@ -51,6 +51,8 @@ test('room rights remain available in the profile header and rooms follow calls'
   assert.match(hero, /aria-label=\{`Arkadaş ekleme hakkı: \$\{roomRights\.friendRequestsUnlimited \? 'sınırsız' : roomRights\.friendRequestsRemaining\}`\}/)
   assert.match(hero, /className="profile-room-rights-grid"/)
   assert.equal((hero.match(/<details name="profile-room-rights" onToggle=\{closeOtherRights\}>/g) ?? []).length, 5)
+  assert.equal((hero.match(/<ProfileRightDismiss \/>/g) ?? []).length, 5)
+  assert.match(lobby, /function ProfileRightDismiss\(\)[\s\S]*aria-label="Bilgiyi kapat"[\s\S]*removeAttribute\('open'\)/)
   assert.match(hero, /Süreli oda kartı/)
   assert.match(hero, /Süresiz oda kartı/)
   assert.ok(lobby.indexOf('id="account-rooms-tab"') > lobby.indexOf('id="account-calls-tab"'))
@@ -59,10 +61,23 @@ test('room rights remain available in the profile header and rooms follow calls'
 })
 
 test('opening a profile right closes other open rights, including without native details grouping', () => {
+  const callbacks = new Map()
+  let nextTimer = 1
+  globalThis.window = {
+    setTimeout(callback, delay) {
+      assert.equal(delay, 3000)
+      callbacks.set(nextTimer, callback)
+      return nextTimer++
+    },
+    clearTimeout(id) { callbacks.delete(id) },
+  }
   const tree = ts.createSourceFile('Lobby.tsx', lobby, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const declaration = tree.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === 'closeOtherRights')
   assert.ok(declaration)
-  const js = ts.transpileModule(`${declaration.getText(tree)}\nexport { closeOtherRights }`, {
+  const timerDeclarations = tree.statements.filter((node) => ts.isVariableStatement(node) &&
+    node.declarationList.declarations.some((item) => ts.isIdentifier(item.name) &&
+      ['PROFILE_RIGHT_DISPLAY_MS', 'profileRightTimers'].includes(item.name.text)))
+  const js = ts.transpileModule(`${timerDeclarations.map((node) => node.getText(tree)).join('\n')}\n${declaration.getText(tree)}\nexport { closeOtherRights }`, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
   return import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`).then(({ closeOtherRights }) => {
@@ -74,15 +89,23 @@ test('opening a profile right closes other open rights, including without native
     details.forEach((item) => { item.parentElement = parent })
     details[0].open = true
     closeOtherRights({ currentTarget: details[0] })
+    assert.equal(callbacks.size, 1)
     details[1].open = true
     closeOtherRights({ currentTarget: details[1] })
     assert.deepEqual(details.map((item) => item.open), [false, true, false, false, false])
+    assert.equal(callbacks.size, 1)
     details[1].open = false
     closeOtherRights({ currentTarget: details[1] })
     assert.equal(details.some((item) => item.open), false)
     details[4].open = true
     closeOtherRights({ currentTarget: details[4] })
     assert.equal(details[4].open, true)
+    const dismiss = callbacks.get(3)
+    callbacks.delete(3)
+    dismiss()
+    assert.equal(details[4].open, false)
+    assert.equal(callbacks.size, 0)
+    delete globalThis.window
   })
 })
 
@@ -110,7 +133,7 @@ test('incoming requests show avatars and offer a block action with profile unblo
   assert.match(lobby, /<Avatar avatarId=\{request\.avatarId\} name=\{request\.displayName\} \/>/)
   assert.match(lobby, /await blockFriendRequester\(request\.accountId\)\s+await refreshSocial\(\)/)
   assert.match(lobby, /aria-label=\{`\$\{request\.displayName\} kişisini engelle`\}/)
-  assert.match(lobby, />Engellediklerim<\/button>/)
+  assert.match(lobby, /<span>Engellediklerim<\/span>/)
   assert.match(lobby, /await unblockFriendRequester\(blocked\.accountId\)/)
   assert.match(lobby, /Engelleme ne yapar\?/)
   assert.match(lobby, /yalnızca arkadaşlık isteklerini kapsar/)
