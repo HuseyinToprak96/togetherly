@@ -1848,17 +1848,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       ) : activeTab === 'messages' ? (
       <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab">
         <section className="account-card">
-          <div className="account-heading">
-            <div>
-              <p className="eyebrow">SOHBETLER</p>
-              <h2>Mesajlar</h2>
-            </div>
-          </div>
-          <p className="account-empty">
-            {unreadMessageCount > 0
-              ? `${unreadMessageCount} farklı kişiden yeni mesajın var.`
-              : 'Sohbetler son mesaja göre sıralanır.'}
-          </p>
           {messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
           {unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
           {goldEnabled && friends.some((friend) => messageAccessEntries[friend.id]?.error) && <div>

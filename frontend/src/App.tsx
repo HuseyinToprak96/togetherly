@@ -26,7 +26,7 @@ const appThemeForTime = (date: Date): 'day' | 'night' =>
 const localTheme = import.meta.env.DEV
   ? SEASONS.find((value) => value === new URLSearchParams(location.search).get('theme'))
   : undefined
-const weatherParticles = Array.from({ length: 48 }, (_, index) => index)
+const weatherParticles = Array.from({ length: 24 }, (_, index) => index)
 
 function App() {
   const { appearanceEnabled } = useSocialFeatures()
@@ -271,7 +271,9 @@ function App() {
                 left: `${(particle * 37 + 3) % 100}%`,
                 animationDuration: `${displayedSeason === 'winter' ? 7 + particle % 6 : 0.8 + (particle % 5) * 0.18}s`,
                 animationDelay: `${-((particle * 1.37) % 12)}s`,
-                opacity: 0.25 + (particle % 5) * 0.13,
+                opacity: displayedSeason === 'winter'
+                  ? 0.08 + (particle % 4) * 0.035
+                  : 0.25 + (particle % 5) * 0.13,
               }}
             />
           ))}

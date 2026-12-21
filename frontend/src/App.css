@@ -525,6 +525,7 @@ textarea::placeholder { color: #5f5e66; }
 .voice-avatar-preview-card small { color: var(--muted); font-size: 10px; }
 .username-form input { text-transform: none; }
 .friend-list { margin-top: 14px; }
+.friend-list > .owned-room:not(.message-unread) { margin: 0; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
 .account-list-label { margin: 0; }
 .social-message { margin: 12px 0 0; color: var(--lime); font-size: 13px; }
 .notification-host { display: flex; flex: 0 0 auto; align-items: center; }
