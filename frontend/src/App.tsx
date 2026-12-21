@@ -5,7 +5,7 @@ import { AdminPanel } from './components/AdminPanel'
 import { Notifications } from './components/Notifications'
 import { AppDisplayControls } from './components/AppDisplayControls'
 import { PrivateCall } from './components/PrivateCall'
-import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
+import { SocialFeaturesProvider, useSocialFeatures } from './components/SocialFeaturesProvider'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { WelcomePopup } from './components/WelcomePopup'
 import { UpdateNotesPopup } from './components/UpdateNotesPopup'
@@ -14,7 +14,9 @@ import { TransientError } from './components/TransientError'
 import { activityAction, recordUiActivity } from './lib/activityAudit'
 import { AUTH_TOKEN_KEY } from './lib/api'
 import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
+import { useAppearance } from './lib/useAppearance'
 import './App.css'
+import './modernAppearance.css'
 
 type Session = { code: string; name: string; isAdminControlRoom?: boolean }
 
@@ -27,6 +29,8 @@ const localTheme = import.meta.env.DEV
 const weatherParticles = Array.from({ length: 48 }, (_, index) => index)
 
 function App() {
+  const { appearanceEnabled } = useSocialFeatures()
+  const appearance = useAppearance(appearanceEnabled)
   const [welcomePopupActive, setWelcomePopupActive] = useState(true)
   const [session, setSession] = useState<Session | null>(null)
   const [inviteCode, setInviteCode] = useState(codeFromUrl)
@@ -336,6 +340,10 @@ function App() {
               onRestoreRoom={() => setRoomMinimized(false)}
               notificationHostRef={registerLobbyNotificationHost}
               displayHostRef={setDisplayHost}
+              appearanceAvailable={appearance.available}
+              modernAppearance={appearance.modern}
+              appearanceError={appearance.error}
+              onChooseAppearance={appearance.choose}
             />
           )}
           {session && roomMinimized && minimizedRoom && (

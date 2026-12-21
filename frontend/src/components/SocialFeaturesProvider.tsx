@@ -3,20 +3,26 @@ import { getSocialFeatures, type SocialFeatures } from '../lib/api'
 
 const SocialFeaturesContext = createContext<{
   features: SocialFeatures | null
+  appearanceEnabled: boolean
   error: string | null
   refresh: () => void
-}>({ features: null, error: null, refresh: () => {} })
+}>({ features: null, appearanceEnabled: false, error: null, refresh: () => {} })
 
 export function useSocialFeatures() { return useContext(SocialFeaturesContext) }
 
 export function SocialFeaturesProvider({ children }: { children: ReactNode }) {
   const [features, setFeatures] = useState<SocialFeatures | null>(null)
+  const [appearanceEnabled, setAppearanceEnabled] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const revision = useRef(0)
   const refresh = useCallback(() => {
     const request = ++revision.current
     void getSocialFeatures().then((result) => {
-      if (request === revision.current) { setFeatures(result); setError(null) }
+      if (request === revision.current) {
+        setFeatures(result)
+        setAppearanceEnabled(result['modern-appearance'] === true)
+        setError(null)
+      }
     }).catch((e: unknown) => {
       if (request === revision.current) {
         setFeatures(null)
@@ -36,5 +42,5 @@ export function SocialFeaturesProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('focus', refresh)
     }
   }, [refresh])
-  return <SocialFeaturesContext.Provider value={{ features, error, refresh }}>{children}</SocialFeaturesContext.Provider>
+  return <SocialFeaturesContext.Provider value={{ features, appearanceEnabled, error, refresh }}>{children}</SocialFeaturesContext.Provider>
 }

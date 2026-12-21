@@ -1,0 +1,114 @@
+:root[data-appearance="modern"][data-app-theme="night"] {
+  --ink: #edf5ff;
+  --muted: #a7bdd9;
+  --dim: #829dbd;
+  --line: rgba(136, 186, 255, .21);
+  --panel: #102644;
+  --bg: #07162f;
+  --lime: #70b7ff;
+  --accent-rgb: 112, 183, 255;
+  --season-glow: #103c6d;
+  --season-glow-secondary: #22265c;
+  --season-surface: #17385f;
+  --season-surface-hover: #204970;
+  --modern-surface: #102644;
+  --modern-raised: #173454;
+  --modern-header: rgba(9, 29, 54, .97);
+  --modern-button: #245c9e;
+  --modern-button-text: #fff;
+  color-scheme: dark;
+}
+
+:root[data-appearance="modern"][data-app-theme="day"] {
+  --ink: #173354;
+  --muted: #4a6787;
+  --dim: #627d9b;
+  --line: rgba(58, 112, 175, .22);
+  --panel: #f5faff;
+  --bg: #e4f1ff;
+  --lime: #286fc3;
+  --accent-rgb: 40, 111, 195;
+  --season-glow: #aedbff;
+  --season-glow-secondary: #d7d4ff;
+  --season-surface: #deedff;
+  --season-surface-hover: #d0e5fc;
+  --modern-surface: #f5faff;
+  --modern-raised: #e4f0ff;
+  --modern-header: rgba(235, 246, 255, .97);
+  --modern-button: #286fc3;
+  --modern-button-text: #fff;
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.lobby-topbar, .topbar, .lobby-tabs) {
+  background: var(--modern-header);
+  border-color: var(--line);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.lobby-card, .account-card, .public-rooms-card, .admin-panel) {
+  background: var(--modern-surface);
+  border-color: var(--line);
+  box-shadow: 0 16px 42px rgba(11, 52, 104, .14);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.room-section-tabs, .profile-section-tabs, .admin-navigation, .admin-account-id, .admin-section) {
+  background: var(--modern-raised);
+  border-color: var(--line);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.profile-hero:not(.has-avatar-theme), .friend-row.profile-friend-card, .owned-room, .profile-friend-search, .admin-item, .admin-metric, .admin-chart, .admin-season-option, .room-settings-choice, .room-invite-panel, .room-report-panel, .room-invite-row) {
+  background: var(--modern-raised);
+  border-color: var(--line);
+}
+
+:root[data-appearance="modern"][data-app-theme] .profile-hero:not(.has-avatar-theme) {
+  background: linear-gradient(125deg, var(--season-surface), var(--modern-surface));
+  box-shadow: inset 0 1px rgba(255, 255, 255, .12);
+}
+
+:root[data-appearance="modern"][data-app-theme] .public-room {
+  background: linear-gradient(135deg, var(--room-glow), var(--modern-raised) 72%);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.avatar-dialog, .app-display-dialog, .room-create-form, .room-settings-panel, .notification-panel, .direct-message-dialog, .public-room-auth-dialog, .camera-preview-dialog, .room-guests-dialog, .room-person-sheet:not([style]), .room-chat-popup, .action-menu-list, .welcome-popup, .update-notes-popup[open]) {
+  color: var(--ink);
+  background: var(--modern-surface);
+  border-color: var(--line);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(input:not([type="checkbox"]):not([type="radio"]), textarea, select, .secondary-button) {
+  color: var(--ink);
+  background: var(--modern-raised);
+  border-color: var(--line);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.primary-button, .share-button, .lobby-tab.active, .room-section-tabs button.active, .profile-section-tabs button.active, .admin-navigation button.active) {
+  color: var(--modern-button-text);
+  background: var(--modern-button);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.profile-section-tabs button.active span, .room-section-tabs button.active .room-section-count) {
+  color: #fff;
+  background: rgba(0, 0, 0, .2);
+}
+
+:root[data-appearance="modern"][data-app-theme] :is(.lobby-tab:hover:not(.active), .room-section-tabs button:hover:not(.active), .profile-section-tabs button:hover:not(.active), .secondary-button:hover) {
+  color: var(--ink);
+  background: var(--season-surface-hover);
+}
+
+:root[data-appearance="modern"][data-app-theme] .app-shell:not([data-room-themed]):not(.room-admin-background) :is(.room-person-card, .room-seat, .room-seat.occupied) {
+  background: var(--modern-raised);
+  border-color: var(--line);
+}
+
+:root[data-appearance="modern"][data-app-theme] .room-call-dock {
+  background: var(--modern-header);
+}
+
+:root[data-appearance="modern"][data-app-theme="day"] :is(.room-create-trigger, .lobby-tab-count, .room-chat-count, .notification-count) {
+  color: #fff;
+}
+
+.admin-section .admin-season-heading {
+  margin-top: 28px;
+}

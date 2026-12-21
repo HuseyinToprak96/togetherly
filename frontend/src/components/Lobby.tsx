@@ -86,6 +86,10 @@ type Props = {
   onRestoreRoom: () => void
   notificationHostRef: RefCallback<HTMLDivElement>
   displayHostRef: RefCallback<HTMLDivElement>
+  appearanceAvailable: boolean
+  modernAppearance: boolean
+  appearanceError: string | null
+  onChooseAppearance: (modern: boolean) => void
 }
 
 const NAME_KEY = 'togetherly:name'
@@ -400,7 +404,7 @@ function CallHistory() {
   )
 }
 
-export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef }: Props) {
+export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef, appearanceAvailable, modernAppearance, appearanceError, onChooseAppearance }: Props) {
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
@@ -1397,6 +1401,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           {activeTab === 'profile' ? 'Profil' : <><span className="brand-mark">◒</span> MIMO</>}
         </div>
         <div className="lobby-topbar-actions">
+          {!account && appearanceAvailable && <button type="button" className="app-display-button"
+            aria-label={modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
+            title={modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
+            onClick={() => onChooseAppearance(!modernAppearance)}><span aria-hidden="true">◐</span></button>}
           {activeTab === 'rooms' && <div className="notification-host" ref={displayHostRef} />}
           <div className="notification-host" ref={notificationHostRef} />
           {goldEnabled && activeTab !== 'profile' && <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
@@ -1423,6 +1431,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           </div>}
         </div>
       </header>
+      {appearanceError && <p className="form-error" role="alert">{appearanceError}</p>}
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
           id="rooms-tab"
@@ -1833,6 +1842,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                             Hakkında bilgisini düzenle
                           </button>
                           <button type="button" onClick={() => setBlockedDialogOpen(true)}>Engellediklerim</button>
+                          {appearanceAvailable && <button type="button" onClick={() => onChooseAppearance(!modernAppearance)}>
+                            {modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
+                          </button>}
                           {moderationAccess?.isAdmin && <button type="button"
                             aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
                             onClick={() => void toggleAdminInvisibleMode()}>

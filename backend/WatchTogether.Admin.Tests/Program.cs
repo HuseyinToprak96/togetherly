@@ -914,6 +914,42 @@ Check(walletHistory.Length == 0, "wallet history only returns the signed-in acco
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
 var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
+Check(!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.ModernAppearance) &&
+      !(await socialFeatures.GetAsync())[SocialFeatureSettings.ModernAppearance],
+    "modern appearance is disabled by default");
+As(socialController, other);
+Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(true), default) is ForbidResult,
+    "non-admins cannot enable modern appearance");
+As(socialController, admin);
+var appearanceEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
+Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(true), default) is OkObjectResult &&
+      await new SocialFeatureSettings(database).IsEnabledAsync(SocialFeatureSettings.ModernAppearance) &&
+      hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == appearanceEvents + 1,
+    "modern appearance setting persists and is broadcast");
+Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(false), default) is OkObjectResult &&
+      !await new SocialFeatureSettings(database).IsEnabledAsync(SocialFeatureSettings.ModernAppearance),
+    "modern appearance can be disabled again");
+var appearanceThemeAdmin = Guid.NewGuid();
+var appearanceSocialAdmin = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{appearanceThemeAdmin:N}"] = new FirebaseDelegatedAdminRecord(
+        appearanceThemeAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["themes"]),
+    [$"moderation/admins/{appearanceSocialAdmin:N}"] = new FirebaseDelegatedAdminRecord(
+        appearanceSocialAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["social"])
+});
+As(socialController, appearanceSocialAdmin);
+Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(true), default) is ForbidResult,
+    "social permission alone cannot manage modern appearance");
+As(socialController, appearanceThemeAdmin);
+Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(true), default) is OkObjectResult &&
+      await socialController.Set(SocialFeatureSettings.ModernAppearance, new(false), default) is OkObjectResult,
+    "delegated theme administrators can manage modern appearance");
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{appearanceThemeAdmin:N}"] = null,
+    [$"moderation/admins/{appearanceSocialAdmin:N}"] = null
+});
 Check(await socialFeatures.GetDailyRoomUsageLimitsAsync() == new DailyRoomUsageLimits(10, 5),
     "daily room usage limits retain the existing default values");
 Check(await socialFeatures.GetDailyFriendRequestLimitAsync() == 0, "friend request allowance defaults to zero");
@@ -1096,8 +1132,9 @@ Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalan
 await socialFeatures.SetGiftsAsync(defaultGifts);
 As(socialController, other);
 var defaultFeatures = await socialFeatures.GetAsync();
-Check(defaultFeatures.Where(item => item.Key != SocialFeatureSettings.ScreenShare).All(item => item.Value) &&
+Check(defaultFeatures.Where(item => item.Key is not (SocialFeatureSettings.ScreenShare or SocialFeatureSettings.ModernAppearance)).All(item => item.Value) &&
       !defaultFeatures[SocialFeatureSettings.ScreenShare] &&
+      !defaultFeatures[SocialFeatureSettings.ModernAppearance] &&
       await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomLock) &&
       !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.ScreenShare),
     "room lock defaults to visible and screen sharing to hidden, including with existing settings");

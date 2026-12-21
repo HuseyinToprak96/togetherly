@@ -39,6 +39,8 @@ Yayın sonrası gerçek iPhone'da iki hesapla uçtan uca doğrulayın: ana ekran
 
 `GET /api/moderation/me`, `isPrimaryAdmin`, `isAdmin` ve `menus` döndürür. Her yönetim isteğinde ilgili menü yetkisi yeniden doğrulanır; admin yönetimi devredilemez. Oyun kartları `games`, bot oda işlemleri `public-rooms`, tarifeler ve hediyeler `social` menüsüne bağlıdır. `ban` menüsü verilen adminler en fazla 24 saat ban uygulayabilir; eski ban moderatörlerinin 60 dakikalık sınırı korunur. Hiç menü verilmeyen adminler panel bölümlerine erişemez ama admin avatarlarını seçebilir. Asıl Adminin mevcut uygulama içi ayrıcalıkları otomatik olarak devredilmez.
 
+`themes` yetkili adminler yeni uygulama görünümünü açabilir veya kapatabilir. Görünüm varsayılan olarak kapalıdır; açıkken kullanıcı profil menüsünden klasik veya yeni görünümü seçer. Tercih cihazda saklanır ve seçenek kapatıldığında silinmez. Gündüz ve gece geçişi yerel saate göre otomatik kalır.
+
 Atanan adminler admin hesaplarını banlayamaz veya kurtarma koduyla devralamaz. Asıl Admin yalnızca `admin-gold`, `admin-crimson`, `admin-sovereign`; atanan adminler yalnızca `admin-gold` ve `admin-crimson` seçebilir. Adminler normal veya yüklenmiş avatar seçemez ve kullanamayacakları ücretli avatarları satın alamaz. Normal üyeler yönetici avatarlarını seçemez. Bu kurallar hesap API'sinde ve oda hub'ında doğrulanır; seçilmiş görseller herkese gösterilir.
 
 ### Oda içi public yönetimi

@@ -26,6 +26,7 @@ import {
   reviewModerationReport,
   revokeBan,
   setBanModerator,
+  setSocialFeature,
   type BanModerator,
   type Account,
   type ModerationAccess,
@@ -48,7 +49,7 @@ const getSection = (): Section => {
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
 export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPreviewChange, notificationHostRef }: Props) {
-  const { features } = useSocialFeatures()
+  const { features, error: featuresError, refresh: refreshFeatures } = useSocialFeatures()
   const goldEnabled = features?.gold === true
   const [access, setAccess] = useState<ModerationAccess | null>(null)
   const [currentAccount, setCurrentAccount] = useState<Account | null>(null)
@@ -74,6 +75,21 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
   const goldOperations = useRef(new Map<string, string>())
   const allowedSections = sections.filter(([key]) => canAccessAdminSection(access, key) && (key !== 'gold' || goldEnabled))
   const section = allowedSections.find(([key]) => key === requestedSection)?.[0] ?? allowedSections[0]?.[0]
+
+  const toggleModernAppearance = async (enabled: boolean) => {
+    setBusy('modern-appearance')
+    setError(null)
+    setMessage(null)
+    try {
+      await setSocialFeature('modern-appearance', enabled)
+      setMessage(enabled ? 'Yeni görünüm kullanıcıların seçimine açıldı.' : 'Yeni görünüm kullanıcılar için kapatıldı.')
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Görünüm ayarı değiştirilemedi.')
+    } finally {
+      setBusy(null)
+    }
+  }
 
   useEffect(() => {
     const onPop = () => { setSection(getSection()); setRecoveryCode(null); setMessage(null); setError(null) }
@@ -359,7 +375,15 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             />}
             {access.isAdmin && section === 'themes' && (
               <section className="admin-section">
-                <h2>Mevsim temaları</h2>
+                <h2>Uygulama görünümü</h2>
+                <p className="account-empty">Yeni görünüm açıldığında kullanıcılar profil menüsünden klasik veya yeni görünümü seçebilir. Gündüz ve gece saatlere göre otomatik değişir.</p>
+                {featuresError && <p className="form-error" role="alert">{featuresError} <button type="button" className="secondary-button" onClick={refreshFeatures}>Tekrar dene</button></p>}
+                <label className="welcome-popup-enabled">
+                  <input type="checkbox" checked={features?.['modern-appearance'] === true} disabled={!features || busy !== null}
+                    onChange={(event) => void toggleModernAppearance(event.target.checked)} />
+                  Yeni görünümü kullanıcıların seçimine aç
+                </label>
+                <h2 className="admin-season-heading">Mevsim temaları</h2>
                 <p className="account-empty">Bir tema seçerek bu tarayıcıda önizle. Diğer kullanıcıların otomatik teması değişmez; sayfayı yenileyince önizleme sona erer.</p>
                 <div className="admin-season-options" role="group" aria-label="Mevsim teması önizlemesi">
                   <button type="button" className={`admin-season-option${seasonPreview === null ? ' selected' : ''}`} aria-pressed={seasonPreview === null} onClick={() => onSeasonPreviewChange(null)}>
