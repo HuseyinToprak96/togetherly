@@ -1,8 +1,9 @@
 import { useState, type CSSProperties } from 'react'
 import { Avatar, isPhotoAvatarId } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
-import type { Member } from '../lib/types'
+import type { Member, RoomLikeEffect } from '../lib/types'
 import { MediaElement } from './CallPanel'
+import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
 
 type Props = {
   seatCount: number
@@ -19,9 +20,15 @@ type Props = {
   speakingMembers?: string[]
   cinemaSeats?: Record<string, number>
   hideVoiceTimers?: boolean
+  roomLikes?: RoomLikeEffect[]
+  likeCounts?: Record<string, number>
+  likedMemberConnectionIds?: string[]
+  onLikeMember?: (connectionId: string) => void
+  connected?: boolean
+  myAccountId?: string | null
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId }: Props) {
   const [busy, setBusy] = useState(false)
   const columns = seatCount <= 2 ? 1 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
@@ -67,6 +74,15 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 </button>
               )}
               {details}
+              {onLikeMember && occupant.connectionId !== me && (!occupant.accountId || !myAccountId || occupant.accountId !== myAccountId) && <RoomLikeButton
+                targetConnectionId={occupant.connectionId}
+                likeCount={likeCounts[occupant.connectionId] ?? 0}
+                liked={likedMemberConnectionIds.includes(occupant.connectionId)}
+                disabled={!connected || likedMemberConnectionIds.includes(occupant.connectionId)}
+                onLike={onLikeMember}
+              />}
+              <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />
+              <RoomLikeEffects effects={roomLikes} targetConnectionId={occupant.connectionId} />
             </div>
           ) : (
             <div className="room-seat" key={index}>

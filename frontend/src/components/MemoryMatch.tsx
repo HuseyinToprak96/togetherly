@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { Member, MemoryMatchState } from '../lib/types'
+import { PublicGameParticipation } from './PublicGameParticipation'
 
 const symbols = [
   { icon: '🌟', name: 'yıldız' }, { icon: '🚀', name: 'roket' },
@@ -27,20 +28,27 @@ type Props = {
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
+  publicGameParticipantAccountIds?: string[]
   connected: boolean
   onStart: () => Promise<void | undefined>
+  onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onFlip: (index: number) => Promise<void | undefined>
   onClose?: () => void
 }
 
-export function MemoryMatch({ game, members, myAccountId, isPublic = false, connected, onStart, onFlip, onClose }: Props) {
+export function MemoryMatch({
+  game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], connected,
+  onStart, onSetPublicGameParticipation, onFlip, onClose,
+}: Props) {
   const [busy, setBusy] = useState(false)
   const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
-  const onlinePlayers = new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const onlinePlayers = isPublic
+    ? new Set(eligibleMembers.flatMap((member) => member.accountId && publicGameParticipantAccountIds.includes(member.accountId) ? [member.accountId] : [])).size
+    : new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const seated = eligibleMembers.some((member) => member.accountId === myAccountId)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
   const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
-  const canAct = connected && onlinePlayers === 2 && (!isPublic || seated) && player >= 0 && game && !game.finished && !game.waiting && game.turn === player
+  const canAct = connected && (!isPublic || seated) && player >= 0 && game && !game.finished && !game.waiting && game.turn === player
 
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -62,8 +70,15 @@ export function MemoryMatch({ game, members, myAccountId, isPublic = false, conn
       </header>
       {!game ? (
         <div className="backgammon-wait">
+          {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+            participantAccountIds={publicGameParticipantAccountIds}
+            myAccountId={myAccountId}
+            maxPlayers={2}
+            connected={connected}
+            onChange={onSetPublicGameParticipation}
+          />}
           <p>İki oyuncu hazır olduğunda kartları eşleştirmeye başlayın.</p>
-          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Oyunu başlat</button>
+          <button className="primary-button" disabled={!connected || (isPublic ? publicGameParticipantAccountIds.length !== 2 : onlinePlayers !== 2) || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Oyunu başlat</button>
         </div>
       ) : (
         <>
@@ -94,7 +109,14 @@ export function MemoryMatch({ game, members, myAccountId, isPublic = false, conn
           </div>
           {game.finished && (
             <div className="backgammon-actions">
-              <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
+              {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+                participantAccountIds={publicGameParticipantAccountIds}
+                myAccountId={myAccountId}
+                maxPlayers={2}
+                connected={connected}
+                onChange={onSetPublicGameParticipation}
+              />}
+              <button className="primary-button" disabled={!connected || (isPublic ? publicGameParticipantAccountIds.length !== 2 : onlinePlayers !== 2) || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
             </div>
           )}
         </>

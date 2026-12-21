@@ -8,11 +8,12 @@ import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
 import { DeletedMessageMarker } from './DeletedMessageMarker'
 
-export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingNames, visible = true }: {
+export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingNames, onSelectMember, visible = true }: {
   messages: ChatMessage[]; me: string; onSend: (text: string, replyToMessageId?: string) => void;
   onEdit?: (messageId: string, text: string) => Promise<unknown> | void;
   onDelete?: (messageId: string) => Promise<unknown> | void;
-  onTyping: (active: boolean) => Promise<unknown>; typingNames: string[]; visible?: boolean
+  onTyping: (active: boolean) => Promise<unknown>; typingNames: string[];
+  onSelectMember?: (connectionId: string) => void; visible?: boolean
 }) {
   const [text, setText] = useState('')
   const [menuMessageId, setMenuMessageId] = useState<string | null>(null)
@@ -70,9 +71,19 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
               onPointerLeave={cancelLongPress}
               onPointerCancel={cancelLongPress}
               onContextMenu={(event) => event.preventDefault()}>
-              <Avatar avatarId={m.avatarId} name={m.displayName} className="chat-avatar" />
+              {onSelectMember ? <button type="button" className="chat-sender-avatar"
+                aria-label={`${m.displayName} profilini aç`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => { event.stopPropagation(); onSelectMember(m.connectionId) }}>
+                <Avatar avatarId={m.avatarId} name={m.displayName} className="chat-avatar" />
+              </button> : <Avatar avatarId={m.avatarId} name={m.displayName} className="chat-avatar" />}
               <div className="chat-message-content">
-                <strong>{m.displayName}</strong> <small>{formatTime(m.sentAt)}</small>
+                {onSelectMember ? <button type="button" className="chat-sender-name"
+                  aria-label={`${m.displayName} profilini aç`}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  onClick={(event) => { event.stopPropagation(); onSelectMember(m.connectionId) }}>
+                  {m.displayName}
+                </button> : <strong>{m.displayName}</strong>} <small>{formatTime(m.sentAt)}</small>
                 {m.replyToMessageId && m.replyToDisplayName && m.replyToText && (
                   <MessageReplyQuote author={m.replyToDisplayName} text={m.replyToText} />
                 )}

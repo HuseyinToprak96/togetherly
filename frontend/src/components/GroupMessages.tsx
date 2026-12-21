@@ -38,6 +38,8 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   const [messageAccessClock, setMessageAccessClock] = useState(() => Date.now())
   const [revision, setRevision] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
+  const selectedGroupIdRef = useRef<string | null>(null)
+  const createDialogOpenRef = useRef(false)
   const friendById = useMemo(() => new Map(friends.map((friend) => [friend.id, friend])), [friends])
   const unreadCount = groups.reduce((total, group) => total + group.unreadCount, 0)
 
@@ -51,11 +53,15 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
       setGroups(result)
       setMessageAccessClock(Date.now())
       setError(null)
-      if (selected) setSelected(result.find((group) => group.id === selected.id) ?? null)
+      if (selectedGroupIdRef.current) {
+        const current = result.find((group) => group.id === selectedGroupIdRef.current) ?? null
+        selectedGroupIdRef.current = current?.id ?? null
+        setSelected(current)
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Mesaj grupları alınamadı.')
     }
-  }, [selected])
+  }, [])
 
   useEffect(() => {
     void refresh()
@@ -103,11 +109,14 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
     setCreateOperationId(operationId)
     try {
       const created = await createMessageGroup(operationId, groupName, selectedFriends)
-      setShowCreate(false)
       setCreateOperationId(null)
       setGroupName('')
       setSelectedFriends([])
       await refresh()
+      if (!createDialogOpenRef.current) return
+      createDialogOpenRef.current = false
+      setShowCreate(false)
+      selectedGroupIdRef.current = created.id
       setSelected(created)
       setMessages([])
       setRevision((value) => value + 1)
@@ -144,7 +153,16 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
     finally { setBusy(false) }
   }
 
-  const closeGroup = () => { setSelected(null); setMessages([]); setError(null) }
+  const closeGroup = () => {
+    selectedGroupIdRef.current = null
+    setSelected(null)
+    setMessages([])
+    setError(null)
+  }
+  const closeCreateDialog = () => {
+    createDialogOpenRef.current = false
+    setShowCreate(false)
+  }
   const selectedMemberIds = selected?.memberIds ?? []
   const selectedGroupOwner = selected?.ownerAccountId === accountId
   const remainingFriends = friends.filter((friend) => !selectedMemberIds.includes(friend.id))
@@ -155,7 +173,7 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
       <div className="account-room-heading">
         <h3>Mesaj grupları</h3>
         {enabled && <button type="button" className="secondary-button" disabled={busy}
-          onClick={() => { setError(null); setGroupName(''); setSelectedFriends([]); setCreateOperationId(null); setSelected(null); setDraft(''); setShowCreate(true) }}>
+          onClick={() => { setError(null); setGroupName(''); setSelectedFriends([]); setCreateOperationId(null); closeGroup(); setDraft(''); createDialogOpenRef.current = true; setShowCreate(true) }}>
           Grup oluştur
         </button>}
       </div>
@@ -173,6 +191,7 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
                 <small className="message-access-status is-active">Aktif · {messageAccessStatus(group.access, messageAccessClock)?.remaining}</small>}
             </div>
             <button type="button" className="secondary-button" onClick={() => {
+              selectedGroupIdRef.current = group.id
               setSelected(group); setMessages([]); setDraft(''); setError(null); setRevision((value) => value + 1)
             }}>Grubu aç</button>
           </article>
@@ -180,13 +199,13 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
     </section>
     {showCreate && createPortal(
       <div className="direct-message-backdrop" onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) setShowCreate(false)
+        if (event.target === event.currentTarget) closeCreateDialog()
       }}>
         <section className="direct-message-dialog group-message-settings" role="dialog" aria-modal="true" aria-label="Mesaj grubu oluştur">
           <header className="direct-message-heading">
             <div><p className="eyebrow">YENİ GRUP</p><h2>Mesaj grubu oluştur</h2></div>
             <button type="button" className="notification-dismiss" aria-label="Grup oluşturmayı kapat"
-              disabled={busy} onClick={() => setShowCreate(false)}>×</button>
+              onClick={closeCreateDialog}>×</button>
           </header>
           <form className="group-message-form" onSubmit={(event) => { void submitCreate(event) }}>
             <label>Grup adı

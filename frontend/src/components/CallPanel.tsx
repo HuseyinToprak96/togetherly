@@ -4,8 +4,9 @@ import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import type { GiftTariff } from '../lib/api'
-import type { Member, RoomListener } from '../lib/types'
+import type { Member, RoomLikeEffect, RoomListener } from '../lib/types'
 import type { useCall } from '../lib/useCall'
+import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
 
 type Call = ReturnType<typeof useCall>
 function GiftArt({ art }: { art: string }) {
@@ -290,6 +291,11 @@ export function RoomPeopleGrid({
   localStream,
   speakingMembers = [],
   hideVoiceTimers = false,
+  roomLikes = [],
+  likeCounts = {},
+  likedMemberConnectionIds = [],
+  onLikeMember,
+  connected = false,
 }: {
   members: Member[]
   me: string
@@ -347,6 +353,11 @@ export function RoomPeopleGrid({
   localStream?: MediaStream | null
   speakingMembers?: string[]
   hideVoiceTimers?: boolean
+  roomLikes?: RoomLikeEffect[]
+  likeCounts?: Record<string, number>
+  likedMemberConnectionIds?: string[]
+  onLikeMember?: (connectionId: string) => void
+  connected?: boolean
 }) {
   const { removed: removedAvatars, options: avatarOptions } = useAvatarSettings()
   const { catalog: roomThemes } = useRoomThemes()
@@ -433,6 +444,12 @@ export function RoomPeopleGrid({
                   {member.cam && <i title="Kamera açık">📹</i>}
                 </span>}
               </button>
+              {onLikeMember && !isMe && (!member.accountId || !myAccountId || member.accountId !== myAccountId) && <RoomLikeButton targetConnectionId={member.connectionId}
+                likeCount={likeCounts[member.connectionId] ?? 0}
+                liked={likedMemberConnectionIds.includes(member.connectionId)}
+                disabled={!connected || likedMemberConnectionIds.includes(member.connectionId)} onLike={onLikeMember} />}
+              <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
+              <RoomLikeEffects effects={roomLikes} targetConnectionId={member.connectionId} />
             </article>
           )
         })}
@@ -471,6 +488,7 @@ export function RoomPeopleGrid({
                 <small>
                   {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
                 </small>
+                <small className="room-person-sheet-like-count">❤️ {likeCounts[selectedMember.connectionId] ?? 0} beğeni</small>
                 {videoStreams !== undefined && selectedRemainingSeconds !== null && (
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
                 )}

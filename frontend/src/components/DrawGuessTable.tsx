@@ -101,12 +101,12 @@ export function DrawGuessTable({ game, members, myAccountId, connected, onStroke
             fill="none" stroke={draftStroke.color} strokeWidth={draftStroke.width} strokeLinecap="round" strokeLinejoin="round" />}
         </svg>
         {artist && <div className="drawguess-word"><small>ÇİZMEN GEREKEN</small><strong>{game.prompt ?? 'Gizli kelime'}</strong></div>}
-        {!artist && <div className="drawguess-mask">{twoPlayer ? 'Rakibinin çizimini izle ve kelimeyi tahmin et' : 'Takım arkadaşının çizimini izle ve kelimeyi tahmin et'}</div>}
       </div>
       <aside className="drawguess-side">
         <div className="drawguess-turn"><span>TAHMİN EDENLER</span>
           {game.guessedBy.map((id) => <strong key={id}>✓ {nameFor(id)}</strong>)}
             {!game.guessedBy.length && <small>{twoPlayer ? `Tahmin puanı: ${remainingSeconds} saniye kaldı` : 'İlk doğru tahmin puanı kapar.'}</small>}
+          {!artist && <small>{twoPlayer ? 'Rakibinin çizimini izle ve kelimeyi tahmin et.' : 'Takım arkadaşının çizimini izle ve kelimeyi tahmin et.'}</small>}
         </div>
       </aside>
     </div>

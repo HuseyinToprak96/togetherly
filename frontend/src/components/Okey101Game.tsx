@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { TransientError } from './TransientError'
 import { Okey101Table } from './Okey101Table'
+import { PublicGameParticipation } from './PublicGameParticipation'
 import { getOkey101PairQueueStats, type Okey101PairQueueStats } from '../lib/api'
 import type { Okey101MoveTile } from '../lib/okey101Rack'
 import type { Member, Okey101PairQueue, Okey101State } from '../lib/types'
@@ -10,6 +11,7 @@ type Props = {
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
+  publicGameParticipantAccountIds?: string[]
   crossRoom?: boolean
   canStart: boolean
   matchFee: number | null
@@ -17,6 +19,7 @@ type Props = {
   onPairConsent?: (consent: boolean) => Promise<void | undefined>
   connected: boolean
   onStart: (expectedMatchFee: number) => Promise<void | undefined>
+  onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onDraw: () => Promise<void | undefined>
   onTakeDiscard: () => Promise<void | undefined>
   onOpen: (pairs: boolean, groups: Okey101MoveTile[][]) => Promise<void | undefined>
@@ -35,9 +38,9 @@ type Props = {
 }
 
 export function Okey101Game({
-  game, members, myAccountId, isPublic = false, crossRoom = false, canStart, matchFee, pairQueue, onPairConsent,
+  game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], crossRoom = false, canStart, matchFee, pairQueue, onPairConsent,
   onPostFlag, onCancelFlag, flagFee, flagActive = false, connected,
-  onStart, onDraw, onTakeDiscard, onOpen, onPlayMeld, onAddToMeld, onDiscard, onAdvance, onClose, onDismiss,
+  onStart, onSetPublicGameParticipation, onDraw, onTakeDiscard, onOpen, onPlayMeld, onAddToMeld, onDiscard, onAdvance, onClose, onDismiss,
   mutedOpponentIds, onToggleOpponentMute,
 }: Props) {
   const [busy, setBusy] = useState(false)
@@ -45,14 +48,17 @@ export function Okey101Game({
   const [pairQueueStatsError, setPairQueueStatsError] = useState<string | null>(null)
   const round = game?.round
   const eligible = members.filter((member) => !isPublic || member.seatIndex != null)
-  const onlinePlayers = new Set(eligible.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const onlinePlayers = isPublic
+    ? new Set(eligible.flatMap((member) => member.accountId && publicGameParticipantAccountIds.includes(member.accountId) ? [member.accountId] : [])).size
+    : new Set(eligible.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const playerIndex = round?.players.findIndex((player) => player.accountId === myAccountId) ?? -1
   const consentedPlayerIds = pairQueue?.consentedPlayerIds ?? []
   const waitingForPartner = onPairConsent && consentedPlayerIds.length === 1
   const waitingForAnotherRoom = onPairConsent && consentedPlayerIds.length === 2
   const myConsent = myAccountId ? consentedPlayerIds.includes(myAccountId) : false
   const pairGameStarted = Boolean(game)
-  const canAct = connected && (crossRoom || onlinePlayers === 4) && playerIndex >= 0 && (!isPublic || eligible.some((member) => member.accountId === myAccountId)) &&
+  const canAct = connected && (!isPublic || eligible.some((member) => member.accountId === myAccountId) && publicGameParticipantAccountIds.includes(myAccountId ?? '')) &&
+    (crossRoom || isPublic || onlinePlayers === 4) && playerIndex >= 0 &&
     Boolean(round && !round.finished && round.turn === myAccountId)
   const nameFor = (accountId: string) => members.find((member) => member.accountId === accountId)?.displayName ?? 'Oyuncu'
 
@@ -80,7 +86,7 @@ export function Okey101Game({
   }
 
   return (
-    <section className="backgammon" aria-label="Eşli 101 Okey">
+    <section className="backgammon okey101-game" aria-label="Eşli 101 Okey">
       <header className="backgammon-heading">
         <div><p className="eyebrow">{isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 4 OYUNCU'}</p><h2>Eşli 101 Okey</h2></div>
         {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
@@ -110,6 +116,13 @@ export function Okey101Game({
       )}
       {!game ? (
         <div className="backgammon-wait">
+          {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+            participantAccountIds={publicGameParticipantAccountIds}
+            myAccountId={myAccountId}
+            maxPlayers={4}
+            connected={connected}
+            onChange={onSetPublicGameParticipation}
+          />}
           {onPairConsent && (
             <>
               <div className="pair-match-progress" role="status" aria-live="polite">
@@ -138,11 +151,11 @@ export function Okey101Game({
                 }}>{myConsent ? 'Eşleşmeden ayrıl' : 'Karşılaşmayı kabul et'}</button>
             </>
           )}
-          <p>{onlinePlayers}/4 oyuncu odada. Oyun başlayınca her oyuncu yalnızca kendi taşlarını görür.</p>
+          <p>{isPublic ? `${publicGameParticipantAccountIds.length}/4 oyuncu katıldı.` : `${onlinePlayers}/4 oyuncu odada.`} Oyun başlayınca her oyuncu yalnızca kendi taşlarını görür.</p>
           <p>{matchFee === null ? 'Karşılaşma ücreti yükleniyor…' : matchFee > 0
             ? `Karşılaşma ücreti: ${matchFee} Altın / oyuncu`
             : 'Eşleşme ücretsizdir.'}</p>
-          <button className="primary-button" disabled={!connected || !canStart || onlinePlayers !== 4 || busy || matchFee === null}
+          <button className="primary-button" disabled={!connected || !canStart || (isPublic ? publicGameParticipantAccountIds.length !== 4 : onlinePlayers !== 4) || busy || matchFee === null}
             onClick={() => {
               if (matchFee === null) return
               if (matchFee > 0 && !window.confirm(`Karşılaşma ücreti oyuncu başına ${matchFee} Altın. Devam edilsin mi?`)) return

@@ -1,26 +1,34 @@
 import { useState } from 'react'
 import type { BackgammonMove, BackgammonState, Member } from '../lib/types'
+import { PublicGameParticipation } from './PublicGameParticipation'
 
 type Props = {
   game: BackgammonState | null
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
+  publicGameParticipantAccountIds?: string[]
   connected: boolean
   onStart: () => Promise<void | undefined>
+  onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onRoll: () => Promise<void | undefined>
   onMove: (from: number, to: number, die: number) => Promise<void | undefined>
   onClose?: () => void
 }
 
-export function Backgammon({ game, members, myAccountId, isPublic = false, connected, onStart, onRoll, onMove, onClose }: Props) {
+export function Backgammon({
+  game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], connected,
+  onStart, onSetPublicGameParticipation, onRoll, onMove, onClose,
+}: Props) {
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
   const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
-  const onlinePlayers = new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
+  const onlinePlayers = isPublic
+    ? new Set(eligibleMembers.flatMap((member) => member.accountId && publicGameParticipantAccountIds.includes(member.accountId) ? [member.accountId] : [])).size
+    : new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const seated = eligibleMembers.some((member) => member.accountId === myAccountId)
-  const canAct = connected && onlinePlayers === 2 && (!isPublic || seated) && player >= 0 && game?.winner === null && game.turn === player
+  const canAct = connected && (!isPublic || seated) && player >= 0 && game?.winner === null && game.turn === player
   const legal = canAct ? game.legalMoves : []
   const choices = legal.filter((move) => move.from === selected)
   const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
@@ -74,8 +82,15 @@ export function Backgammon({ game, members, myAccountId, isPublic = false, conne
       </header>
       {!game ? (
         <div className="backgammon-wait">
+          {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+            participantAccountIds={publicGameParticipantAccountIds}
+            myAccountId={myAccountId}
+            maxPlayers={2}
+            connected={connected}
+            onChange={onSetPublicGameParticipation}
+          />}
           <p>İki oyuncu hazır olduğunda tavla başlayabilir.</p>
-          <button className="primary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>
+          <button className="primary-button" disabled={!connected || (isPublic ? publicGameParticipantAccountIds.length !== 2 : onlinePlayers !== 2) || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>
             Oyunu başlat
           </button>
         </div>
@@ -108,7 +123,16 @@ export function Backgammon({ game, members, myAccountId, isPublic = false, conne
           </div>
           <div className="backgammon-actions">
             {game.winner !== null ? (
-              <button className="secondary-button" disabled={!connected || onlinePlayers !== 2 || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeni oyun</button>
+              <>
+                {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+                  participantAccountIds={publicGameParticipantAccountIds}
+                  myAccountId={myAccountId}
+                  maxPlayers={2}
+                  connected={connected}
+                  onChange={onSetPublicGameParticipation}
+                />}
+                <button className="secondary-button" disabled={!connected || (isPublic ? publicGameParticipantAccountIds.length !== 2 : onlinePlayers !== 2) || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeni oyun</button>
+              </>
             ) : game.dice.length === 0 ? (
               <button className="primary-button" disabled={!canAct || busy} onClick={() => void run(onRoll)}>Zar at</button>
             ) : (

@@ -1,13 +1,17 @@
 import { GAMES, type GameId } from '../lib/games'
 import type { TeamGamePairQueue } from '../lib/types'
+import { PublicGameParticipation } from './PublicGameParticipation'
 import './PrivateTeamGameLobby.css'
 
 type Props = {
   game: Extract<GameId, 'batak' | 'pisti' | 'draw-guess' | 'team-quiz' | 'team-ludo' | 'word-chain'>
   playerCount: number
+  isPublic?: boolean
+  publicGameParticipantAccountIds?: string[]
   canStart: boolean
   connected: boolean
   onStart: () => void
+  onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onClose?: () => void
   pairMode?: boolean
   directPairMode?: boolean
@@ -23,6 +27,7 @@ type Props = {
 export function PrivateTeamGameLobby({
   game, playerCount, canStart, connected, onStart, onClose, pairMode = false, pairQueue, myAccountId,
   onPairConsent, flagActive = false, flagFee, onPostFlag, onCancelFlag, directPairMode = false,
+  isPublic = false, publicGameParticipantAccountIds = [], onSetPublicGameParticipation,
 }: Props) {
   const details = GAMES.find((item) => item.id === game)!
   const consented = pairQueue?.consentedPlayerIds ?? []
@@ -43,6 +48,13 @@ export function PrivateTeamGameLobby({
       : directPairMode
         ? playerCount < 2 ? `${2 - playerCount} oyuncu daha gerekli.` : 'İki oyuncu hazır.'
         : playerCount < 4 ? `${4 - playerCount} oyuncu daha gerekli.` : 'Dört oyuncu hazır.'}</small>
+    {isPublic && !pairMode && onSetPublicGameParticipation && <PublicGameParticipation
+      participantAccountIds={publicGameParticipantAccountIds}
+      myAccountId={myAccountId}
+      maxPlayers={directPairMode ? 2 : 4}
+      connected={connected}
+      onChange={onSetPublicGameParticipation}
+    />}
     {pairMode && onPairConsent && <div className="team-game-pair-consent">
       <p role="status" aria-live="polite">
         {consented.length === 2 ? 'İkiniz de onayladınız; karşı oda aranıyor.' :

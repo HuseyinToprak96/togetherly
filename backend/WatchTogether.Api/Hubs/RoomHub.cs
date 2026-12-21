@@ -61,10 +61,14 @@ public sealed record RoomSnapshot(
     TeamGameTablePeer[]? TeamGameTablePeers = null,
     bool IsAdminControlRoom = false,
     RoomCardKind? CardKind = null,
-    long? CardRoomExpiresAt = null);
+    long? CardRoomExpiresAt = null,
+    Guid[]? PublicGameParticipantAccountIds = null,
+    IReadOnlyDictionary<string, int>? MemberLikeCounts = null,
+    string[]? LikedMemberConnectionIds = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
+public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId);
 
 public sealed class RoomHub(
     IRoomService rooms,
@@ -512,7 +516,8 @@ public sealed class RoomHub(
                         ? okey101Matchmaking.GetTeamGamePairQueue(live.Id, live.ActiveGame!) : null,
                     teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
                     teamGameTablePeersForSnapshot,
-                    room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt);
+                    room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
+                    live.PublicGameParticipants.ToArray(), MemberLikeCounts(live), LikedMemberConnectionIds(live, member));
             }
         }
         finally
@@ -574,7 +579,12 @@ public sealed class RoomHub(
                     if (!enabled) PausePlayback(live);
                     live.CanUseYouTube = enabled;
                     live.RoomYouTubeEnabled = enabled;
-                    if (enabled) { live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.TabooGame = null; live.TeamGame = null; live.TabooSelections.Clear(); }
+                    if (enabled)
+                    {
+                        live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null;
+                        live.TabooGame = null; live.TeamGame = null; live.TabooSelections.Clear();
+                        live.PublicGameParticipants.Clear();
+                    }
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
                 foreach (var member in restoredMembers)
@@ -667,6 +677,7 @@ public sealed class RoomHub(
                         live.TabooGame = null;
                         live.TeamGame = null;
                         live.TabooSelections.Clear();
+                        live.PublicGameParticipants.Clear();
                     }
 
                     live.ActiveGame = game;
@@ -700,6 +711,117 @@ public sealed class RoomHub(
         }
         finally { socialFeatures.ChangeGate.Release(); }
     }
+
+    public async Task SetPublicGameParticipation(bool participate)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } accountId)
+            throw new HubException("Oyuna katılmak için üye hesabı gerekli.");
+
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            Guid[] participants;
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (!live.IsPublic || live.IsOneToOne || live.ListenerOnly ||
+                    live.ActiveGame is null or "taboo" or "element-parkour")
+                    throw new HubException("Oyuncu seçimi bu odada kullanılamıyor.");
+                if (!live.Members.TryGetValue(Context.ConnectionId, out var current) ||
+                    current.AccountId != accountId || current.SeatIndex is null)
+                    throw new HubException("Oyuna katılmak için ses koltuğunda olmalısın.");
+
+                var seatedAccounts = live.Members.Values
+                    .Where(member => member.AccountId is not null && member.SeatIndex is not null)
+                    .Select(member => member.AccountId!.Value)
+                    .ToHashSet();
+                live.PublicGameParticipants.RemoveAll(id => !seatedAccounts.Contains(id));
+                var alreadyParticipating = live.PublicGameParticipants.Contains(accountId);
+                if (participate && !alreadyParticipating)
+                {
+                    if (PublicGameIsInProgress(live))
+                        throw new HubException("Oyun devam ederken oyuncu seçimi değiştirilemez.");
+                    if (live.PublicGameParticipants.Count >= PublicGameCapacity(live.ActiveGame))
+                        throw new HubException("Oyuncu kontenjanı dolu.");
+                    live.PublicGameParticipants.Add(accountId);
+                }
+                else if (!participate && alreadyParticipating)
+                {
+                    if (PublicGameIsInProgress(live))
+                        throw new HubException("Oyun devam ederken oyuncu seçiminden ayrılamazsın.");
+                    live.PublicGameParticipants.Remove(accountId);
+                }
+                participants = live.PublicGameParticipants.ToArray();
+            }
+
+            await Clients.Group(Group(live.Id)).SendAsync("publicGameParticipantsChanged", participants);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    private static int PublicGameCapacity(string? game) =>
+        game is "backgammon" or "memory-match" or "pisti" or "draw-guess" or "team-quiz" ? 2 : 4;
+
+    private static bool PublicGameIsInProgress(LiveRoom live) =>
+        live.Backgammon is { } backgammon && backgammon.Snapshot().Winner is null ||
+        live.MemoryMatch is { } memoryMatch && !memoryMatch.Snapshot().Finished ||
+        live.Okey101 is { } okey101 && !okey101.Snapshot(Guid.Empty).Finished ||
+        live.TeamGame is { IsFinished: false };
+
+    private static Guid[] GetPublicGamePlayers(LiveRoom live, int capacity)
+    {
+        var seatedAccounts = live.Members.Values
+            .Where(member => member.AccountId is not null && member.SeatIndex is not null)
+            .Select(member => member.AccountId!.Value)
+            .ToHashSet();
+        return live.PublicGameParticipants.Where(seatedAccounts.Contains).Take(capacity).ToArray();
+    }
+
+    public async Task LikeMember(string targetConnectionId)
+    {
+        var (live, me) = Current();
+        RoomLikeEvent like;
+        lock (live.Sync)
+        {
+            var now = LiveRoom.Now();
+            if (!live.Members.TryGetValue(me.ConnectionId, out var current) ||
+                !live.Members.TryGetValue(targetConnectionId, out var target) ||
+                LikeIdentity(current) == LikeIdentity(target) ||
+                !live.IsInVoice(current, now) ||
+                !live.IsInVoice(target, now))
+                throw new HubException("Beğeni göndermek için odadaki başka bir kişiyi seç.");
+            var likerKey = LikeIdentity(current);
+            var targetKey = LikeIdentity(target);
+            if (!live.PublicLikesGiven.Add((likerKey, targetKey)))
+                throw new HubException("Bu kişiyi zaten beğendin.");
+            var countKey = target.AccountId?.ToString("N") ?? $"connection:{target.ConnectionId}";
+            var count = live.PublicLikeCounts.GetValueOrDefault(countKey) + 1;
+            live.PublicLikeCounts[countKey] = count;
+            like = new RoomLikeEvent(Guid.NewGuid().ToString("N"), targetConnectionId, count, me.ConnectionId, me.AccountId);
+        }
+
+        await Clients.Group(Group(live.Id)).SendAsync("roomLike", like, Context.ConnectionAborted);
+    }
+
+    private static IReadOnlyDictionary<string, int> MemberLikeCounts(LiveRoom live) =>
+        live.Members.Values.ToDictionary(
+            member => member.ConnectionId,
+            member => live.PublicLikeCounts.GetValueOrDefault(
+                member.AccountId?.ToString("N") ?? $"connection:{member.ConnectionId}"),
+            StringComparer.Ordinal);
+
+    private static string[] LikedMemberConnectionIds(LiveRoom live, LiveMember liker)
+    {
+        var likerKey = LikeIdentity(liker);
+        return live.Members.Values
+            .Where(target => live.PublicLikesGiven.Contains((likerKey, LikeIdentity(target))))
+            .Select(target => target.ConnectionId)
+            .ToArray();
+    }
+
+    private static string LikeIdentity(LiveMember member) =>
+        member.AccountId is { } accountId ? $"account:{accountId:N}" : $"connection:{member.ConnectionId}";
 
     public async Task StartPrivateTeamGame()
     {
@@ -736,15 +858,21 @@ public sealed class RoomHub(
                     }
                     else
                     {
-                        var players = live.Members.Values
-                            .Where(member => member.AccountId is not null && (!live.IsPublic || !live.SeatsRequired || member.SeatIndex is not null))
-                            .OrderBy(member => member.IsHost ? 0 : 1)
-                            .ThenBy(member => member.AccountId)
-                            .Select(member => member.AccountId!.Value)
-                            .Distinct()
-                            .Take(live.IsOneToOne ||
-                                live.ActiveGame is "pisti" or "draw-guess" or "team-quiz" ? 2 : 4)
-                            .ToArray();
+                        var capacity = live.IsOneToOne
+                            ? 2
+                            : PublicGameCapacity(live.ActiveGame);
+                        var players = live.IsPublic
+                            ? GetPublicGamePlayers(live, capacity)
+                            : live.Members.Values
+                                .Where(member => member.AccountId is not null)
+                                .OrderBy(member => member.IsHost ? 0 : 1)
+                                .ThenBy(member => member.AccountId)
+                                .Select(member => member.AccountId!.Value)
+                                .Distinct()
+                                .Take(capacity)
+                                .ToArray();
+                        if (live.IsPublic && players.Length != capacity)
+                            throw new HubException($"Oyuna başlamak için {capacity} oyuncunun katılması gerekiyor.");
                         try { game = PrivateTeamGame.Create(live.ActiveGame!, players); }
                         catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                         live.TeamGame = game;
@@ -921,14 +1049,16 @@ public sealed class RoomHub(
                     throw new HubException("101 Okey bu odada açık değil.");
                 if (!me.IsHost && !me.IsRoomOwner && !me.CanKick)
                     throw new HubException("Yeni karşılaşmayı yalnızca oda yöneticisi başlatabilir.");
-                players = live.Members.Values
-                    .Where(member => member.AccountId is not null && (!live.IsPublic || member.SeatIndex is not null))
-                    .OrderBy(member => member.SeatIndex ?? int.MaxValue)
-                    .ThenBy(member => member.ConnectionId, StringComparer.Ordinal)
-                    .Select(member => member.AccountId!.Value)
-                    .Distinct()
-                    .Take(5)
-                    .ToArray();
+                players = live.IsPublic
+                    ? GetPublicGamePlayers(live, 4)
+                    : live.Members.Values
+                        .Where(member => member.AccountId is not null)
+                        .OrderBy(member => member.SeatIndex ?? int.MaxValue)
+                        .ThenBy(member => member.ConnectionId, StringComparer.Ordinal)
+                        .Select(member => member.AccountId!.Value)
+                        .Distinct()
+                        .Take(4)
+                        .ToArray();
                 if (players.Length != 4)
                     throw new HubException("Eşli 101 Okey için aynı odada dört farklı üye bulunmalı.");
                 if (live.Okey101 is not null && !live.Okey101.Snapshot(accountId).Finished)
@@ -1217,8 +1347,10 @@ public sealed class RoomHub(
             throw new HubException("Bir koltuğa oturarak oyuna katılabilirsin.");
         if (live.Backgammon is not null && live.Backgammon.Snapshot().Winner is null)
             throw new HubException("Tavla oyunu zaten devam ediyor.");
-        var players = live.Members.Values.Where(member => member.AccountId is not null && (!live.IsPublic || member.SeatIndex is not null))
-            .Select(member => member.AccountId!.Value).Distinct().ToArray();
+        var players = live.IsPublic
+            ? GetPublicGamePlayers(live, 2)
+            : live.Members.Values.Where(member => member.AccountId is not null)
+                .Select(member => member.AccountId!.Value).Distinct().ToArray();
         if (players.Length != 2 || !live.IsPublic && (live.OwnerAccountId is not { } owner || !players.Contains(owner)))
             throw new HubException("Tavla için iki oyuncunun da odada olması gerekiyor.");
         var first = live.IsPublic ? players[0] : live.OwnerAccountId!.Value;
@@ -1252,9 +1384,6 @@ public sealed class RoomHub(
                     !live.Members.TryGetValue(Context.ConnectionId, out var current) || current.AccountId != accountId ||
                     live.IsPublic && current.SeatIndex is null)
                     throw new HubException("Tavla bu odada açık değil.");
-                if (live.Members.Values.Where(member => member.AccountId is not null && (!live.IsPublic || member.SeatIndex is not null))
-                    .Select(member => member.AccountId).Distinct().Count() != 2)
-                    throw new HubException("Tavla için iki oyuncunun da odada olması gerekiyor.");
                 try { change(live, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 snapshot = live.Backgammon!.Snapshot();
@@ -1291,7 +1420,9 @@ public sealed class RoomHub(
                     .Select(id => live.Members[id])
                     .Where(member => live.IsInVoice(member, now))
                     .ToArray();
-                if (players.Length != live.TabooSelections.Count || !TabooGame.CanStart(live, players.Length) ||
+                if (players.Length != live.TabooSelections.Count ||
+                    live.IsPublic && players.Length != 4 ||
+                    !TabooGame.CanStart(live, players.Length) ||
                     live.TabooSelections.Values.Count(team => team == 0) != live.TabooSelections.Values.Count(team => team == 1))
                     throw new HubException(live.IsOneToOne
                         ? "İki oyuncu da farklı takımları seçmeli."
@@ -1331,6 +1462,9 @@ public sealed class RoomHub(
                         id != current.ConnectionId && live.Members.TryGetValue(id, out var other) && other.AccountId == accountId))
                         throw new HubException("Bu hesap zaten oyunda.");
                     if (live.TabooSelections.TryGetValue(current.ConnectionId, out var previous) && previous == team) return;
+                    if (live.IsPublic && !live.TabooSelections.ContainsKey(current.ConnectionId) &&
+                        live.TabooSelections.Count >= 4)
+                        throw new HubException("Tabu için en fazla dört oyuncu seçilebilir.");
                     if (live.TabooGame is { Finished: false } game)
                     {
                         if (live.TabooSelections.ContainsKey(current.ConnectionId))
@@ -1563,8 +1697,10 @@ public sealed class RoomHub(
             throw new HubException("Bir koltuğa oturarak oyuna katılabilirsin.");
         if (live.MemoryMatch is not null && !live.MemoryMatch.Snapshot().Finished)
             throw new HubException("Eşini Bul oyunu zaten devam ediyor.");
-        var players = live.Members.Values.Where(member => member.AccountId is not null && (!live.IsPublic || member.SeatIndex is not null))
-            .Select(member => member.AccountId!.Value).Distinct().ToArray();
+        var players = live.IsPublic
+            ? GetPublicGamePlayers(live, 2)
+            : live.Members.Values.Where(member => member.AccountId is not null)
+                .Select(member => member.AccountId!.Value).Distinct().ToArray();
         if (players.Length != 2 || !live.IsPublic && (live.OwnerAccountId is not { } owner || !players.Contains(owner)))
             throw new HubException("Eşini Bul için iki oyuncunun da odada olması gerekiyor.");
         var first = live.IsPublic ? players[0] : live.OwnerAccountId!.Value;
@@ -1595,9 +1731,6 @@ public sealed class RoomHub(
                     !live.Members.TryGetValue(Context.ConnectionId, out var current) || current.AccountId != accountId ||
                     live.IsPublic && current.SeatIndex is null)
                     throw new HubException("Eşini Bul bu odada açık değil.");
-                if (live.Members.Values.Where(member => member.AccountId is not null && (!live.IsPublic || member.SeatIndex is not null))
-                    .Select(member => member.AccountId).Distinct().Count() != 2)
-                    throw new HubException("Eşini Bul için iki oyuncunun da odada olması gerekiyor.");
                 try { mismatch = change(live, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 game = live.MemoryMatch!;

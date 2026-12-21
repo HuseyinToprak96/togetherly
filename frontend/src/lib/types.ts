@@ -47,6 +47,13 @@ export type ChatMessage = {
   replyToMessageId?: string | null; replyToDisplayName?: string | null; replyToText?: string | null; isDeleted?: boolean
 }
 export type ScreenShare = { connectionId: string; shareId: string }
+export type RoomLikeEffect = {
+  id: string
+  targetConnectionId: string
+  likeCount: number
+  likerConnectionId: string
+  likerAccountId: string | null
+}
 export type RoomListener = { id: string; displayName: string; avatarId: string }
 
 export type BackgammonMove = { from: number; to: number; die: number }
@@ -205,6 +212,9 @@ export type RoomSnapshot = {
   cameraLocked: boolean
   themeId?: string | null
   activeGame: GameId | null
+  publicGameParticipantAccountIds: string[]
+  memberLikeCounts: Record<string, number>
+  likedMemberConnectionIds: string[]
   backgammon: BackgammonState | null
   memoryMatch: MemoryMatchState | null
   okey101: Okey101State | null

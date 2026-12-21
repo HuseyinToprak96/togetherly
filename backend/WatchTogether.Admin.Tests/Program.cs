@@ -2110,6 +2110,7 @@ publicGameLive.Members["public-player-one"] = new LiveMember("public-player-one"
 publicGameLive.Members["public-player-two"] = new LiveMember("public-player-two", "Two", false, false, false, publicPlayerTwo, SeatIndex: 1);
 publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", "Spectator", false, false, false, spectatorAccount);
 presence.Track("public-player-one", publicGameLive.Id);
+presence.Track("public-player-two", publicGameLive.Id);
 presence.Track("public-spectator", publicGameLive.Id);
 var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
@@ -2166,10 +2167,49 @@ foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "he
     await publicPlayerHub.SetAvatar(avatarId);
     Check(publicGameLive.Members["public-player-one"].AvatarId == avatarId, $"{avatarId} can be selected in a room");
 }
+var publicPlayerTwoHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+{
+    Context = new TestContext("public-player-two"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+var publicPlayerThree = Guid.NewGuid();
+publicGameLive.Members["public-player-three"] = new LiveMember("public-player-three", "Three", false, false, false, publicPlayerThree, SeatIndex: 2);
+presence.Track("public-player-three", publicGameLive.Id);
+var publicPlayerThreeHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+{
+    Context = new TestContext("public-player-three"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+await publicPlayerHub.SetPublicGameParticipation(true);
+await publicPlayerTwoHub.SetPublicGameParticipation(true);
+try
+{
+    await publicPlayerThreeHub.SetPublicGameParticipation(true);
+    throw new Exception("public game accepted more participants than its capacity");
+}
+catch (HubException) { Console.WriteLine("PASS public game participation respects the two-player limit"); }
 await publicPlayerHub.StartMemoryMatch();
 Check(publicGameLive.MemoryMatch is not null &&
       publicGameLive.MemoryMatch.Snapshot().Players.OrderBy(id => id).SequenceEqual(new[] { publicPlayerOne, publicPlayerTwo }.OrderBy(id => id)),
-    "seated members can start a public game");
+    "only selected public game participants play");
+Check(publicGameLive.Members["public-player-one"].SeatIndex == 0 &&
+      publicGameLive.Members["public-player-two"].SeatIndex == 1 &&
+      publicGameLive.Members["public-player-three"].SeatIndex == 2 &&
+      publicGameLive.Members.ContainsKey("public-spectator"),
+    "players and other voice members keep their seats when a public game starts");
+await publicPlayerHub.LikeMember("public-player-two");
+Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 1,
+    "liking another seated player increments their visible like count");
+try { await publicPlayerHub.LikeMember("public-player-two"); throw new Exception("duplicate like accepted"); }
+catch (HubException) { Console.WriteLine("PASS each member can like another member only once"); }
+Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 1,
+    "duplicate likes do not increment the visible like count");
+publicGameLive.Members["public-player-one-alt"] = new LiveMember("public-player-one-alt", "One", false, false, false, publicPlayerOne, SeatIndex: 3);
+try { await publicPlayerHub.LikeMember("public-player-one-alt"); throw new Exception("account self-like accepted through another connection"); }
+catch (HubException) { Console.WriteLine("PASS members cannot like themselves through another connection"); }
+publicGameLive.Members.Remove("public-player-one-alt");
+try { await publicPlayerHub.LikeMember("public-player-one"); throw new Exception("self-like accepted"); }
+catch (HubException) { Console.WriteLine("PASS members cannot like themselves"); }
 
 var tabooMembers = Enumerable.Range(0, 4)
     .Select(index => new LiveMember($"taboo-{index}", $"Player {index}", false, false, false, Guid.NewGuid(), SeatIndex: index))
@@ -2795,13 +2835,32 @@ lock (publicTeamLive.Sync)
     for (var index = 0; index < 3; index++)
         publicTeamLive.Members.Add($"team-player-{index}",
             new LiveMember($"team-player-{index}", $"Player {index}", false, false, false, Guid.NewGuid(), SeatIndex: index + 1));
+    for (var index = 4; index < 6; index++)
+        publicTeamLive.Members.Add($"team-waiter-{index}",
+            new LiveMember($"team-waiter-{index}", $"Waiter {index}", false, false, false, Guid.NewGuid(), SeatIndex: index));
     publicTeamLive.Members.Add("team-spectator",
         new LiveMember("team-spectator", "Spectator", false, false, false, Guid.NewGuid()));
 }
+await publicTeamGameHub.SetPublicGameParticipation(true);
+for (var index = 0; index < 3; index++)
+{
+    var connectionId = $"team-player-{index}";
+    presence.Track(connectionId, publicTeamLive.Id);
+    var teamPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+        privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+    {
+        Context = new TestContext(connectionId),
+        Clients = new TestCallerClients(hub.Proxy),
+    };
+    await teamPlayerHub.SetPublicGameParticipation(true);
+}
 await publicTeamGameHub.StartPrivateTeamGame();
 Check(publicTeamLive.TeamGame is not null &&
-      !publicTeamLive.TeamGame.ContainsPlayer(publicTeamLive.Members["team-spectator"].AccountId!.Value),
-    "public group team game selects seated players, not spectators");
+      !publicTeamLive.TeamGame.ContainsPlayer(publicTeamLive.Members["team-spectator"].AccountId!.Value) &&
+      Enumerable.Range(4, 2).All(index => !publicTeamLive.TeamGame.ContainsPlayer(publicTeamLive.Members[$"team-waiter-{index}"].AccountId!.Value)),
+    "public group team game uses only selected players and leaves other voice members available");
+Check(Enumerable.Range(4, 2).All(index => publicTeamLive.Members[$"team-waiter-{index}"].SeatIndex == index),
+    "unselected public team game players remain seated in voice");
 await publicTeamGameHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");

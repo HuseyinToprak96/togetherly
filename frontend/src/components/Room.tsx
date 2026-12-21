@@ -490,9 +490,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     document.documentElement.dataset.drawguessActive = 'true'
     return () => { delete document.documentElement.dataset.drawguessActive }
   }, [drawGuessActive])
-  const privateTeamPlayerCount = Math.min(4, new Set(state?.members
+  const seatedPlayerCount = Math.min(4, new Set(state?.members
     .filter((member) => !state.isPublic || !state.seatsRequired || member.seatIndex != null)
     .map((member) => member.accountId).filter(Boolean)).size)
+  const privateTeamPlayerCount = state?.isPublic
+    ? state.publicGameParticipantAccountIds.length
+    : seatedPlayerCount
   const canManageSeats = canManageRoom || me?.canInvite === true
   const adminAccess = roomAdmin && me?.accountId && roomAdmin.accountId === me.accountId
     ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
@@ -1544,6 +1547,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
+        roomLikes={room.roomLikes}
+        likeCounts={state.memberLikeCounts}
+        likedMemberConnectionIds={state.likedMemberConnectionIds}
+        onLikeMember={(connectionId) => { void room.likeMember(connectionId) }}
+        connected={status === 'online'}
       />
       {state.isPublic && state.seatsRequired && !state.listenerOnly && (
         <RoomSeats
@@ -1560,6 +1568,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           videoStreams={isGroupRoom && cameraEnabled ? call.streams : undefined}
           localStream={isGroupRoom && cameraEnabled && call.cam ? call.localStream : null}
           speakingMembers={call.speakingMembers}
+          roomLikes={room.roomLikes}
+          likeCounts={state.memberLikeCounts}
+          likedMemberConnectionIds={state.likedMemberConnectionIds}
+          myAccountId={me?.accountId}
+          onLikeMember={(connectionId) => { void room.likeMember(connectionId) }}
+          connected={status === 'online'}
           cinemaSeats={canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         />
       )}
@@ -1582,7 +1596,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </svg>
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} /> : undefined} />
         {state.isAdminControlRoom && (adminAccess
           ? canAccessAdminSection(adminAccess, 'public-rooms')
             ? <AdminControlRoom isPrimaryAdmin={adminAccess.isPrimaryAdmin}
@@ -1604,6 +1618,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             {!state.teamGame ? (
               <PrivateTeamGameLobby game={privateTeamGame}
                 playerCount={state.isOneToOne ? Math.min(2, privateTeamPlayerCount) : privateTeamPlayerCount}
+                isPublic={state.isPublic}
+                publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
+                onSetPublicGameParticipation={room.setPublicGameParticipation}
                 canStart={canModerate && (!state.isOneToOne || ['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame))} connected={status === 'online'} onStart={() => void room.startTeamGame()}
                 pairMode={state.isOneToOne && !['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame)} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
                 directPairMode={['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && (state.isOneToOne || state.isPublic)}
@@ -1654,8 +1671,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
             connected={status === 'online'}
             onStart={room.startBackgammon}
+            onSetPublicGameParticipation={room.setPublicGameParticipation}
             onRoll={room.rollBackgammon}
             onMove={room.moveBackgammon}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
@@ -1667,8 +1686,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
             connected={status === 'online'}
             onStart={room.startMemoryMatch}
+            onSetPublicGameParticipation={room.setPublicGameParticipation}
             onFlip={room.flipMemoryCard}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
@@ -1679,10 +1700,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
             canStart={Boolean(me?.isHost || me?.isRoomOwner || me?.canKick)}
             matchFee={operationTariffs?.okey101Match ?? null}
             connected={status === 'online'}
             onStart={room.startOkey101}
+            onSetPublicGameParticipation={room.setPublicGameParticipation}
             onDraw={room.drawOkey101FromStock}
             onTakeDiscard={room.takeOkey101Discard}
             onOpen={room.openOkey101}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 
@@ -18,6 +18,7 @@ type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
 export function useRoom(code: string, displayName: string, forceVisibleAdmin = false) {
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const [room, setRoom] = useState<RoomState | null>(null)
+  const [roomLikes, setRoomLikes] = useState<RoomLikeEffect[]>([])
   const [hiddenPeerConnectionIds, setHiddenPeerConnectionIds] = useState<string[]>([])
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [gameVisibility, setGameVisibility] = useState<GameVisibility | null>(null)
@@ -226,6 +227,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })
     connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
       update((r) => ({ ...r, ...activity,
+        publicGameParticipantAccountIds: r.activeGame === activity.activeGame ? r.publicGameParticipantAccountIds : [],
         teamGame: r.activeGame === activity.activeGame ? r.teamGame : null,
         teamGamePairQueue: r.activeGame === activity.activeGame ? r.teamGamePairQueue : null,
         teamGameTablePeerConnectionIds: r.activeGame === activity.activeGame ? r.teamGameTablePeerConnectionIds : [],
@@ -238,6 +240,25 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       announceSetting(isLocked ? 'Oda kilitlendi.' : 'Oda kilidi açıldı.')
     })
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
+    connection.on('roomLike', (like: RoomLikeEffect) => {
+      setRoomLikes((current) => [...current, like])
+      update((r) => {
+        const liker = r.members.find((member) => member.connectionId === r.you)
+        const isCurrentMember = liker?.accountId
+          ? liker.accountId.toLowerCase() === like.likerAccountId?.toLowerCase()
+          : like.likerConnectionId === r.you
+        return {
+          ...r,
+          memberLikeCounts: { ...r.memberLikeCounts, [like.targetConnectionId]: like.likeCount },
+          likedMemberConnectionIds: isCurrentMember && !r.likedMemberConnectionIds.includes(like.targetConnectionId)
+            ? [...r.likedMemberConnectionIds, like.targetConnectionId]
+            : r.likedMemberConnectionIds,
+        }
+      })
+      window.setTimeout(() => setRoomLikes((current) => current.filter((item) => item.id !== like.id)), 2000)
+    })
+    connection.on('publicGameParticipantsChanged', (publicGameParticipantAccountIds: string[]) =>
+      update((r) => ({ ...r, publicGameParticipantAccountIds })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('okey101Changed', (okey101: Okey101State) => update((r) => ({ ...r, okey101 })))
     connection.on('okey101TableChanged', (okey101: Okey101State, peerConnectionIds: string[] = [], peers?: RoomSnapshot['okey101TablePeers']) => {
@@ -525,6 +546,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
+      setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
+      likeMember: (targetConnectionId: string) => invoke('LikeMember', targetConnectionId),
       startBackgammon: () => invoke('StartBackgammon'),
       rollBackgammon: () => invoke('RollBackgammon'),
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
@@ -676,7 +699,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, roomLikes, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

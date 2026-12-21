@@ -448,6 +448,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const goldEnabled = socialFeatures?.gold === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
+  const [messageCategory, setMessageCategory] = useState<'direct' | 'groups'>('direct')
   const [profileSubtab, setProfileSubtab] = useState<'friends' | 'wallet' | 'calls' | 'rooms' | 'gold-history'>('friends')
   const [friendSearch, setFriendSearch] = useState('')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'friends' : profileSubtab
@@ -516,6 +517,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [avatarBusy, setAvatarBusy] = useState(false)
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
+  const [avatarPreviewId, setAvatarPreviewId] = useState<string | null>(null)
+  const avatarPreviewCloseRef = useRef<HTMLButtonElement>(null)
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false)
   const [blockedDialogOpen, setBlockedDialogOpen] = useState(false)
   const [blockedAccounts, setBlockedAccounts] = useState<FriendRequestBlock[] | null>(null)
@@ -660,6 +663,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     if (avatarDialogOpen && !dialog.open) dialog.showModal()
     if (!avatarDialogOpen && dialog.open) dialog.close()
   }, [avatarDialogOpen, activeTab, profileSubtab, accountId])
+
+  useEffect(() => {
+    if (avatarPreviewId) avatarPreviewCloseRef.current?.focus()
+  }, [avatarPreviewId])
 
   useEffect(() => {
     const dialog = signOutDialogRef.current
@@ -1153,7 +1160,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       if (!option) throw new Error('Bu avatar artık seçilemiyor.')
       if (goldEnabled && option.price > 0 && !(avatarId in (ownedAvatars ?? {}))) {
         if (account.isGuest) throw new Error('Avatar satın almak için üye olmalısın.')
-        if (!window.confirm(`${option.name} avatarını ${option.price} altına almak istiyor musun?`)) return
+        if (!window.confirm(`Emin misin? ${option.name} avatarı için ${option.price} altın harcanacak. Satın almak istiyor musun?`)) return
         const result = await purchaseAvatar(avatarId, option.price)
         setOwnedAvatars(result.owned ?? {})
         setAccount((current) => current?.id === account.id ? { ...current, goldBalance: result.balance } : current)
@@ -1162,6 +1169,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       }
       const updated = await changeAvatar(avatarId)
       setAccount(updated)
+      setAvatarPreviewId(null)
+      setAvatarDialogOpen(false)
       window.dispatchEvent(new CustomEvent('togetherly:avatar-changed', {
         detail: { avatarId: updated.avatarId },
       }))
@@ -1184,10 +1193,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         key={option.id}
         type="button"
         aria-pressed={selected}
-        aria-label={`${option.name} avatarı${packageTheme ? `, ${packageTheme.name} oda arka planı dahil` : ''}${paid ? `, ${option.price} altın` : ''}`}
+        aria-label={`${option.name} avatarını önizle${packageTheme ? `, ${packageTheme.name} oda arka planı dahil` : ''}${paid ? `, ${option.price} altın` : ''}`}
         className={`avatar-choice${selected ? ' selected' : ''}${option.shape === 'featured' ? ' featured-avatar-choice' : ''}`}
         disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || (option.price > 0 && !socialFeatures)}
-        onClick={() => void selectAvatar(option.id)}
+        onClick={() => setAvatarPreviewId(option.id)}
       >
         <Avatar avatarId={option.id} name={option.name} />
         <span>{option.name}</span>
@@ -1490,6 +1499,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     moderationAccess?.isAdmin === true, moderationAccess?.isPrimaryAdmin === true, avatarOptions)
   const avatarTabs = avatarGroupTabs(avatarCatalogGroups, Object.values(avatarGroups).flat())
   const selectedAvatarTab = avatarTabs.find((group) => group.id === avatarGroup) ?? avatarTabs[0]
+  const avatarPreview = avatarPreviewId
+    ? Object.values(avatarGroups).flat().find((option) => option.id === avatarPreviewId)
+    : undefined
+  const avatarPreviewSelected = avatarPreview?.id === currentAvatarId
+  const avatarPreviewPaid = Boolean(avatarPreview && goldEnabled && avatarPreview.price > 0 &&
+    !(avatarPreview.id in (ownedAvatars ?? {})))
+  const avatarPreviewTheme = avatarPreview?.themeId
+    ? roomThemes?.themes.find((theme) => theme.id === avatarPreview.themeId)
+    : undefined
 
   return (
     <main className={`lobby${activeTab === 'profile' ? ' profile-lobby' : ''}`}>
@@ -1817,10 +1835,22 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       </div>
       ) : activeTab === 'messages' ? (
       <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab">
-        <section className="account-card">
-          {messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
-          {groupMessageListError && <div><TransientError message={groupMessageListError}><p className="form-error">{groupMessageListError}</p></TransientError></div>}
-          {unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
+        {account && <div className="message-category-tabs" role="tablist" aria-label="Sohbet türü">
+          <button type="button" role="tab" id="direct-messages-tab" aria-selected={messageCategory === 'direct'}
+            aria-controls="direct-messages-panel" onClick={() => setMessageCategory('direct')}>
+            Bire bir sohbet{unreadMessageSenders.length > 0 && <span className="message-category-count">{unreadMessageSenders.length}</span>}
+          </button>
+          <button type="button" role="tab" id="group-messages-tab" aria-selected={messageCategory === 'groups'}
+            aria-controls="group-messages-panel" onClick={() => setMessageCategory('groups')}>
+            Grup sohbetleri{unreadGroupMessageCount > 0 && <span className="message-category-count">{unreadGroupMessageCount}</span>}
+          </button>
+        </div>}
+        <section id="direct-messages-panel" className="account-card" role={account ? 'tabpanel' : undefined}
+          aria-labelledby={account ? 'direct-messages-tab' : undefined}
+          hidden={Boolean(account && messageCategory !== 'direct')}>
+          {messageCategory === 'direct' && messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
+          {messageCategory === 'groups' && groupMessageListError && <div><TransientError message={groupMessageListError}><p className="form-error">{groupMessageListError}</p></TransientError></div>}
+          {messageCategory === 'direct' && unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
           {goldEnabled && friends.some((friend) => messageAccessEntries[friend.id]?.error) && <div>
             <p className="form-error" role="alert">Bazı sohbet süreleri alınamadı.</p>
             <button type="button" className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:message-access-refresh'))}>Tekrar dene</button>
@@ -1835,9 +1865,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <p className="lobby-sub">Hesap kontrol ediliyor…</p>
           ) : !account ? (
             <p className="account-empty">Mesajlaşmak için üye hesabına giriş yap veya ücretsiz üye ol.</p>
-          ) : friends.length === 0 ? (
+          ) : messageCategory === 'direct' && friends.length === 0 ? (
             <p className="account-empty">Mesajlaşmak için önce arkadaş ekle.</p>
-          ) : (
+          ) : messageCategory === 'direct' ? (
             <div className="friend-list">
               {[...friends].sort((a, b) => (latestMessages[b.id]?.createdAt ?? 0) - (latestMessages[a.id]?.createdAt ?? 0)).map((friend) => (
                 <article className={`owned-room${unreadMessageSenders.includes(friend.id) ? ' message-unread' : ''}`} key={friend.id}>
@@ -1869,10 +1899,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 </article>
               ))}
             </div>
-          )}
+          ) : null}
         </section>
-        {account && !account.isGuest && <GroupMessages accountId={account.id} friends={friends}
-          enabled={socialFeatures?.['group-messages'] === true} onUnreadCountChange={setUnreadGroupMessageCount} />}
+        {account && <div id="group-messages-panel" role="tabpanel" aria-labelledby="group-messages-tab"
+          hidden={messageCategory !== 'groups'}>
+          {account.isGuest
+            ? <p className="account-empty">Grup sohbetleri için üye hesabı gerekli.</p>
+            : <GroupMessages accountId={account.id} friends={friends}
+                enabled={socialFeatures?.['group-messages'] === true} onUnreadCountChange={setUnreadGroupMessageCount} />}
+        </div>}
       </div>
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
@@ -1891,7 +1926,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 </button>}
               <div className={`profile-hero-body${editingUsername ? ' is-editing' : ''}`}>
                 <button type="button" className="profile-avatar-button profile-hero-avatar" aria-label="Avatar seç"
-                  onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarDialogOpen(true) }}>
+                  onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarPreviewId(null); setAvatarDialogOpen(true) }}>
                   <Avatar avatarId={account.avatarId} name={account.displayName} />
                 </button>
                 <div className="profile-hero-info">
@@ -2037,7 +2072,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 </div>
               </dialog>
               <dialog ref={avatarDialogRef} className="avatar-dialog" aria-labelledby="avatar-dialog-title"
-                onClose={() => setAvatarDialogOpen(false)}>
+                onCancel={(event) => {
+                  if (avatarPreviewId) {
+                    event.preventDefault()
+                    setAvatarPreviewId(null)
+                  } else {
+                    setAvatarDialogOpen(false)
+                  }
+                }}
+                onClose={() => { setAvatarDialogOpen(false); setAvatarPreviewId(null) }}>
                 <header className="avatar-dialog-heading">
                   <h3 id="avatar-dialog-title">Avatarlar</h3>
                   <button type="button" className="ghost-button" onClick={() => setAvatarDialogOpen(false)}>Kapat</button>
@@ -2049,12 +2092,47 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   <div className="avatar-group-tabs" role="tablist" aria-label="Avatar grupları">
                     {avatarTabs.map((group) => <button key={group.id} type="button" role="tab"
                       id={`avatar-tab-${group.id}`} aria-controls="avatar-group-panel"
-                      aria-selected={selectedAvatarTab?.id === group.id} onClick={() => setAvatarGroup(group.id)}>{group.name}</button>)}
+                      aria-selected={selectedAvatarTab?.id === group.id} onClick={() => { setAvatarPreviewId(null); setAvatarGroup(group.id) }}>{group.name}</button>)}
                   </div>
                   {selectedAvatarTab ? <div id="avatar-group-panel" role="tabpanel" aria-labelledby={`avatar-tab-${selectedAvatarTab.id}`}>
                     <div className="avatar-options">{selectedAvatarTab.avatars.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
                   </div> : <p className="account-empty">Seçilebilir avatar yok.</p>}
                 </>}
+                {avatarPreview && <div className="avatar-preview-overlay"
+                  onMouseDown={(event) => { if (event.target === event.currentTarget) setAvatarPreviewId(null) }}>
+                  <section className="avatar-preview-card" role="dialog" aria-modal="true"
+                    aria-labelledby="avatar-preview-title" onKeyDown={(event) => {
+                      if (event.key === 'Escape') { event.preventDefault(); setAvatarPreviewId(null); return }
+                      if (event.key !== 'Tab') return
+                      const focusable = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+                      const first = focusable[0]
+                      const last = focusable.at(-1)
+                      if (event.shiftKey && document.activeElement === first) {
+                        event.preventDefault()
+                        last?.focus()
+                      } else if (!event.shiftKey && document.activeElement === last) {
+                        event.preventDefault()
+                        first?.focus()
+                      }
+                    }}>
+                    <button ref={avatarPreviewCloseRef} type="button" className="ghost-button avatar-preview-close" aria-label="Önizlemeyi kapat"
+                      onClick={() => setAvatarPreviewId(null)}>×</button>
+                    <Avatar avatarId={avatarPreview.id} name={avatarPreview.name} className="avatar-preview-large" />
+                    <h4 id="avatar-preview-title">{avatarPreview.name}</h4>
+                    {avatarPreviewTheme && <p>{avatarPreviewTheme.name} oda teması pakete dahildir.</p>}
+                    {avatarPreviewPaid && <p className="avatar-preview-price">{avatarPreview.price} altın</p>}
+                    <div className="avatar-preview-actions">
+                      <button type="button" className="secondary-button" onClick={() => setAvatarPreviewId(null)}>Geri</button>
+                      <button type="button" className="primary-button"
+                        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || avatarPreviewSelected || (avatarPreviewPaid && account.isGuest)}
+                        onClick={() => void selectAvatar(avatarPreview.id)}>
+                        {avatarPreviewSelected ? 'Kullanılıyor' : avatarPreviewPaid
+                          ? account.isGuest ? 'Üyelik gerekli' : `Satın Al · ${avatarPreview.price} altın`
+                          : 'Avatarı seç'}
+                      </button>
+                    </div>
+                  </section>
+                </div>}
                 {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
                 {avatarError && <TransientError message={avatarError}><p className="form-error">{avatarError}</p></TransientError>}
               </dialog>

@@ -23,6 +23,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
+  .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
 const { CallPanel, RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const seatsSource = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
 const seatAvatarStub = 'data:text/javascript,export function Avatar(props){globalThis.seatAvatars?.push(props);return null};export function isPhotoAvatarId(){return false}'
@@ -34,6 +35,7 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
   .replace("from '../lib/avatars'", `from '${seatAvatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null}'")
+  .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
 const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
 
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
