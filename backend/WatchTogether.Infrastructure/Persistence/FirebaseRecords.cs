@@ -145,6 +145,7 @@ public sealed class FirebaseDailyRoomUsageRecord
 {
     public int PublicRoomJoins { get; set; }
     public int TimeExtensions { get; set; }
+    public int FriendRequests { get; set; }
 }
 
 public sealed record FirebaseCardTimeExtensionOperation(
@@ -163,6 +164,7 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseDailyRoomUsageRecord> DailyUsage { get; set; } = new();
     public Dictionary<string, long> OwnedAvatars { get; set; } = new();
     public Dictionary<string, FirebaseSocialPaymentRecord> SocialPayments { get; set; } = new();
+    public Dictionary<string, FirebaseFriendRequestAllowance> FriendRequestAllowances { get; set; } = new();
     public Dictionary<string, FirebaseCardTimeExtensionPayment> CardTimeExtensionPayments { get; set; } = new();
 }
 
@@ -171,3 +173,4 @@ public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, st
     public string? GiftRecipientName { get; init; }
 }
 public sealed record FirebaseSocialPaymentRecord(string Feature, Guid TargetId, int Amount, string State, long CreatedAt);
+public sealed record FirebaseFriendRequestAllowance(Guid TargetId, string Day, bool Refunded);

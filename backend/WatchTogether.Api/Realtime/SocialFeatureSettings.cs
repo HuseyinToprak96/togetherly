@@ -84,6 +84,18 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     ];
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
+    public async Task<int> GetDailyFriendRequestLimitAsync(CancellationToken cancellationToken = default)
+    {
+        var limit = await database.GetAsync<int?>("settings/dailyFriendRequestLimit", cancellationToken) ?? 0;
+        if (limit is < 0 or > 10000) throw new InvalidOperationException("Günlük arkadaşlık isteği sınırı geçersiz.");
+        return limit;
+    }
+
+    public Task SetDailyFriendRequestLimitAsync(int limit)
+    {
+        if (limit is < 0 or > 10000) throw new ArgumentOutOfRangeException(nameof(limit));
+        return database.PatchRootAsync(new Dictionary<string, object?> { ["settings/dailyFriendRequestLimit"] = limit });
+    }
     public static bool IsKnown(string feature) => Features.Contains(feature);
     public static bool IsButtonFeature(string feature) => ButtonFeatures.Contains(feature);
     public static bool HasTariff(string feature) => TariffFeatures.Contains(feature);

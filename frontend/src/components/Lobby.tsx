@@ -1791,17 +1791,24 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </form>
                 </div>
               </div>
-              <section className="profile-room-rights" aria-label="Günlük oda hakları">
-                {roomRightsError ? <div><p className="form-error" role="alert">{roomRightsError}</p>
-                  <button type="button" className="secondary-button" onClick={() => void refreshRoomRights()}>Tekrar dene</button></div>
-                  : !roomRights ? <small>Haklar yükleniyor…</small>
-                    : <div className="profile-room-rights-grid">
-                      <details><summary aria-label={`Koltuğa oturma hakkı: ${roomRights.voiceUnlimited ? 'sınırsız' : roomRights.voiceRemaining}`} title="Koltuğa oturma">
-                        <span aria-hidden="true">🎙️</span><strong aria-hidden="true">{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
+              <section className="profile-room-rights" aria-label="Günlük haklar">
+                {roomRightsError && <div><p className="form-error" role="alert">{roomRightsError}</p>
+                  <button type="button" className="secondary-button" onClick={() => void refreshRoomRights()}>Tekrar dene</button></div>}
+                <div className="profile-room-rights-grid">
+                  {!roomRights && !roomRightsError && <small>Haklar yükleniyor…</small>}
+                  {roomRights && <>
+                      <details><summary aria-label={`Sese çıkma hakkı: ${roomRights.voiceUnlimited ? 'sınırsız' : roomRights.voiceRemaining}`} title="Sese çıkma">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4" /><path d="M2.5 21v-2a6.5 6.5 0 0 1 13 0v2M19 5v8m-4-4h8" /></svg>
+                        <strong aria-hidden="true">{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
                         <div>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.</div></details>
                       <details><summary aria-label={`Süre uzatma hakkı: ${roomRights.extensionsUnlimited ? 'sınırsız' : roomRights.extensionsRemaining}`} title="Süre uzatma">
-                        <span aria-hidden="true">⏱️</span><strong aria-hidden="true">{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+                        <strong aria-hidden="true">{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
                         <div>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.</div></details>
+                      <details><summary aria-label={`Arkadaş ekleme hakkı: ${roomRights.friendRequestsUnlimited ? 'sınırsız' : roomRights.friendRequestsRemaining}`} title="Arkadaş ekleme">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" /><path d="M2 20v-1a7 7 0 0 1 14 0v1M16 5.2a3.5 3.5 0 0 1 0 6.6M18 14a5.5 5.5 0 0 1 4 5.3V20" /></svg>
+                        <strong aria-hidden="true">{roomRights.friendRequestsUnlimited ? '∞' : roomRights.friendRequestsRemaining}</strong></summary>
+                        <div>Günlük ücretsiz arkadaşlık isteklerin bittiğinde mevcut ücret uygulanır.</div></details>
                       {roomRights.cards.some((card) => card.expiresAt !== null) && <details>
                         <summary aria-label={`Süreli oda kartı: ${roomRights.cards.filter((card) => card.expiresAt !== null).length}`} title="Süreli oda kartı">
                           <span aria-hidden="true">🎟️</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
@@ -1815,7 +1822,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                           <span aria-hidden="true">🎫</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt === null).length}</strong></summary>
                         <div>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.</div>
                       </details>}
-                    </div>}
+                  </>}
+                </div>
               </section>
               {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
               {socialMessage && <p className="social-message">{socialMessage}</p>}

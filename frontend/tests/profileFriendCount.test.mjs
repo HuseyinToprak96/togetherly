@@ -44,8 +44,10 @@ test('profile uses theme colors and keeps about text readable in both themes', (
 
 test('room rights remain available in the profile header and rooms follow calls', () => {
   const hero = lobby.slice(lobby.indexOf('aria-label="Profil bilgileri"'), lobby.indexOf('<nav className="profile-section-tabs"'))
-  assert.match(hero, /aria-label=\{`Koltuğa oturma hakkı:/)
+  assert.match(hero, /aria-label=\{`Sese çıkma hakkı:/)
   assert.match(hero, /aria-label=\{`Süre uzatma hakkı:/)
+  assert.match(hero, /aria-label=\{`Arkadaş ekleme hakkı: \$\{roomRights\.friendRequestsUnlimited \? 'sınırsız' : roomRights\.friendRequestsRemaining\}`\}/)
+  assert.match(hero, /className="profile-room-rights-grid"/)
   assert.match(hero, /Süreli oda kartı/)
   assert.match(hero, /Süresiz oda kartı/)
   assert.ok(lobby.indexOf('id="account-rooms-tab"') > lobby.indexOf('id="account-calls-tab"'))

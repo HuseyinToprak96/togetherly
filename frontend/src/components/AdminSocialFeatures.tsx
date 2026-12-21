@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getGifts, getRoomCardSettings, getSocialFeatures, getWelcomePopup, setGifts, setOperationTariffs, setRoomCardSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getFriendRequestLimit, getGifts, getRoomCardSettings, getSocialFeatures, getWelcomePopup, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -51,6 +51,45 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'okey101Flag', name: 'Takım oyunu eşleşme bayrağı gönderme' },
   { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
+
+function FriendRequestLimitSettings() {
+  const [value, setValue] = useState('')
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = async () => {
+    setError(null)
+    try { setValue(String((await getFriendRequestLimit()).dailyLimit)); setLoaded(true) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Arkadaşlık hakkı ayarı alınamadı.') }
+  }
+  useEffect(() => { void load() }, [])
+  const save = async () => {
+    const limit = value === '' ? NaN : Number(value)
+    if (!Number.isInteger(limit) || limit < 0 || limit > 10000) {
+      setError('Günlük hak sayısı 0 ile 10000 arasında bir tam sayı olmalı.')
+      return
+    }
+    setBusy(true); setError(null); setSaved(false)
+    try { setValue(String((await setFriendRequestLimit(limit)).dailyLimit)); setSaved(true) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Arkadaşlık hakkı ayarı kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>Günlük arkadaş ekleme hakkı</h2>
+    <p className="account-empty">Ücretsiz haklar bittikten sonra arkadaşlık isteği ücreti uygulanır. Ücret 0 ise kullanım sınırsızdır. Botlar hak kullanmaz.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!loaded ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      <div className="admin-social-tariff">
+        <label htmlFor="daily-friend-request-limit">Günlük ücretsiz istek sayısı</label>
+        <input id="daily-friend-request-limit" type="number" min="0" max="10000" step="1" value={value} disabled={busy}
+          onChange={(event) => { setValue(event.target.value); setSaved(false) }} />
+      </div>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+      {saved && <p role="status">Arkadaşlık hakkı ayarı kaydedildi.</p>}
+    </>}
+  </section>
+}
 
 function RoomCardSettings() {
   const [enabled, setEnabled] = useState(false)
@@ -396,6 +435,7 @@ export function AdminSocialFeatures() {
         {busy === 'gold' ? 'Kaydediliyor…' : features.gold ? 'Altını kapat' : 'Altını aç'}
       </button>}
     </section>
+    <FriendRequestLimitSettings />
     <RoomCardSettings />
     <section className="admin-section">
       <h2>Oda oluşturma</h2>

@@ -19,6 +19,8 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
         var daily = await usage.GetTodayUsageAsync(accountId);
         var available = await cards.AvailableAsync(accountId, cancellationToken);
         var tariffs = await features.GetEffectiveOperationTariffsAsync(cancellationToken);
+        var friendTariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests, cancellationToken);
+        var friendLimit = await features.GetDailyFriendRequestLimitAsync(cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new
         {
@@ -26,6 +28,8 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
             extensionsRemaining = Math.Max(0, RoomUsageService.DailyTimeExtensionLimit - daily.TimeExtensions),
             voiceUnlimited = moderation.IsAdmin(accountId) || tariffs.VoiceEntry == 0,
             extensionsUnlimited = moderation.IsAdmin(accountId) || tariffs.TimeExtension == 0,
+            friendRequestsRemaining = Math.Max(0, friendLimit - daily.FriendRequests),
+            friendRequestsUnlimited = friendTariff.Price == 0,
             cards = available
         });
     }

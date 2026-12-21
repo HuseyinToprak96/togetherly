@@ -10,6 +10,7 @@ public sealed record WalletOverview(int Balance, IReadOnlyList<GoldPackage> Pack
 public sealed record GoldGiftTransferResult(int SenderBalance, int RecipientBalance, int Amount, int Fee, int RecipientAmount);
 public sealed class GoldTransactionConflictException(string message) : Exception(message) { }
 public sealed class GoldWalletInsufficientFundsException(string message) : Exception(message) { }
+public sealed class FriendRequestAllowanceChangedException(string message) : Exception(message) { }
 public sealed class GoldGiftTransferException(string message, Exception? innerException = null) : Exception(message, innerException) { }
 
 public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
@@ -292,6 +293,44 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database)
     {
         var wallet = await database.GetAsync<FirebaseWalletRecord>(WalletPath(accountId));
         return wallet?.DailyUsage.GetValueOrDefault(TurkeyDay());
+    }
+
+    public async Task ReserveFriendRequestAllowanceAsync(Guid accountId, Guid operationId, Guid targetId, string day, int limit)
+    {
+        await EnsureWalletAsync(accountId);
+        var key = operationId.ToString("N");
+        var legacy = await database.GetAsync<FirebaseDailyRoomUsageRecord>($"dailyRoomUsage/{accountId:N}/{day}") ?? new();
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (current.FriendRequestAllowances.TryGetValue(key, out var existing))
+            {
+                if (existing.TargetId != targetId || existing.Day != day || existing.Refunded)
+                    throw new GoldTransactionConflictException("Arkadaşlık işlemi başka bir işlem için kullanılmış.");
+                return current;
+            }
+            if (!current.DailyUsage.TryGetValue(day, out var usage))
+                current.DailyUsage[day] = usage = legacy;
+            if (usage.FriendRequests >= limit)
+                throw new FriendRequestAllowanceChangedException("Ücretsiz arkadaşlık hakkın değişti; güncel ücreti kontrol et.");
+            usage.FriendRequests++;
+            current.FriendRequestAllowances[key] = new(targetId, day, false);
+            return current;
+        });
+    }
+
+    public async Task RefundFriendRequestAllowanceAsync(Guid accountId, Guid operationId)
+    {
+        var key = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (!current.FriendRequestAllowances.TryGetValue(key, out var allowance) || allowance.Refunded)
+                return current;
+            if (!current.DailyUsage.TryGetValue(allowance.Day, out var usage) || usage.FriendRequests <= 0)
+                throw new InvalidOperationException("İade edilecek arkadaşlık hakkı bulunamadı.");
+            usage.FriendRequests--;
+            current.FriendRequestAllowances[key] = allowance with { Refunded = true };
+            return current;
+        });
     }
 
     public async Task<FirebaseCardTimeExtensionPayment> ReserveCardTimeExtensionAsync(

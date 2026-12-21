@@ -914,6 +914,90 @@ Check(walletHistory.Length == 0, "wallet history only returns the signed-in acco
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
 var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
+Check(await socialFeatures.GetDailyFriendRequestLimitAsync() == 0, "friend request allowance defaults to zero");
+As(socialController, other);
+Check(await socialController.SetFriendRequestLimit(new(1), default) is ForbidResult,
+    "non-admin cannot change friend request allowance");
+As(socialController, admin);
+Check(await socialController.SetFriendRequestLimit(new(-1), default) is BadRequestObjectResult &&
+      await socialController.SetFriendRequestLimit(new(1), default) is OkObjectResult &&
+      await new SocialFeatureSettings(database).GetDailyFriendRequestLimitAsync() == 1,
+    "admin can configure a valid persistent friend request allowance");
+var allowanceOwner = Guid.NewGuid();
+var allowanceTarget = Guid.NewGuid();
+var paidTarget = Guid.NewGuid();
+var allowanceRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+allowanceRoom.Members["allowance-owner"] = new LiveMember("allowance-owner", "Owner", false, false, false, allowanceOwner);
+allowanceRoom.Members["allowance-target"] = new LiveMember("allowance-target", "Target", false, false, false, allowanceTarget);
+allowanceRoom.Members["paid-target"] = new LiveMember("paid-target", "Target 2", false, false, false, paidTarget);
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{allowanceOwner:N}"] = new FirebaseAccountRecord(allowanceOwner, "", "", "Owner", "", 0),
+    [$"accounts/{allowanceTarget:N}"] = new FirebaseAccountRecord(allowanceTarget, "", "", "Target", "", 0),
+    [$"accounts/{paidTarget:N}"] = new FirebaseAccountRecord(paidTarget, "", "", "Target 2", "", 0),
+    [$"wallets/{allowanceOwner:N}"] = new FirebaseWalletRecord { Balance = 3 }
+});
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(2, null));
+var allowanceFriends = new FriendsController(database, presence, hub, socialFeatures,
+    new SocialOperations(database, wallet, hub, socialFeatures), settingsCalls, moderation);
+As(allowanceFriends, allowanceOwner);
+((ClaimsIdentity)allowanceFriends.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+var allowanceOperation = Guid.NewGuid();
+Check(((TargetSocialTariffs)((OkObjectResult)await allowanceFriends.GetTargetTariffs(allowanceTarget, allowanceRoom.Id)).Value!).FriendRequests.Price == 0 &&
+      await allowanceFriends.Add(new(allowanceRoom.Id, allowanceTarget, allowanceOperation, 0)) is AcceptedResult &&
+      await allowanceFriends.Add(new(allowanceRoom.Id, allowanceTarget, allowanceOperation, 0)) is AcceptedResult &&
+      (await wallet.GetTodayUsageAsync(allowanceOwner))?.FriendRequests == 1 &&
+      await wallet.GetBalanceAsync(allowanceOwner) == 3,
+    "free request consumes exactly one allowance even when retried");
+Check(((TargetSocialTariffs)((OkObjectResult)await allowanceFriends.GetTargetTariffs(paidTarget, allowanceRoom.Id)).Value!).FriendRequests.Price == 2 &&
+      await allowanceFriends.Add(new(allowanceRoom.Id, paidTarget, Guid.NewGuid(), 0)) is ConflictObjectResult &&
+      await allowanceFriends.Add(new(allowanceRoom.Id, paidTarget, Guid.NewGuid(), 2)) is AcceptedResult &&
+      await wallet.GetBalanceAsync(allowanceOwner) == 1,
+    "exhausted allowance requires confirmed tariff and charges it once");
+var allowanceRights = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database);
+As(allowanceRights, allowanceOwner);
+var rightsJson = JsonSerializer.SerializeToNode(((OkObjectResult)await allowanceRights.Rights(default)).Value)!;
+Check(rightsJson["friendRequestsRemaining"]!.GetValue<int>() == 0 &&
+      !rightsJson["friendRequestsUnlimited"]!.GetValue<bool>(),
+    "profile rights report the actual remaining friend request allowance");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
+rightsJson = JsonSerializer.SerializeToNode(((OkObjectResult)await allowanceRights.Rights(default)).Value)!;
+Check(rightsJson["friendRequestsUnlimited"]!.GetValue<bool>() &&
+      ((TargetSocialTariffs)((OkObjectResult)await allowanceFriends.GetTargetTariffs(paidTarget, allowanceRoom.Id)).Value!).FriendRequests.Price == 0,
+    "disabling gold makes friend requests unlimited without changing the configured allowance");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
+var raceAccount = Guid.NewGuid();
+var raceOperation = Guid.NewGuid();
+var raceTarget = Guid.NewGuid();
+await wallet.ReserveFriendRequestAllowanceAsync(raceAccount, raceOperation, raceTarget, GoldWalletService.TurkeyDay(), 1);
+await wallet.ReserveFriendRequestAllowanceAsync(raceAccount, raceOperation, raceTarget, GoldWalletService.TurkeyDay(), 1);
+try
+{
+    await wallet.ReserveFriendRequestAllowanceAsync(raceAccount, Guid.NewGuid(), Guid.NewGuid(), GoldWalletService.TurkeyDay(), 1);
+    throw new Exception("exhausted allowance was reserved");
+}
+catch (FriendRequestAllowanceChangedException) { }
+await wallet.RefundFriendRequestAllowanceAsync(raceAccount, raceOperation);
+await wallet.RefundFriendRequestAllowanceAsync(raceAccount, raceOperation);
+Check((await wallet.GetTodayUsageAsync(raceAccount))?.FriendRequests == 0,
+    "failed friend request allowance can be refunded idempotently");
+var cancelledOperation = Guid.NewGuid();
+var cancelledTarget = Guid.NewGuid();
+await wallet.ReserveFriendRequestAllowanceAsync(raceAccount, cancelledOperation, cancelledTarget, GoldWalletService.TurkeyDay(), 1);
+await database.PatchRootAsync(new Dictionary<string, object?> { [$"friendships/{raceAccount:N}/{cancelledTarget:N}"] = true });
+try
+{
+    await new SocialOperations(database, wallet, hub, socialFeatures).ProcessAsync(new SocialOperation(
+        cancelledOperation, raceAccount, cancelledTarget, SocialFeatureSettings.FriendRequests, 0,
+        "Owner", "Target", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        FriendAllowanceDay: GoldWalletService.TurkeyDay(), FriendAllowanceLimit: 1));
+    throw new Exception("invalid friend request succeeded");
+}
+catch (InvalidOperationException exception) when (exception.Message.StartsWith("Sosyal işlem artık")) { }
+Check((await wallet.GetTodayUsageAsync(raceAccount))?.FriendRequests == 0,
+    "invalid pending friend request restores its reserved allowance");
+await socialFeatures.SetDailyFriendRequestLimitAsync(0);
+await socialFeatures.SetTariffAsync(SocialFeatureSettings.FriendRequests, new SocialTariff(0, null));
 var defaultGifts = await socialFeatures.GetGiftsAsync();
 Check(defaultGifts.Length == 20 && defaultGifts.Select(gift => gift.Id).Distinct().Count() == 20 &&
       new[] { 2, 5, 10 }.All(amount => defaultGifts.Any(gift => gift.Amount == amount && gift.Fee == 0)),

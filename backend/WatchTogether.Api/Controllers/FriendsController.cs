@@ -37,6 +37,8 @@ public sealed class FriendsController(
         var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetId:N}");
         if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
         var requests = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests);
+        if (requests.Price > 0 && await HasFriendRequestAllowanceAsync(accountId))
+            requests = requests with { Price = 0 };
         var pokes = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Pokes);
         var callsTariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.Calls);
         var invitation = (await features.GetEffectiveOperationTariffsAsync()).CallInvitation;
@@ -134,6 +136,7 @@ public sealed class FriendsController(
         }
         catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
         catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+        catch (FriendRequestAllowanceChangedException exception) { return Conflict(new { detail = exception.Message }); }
         if (!await features.IsEnabledAsync(SocialFeatureSettings.FriendRequests))
             return Conflict(new { detail = "Arkadaşlık istekleri yönetici tarafından kapatıldı." });
         var live = presence.ForRoom(roomId);
@@ -166,7 +169,9 @@ public sealed class FriendsController(
             return NotFound(new { detail = "Hesap bulunamadı." });
 
         var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests);
-        if (target.IsBot) tariff = tariff with { Price = 0 };
+        var allowanceLimit = await features.GetDailyFriendRequestLimitAsync();
+        var useAllowance = !target.IsBot && tariff.Price > 0 && await HasFriendRequestAllowanceAsync(accountId, allowanceLimit);
+        if (target.IsBot || useAllowance) tariff = tariff with { Price = 0 };
         if ((request.ExpectedPrice ?? 0) != tariff.Price)
             return Conflict(new { detail = "Arkadaşlık isteği ücreti değişti; güncel ücreti kontrol et." });
         if (target.IsBot)
@@ -176,18 +181,22 @@ public sealed class FriendsController(
             return Ok(new { accepted = true });
         }
         var createdAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (tariff.Price > 0)
+        if (tariff.Price > 0 || useAllowance)
         {
             if (request.OperationId is not Guid operationId || operationId == Guid.Empty)
-                return BadRequest(new { detail = "Ücretli işlem için işlem kimliği gerekli." });
+                return BadRequest(new { detail = "Arkadaşlık işlemi için işlem kimliği gerekli." });
             try
             {
                 await operations.ExecuteAsync(new SocialOperation(operationId, accountId, targetIdResolved,
-                    SocialFeatureSettings.FriendRequests, tariff.Price, sender.DisplayName, target.DisplayName, createdAt));
+                    SocialFeatureSettings.FriendRequests, tariff.Price, sender.DisplayName, target.DisplayName, createdAt,
+                    FriendAllowanceDay: useAllowance ? GoldWalletService.TurkeyDay() : null,
+                    FriendAllowanceLimit: useAllowance ? allowanceLimit : 0));
                 return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
             }
+
             catch (GoldWalletInsufficientFundsException exception) { return StatusCode(402, new { detail = exception.Message }); }
             catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+            catch (FriendRequestAllowanceChangedException exception) { return Conflict(new { detail = exception.Message }); }
         }
         var record = new FirebaseFriendRequestRecord(accountId, sender.DisplayName, createdAt);
         await db.PatchRootAsync(new Dictionary<string, object?>
@@ -202,6 +211,13 @@ public sealed class FriendsController(
                 $"{sender.DisplayName} seninle arkadaş olmak istiyor.", $"friend:{accountId:N}:{createdAt}"));
         }
         return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
+    }
+
+    private async Task<bool> HasFriendRequestAllowanceAsync(Guid accountId, int? limit = null)
+    {
+        var dailyLimit = limit ?? await features.GetDailyFriendRequestLimitAsync();
+        var wallet = await db.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}");
+        return (wallet?.DailyUsage.GetValueOrDefault(GoldWalletService.TurkeyDay())?.FriendRequests ?? 0) < dailyLimit;
     }
 
     [HttpPost("requests/{requesterId:guid}/accept")]

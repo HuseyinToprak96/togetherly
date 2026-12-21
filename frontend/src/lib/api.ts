@@ -62,6 +62,8 @@ export type RoomRights = {
   extensionsRemaining: number
   voiceUnlimited: boolean
   extensionsUnlimited: boolean
+  friendRequestsRemaining: number
+  friendRequestsUnlimited: boolean
   cards: { day: string; expiresAt: number | null }[]
 }
 export type RoomCardSettings = { enabled: boolean; dailyCount: number; dailyCountWithoutGold: number }
@@ -69,6 +71,9 @@ export const getRoomRights = () => request<RoomRights>('/api/room-rights', { cac
 export const getRoomCardSettings = () => request<RoomCardSettings>('/api/admin/room-cards', { cache: 'no-store' })
 export const setRoomCardSettings = (settings: RoomCardSettings) =>
   request<RoomCardSettings>('/api/admin/room-cards', { method: 'PUT', body: JSON.stringify(settings) })
+export const getFriendRequestLimit = () => request<{ dailyLimit: number }>('/api/admin/social/friend-request-limit', { cache: 'no-store' })
+export const setFriendRequestLimit = (dailyLimit: number) =>
+  request<{ dailyLimit: number }>('/api/admin/social/friend-request-limit', { method: 'PUT', body: JSON.stringify({ dailyLimit }) })
 export const grantRoomCard = (accountId: string, operationId: string, unlimited: boolean) =>
   request<{ detail: string }>('/api/admin/room-cards/grant', { method: 'POST', body: JSON.stringify({ accountId, operationId, unlimited }) })
 export type Account = {
@@ -497,9 +502,9 @@ async function socialAction<T>(
   run: (terms: SocialTerms) => Promise<T>,
 ): Promise<T> {
   const basic = { expectedPrice: tariff.price, expectedDurationMinutes: tariff.durationMinutes, confirmStart }
-  if ((!globalThis.crypto?.randomUUID || !globalThis.crypto.subtle) && tariff.price === 0) return run(basic)
+  if ((!globalThis.crypto?.randomUUID || !globalThis.crypto.subtle) && tariff.price === 0 && feature !== 'friend-requests') return run(basic)
   if (!globalThis.crypto?.randomUUID || !globalThis.crypto.subtle)
-    throw new Error('Ücretli işlem için güvenli bağlantı gerekli.')
+    throw new Error('Bu işlem için güvenli bağlantı gerekli.')
   const sessionToken = localStorage.getItem(AUTH_TOKEN_KEY)
   const account = await getCurrentAccount()
   if (localStorage.getItem(AUTH_TOKEN_KEY) !== sessionToken) throw new Error('Oturum değişti; işlemi yeniden başlat.')
@@ -540,7 +545,7 @@ async function socialAction<T>(
     }
   }
   if (!terms) {
-    if (tariff.price === 0 && feature !== 'direct-messages') return run(basic)
+    if (tariff.price === 0 && feature !== 'direct-messages' && feature !== 'friend-requests') return run(basic)
     if (confirmStart) {
       const duration = tariff.durationMinutes === null ? '' : `, ${tariff.durationMinutes} dakika`
       if (!window.confirm(`Ücret: ${tariff.price} altın${duration}. Devam edilsin mi?`)) throw new SocialActionCancelled()

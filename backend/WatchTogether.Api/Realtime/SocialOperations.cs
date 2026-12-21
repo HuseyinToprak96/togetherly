@@ -9,7 +9,8 @@ namespace WatchTogether.Api.Realtime;
 public sealed record SocialOperation(
     Guid Id, Guid AccountId, Guid TargetId, string Feature, int Price,
     string SenderName, string TargetName, long CreatedAt,
-    string? MessageText = null, int? DurationMinutes = null, bool AllowNewSession = false);
+    string? MessageText = null, int? DurationMinutes = null, bool AllowNewSession = false,
+    string? FriendAllowanceDay = null, int FriendAllowanceLimit = 0);
 
 public sealed record SocialOperationResult(string Feature, Guid TargetId, int Price);
 public sealed class MessageTermsChangedException() : Exception("Mesajlaşma süresi doldu; yeni koşulları onayla.");
@@ -70,7 +71,9 @@ public sealed class SocialOperations(
             await ExecuteMessageAsync(proposed, path);
             return;
         }
-        if (proposed.Price == 0) throw new ArgumentException("Ücretsiz işlem kuyruğa eklenemez.");
+        if (proposed.Price == 0 && (proposed.Feature != SocialFeatureSettings.FriendRequests ||
+            proposed.FriendAllowanceDay is null))
+            throw new ArgumentException("Ücretsiz işlem kuyruğa eklenemez.");
         if (await IsCompletedAsync(proposed.AccountId, proposed.Id, proposed.Feature, proposed.TargetId, proposed.Price))
         {
             if (await database.GetAsync<SocialOperation>(path) is not null)
@@ -91,6 +94,11 @@ public sealed class SocialOperations(
             await ProcessAsync(operation);
         }
         catch (GoldWalletInsufficientFundsException)
+        {
+            await database.DeleteAsync(path);
+            throw;
+        }
+        catch (FriendRequestAllowanceChangedException)
         {
             await database.DeleteAsync(path);
             throw;
@@ -343,7 +351,15 @@ public sealed class SocialOperations(
               await database.GetAsync<FirebaseFriendRequestRecord>($"sentFriendRequests/{operation.AccountId:N}/{operation.TargetId:N}") is not null;
         if (invalid)
         {
+            if (await IsCompletedAsync(operation.AccountId, operation.Id, operation.Feature, operation.TargetId, operation.Price))
+            {
+                await FinishAsync(operation);
+                return;
+            }
             if (existingPayment is not null) await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, true);
+            if (operation.FriendAllowanceDay is not null &&
+                existingWallet?.FriendRequestAllowances.ContainsKey(operation.Id.ToString("N")) == true)
+                await wallet.RefundFriendRequestAllowanceAsync(operation.AccountId, operation.Id);
             await database.DeleteAsync(QueuePath(operation.AccountId, operation.Id));
             throw new InvalidOperationException("Sosyal işlem artık gerçekleştirilemiyor; varsa alınan ücret iade edildi.");
         }
@@ -359,8 +375,12 @@ public sealed class SocialOperations(
             }
         }
 
-        await wallet.ReserveSocialPaymentAsync(
-            operation.AccountId, operation.Id, operation.Feature, operation.TargetId, operation.Price);
+        if (operation.FriendAllowanceDay is not null)
+            await wallet.ReserveFriendRequestAllowanceAsync(operation.AccountId, operation.Id, operation.TargetId,
+                operation.FriendAllowanceDay, operation.FriendAllowanceLimit);
+        else
+            await wallet.ReserveSocialPaymentAsync(
+                operation.AccountId, operation.Id, operation.Feature, operation.TargetId, operation.Price);
 
         var updates = new Dictionary<string, object?>
         {
@@ -412,7 +432,7 @@ public sealed class SocialOperations(
 
     private async Task FinishAsync(SocialOperation operation)
     {
-        await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, false);
+        if (operation.Price > 0) await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, false);
         await NotifyOneTimeAsync(operation);
         await database.DeleteAsync(QueuePath(operation.AccountId, operation.Id));
     }
