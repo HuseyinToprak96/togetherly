@@ -5,14 +5,12 @@ import {
   ApiError,
   SocialActionCancelled,
   acceptFriendRequest,
-  acceptRoomInvitation,
   blockFriendRequester,
   changeUsername,
   changeAbout,
   changeAvatar,
   createRoom,
   deleteMyRoom,
-  declineRoomInvitation,
   getCurrentAccount,
   getAdminControlRoom,
   getCallHistory,
@@ -29,7 +27,6 @@ import {
   getVisiblePairRooms,
   getRoom,
   getRoomRights,
-  getRoomInvitations,
   getWallet,
   getWalletHistory,
   loginAccount,
@@ -56,7 +53,6 @@ import {
   type MessageAccess,
   type RoomInfo,
   type RoomRights,
-  type RoomInvite,
   type RoomSummary,
   type RoomVoicePreview,
   type WalletOverview,
@@ -500,7 +496,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([])
   const [adminControlRoom, setAdminControlRoom] = useState<AdminPublicRoom | null>(null)
   const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
-  const [roomInvitations, setRoomInvitations] = useState<RoomInvite[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
   const [messageSummaries, setMessageSummaries] = useState<{ accountId: string; messages: Record<string, DirectMessage> } | null>(null)
   const [messageListError, setMessageListError] = useState<string | null>(null)
@@ -579,13 +574,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           if (!currentAccount.usernameUnique) setNewUsername(currentAccount.displayName)
           localStorage.setItem(NAME_KEY, currentAccount.displayName)
           try {
-            const [rooms, friendOverview, invites] = await Promise.all([getMyRooms(), getFriends(), getRoomInvitations()])
+            const [rooms, friendOverview] = await Promise.all([getMyRooms(), getFriends()])
             if (cancelled) return
             setOwnedRooms(rooms)
             setFriends(friendOverview.friends)
             setIncomingRequests(friendOverview.incomingRequests)
             setOutgoingRequests(friendOverview.outgoingRequests)
-            setRoomInvitations(invites)
           } catch (e) {
             if (!cancelled) setSocialError(e instanceof Error ? e.message : 'Hesap bilgileri alınamadı.')
           }
@@ -602,7 +596,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             setFriends([])
             setIncomingRequests([])
             setOutgoingRequests([])
-            setRoomInvitations([])
             setAuthError(e instanceof Error ? e.message : 'Hesap bilgileri alınamadı.')
           }
         })
@@ -944,52 +937,21 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         friends: Friend[]
         incomingRequests: FriendRequest[]
         outgoingRequests: FriendRequest[]
-        roomInvitations: RoomInvite[]
       }>).detail
       if (!update) return
       setFriends(update.friends)
       setIncomingRequests(update.incomingRequests)
       setOutgoingRequests(update.outgoingRequests)
-      setRoomInvitations(update.roomInvitations)
     }
     window.addEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
     return () => window.removeEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
   }, [])
 
   const refreshSocial = async () => {
-    const [friendOverview, invites] = await Promise.all([getFriends(), getRoomInvitations()])
+    const friendOverview = await getFriends()
     setFriends(friendOverview.friends)
     setIncomingRequests(friendOverview.incomingRequests)
     setOutgoingRequests(friendOverview.outgoingRequests)
-    setRoomInvitations(invites)
-  }
-
-  const acceptRoomInvite = async (invite: RoomInvite) => {
-    if (!account) return
-    if (roomEntryBlocked) { setSocialError('Arama devam ederken odalara katılamazsın.'); return }
-    setRoomAction(invite.roomId)
-    setSocialError(null)
-    try {
-      await onEnter(invite.joinCode, account.displayName,
-        invite.requiresAcceptance ? async () => { await acceptRoomInvitation(invite.roomId) } : undefined)
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : 'Oda daveti kabul edilemedi.')
-    } finally {
-      setRoomAction(null)
-    }
-  }
-
-  const declineRoomInvite = async (invite: RoomInvite) => {
-    setRoomAction(invite.roomId)
-    setSocialError(null)
-    try {
-      await declineRoomInvitation(invite.roomId)
-      await refreshSocial()
-    } catch (e) {
-      setSocialError(e instanceof Error ? e.message : 'Oda daveti reddedilemedi.')
-    } finally {
-      setRoomAction(null)
-    }
   }
 
   const run = async (action: () => Promise<void>) => {
@@ -1331,7 +1293,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         setFriends([])
         setIncomingRequests([])
         setOutgoingRequests([])
-        setRoomInvitations([])
       })
   }
 
@@ -1772,33 +1733,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </>
       ) : (
         <>
-          {account && roomInvitations.length > 0 && (
-            <section className="account-card">
-              <div className="account-room-heading">
-                <h3>Oda davetlerin</h3>
-                <span>{roomInvitations.length}</span>
-              </div>
-              <div className="owned-room-list">
-                {roomInvitations.map((invite) => (
-                  <article className="owned-room" key={invite.roomId}>
-                    <div className="owned-room-info">
-                      <strong>{invite.roomName}</strong>
-                      <small>{invite.invitedBy} davet etti</small>
-                      {invite.voicePreview && <VoicePreview preview={invite.voicePreview} />}
-                    </div>
-                    <button className="secondary-button" disabled={!account.usernameUnique || roomAction !== null} onClick={() => void acceptRoomInvite(invite)}>
-                      {roomAction === invite.roomId ? 'Bekle…' : invite.requiresAcceptance ? 'Kabul et' : 'Katıl'}
-                    </button>
-                    {invite.requiresAcceptance && (
-                      <button className="ghost-button" disabled={roomAction !== null} onClick={() => void declineRoomInvite(invite)}>
-                        Reddet
-                      </button>
-                    )}
-                  </article>
-                ))}
-              </div>
-            </section>
-          )}
           {oneToOneRooms.length > 0 && (
             <nav className="private-room-subtabs" role="tablist" aria-label="Özel oda türü">
               <button id="private-open-tab" type="button" role="tab"
