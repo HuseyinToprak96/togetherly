@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const lobby = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8')
 const usernameValidation = await readFile(new URL('../src/lib/usernameValidation.ts', import.meta.url), 'utf8')
 const rule = (selector) => {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -63,6 +64,16 @@ test('friend requests are visible above the friend list without nested tabs', ()
   assert.match(lobby, /outgoingRequests\.map\(\(request\) => \(/)
   assert.match(lobby, /<small>Yanıt bekleniyor<\/small>/)
   assert.match(lobby, /placeholder="Arkadaş ara"/)
+})
+
+test('incoming friend requests can be rejected and refresh the social lists', () => {
+  assert.match(api, /export const rejectFriendRequest = \(accountId: string\) =>\s*request<void>\(`\/api\/friends\/requests\/\$\{encodeURIComponent\(accountId\)\}\/reject`, \{ method: 'POST' \}\)/)
+  assert.match(lobby, /const rejectRequest = async \(request: FriendRequest\) =>/)
+  assert.match(lobby, /await rejectFriendRequest\(request\.accountId\)\s+await refreshSocial\(\)/)
+  assert.match(lobby, /className="friend-request-action accept" aria-label=\{`\$\{request\.displayName\} arkadaşlık isteğini kabul et`\}/)
+  assert.match(lobby, /className="friend-request-action reject" aria-label=\{`\$\{request\.displayName\} arkadaşlık isteğini reddet`\}/)
+  assert.match(lobby, /onClick=\{\(\) => void rejectRequest\(request\)\}/)
+  assert.match(css, /\.friend-request-action svg \{ width: 18px; height: 18px; \}/)
 })
 
 test('registration and profile username fields enforce the 15-character alphanumeric rule', () => {

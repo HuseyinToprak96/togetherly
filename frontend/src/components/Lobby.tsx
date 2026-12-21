@@ -34,6 +34,7 @@ import {
   removeFriend,
   registerAccount,
   recoverAccount,
+  rejectFriendRequest,
   purchaseAvatar,
   sendFriendPoke,
   setAdminInvisibleMode,
@@ -1212,6 +1213,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
+  const rejectRequest = async (request: FriendRequest) => {
+    setSocialBusy(request.accountId)
+    setSocialError(null)
+    try {
+      await rejectFriendRequest(request.accountId)
+      await refreshSocial()
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'İstek reddedilemedi.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
   const unfriend = async (friend: Friend) => {
     if (!window.confirm(`${friend.displayName} arkadaş listesinden çıkarılsın mı? Aranızdaki 1'e 1 özel odalar silinir.`)) return
     setSocialBusy(friend.id)
@@ -2008,9 +2022,20 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 {incomingRequests.map((request) => (
                   <article className="owned-room" key={request.accountId}>
                     <div className="owned-room-info"><strong>{request.displayName}</strong><small>Arkadaş olmak istiyor</small></div>
-                    <button className="secondary-button" disabled={!socialFeatures?.['friend-requests'] || socialBusy !== null} onClick={() => void acceptRequest(request)}>
-                      {socialBusy === request.accountId ? '…' : 'Kabul et'}
-                    </button>
+                    <div className="friend-request-actions">
+                      <button type="button" className="friend-request-action accept" aria-label={`${request.displayName} arkadaşlık isteğini kabul et`}
+                        title="Kabul et" disabled={!socialFeatures?.['friend-requests'] || socialBusy !== null} onClick={() => void acceptRequest(request)}>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="m5 12 4 4L19 6" />
+                        </svg>
+                      </button>
+                      <button type="button" className="friend-request-action reject" aria-label={`${request.displayName} arkadaşlık isteğini reddet`}
+                        title="Reddet" disabled={socialBusy !== null} onClick={() => void rejectRequest(request)}>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </button>
+                    </div>
                   </article>
                 ))}
               </div>

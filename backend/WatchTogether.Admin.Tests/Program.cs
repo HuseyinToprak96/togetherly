@@ -2785,6 +2785,24 @@ Check(await friendsController.Remove(newlyAccepted) is NoContentResult &&
       await database.GetAsync<long>($"friendshipDates/{sortingOwner:N}/{newlyAccepted:N}") == 0 &&
       await database.GetAsync<long>($"friendshipDates/{newlyAccepted:N}/{sortingOwner:N}") == 0,
     "removing a friendship removes both timestamps");
+var rejectRecipient = Guid.NewGuid();
+var rejectedRequester = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"friendRequests/{rejectRecipient:N}/{rejectedRequester:N}"] =
+        new FirebaseFriendRequestRecord(rejectedRequester, "Requester", 1),
+    [$"sentFriendRequests/{rejectedRequester:N}/{rejectRecipient:N}"] =
+        new FirebaseFriendRequestRecord(rejectRecipient, "Recipient", 1)
+});
+As(friendsController, rejectRecipient);
+Check(await friendsController.Reject(rejectedRequester) is NoContentResult &&
+      await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{rejectRecipient:N}/{rejectedRequester:N}") is null &&
+      await database.GetAsync<FirebaseFriendRequestRecord>($"sentFriendRequests/{rejectedRequester:N}/{rejectRecipient:N}") is null &&
+      await database.GetAsync<bool>($"friendships/{rejectRecipient:N}/{rejectedRequester:N}") != true &&
+      hub.Proxy.Events.Count(name => name == "friendshipUpdated") >= 2,
+    "rejecting a friend request removes both request records without creating a friendship and notifies both accounts");
+Check(await friendsController.Reject(rejectedRequester) is NotFoundObjectResult,
+    "rejecting an already removed friend request reports not found");
 friendPresence.Disconnect(olderOnline, "sort-online");
 friendPresence.Disconnect(newlyAccepted, "sort-new");
 As(friendsController, previewOwner);
@@ -2820,6 +2838,19 @@ Check(await friendsController.Add(new(Guid.NewGuid(), previewOwner)) is Conflict
       await friendsController.Accept(previewOwner) is ConflictObjectResult &&
       (await friendsController.Get()).Result is OkObjectResult,
     "disabled friend requests cannot be sent or accepted but remain readable");
+var disabledRejectRecipient = Guid.NewGuid();
+var disabledRejectRequester = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"friendRequests/{disabledRejectRecipient:N}/{disabledRejectRequester:N}"] =
+        new FirebaseFriendRequestRecord(disabledRejectRequester, "Requester", 1),
+    [$"sentFriendRequests/{disabledRejectRequester:N}/{disabledRejectRecipient:N}"] =
+        new FirebaseFriendRequestRecord(disabledRejectRecipient, "Recipient", 1)
+});
+As(friendsController, disabledRejectRecipient);
+Check(await friendsController.Reject(disabledRejectRequester) is NoContentResult &&
+      await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{disabledRejectRecipient:N}/{disabledRejectRequester:N}") is null,
+    "pending friend requests can still be rejected after new requests are disabled");
 await socialFeatures.SetAsync(SocialFeatureSettings.FriendRequests, true);
 As(friendsController, previewOutsider);
 await friendsController.DismissPoke(receivedPokes[0].Id);

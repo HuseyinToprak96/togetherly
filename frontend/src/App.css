@@ -160,6 +160,14 @@ textarea::placeholder { color: #5f5e66; }
 .friend-request-inbox-heading > span { display: grid; min-width: 22px; height: 22px; place-items: center; padding: 0 6px; border-radius: 12px; color: #20241a; background: var(--lime); font-size: 11px; font-weight: 700; }
 .friend-request-group + .friend-request-group { margin-top: 12px; }
 .friend-request-group .account-list-label { margin: 0; color: var(--muted); font-size: 11px; font-weight: 600; }
+.friend-request-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.friend-request-action { display: grid; width: 36px; height: 36px; place-items: center; padding: 7px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: transparent; }
+.friend-request-action:hover:not(:disabled) { background: rgba(var(--accent-rgb),.12); }
+.friend-request-action:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.friend-request-action:disabled { opacity: .5; cursor: not-allowed; }
+.friend-request-action svg { width: 18px; height: 18px; }
+.friend-request-action.accept { color: var(--lime); }
+.friend-request-action.reject { color: var(--danger); }
 .profile-friend-search { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 0 17px; border: 1px solid rgba(255,255,255,.18); border-radius: 99px; background: #2d2d2f; }
 .profile-friend-search > span { color: var(--muted); font-size: 26px; line-height: 1; }
 .profile-friend-search input { width: 100%; min-height: 50px; padding: 0; border: 0; color: var(--ink); background: transparent; font-size: 16px; }
@@ -1684,6 +1692,7 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .wallet-history-list li { border-color: var(--line); }
 :root[data-app-theme="day"] .room-seat { background: #e8e5e0; }
 :root[data-app-theme="day"] .friend-request-inbox-heading > span { color: #fff; }
+:root[data-app-theme="day"] .friend-request-action.reject { color: #a83243; }
 :root[data-app-theme="day"] .profile-friend-search { border-color: rgba(48,63,88,.2); background: #e8e5de; }
 :root[data-app-theme="day"] .profile-friend-search input { color: #243247; background: transparent; }
 :root[data-app-theme="day"] .friend-row.profile-friend-card { background: #e8e5de; box-shadow: 0 3px 6px rgba(46,66,79,.12); }

@@ -242,6 +242,28 @@ public sealed class FriendsController(
         return NoContent();
     }
 
+    [HttpPost("requests/{requesterId:guid}/reject")]
+    public async Task<IActionResult> Reject(Guid requesterId)
+    {
+        await features.ChangeGate.WaitAsync();
+        try
+        {
+            if (!TryGetAccountId(out var accountId)) return Unauthorized();
+            if (requesterId == accountId) return BadRequest(new { detail = "İstek geçersiz." });
+            if (await db.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{accountId:N}/{requesterId:N}") is null)
+                return NotFound(new { detail = "Arkadaşlık isteği bulunamadı." });
+
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"friendRequests/{accountId:N}/{requesterId:N}"] = null,
+                [$"sentFriendRequests/{requesterId:N}/{accountId:N}"] = null
+            });
+            await NotifyFriendshipUpdatedAsync(accountId, requesterId);
+            return NoContent();
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
     [HttpGet("pokes")]
     public async Task<ActionResult<IReadOnlyList<FriendPoke>>> GetPokes()
     {

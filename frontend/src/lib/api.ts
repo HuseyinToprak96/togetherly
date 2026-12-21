@@ -579,6 +579,8 @@ export async function sendFriendRequest(roomId: string, targetAccountId: string)
 }
 export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
+export const rejectFriendRequest = (accountId: string) =>
+  request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/reject`, { method: 'POST' })
 export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getFriendPokes = () => request<FriendPoke[]>('/api/friends/pokes', { cache: 'no-store' })
