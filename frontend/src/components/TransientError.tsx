@@ -1,30 +1,63 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
-const ERROR_DISPLAY_MS = 10000
+const ERROR_DISPLAY_MS = 3000
 
-export function TransientError({ message, children, onDismiss }: {
+export function TransientError({ message, children, onDismiss, showDismissButton = true }: {
   message: string | null | undefined
   children: ReactNode
   onDismiss?: () => void
+  showDismissButton?: boolean
 }) {
   if (!message) return null
-  return <TimedError key={message} onDismiss={onDismiss}>{children}</TimedError>
+  return <TimedError key={message} onDismiss={onDismiss} showDismissButton={showDismissButton}>{children}</TimedError>
 }
 
-function TimedError({ children, onDismiss }: { children: ReactNode; onDismiss?: () => void }) {
+function TimedError({ children, onDismiss, showDismissButton }: {
+  children: ReactNode
+  onDismiss?: () => void
+  showDismissButton: boolean
+}) {
   const [visible, setVisible] = useState(true)
   const dismissRef = useRef(onDismiss)
+  const timerRef = useRef<number | null>(null)
 
   useEffect(() => { dismissRef.current = onDismiss }, [onDismiss])
 
+  const dismiss = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    setVisible(false)
+    dismissRef.current?.()
+  }
+
   useEffect(() => {
     window.dispatchEvent(new Event('togetherly:ui-error'))
-    const timer = window.setTimeout(() => {
-      setVisible(false)
-      dismissRef.current?.()
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      dismiss()
     }, ERROR_DISPLAY_MS)
-    return () => window.clearTimeout(timer)
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    }
   }, [])
 
-  return visible ? children : null
+  return visible ? (
+    <div className="transient-error">
+      {children}
+      {showDismissButton && (
+        <button
+          type="button"
+          className="transient-error-dismiss"
+          aria-label="Bildirimi kapat"
+          title="Kapat"
+          onClick={(event) => {
+            event.stopPropagation()
+            dismiss()
+          }}
+        >×</button>
+      )}
+    </div>
+  ) : null
 }

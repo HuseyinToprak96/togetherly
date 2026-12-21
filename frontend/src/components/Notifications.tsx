@@ -670,7 +670,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         messageToastTimer.current = window.setTimeout(() => {
           setMessageToast((current) => current?.id === message.id ? null : current)
           messageToastTimer.current = null
-        }, 5000)
+        }, 3000)
       }
       const activeConversation = conversationRef.current
       if (activeConversation?.friendId === message.fromAccountId)
@@ -994,16 +994,27 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       </div>
       {showFlagNotifications && <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom} />}
       {messageToast && features?.['notify-direct-messages'] !== false && createPortal(
-        <button
-          className="direct-message-toast"
-          onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}
-          aria-label={`Yeni mesaj: ${messageToast.fromDisplayName}. Mesajı aç`}
-        >
+        <div className="direct-message-toast" role="status">
           <Avatar avatarId={friendAvatars[messageToast.fromAccountId]} name={messageToast.fromDisplayName} />
           <strong>Yeni mesaj · {messageToast.fromDisplayName}</strong>
           <span>{messageToast.text}</span>
-          <small>Açmak için dokun</small>
-        </button>,
+          <button
+            type="button"
+            className="direct-message-toast-open"
+            onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}
+          >Mesajı aç</button>
+          <button
+            type="button"
+            className="direct-message-toast-dismiss"
+            aria-label="Bildirimi kapat"
+            title="Kapat"
+            onClick={() => {
+              if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
+              messageToastTimer.current = null
+              setMessageToast(null)
+            }}
+          >×</button>
+        </div>,
         document.body,
       )}
       {conversation && createPortal(

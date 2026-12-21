@@ -1,0 +1,35 @@
+# Togetherly geliştirme standartları
+
+Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün davranışını etkileyen kararları burada güncel tut; kullanıcıdan aynı tercihi tekrar isteme.
+
+## Arayüz ve etkileşim
+
+- Mevcut tasarım dilini, Türkçe arayüzü ve uygulamanın gün/gece tema tercihini koru. Yeni görsel değişiklikler her iki temada da uyumlu olmalı.
+- Arayüzü dar ekranlarda yatay taşma olmadan çalıştır; ikonları ve sayaçları orantılı tut. İç içe sekmelerden kaçın, aynı seviyedeki seçenekleri tek ve anlaşılır bir gezinme düzeninde sun.
+- Aynı gruptaki popup ve geçici bildirimlerden aynı anda yalnızca biri açık kalmalı. Yeni popup açılırken önceki kapanmalı; özellikle profil açıklamalarında ve oda uyarılarında üst üste binme olmamalı.
+- Geçici uyarı ve bildirimler 3 saniye içinde kapanmalı ve her birinde erişilebilir bir `×` kapatma düğmesi bulunmalı. Metin kısa, açık ve bu sürede okunabilir olmalı. Tekrar dene gibi eylemler korunmalı.
+- Alan doğrulama hataları, devam eden bağlantı durumu ve kalıcı oyun/oda bilgileri geçici popup gibi ele alınmamalı; yalnızca gerçekten geçici bildirimler zaman aşımına uğratılmalı.
+- Çizim etkileşimi aktifken sayfanın dokunma veya sürükleme ile kaymasını engelle. Benzer tam ekran etkileşimlerde sayfa kaymasını ayrıca değerlendir.
+- Görsel/etkileşim değişikliklerinde mümkünse uygulama önizlemesini kontrol et; masaüstü ve dar ekran davranışını doğrula.
+
+## Kod ve doğrulama
+
+- Değişikliği isteğin kapsamıyla sınırla; mevcut davranışı koru, aynı davranışın başka yerde uygulanıp uygulanmadığını kontrol et ve ortak çözümleri yeniden kullan.
+- Davranış değişikliğine odaklı test ekle veya mevcut testi güncelle. İşi tamamlamadan önce ilgili tam frontend test paketini, build'i ve lint'i çalıştır; backend değiştiyse ilgili .NET testlerini de çalıştır.
+- Sonuçta test başarısızlığı varsa çözmeden işi tamamlanmış sayma. Önceden var olan lint uyarılarını yeni hatalardan ayır ve açıkça bildir.
+- Değişiklikleri commit etme veya `main`e gönderme; kullanıcı bu işlem için açıkça istemedikçe.
+
+Frontend doğrulama komutları (depo kökünden):
+
+```sh
+cd frontend
+node --test tests/*.test.mjs
+npm run build
+npm run lint
+```
+
+Backend değişiklikleri için:
+
+```sh
+dotnet test backend/WatchTogether.sln
+```

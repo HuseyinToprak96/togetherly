@@ -479,7 +479,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   return (
     <>
       {Object.entries(media.streams).map(([id, stream]) => <RemoteAudio key={id} stream={stream} outputId={outputId} onError={showError} />)}
-      {message && <TransientError message={message} onDismiss={() => setMessage(null)}><div className="private-call-message" role="status">{message}<button onClick={() => setMessage(null)} aria-label="Kapat">×</button></div></TransientError>}
+      {message && <TransientError message={message} onDismiss={() => setMessage(null)} showDismissButton={false}><div className="private-call-message" role="status">{message}<button onClick={() => setMessage(null)} aria-label="Bildirimi kapat">×</button></div></TransientError>}
       {call && (
         <div ref={minimizedPosition.barRef} style={minimizedPosition.style} className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>
           <section className={`private-call-dialog${participants.length > 0 ? ' group-call-dialog' : ''}`} role="dialog" aria-modal={minimized ? undefined : true} aria-label="Özel arama">
