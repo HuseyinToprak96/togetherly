@@ -1,5 +1,5 @@
 import { TransientError } from './TransientError'
-import { useCallback, useEffect, useRef, useState, type FormEvent, type RefCallback } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback } from 'react'
 import {
   AUTH_TOKEN_KEY,
   ApiError,
@@ -84,12 +84,10 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' | 'settings' }) {
+function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' }) {
   const paths = {
-    edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
     cancel: <path d="M18 6 6 18M6 6l12 12" />,
-    logout: <><path d="M10 17v2H5V5h5v2" /><path d="M14 8l4 4-4 4M8 12h10" /></>,
     message: <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-4-.9L3 21l1.9-5.5a9 9 0 0 1-.9-4A8.5 8.5 0 0 1 12.5 3a8.5 8.5 0 0 1 8.5 8.5Z" />,
     poke: <><path d="M8 12V5a2 2 0 0 1 4 0v5h3a4 4 0 0 1 4 4v2a5 5 0 0 1-5 5h-2a5 5 0 0 1-4-2l-3-4a2 2 0 0 1 3-3Z" /><path d="M16 3v3M20 6l-2 2" /></>,
     call: <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.1-8.6A2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 2.7a2 2 0 0 1-.6 1.8L7.7 9.5a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 1.8-.6l2.7.5a2 2 0 0 1 1.5 2.8Z" />,
@@ -102,9 +100,35 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
-    settings: <><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3H3.7a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
+}
+
+function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target) && menuRef.current)
+        menuRef.current.open = false
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    return () => document.removeEventListener('pointerdown', closeOutside)
+  }, [])
+  return <details className="action-menu" ref={menuRef}
+    onKeyDown={(event) => {
+      if (event.key === 'Escape' && event.currentTarget.open) {
+        event.preventDefault()
+        event.currentTarget.open = false
+        event.currentTarget.querySelector('summary')?.focus()
+      }
+    }}
+    onClick={(event) => {
+      if (event.target instanceof Element && event.target.closest('button:not(:disabled), a'))
+        event.currentTarget.open = false
+    }}>
+    <summary aria-label={label} title={label}><span aria-hidden="true">⋯</span></summary>
+    <div className="action-menu-list">{children}</div>
+  </details>
 }
 
 function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePreview; compactCounts?: boolean }) {
@@ -377,10 +401,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const goldEnabled = socialFeatures?.gold === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
-  const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls' | 'gold-history'>('profile')
+  const [profileSubtab, setProfileSubtab] = useState<'friends' | 'wallet' | 'calls' | 'rooms' | 'gold-history'>('friends')
   const [friendListTab, setFriendListTab] = useState<'friends' | 'requests'>('friends')
   const [friendSearch, setFriendSearch] = useState('')
-  const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'profile' : profileSubtab
+  const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'friends' : profileSubtab
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [privateRoomSection, setPrivateRoomSection] = useState<'open' | 'oneToOne'>('open')
   const [invited, setInvited] = useState<RoomInfo | null>(null)
@@ -469,11 +493,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }, [account])
   useEffect(() => {
-    if (!account || activeTab !== 'profile' || visibleProfileSubtab !== 'profile') return
+    if (!account || activeTab !== 'profile') return
     void refreshRoomRights()
     const timer = window.setInterval(() => void refreshRoomRights(), 30000)
     return () => window.clearInterval(timer)
-  }, [account, activeTab, visibleProfileSubtab, refreshRoomRights, socialFeatures?.gold])
+  }, [account, activeTab, refreshRoomRights, socialFeatures?.gold])
   const [paymentNotice] = useState<string | null>(() => {
     const paymentResult = new URLSearchParams(location.search).get('odeme')
     const notices: Record<string, string> = {
@@ -582,9 +606,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     const dialog = signOutDialogRef.current
     if (!dialog) return
-    if (signOutDialogOpen && activeTab === 'profile' && profileSubtab === 'profile' && accountId && !dialog.open) dialog.showModal()
-    if ((!signOutDialogOpen || activeTab !== 'profile' || profileSubtab !== 'profile' || !accountId) && dialog.open) dialog.close()
-  }, [signOutDialogOpen, activeTab, profileSubtab, accountId])
+    if (signOutDialogOpen && activeTab === 'profile' && accountId && !dialog.open) dialog.showModal()
+    if ((!signOutDialogOpen || activeTab !== 'profile' || !accountId) && dialog.open) dialog.close()
+  }, [signOutDialogOpen, activeTab, accountId])
 
   useEffect(() => {
     if (!avatarDialogOpen || !accountId) return
@@ -676,7 +700,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     if (!focusGoldWallet || activeTab !== 'profile') return
     const frame = window.requestAnimationFrame(() => {
-      document.getElementById('gold-wallet-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      document.getElementById('account-wallet-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       setFocusGoldWallet(false)
     })
     return () => window.cancelAnimationFrame(frame)
@@ -860,6 +884,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const openGoldWallet = () => {
     setActiveTab('profile')
+    setProfileSubtab('wallet')
     setFocusGoldWallet(true)
   }
 
@@ -1696,20 +1721,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
 
-      <section className={`account-card${visibleProfileSubtab === 'profile' ? ' profile-avatar-card' : ''}`}
-        style={visibleProfileSubtab === 'profile' ? profileAvatarCardStyle : undefined}>
+      <section className="account-card">
         {accountLoading ? (
           <p className="lobby-sub">Hesap kontrol ediliyor…</p>
         ) : account ? (
           <>
-            <section className="profile-hero" aria-labelledby="profile-hero-title">
-              <div className="profile-hero-balance">
+            <section className={`profile-hero${profileAvatarCardStyle ? ' has-avatar-theme' : ''}`}
+              style={profileAvatarCardStyle} aria-label="Profil bilgileri">
                 {goldEnabled && !account.isGuest && <button type="button" className="profile-balance-chip"
                   aria-label="Altın cüzdanını aç" onClick={openGoldWallet}>
                   <span aria-hidden="true">🪙</span>
                   <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0}</strong>
                 </button>}
-              </div>
               <div className={`profile-hero-body${editingUsername ? ' is-editing' : ''}`}>
                 <button type="button" className="profile-avatar-button profile-hero-avatar" aria-label="Avatar seç"
                   onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarDialogOpen(true) }}>
@@ -1729,30 +1752,24 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       </form>
                     ) : (
                       <>
-                        <div>
-                          <h2 id="profile-hero-title">{account.displayName}</h2>
-                        </div>
-                        <div className="profile-hero-actions">
-                          <button type="button" className="profile-hero-action" aria-label="Kullanıcı adını düzenle" title="Profili düzenle"
+                        <h2>{account.displayName}</h2>
+                        <ActionMenu label="Profil işlemleri">
+                          <button type="button"
                             onClick={() => { setNewUsername(account.displayName); setSocialError(null); setSocialMessage(null); setEditingUsername(true) }}>
-                            <ActionIcon name="edit" />
+                            Kullanıcı adını düzenle
                           </button>
-                          <button type="button" className="profile-hero-action" aria-label="Profil ayrıntılarını aç" title="Profil ayrıntıları"
-                            onClick={() => setProfileSubtab('profile')}>
-                            <ActionIcon name="settings" />
+                          <button type="button"
+                            onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
+                            Hakkında bilgisini düzenle
                           </button>
-                          {moderationAccess?.isAdmin && <button type="button" className="profile-hero-action"
-                            aria-label={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
-                            title={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
+                          {moderationAccess?.isAdmin && <button type="button"
                             aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
                             onClick={() => void toggleAdminInvisibleMode()}>
-                            <ActionIcon name={moderationAccess.isInvisible ? 'eyeOff' : 'eye'} />
+                            {moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
                           </button>}
-                          {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="profile-hero-action profile-admin-button" href="/admin"
-                            aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" /></a>}
-                          <button type="button" className="profile-hero-action" aria-label="Çıkış yap" title="Çıkış yap"
-                            onClick={() => { setProfileSubtab('profile'); setSignOutDialogOpen(true) }}><ActionIcon name="logout" /></button>
-                        </div>
+                          {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a href="/admin">Yönetim paneli</a>}
+                          <button type="button" onClick={() => setSignOutDialogOpen(true)}>Çıkış yap</button>
+                        </ActionMenu>
                       </>
                     )}
                   </div>
@@ -1770,16 +1787,36 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         </div>
                       </div>
                       {aboutError && <TransientError message={aboutError}><p className="form-error">{aboutError}</p></TransientError>}
-                    </> : <div className="profile-hero-about-display">
-                      <span>{account.about?.trim() || 'Hakkında bilgisi eklenmedi.'}</span>
-                      <button type="button" className="profile-hero-about-edit" aria-label="Hakkında bilgisini düzenle" title="Hakkında bilgisini düzenle"
-                        onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
-                        <ActionIcon name="edit" />
-                      </button>
-                    </div>}
+                    </> : <p className="profile-hero-about-display">{account.about?.trim() || 'Hakkında bilgisi eklenmedi.'}</p>}
                   </form>
                 </div>
               </div>
+              <section className="profile-room-rights" aria-label="Günlük oda hakları">
+                {roomRightsError ? <div><p className="form-error" role="alert">{roomRightsError}</p>
+                  <button type="button" className="secondary-button" onClick={() => void refreshRoomRights()}>Tekrar dene</button></div>
+                  : !roomRights ? <small>Haklar yükleniyor…</small>
+                    : <div className="profile-room-rights-grid">
+                      <details><summary aria-label={`Koltuğa oturma hakkı: ${roomRights.voiceUnlimited ? 'sınırsız' : roomRights.voiceRemaining}`} title="Koltuğa oturma">
+                        <span aria-hidden="true">🎙️</span><strong aria-hidden="true">{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
+                        <div>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.</div></details>
+                      <details><summary aria-label={`Süre uzatma hakkı: ${roomRights.extensionsUnlimited ? 'sınırsız' : roomRights.extensionsRemaining}`} title="Süre uzatma">
+                        <span aria-hidden="true">⏱️</span><strong aria-hidden="true">{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
+                        <div>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.</div></details>
+                      {roomRights.cards.some((card) => card.expiresAt !== null) && <details>
+                        <summary aria-label={`Süreli oda kartı: ${roomRights.cards.filter((card) => card.expiresAt !== null).length}`} title="Süreli oda kartı">
+                          <span aria-hidden="true">🎟️</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
+                        <div>Herkese açık grup odası açarken kartını kullanabilirsin. Bir kart bir oda için geçerlidir.
+                          {roomRights.cards.map((card) => card.expiresAt === null ? null :
+                            <p key={card.day}>Son kullanım: {new Date(card.expiresAt).toLocaleString('tr-TR')}</p>)}
+                        </div>
+                      </details>}
+                      {roomRights.cards.some((card) => card.expiresAt === null) && <details>
+                        <summary aria-label={`Süresiz oda kartı: ${roomRights.cards.filter((card) => card.expiresAt === null).length}`} title="Süresiz oda kartı">
+                          <span aria-hidden="true">🎫</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt === null).length}</strong></summary>
+                        <div>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.</div>
+                      </details>}
+                    </div>}
+              </section>
               {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
               {socialMessage && <p className="social-message">{socialMessage}</p>}
               {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
@@ -1817,18 +1854,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </section>
             <nav className="profile-section-tabs" role="tablist" aria-label="Profil bölümleri">
               <button
-                id="account-profile-tab"
-                role="tab"
-                aria-selected={visibleProfileSubtab === 'profile'}
-                aria-controls="account-profile-panel"
-                aria-label="Profil"
-                title="Profil"
-                className={visibleProfileSubtab === 'profile' ? 'active' : ''}
-                onClick={() => setProfileSubtab('profile')}
-              >
-                <ActionIcon name="profile" /> <b>Profil</b>
-              </button>
-              <button
                 id="account-friends-tab"
                 role="tab"
                 aria-selected={visibleProfileSubtab === 'friends'}
@@ -1864,6 +1889,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               >
                 <ActionIcon name="call" /> <b>Aramalar</b>
               </button>
+              <button id="account-rooms-tab" role="tab" aria-selected={visibleProfileSubtab === 'rooms'}
+                aria-controls="account-rooms-panel" className={visibleProfileSubtab === 'rooms' ? 'active' : ''}
+                onClick={() => setProfileSubtab('rooms')}>
+                <ActionIcon name="rooms" /> <b>Odalarım</b>
+              </button>
               {goldEnabled && !account.isGuest && <button
                 id="account-gold-history-tab"
                 role="tab"
@@ -1879,30 +1909,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </nav>
             {visibleProfileSubtab === 'calls' && <CallHistory key={account.id} />}
             {goldEnabled && visibleProfileSubtab === 'gold-history' && <WalletHistory key={account.id} id="account-gold-history-panel" labelledBy="account-gold-history-tab" />}
-            {visibleProfileSubtab === 'profile' && (
-            <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
-            <section className="profile-room-rights" aria-label="Günlük oda hakları">
-              <h3>Günlük haklarım</h3>
-              {roomRightsError ? <div><p className="form-error" role="alert">{roomRightsError}</p>
-                <button type="button" className="secondary-button" onClick={() => void refreshRoomRights()}>Tekrar dene</button></div>
-                : !roomRights ? <p className="account-empty">Haklar yükleniyor…</p>
-                  : <div className="profile-room-rights-grid">
-                    <details><summary>🎙️ Koltuğa oturma <strong>{roomRights.voiceUnlimited ? '∞' : roomRights.voiceRemaining}</strong></summary>
-                      <p>Public odada koltuğa çıkarak konuşabilirsin. Ücretsizken bu hak sınırsızdır.</p></details>
-                    <details><summary>⏱️ Süre uzatma <strong>{roomRights.extensionsUnlimited ? '∞' : roomRights.extensionsRemaining}</strong></summary>
-                      <p>Odadaki süreni uzatmak için süre uzatma düğmesini kullan. Ücretsizken bu hak sınırsızdır.</p></details>
-                    {roomRights.cards.some((card) => card.expiresAt !== null) && <details>
-                      <summary>🎟️ Süreli oda kartı <strong>{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
-                      <p>Herkese açık grup odası açarken kartını kullanabilirsin. Bir kart bir oda için geçerlidir.</p>
-                      {roomRights.cards.map((card) => card.expiresAt === null ? null :
-                        <p key={card.day}>Son kullanım: {new Date(card.expiresAt).toLocaleString('tr-TR')}</p>)}
-                    </details>}
-                    {roomRights.cards.some((card) => card.expiresAt === null) && <details>
-                      <summary>🎟️ Süresiz oda kartı <strong>{roomRights.cards.filter((card) => card.expiresAt === null).length}</strong></summary>
-                      <p>Herkese açık grup odası açarken bu kartı kullanabilirsin. Kartın son kullanma tarihi yoktur.</p>
-                    </details>}
-                  </div>}
-            </section>
+            {visibleProfileSubtab === 'rooms' && (
+            <div id="account-rooms-panel" role="tabpanel" aria-labelledby="account-rooms-tab">
             <section className="profile-own-pair-rooms" aria-labelledby="profile-own-pair-rooms-title">
               <div className="account-room-heading">
                 <h3 id="profile-own-pair-rooms-title">İkili odalarım</h3>
@@ -2039,27 +2047,28 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <strong>{friend.displayName}</strong>
                       <small className={friend.isOnline ? 'friend-online' : 'friend-offline'}>{friend.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}</small>
                     </div>
+                    <ActionMenu label={`${friend.displayName} için işlemler`}>
                     <div className="friend-actions">
                     <button
-                      className="profile-icon-button"
                       aria-label={`${friend.displayName} kişisine mesaj yaz`}
                       title="Mesaj yaz"
                       onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
                         detail: { friendId: friend.id, friendName: friend.displayName },
                       }))}
                     >
-                      <ActionIcon name="message" />
+                      Mesaj yaz
                     </button>
-                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini dürt`} disabled={!socialFeatures?.pokes || friend.canPoke === false || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : friend.canPoke === false ? 'Tekrar dürtmek için geri dürtmesini veya 24 saat geçmesini bekle.' : 'Dürt'} onClick={() => void poke(friend)}>
-                      <ActionIcon name="poke" />
+                    <button aria-label={`${friend.displayName} kişisini dürt`} disabled={!socialFeatures?.pokes || friend.canPoke === false || socialBusy !== null} title={!socialFeatures?.pokes ? 'Dürtme şu anda kapalı.' : friend.canPoke === false ? 'Tekrar dürtmek için geri dürtmesini veya 24 saat geçmesini bekle.' : 'Dürt'} onClick={() => void poke(friend)}>
+                      Dürt
                     </button>
-                    <button className="profile-icon-button" aria-label={`${friend.displayName} kişisini ara`} disabled={!socialFeatures?.['private-calls'] || !friend.isOnline} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : !friend.isOnline ? 'Çevrim dışı kişileri arayamazsın.' : 'Ara'} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
-                      <ActionIcon name="call" />
+                    <button aria-label={`${friend.displayName} kişisini ara`} disabled={!socialFeatures?.['private-calls'] || !friend.isOnline} title={!socialFeatures?.['private-calls'] ? 'Bire bir arama şu anda kapalı.' : !friend.isOnline ? 'Çevrim dışı kişileri arayamazsın.' : 'Ara'} onClick={() => window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))}>
+                      Ara
                     </button>
-                    <button className="profile-icon-button danger" aria-label={`${friend.displayName} kişisini arkadaşlardan sil`} title="Arkadaşı sil" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
-                      <ActionIcon name="delete" />
+                    <button className="danger" aria-label={`${friend.displayName} kişisini arkadaşlardan sil`} title="Arkadaşı sil" disabled={socialBusy !== null} onClick={() => void unfriend(friend)}>
+                      Arkadaşı sil
                     </button>
                     </div>
+                    </ActionMenu>
                   </article>
                 ))}
               </div>

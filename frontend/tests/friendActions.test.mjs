@@ -41,6 +41,14 @@ test('friend actions disable offline calls and pending pokes, then unlock when r
   assert.equal(button('dürt', { canPoke: true }, false).props.disabled, true)
 })
 
+test('profile and friend actions are labeled in three-dot menus', () => {
+  assert.match(lobby, /<ActionMenu label="Profil işlemleri">[\s\S]*?Kullanıcı adını düzenle[\s\S]*?Hakkında bilgisini düzenle[\s\S]*?Yönetim paneli[\s\S]*?Çıkış yap[\s\S]*?<\/ActionMenu>/)
+  assert.match(lobby, /<ActionMenu label=\{`\$\{friend\.displayName\} için işlemler`\}>[\s\S]*?className="friend-actions"/)
+  const tree = renderActions(React, friend, { pokes: true, 'private-calls': true }, null, () => {}, () => {}, () => null)
+  assert.deepEqual(React.Children.toArray(tree.props.children).map((child) => child.props.children),
+    ['Mesaj yaz', 'Dürt', 'Ara', 'Arkadaşı sil'])
+})
+
 const callTree = parse(privateCall)
 const start = find(callTree, (node) => ts.isVariableDeclaration(node) && node.name.getText(callTree) === 'start')
 assert.ok(start?.initializer, 'call start handler is present')

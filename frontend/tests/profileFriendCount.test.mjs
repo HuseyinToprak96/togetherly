@@ -34,13 +34,23 @@ test('friend count is visible on inactive and active profile tabs in every seaso
   }
 })
 
-test('profile hero shows account controls and friend list reflows for mobile', () => {
-  assert.match(lobby, /<a className="profile-hero-action profile-admin-button" href="\/admin"\s+aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" \/><\/a>/)
-  assert.match(lobby, /className="profile-hero"/)
-  assert.match(lobby, /placeholder="Arkadaş ara"/)
-  assert.match(css, /\.profile-section-tabs button \{[^}]*flex: 1 1 0;/)
-  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?\.profile-hero-body \{ align-items: flex-start; gap: 14px; \}/)
-  assert.match(css, /\.profile-friend-card \.friend-avatar \{ width: 76px; height: 76px;/)
+test('profile uses theme colors and keeps about text readable in both themes', () => {
+  assert.match(rule('.profile-hero'), /--profile-text: var\(--ink\); --profile-muted: var\(--muted\)/)
+  assert.match(rule('.profile-hero.has-avatar-theme'), /--profile-text: #fff/)
+  assert.match(rule(':root[data-app-theme="day"] .profile-hero .profile-hero-about-form'), /background: transparent/)
+  assert.doesNotMatch(rule('.profile-hero'), /#0758bd|#073674/)
+  assert.match(lobby, /style=\{profileAvatarCardStyle\} aria-label="Profil bilgileri"/)
+})
+
+test('room rights remain available in the profile header and rooms follow calls', () => {
+  const hero = lobby.slice(lobby.indexOf('aria-label="Profil bilgileri"'), lobby.indexOf('<nav className="profile-section-tabs"'))
+  assert.match(hero, /aria-label=\{`Koltuğa oturma hakkı:/)
+  assert.match(hero, /aria-label=\{`Süre uzatma hakkı:/)
+  assert.match(hero, /Süreli oda kartı/)
+  assert.match(hero, /Süresiz oda kartı/)
+  assert.ok(lobby.indexOf('id="account-rooms-tab"') > lobby.indexOf('id="account-calls-tab"'))
+  assert.match(lobby, /id="account-rooms-panel" role="tabpanel" aria-labelledby="account-rooms-tab"/)
+  assert.match(lobby, /sortRooms\(ownPairs\)/)
 })
 
 test('registration and profile username fields enforce the 15-character alphanumeric rule', () => {
