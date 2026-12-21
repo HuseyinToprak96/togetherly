@@ -66,7 +66,7 @@ import { publicRoomTheme } from '../lib/publicRoomThemes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
 import { canAccessAdminSection } from '../lib/adminPermissions'
-import { visiblePairRoomsForAccount } from '../lib/roomLists'
+import { oneToOneRoomsForAccount } from '../lib/roomLists'
 
 type Props = {
   initialCode: string | null
@@ -556,7 +556,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const isGuestAccount = account?.isGuest ?? false
   const openPrivateRooms = sortRooms([...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)])
   const ownPairs = ownedRooms.filter((room) => room.isOneToOne)
-  const oneToOneRooms = sortRooms(visiblePairRoomsForAccount(visiblePairRooms, ownPairs))
+  const oneToOneRooms = sortRooms(oneToOneRoomsForAccount(visiblePairRooms, ownPairs))
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
@@ -1559,21 +1559,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </div>
             {publicRooms.length === 0 && <p className="account-empty">Public odalar yükleniyor…</p>}
           </section>
-          {visiblePairRooms.length > 0 && (
-            <section className="public-rooms-card" aria-labelledby="visible-pair-rooms-title">
-              <div className="account-room-heading">
-                <h3 id="visible-pair-rooms-title">Dışarıdan görülebilen ikili odalar</h3>
-                <span>{visiblePairRooms.length}</span>
-              </div>
-              <div className="private-room-list">
-                {sortRooms(visiblePairRooms).map((room) => (
-                  <PrivateRoomCard key={room.id} room={room} canJoin={false} roomAction={null}
-                    style={roomThemeStyle(room.themeId, roomThemes)}
-                    onJoin={() => {}} onUnlock={() => {}} onRemove={() => {}} />
-                ))}
-              </div>
-            </section>
-          )}
           {!showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
         </>
       ) : (
