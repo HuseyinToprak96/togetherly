@@ -141,6 +141,29 @@ public sealed class FirebaseDirectConversationRecord
     public Dictionary<string, Guid> AutomatedReplies { get; set; } = new();
 }
 
+public sealed class FirebaseGroupMessageRecord
+{
+    public Guid Id { get; set; }
+    public Guid OwnerAccountId { get; set; }
+    public string Name { get; set; } = "";
+    public long CreatedAt { get; set; }
+    public Dictionary<string, long> Members { get; set; } = new();
+    public List<FirebaseGroupMessageItem> Messages { get; set; } = [];
+    public bool SocialAccessActive { get; set; }
+    public long? SocialAccessExpiresAt { get; set; }
+    public int SocialAccessPrice { get; set; }
+    public int? SocialAccessDurationMinutes { get; set; }
+    public FirebasePendingGroupMessage? PendingMessage { get; set; }
+    public Dictionary<string, bool> MessageOperations { get; set; } = new();
+    public Dictionary<string, long> ReadAt { get; set; } = new();
+}
+
+public sealed record FirebaseGroupMessageItem(
+    Guid Id, Guid FromAccountId, string FromDisplayName, string Text, long CreatedAt);
+public sealed record FirebasePendingGroupMessage(
+    Guid Id, Guid FromAccountId, string FromDisplayName, string Text, long CreatedAt,
+    int Price, int? DurationMinutes, bool AllowNewSession);
+
 public sealed class FirebaseDailyRoomUsageRecord
 {
     public int PublicRoomJoins { get; set; }

@@ -221,6 +221,7 @@ void Check(bool valid, string message)
     Console.WriteLine($"PASS {message}");
 }
 await CheckBulkRights();
+await CheckGroupMessages();
 async Task CheckBulkRights()
 {
     var fake = new FakeFirebase();
@@ -313,6 +314,91 @@ async Task CheckBulkRights()
     rights = JsonSerializer.SerializeToElement(((OkObjectResult)await rightsController.Rights(default)).Value);
     Check(rights.GetProperty("friendRequestsRemaining").GetInt32() == 2,
         "rights granted for an earlier day do not carry into today");
+}
+async Task CheckGroupMessages()
+{
+    var db = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+        GoogleCredential.FromAccessToken("test"), config);
+    var settings = new SocialFeatureSettings(db);
+    var groupWallet = new GoldWalletService(db, settings);
+    var controller = new GroupMessagesController(db, groupWallet, settings, hub);
+    var owner = Guid.NewGuid();
+    var member = Guid.NewGuid();
+    var laterMember = Guid.NewGuid();
+    var extraFriends = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
+    Guid[] accounts = [owner, member, laterMember, .. extraFriends];
+    var root = new Dictionary<string, object?>();
+    foreach (var id in accounts)
+        root[$"accounts/{id:N}"] = new FirebaseAccountRecord(id, "", "", id.ToString("N"), "", 1);
+    foreach (var friend in accounts.Where(id => id != owner))
+    {
+        root[$"friendships/{owner:N}/{friend:N}"] = true;
+        root[$"friendships/{friend:N}/{owner:N}"] = true;
+    }
+    root[$"wallets/{owner:N}"] = new FirebaseWalletRecord { Balance = 20 };
+    await db.PatchRootAsync(root);
+    await settings.SetTariffAsync(SocialFeatureSettings.GroupMessages, new(5, 60));
+    Check((await settings.GetAsync())[SocialFeatureSettings.GroupMessages] &&
+          (await settings.GetTariffsAsync())[SocialFeatureSettings.GroupMessages] == new SocialTariff(5, 60),
+        "group messaging has its own enabled setting and configurable tariff");
+    var groupId = Guid.NewGuid();
+    As(controller, owner);
+    var created = await controller.Create(new(groupId, "Friends", [member]), default);
+    Check(created is OkObjectResult, "registered account creates a group with an existing friend");
+    Check(await controller.Create(new(Guid.NewGuid(), "Empty", []), default) is BadRequestObjectResult,
+        "group creation requires at least one invited friend");
+    var firstOperation = Guid.NewGuid();
+    var firstMessage = new SendGroupMessageRequest("hello group", firstOperation, 5, 60, false);
+    Check(await controller.Send(groupId, firstMessage, default) is ConflictObjectResult &&
+          await groupWallet.GetBalanceAsync(owner) == 20,
+        "group tariff must be confirmed before shared access begins");
+    var confirmed = firstMessage with { ConfirmStart = true };
+    Check(await controller.Send(groupId, confirmed, default) is OkObjectResult &&
+          await controller.Send(groupId, confirmed, default) is OkObjectResult &&
+          await groupWallet.GetBalanceAsync(owner) == 15,
+        "the group starter pays once and retries do not duplicate the debit or message");
+    As(controller, member);
+    var memberAccess = JsonSerializer.SerializeToElement(((OkObjectResult)await controller.Access(groupId, default)).Value);
+    Check(memberAccess.GetProperty(nameof(GroupMessageAccess.Active)).GetBoolean(),
+        "one payer's active session gives the whole group message access");
+    As(controller, owner);
+    Check(await controller.AddMember(groupId, new(laterMember), default) is OkObjectResult,
+        "only the group owner can add a registered friend");
+    As(controller, laterMember);
+    var lateHistory = (GroupMessagePage)((OkObjectResult)await controller.GetMessages(groupId, null, default)).Value!;
+    Check(lateHistory.Messages.Count == 0, "members added later cannot see messages from before joining");
+    As(controller, member);
+    var secondOperation = Guid.NewGuid();
+    Check(await controller.Send(groupId, new("shared session", secondOperation, 5, 60), default) is OkObjectResult &&
+          await groupWallet.GetBalanceAsync(owner) == 15,
+        "another member can message during the shared paid session without paying again");
+    As(controller, laterMember);
+    lateHistory = (GroupMessagePage)((OkObjectResult)await controller.GetMessages(groupId, null, default)).Value!;
+    Check(lateHistory.Messages.Count == 1 && lateHistory.Messages[0].Text == "shared session",
+        "new group members can read messages sent after they joined");
+    As(controller, owner);
+    foreach (var id in extraFriends.Take(7))
+        Check(await controller.AddMember(groupId, new(id), default) is OkObjectResult,
+            "group owner can add friends up to the ten-person limit");
+    Check(await controller.AddMember(groupId, new(extraFriends[7]), default) is ConflictObjectResult,
+        "group membership is capped at ten");
+    As(controller, member);
+    Check(await controller.RemoveMember(groupId, laterMember, default) is ForbidResult,
+        "non-owners cannot remove group members");
+    As(controller, owner);
+    Check(await controller.TransferOwner(groupId, new(member), default) is NoContentResult &&
+          await controller.Leave(groupId, default) is NoContentResult,
+        "owner transfers group ownership before leaving");
+    As(controller, member);
+    var formerOwnerResult = await controller.TransferOwner(groupId, new(owner), default);
+    Check(formerOwnerResult is BadRequestObjectResult,
+        $"former owners cannot reclaim group ownership after leaving ({formerOwnerResult.GetType().Name})");
+    await settings.SetAsync(SocialFeatureSettings.GroupMessages, false);
+    Check(await controller.Create(new(Guid.NewGuid(), "Closed", [laterMember]), default) is ConflictObjectResult &&
+          await controller.Send(groupId, new("closed", Guid.NewGuid(), 5, 60), default) is ConflictObjectResult,
+        "administrators can disable new group creation and messages");
+    Check(await controller.GetMessages(groupId, null, default) is OkObjectResult,
+        "disabling group messaging preserves access to existing history");
 }
 var reportTestDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
     GoogleCredential.FromAccessToken("test"), config);

@@ -6,6 +6,7 @@ const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
   { id: 'pokes', name: 'Dürtme' },
   { id: 'direct-messages', name: 'Özel mesajlaşma' },
+  { id: 'group-messages', name: 'Grup mesajlaşma' },
   { id: 'friend-requests', name: 'Arkadaşlık istekleri' },
 ]
 
@@ -513,7 +514,7 @@ export function AdminSocialFeatures() {
     </section>
     <section className="admin-section">
       <h2>Sosyal özellikler</h2>
-      <p className="account-empty">Aramayı kapatmak devam eden aramaları da sonlandırır. Mesajlar ve istekler görüntülenmeye devam eder.</p>
+      <p className="account-empty">Aramayı kapatmak devam eden aramaları da sonlandırır. Özel ve grup mesajlaşmasını ayrı ayrı açıp kapatabilir, her biri için ücret ve süre belirleyebilirsin.</p>
       {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
       {!features ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Yükleniyor…</p>
@@ -529,7 +530,7 @@ export function AdminSocialFeatures() {
             <label htmlFor={`social-price-${id}`}>Ücret (altın)</label>
             <input id={`social-price-${id}`} type="number" min="0" max="1000000" step="1"
               value={prices[id] ?? ''} onChange={(event) => setPrices((current) => ({ ...current, [id]: event.target.value }))} />
-            {(id === 'private-calls' || id === 'direct-messages') && <>
+            {(id === 'private-calls' || id === 'direct-messages' || id === 'group-messages') && <>
               <label htmlFor={`social-duration-${id}`}>Süre (dakika; boş = sınırsız)</label>
               <input id={`social-duration-${id}`} type="number" min="1" max="43200" step="1"
                 value={durations[id] ?? ''} onChange={(event) => setDurations((current) => ({ ...current, [id]: event.target.value }))} />

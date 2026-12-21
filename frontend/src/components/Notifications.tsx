@@ -709,6 +709,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           hasMore: current.friendId === activeConversation.friendId ? current.hasMore : false,
         }))
     })
+    connection.on('groupMessage', () => window.dispatchEvent(new Event('togetherly:group-message')))
+    connection.on('groupMembershipChanged', () => window.dispatchEvent(new Event('togetherly:group-membership-changed')))
     connection.on('directTyping', (accountId: string, id: string, name: string, active: boolean) => {
       if (conversationRef.current?.friendId === accountId) updateTyping(id, name, active)
     })

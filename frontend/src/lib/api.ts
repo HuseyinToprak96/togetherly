@@ -109,7 +109,7 @@ export type WalletOverview = { balance: number; packages: GoldPackage[] }
 export type WalletTransaction = { type: string; amount: number; description: string; createdAt: number }
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean; canPoke?: boolean }
-export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'friend-requests'
+export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'group-messages' | 'friend-requests'
 export type RoomFeatureId = 'room-lock' | 'screen-share'
 export type RoomCreationFeatureId = 'public-room-creation' | 'pair-room-creation'
 export type ButtonFeatureId = 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera'
@@ -228,6 +228,17 @@ export type DirectMessage = {
 }
 export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }
+export type GroupMessage = { id: string; fromAccountId: string; fromDisplayName: string; text: string; createdAt: number }
+export type GroupMessageSummary = {
+  id: string
+  name: string
+  ownerAccountId: string
+  memberIds: string[]
+  lastMessage: GroupMessage | null
+  unreadCount: number
+  access: MessageAccess
+}
+export type GroupMessagesPage = { messages: GroupMessage[]; hasMore: boolean }
 export type DirectMessagesRead = {
   readerAccountId: string
   friendId: string
@@ -530,7 +541,8 @@ async function socialAction<T>(
   }
   const legacyKey = `togetherly:social-operation:${account.id}:${feature}:${await hash(identity)}`
   const fingerprint = await hash(payload)
-  const key = feature === 'direct-messages' ? `${legacyKey}:${fingerprint}` : legacyKey
+  const isMessage = feature === 'direct-messages' || feature === 'group-messages'
+  const key = isMessage ? `${legacyKey}:${fingerprint}` : legacyKey
   const currentStored = localStorage.getItem(key)
   const stored = currentStored ?? (feature === 'direct-messages' ? localStorage.getItem(legacyKey) : null)
   let terms: PendingSocialTerms | undefined
@@ -561,7 +573,7 @@ async function socialAction<T>(
     }
   }
   if (!terms) {
-    if (tariff.price === 0 && feature !== 'direct-messages' && feature !== 'friend-requests') return run(basic)
+    if (tariff.price === 0 && !isMessage && feature !== 'friend-requests') return run(basic)
     if (confirmStart) {
       const duration = tariff.durationMinutes === null ? '' : `, ${tariff.durationMinutes} dakika`
       if (!window.confirm(`Ücret: ${tariff.price} altın${duration}. Devam edilsin mi?`)) throw new SocialActionCancelled()
@@ -651,6 +663,29 @@ export async function sendDirectMessage(friendId: string, text: string, replyToM
     (terms) => request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}`, {
       method: 'POST',
       body: JSON.stringify({ text, ...terms, replyToMessageId }),
+    }))
+}
+export const getGroupMessageSummaries = () =>
+  request<GroupMessageSummary[]>('/api/group-messages', { cache: 'no-store' })
+export const getGroupMessages = (groupId: string, beforeMessageId?: string) =>
+  request<GroupMessagesPage>(`/api/group-messages/${encodeURIComponent(groupId)}/messages${beforeMessageId ? `?beforeMessageId=${encodeURIComponent(beforeMessageId)}` : ''}`, { cache: 'no-store' })
+export const getGroupMessageAccess = (groupId: string) =>
+  request<MessageAccess>(`/api/group-messages/${encodeURIComponent(groupId)}/access`, { cache: 'no-store' })
+export const createMessageGroup = (id: string, name: string, memberIds: string[]) =>
+  request<GroupMessageSummary>('/api/group-messages', { method: 'POST', body: JSON.stringify({ id, name, memberIds }) })
+export const addMessageGroupMember = (groupId: string, accountId: string) =>
+  request<GroupMessageSummary>(`/api/group-messages/${encodeURIComponent(groupId)}/members`, { method: 'POST', body: JSON.stringify({ accountId }) })
+export const removeMessageGroupMember = (groupId: string, accountId: string) =>
+  request<void>(`/api/group-messages/${encodeURIComponent(groupId)}/members/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
+export const leaveMessageGroup = (groupId: string) =>
+  request<void>(`/api/group-messages/${encodeURIComponent(groupId)}/leave`, { method: 'POST' })
+export const transferMessageGroupOwner = (groupId: string, accountId: string) =>
+  request<void>(`/api/group-messages/${encodeURIComponent(groupId)}/owner`, { method: 'PUT', body: JSON.stringify({ accountId }) })
+export const sendGroupMessage = async (groupId: string, text: string) => {
+  const access = await getGroupMessageAccess(groupId)
+  return socialAction('group-messages', groupId, text, access, !access.active && access.price > 0,
+    (terms) => request<GroupMessage>(`/api/group-messages/${encodeURIComponent(groupId)}/messages`, {
+      method: 'POST', body: JSON.stringify({ text, ...terms }),
     }))
 }
 export const editDirectMessage = (friendId: string, messageId: string, text: string) =>

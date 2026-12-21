@@ -18,6 +18,7 @@ import {
   getFriends,
   getFriendRequestBlocks,
   getGroupRooms,
+  getGroupMessageSummaries,
   getMessageAccess,
   getModerationAccess,
   getMyRooms,
@@ -71,6 +72,7 @@ import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
+import { GroupMessages } from './GroupMessages'
 
 type Props = {
   initialCode: string | null
@@ -497,6 +499,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [adminControlRoom, setAdminControlRoom] = useState<AdminPublicRoom | null>(null)
   const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
+  const [unreadGroupMessageCount, setUnreadGroupMessageCount] = useState(0)
+  const [groupMessageListError, setGroupMessageListError] = useState<string | null>(null)
   const [messageSummaries, setMessageSummaries] = useState<{ accountId: string; messages: Record<string, DirectMessage> } | null>(null)
   const [messageListError, setMessageListError] = useState<string | null>(null)
   const [messageAccesses, setMessageAccesses] = useState<{
@@ -639,7 +643,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
-  const unreadMessageCount = unreadMessageSenders.length
+  const unreadMessageCount = unreadMessageSenders.length + unreadGroupMessageCount
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
   const messageAccessEntries = messageAccesses && messageAccesses.accountId === accountId ? messageAccesses.entries : {}
   const friendIds = friends.map((friend) => friend.id).sort().join(',')
@@ -735,6 +739,37 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       window.removeEventListener('togetherly:direct-messages-refresh', onRefresh)
     }
   }, [accountId])
+  useEffect(() => {
+    if (!accountId || isGuestAccount) {
+      setUnreadGroupMessageCount(0)
+      setGroupMessageListError(null)
+      return
+    }
+    let cancelled = false
+    let timer = 0
+    const refresh = async () => {
+      try {
+        const summaries = await getGroupMessageSummaries()
+        if (cancelled) return
+        setUnreadGroupMessageCount(summaries.reduce((total, group) => total + group.unreadCount, 0))
+        setGroupMessageListError(null)
+      } catch (error) {
+        if (!cancelled) setGroupMessageListError(error instanceof Error ? error.message : 'Mesaj grupları alınamadı.')
+      } finally {
+        if (!cancelled) timer = window.setTimeout(() => void refresh(), 10000)
+      }
+    }
+    const onGroupUpdate = () => { void refresh() }
+    window.addEventListener('togetherly:group-message', onGroupUpdate)
+    window.addEventListener('togetherly:group-membership-changed', onGroupUpdate)
+    void refresh()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      window.removeEventListener('togetherly:group-message', onGroupUpdate)
+      window.removeEventListener('togetherly:group-membership-changed', onGroupUpdate)
+    }
+  }, [accountId, isGuestAccount])
   useEffect(() => {
     if (!accountId || activeTab !== 'messages' || !goldEnabled || !friendIds) return
     let active = true
@@ -1784,6 +1819,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab">
         <section className="account-card">
           {messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
+          {groupMessageListError && <div><TransientError message={groupMessageListError}><p className="form-error">{groupMessageListError}</p></TransientError></div>}
           {unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
           {goldEnabled && friends.some((friend) => messageAccessEntries[friend.id]?.error) && <div>
             <p className="form-error" role="alert">Bazı sohbet süreleri alınamadı.</p>
@@ -1835,6 +1871,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </div>
           )}
         </section>
+        {account && !account.isGuest && <GroupMessages accountId={account.id} friends={friends}
+          enabled={socialFeatures?.['group-messages'] === true} onUnreadCountChange={setUnreadGroupMessageCount} />}
       </div>
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">

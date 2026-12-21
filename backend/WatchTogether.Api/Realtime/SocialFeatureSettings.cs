@@ -44,6 +44,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string Calls = "private-calls";
     public const string Pokes = "pokes";
     public const string Messages = "direct-messages";
+    public const string GroupMessages = "group-messages";
     public const string FriendRequests = "friend-requests";
     public const string Gold = "gold";
     public const string RoomLock = "room-lock";
@@ -62,7 +63,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string PublicRoomCreation = "public-room-creation";
     public const string PairRoomCreation = "pair-room-creation";
     public const string ModernAppearance = "modern-appearance";
-    private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, FriendRequests];
+    private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, GroupMessages, FriendRequests];
     private static readonly string[] ButtonFeatures = [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera];
     private static readonly string[] NotificationFeatures =
     [
@@ -70,7 +71,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
         NotifyMissedCalls, NotifyDirectMessages, NotifyFriendPublicRooms
     ];
     private static readonly string[] Features =
-        [Calls, Pokes, Messages, FriendRequests, Gold, RoomLock, ScreenShare,
+        [Calls, Pokes, Messages, GroupMessages, FriendRequests, Gold, RoomLock, ScreenShare,
             PublicRoomCreation, PairRoomCreation, ModernAppearance, .. NotificationFeatures, .. ButtonFeatures];
     private static readonly GiftTariff[] DefaultGifts =
     [
