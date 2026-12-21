@@ -318,9 +318,10 @@ public sealed class RoomPresence
         room.IsClosed || room.IsPublic && !room.IsGroupRoom ? [] :
         room.Members.Values.Where(member => !member.IsHiddenFromListeners && room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
             member.DisplayName, member.AvatarId,
-            room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId))
+            room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId, IsOnline: true))
             .Concat(room.BotSpeakers.Select(bot => new RoomCardMemberDto(bot.DisplayName, bot.AvatarId,
-                room.OwnerAccountId is Guid ownerId && Guid.TryParseExact(bot.Id, "N", out var id) && id == ownerId))).ToArray();
+                room.OwnerAccountId is Guid ownerId && Guid.TryParseExact(bot.Id, "N", out var id) && id == ownerId,
+                IsOnline: true))).ToArray();
 
     public int GetOccupiedSeatCount(Guid roomId)
     {

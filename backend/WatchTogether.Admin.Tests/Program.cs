@@ -371,7 +371,7 @@ using (var botServices = new ServiceCollection()
           botPresence.ForRoom(unrelatedPrivateRoom.Id) is null &&
           publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
         "bots have unique nicknames and avatars and count only as listeners");
-    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, botOkey101Matchmaking);
+    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, botOkey101Matchmaking, privateCalls);
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
     var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
     Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
@@ -1064,7 +1064,7 @@ catch (GoldWalletInsufficientFundsException)
     Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{unfundedId:N}") is null,
         "insufficient funds cannot create a paid room");
 }
-var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
+var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls);
 void CreationAs(Guid id) => creationController.ControllerContext = new ControllerContext
 {
     HttpContext = new DefaultHttpContext
@@ -1901,11 +1901,16 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 });
 var privatePreviewRoom = await rooms.CreateAsync(new CreateRoomRequest("Private", "Owner", previewOwner, IsOneToOne: true, InvitedFriendAccountId: previewInvitee));
 var defaultPrivateRoom = await rooms.CreateAsync(new CreateRoomRequest(null, "Ignored name", previewOwner, IsOneToOne: true, InvitedFriendAccountId: previewInvitee));
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{privatePreviewRoom.Id:N}", record =>
+{
+    record.AcceptedAccountIds.Add(previewInvitee);
+    return record;
+});
 Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the authenticated creator's name");
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
-var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
+var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls);
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
 Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
       publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
@@ -1957,8 +1962,9 @@ privatePreviewLive.Members.Remove("friend");
 privatePreviewLive.Members.Remove("owner");
 ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id) is
-      { OwnerDisplayName: null, OwnerAvatarId: null, Participants.Count: 0 },
-    "an absent private room creator is not included among live participants");
+      { OwnerDisplayName: null, OwnerAvatarId: null, Participants.Count: 2 } &&
+      ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).Participants!.All(member => !member.IsOnline),
+    "offline pair-room members remain visible and are marked offline");
 var privateDetails = (RoomDto)((OkObjectResult)(await publicRoomsController.Get(privatePreviewRoom.Id)).Result!).Value!;
 var privateCodeDetails = (RoomDto)((OkObjectResult)(await publicRoomsController.GetByCode(privatePreviewRoom.JoinCode)).Result!).Value!;
 Check(!privateDetails.Members.Any() && !privateCodeDetails.Members.Any(),
@@ -2029,6 +2035,11 @@ using (var snapshotStart = new ManualResetEventSlim())
 As(publicRoomsController, previewOutsider);
 var outsiderPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(outsiderPreviews.All(room => room.Id != privatePreviewRoom.Id), "unauthorized account cannot see private room preview");
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{privatePreviewRoom.Id:N}", record =>
+{
+    record.AcceptedAccountIds.Remove(previewInvitee);
+    return record;
+});
 As(publicRoomsController, previewInvitee);
 var pendingPreviews = (RoomInviteDto[])((OkObjectResult)(await publicRoomsController.Invitations()).Result!).Value!;
 Check(pendingPreviews.Single(invite => invite.RoomId == privatePreviewRoom.Id).VoicePreview is null,
@@ -2149,6 +2160,28 @@ Check(delegatedJoinSnapshot.IsOneToOne && delegatedJoinSnapshot.IsLocked &&
     "a called administrator can join a locked two-person room without becoming a room participant");
 await delegatedRoomJoinHub.LeaveRoom();
 var notificationsController = new NotificationsController(database, hub, adminRoomJoinRequests);
+var repeatedArrivalAccount = Guid.NewGuid();
+var repeatedArrivalRoom = Guid.NewGuid();
+var firstArrival = await rooms.RecordRoomArrivalAsync(repeatedArrivalAccount,
+    new RoomArrivalNotification(Guid.NewGuid(), repeatedArrivalRoom, "Pair room", "PAIR01", "First join", 100));
+var replacedArrival = await rooms.RecordRoomArrivalAsync(repeatedArrivalAccount,
+    new RoomArrivalNotification(Guid.NewGuid(), repeatedArrivalRoom, "Pair room", "PAIR01", "Latest join", 200));
+var pendingArrivals = await database.GetAsync<Dictionary<string, RoomArrivalNotification>>(
+    $"roomArrivalNotifications/{repeatedArrivalAccount:N}");
+Check(pendingArrivals is { Count: 1 } &&
+      pendingArrivals.Values.Single() is { ParticipantName: "Latest join", CreatedAt: 200 } &&
+      replacedArrival.Id == firstArrival.Id,
+    "unseen pair-room arrivals replace the previous notification with the latest join");
+As(notificationsController, repeatedArrivalAccount);
+Check(await notificationsController.MarkSeen(new([$"arrival:{replacedArrival.Id}"])) is NoContentResult,
+    "pair-room arrival can be marked seen");
+var nextArrival = await rooms.RecordRoomArrivalAsync(repeatedArrivalAccount,
+    new RoomArrivalNotification(Guid.NewGuid(), repeatedArrivalRoom, "Pair room", "PAIR01", "After seen", 300));
+pendingArrivals = await database.GetAsync<Dictionary<string, RoomArrivalNotification>>(
+    $"roomArrivalNotifications/{repeatedArrivalAccount:N}");
+Check(pendingArrivals is { Count: 2 } &&
+      pendingArrivals.Values.Any(arrival => arrival.Id == nextArrival.Id && arrival.ParticipantName == "After seen"),
+    "a new pair-room arrival is separate after the previous notification was seen");
 As(notificationsController, admin);
 var adminNotificationData = JsonSerializer.SerializeToElement(((OkObjectResult)await notificationsController.Get()).Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 Check(adminNotificationData.GetProperty("adminRoomRequests").EnumerateArray()
@@ -2302,6 +2335,19 @@ Check(presence.ForConnection("persistent-owner")?.Members.ContainsKey("persisten
       await rooms.GetByCodeAsync(persistentRoom.JoinCode, persistentOwner) is not null,
     "both participants can rejoin, and the friend can leave without closing the room");
 await persistentOwnerHub.LeaveRoom();
+var pairCards = (RoomSummaryDto[])((OkObjectResult)(await creationController.Mine()).Result!).Value!;
+var pairCardMembers = pairCards.Single(room => room.Id == persistentRoom.Id).Participants!;
+Check(pairCardMembers.Count == 2 &&
+      pairCardMembers.Single(member => member.IsOwner) is { DisplayName: "Owner", IsOnline: false } &&
+      pairCardMembers.Single(member => !member.IsOwner) is { DisplayName: "Friend", IsOnline: false },
+    "two-person room cards retain both members and show them offline after they leave");
+privateCalls.Connect(persistentOwner, "pair-card-owner-online");
+pairCards = (RoomSummaryDto[])((OkObjectResult)(await creationController.Mine()).Result!).Value!;
+pairCardMembers = pairCards.Single(room => room.Id == persistentRoom.Id).Participants!;
+Check(pairCardMembers.Single(member => member.IsOwner).IsOnline &&
+      !pairCardMembers.Single(member => !member.IsOwner).IsOnline,
+    "two-person room cards show each member's online state");
+privateCalls.Disconnect(persistentOwner, "pair-card-owner-online");
 
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
@@ -4135,7 +4181,7 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
-var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
+var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls);
 As(managedController, managedModerator);
 Check(await managedController.Rename(managedRoom.Id, new("Live room")) is OkObjectResult &&
       hub.Proxy.Events.Contains("roomNameChanged"),
@@ -4364,7 +4410,7 @@ var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, g
 };
 try { await guestIdentityHub.JoinRoom(openMicRoom.JoinCode, "Guest"); throw new Exception("guest joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS legacy guest identity cannot join"); }
-var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking)
+var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls)
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };

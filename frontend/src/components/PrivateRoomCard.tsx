@@ -51,9 +51,19 @@ export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUn
               <h3 title={room.name}><span>{room.name}</span>{room.isLocked && <span className="private-room-lock" role="img" aria-label="Kilitli" title="Kilitli"><RoomLockIcon locked /></span>}</h3>
             </div>
             <div className="private-room-pair-names">
-              {owner && <span title={`${owner.displayName} · Kurucu`}>{owner.displayName}</span>}
+              {owner && <span title={`${owner.displayName} · Kurucu · ${owner.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}`}>
+                <strong>{owner.displayName}</strong>
+                <small className={`private-room-pair-presence${owner.isOnline ? ' online' : ''}`}>
+                  {owner.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}
+                </small>
+              </span>}
               {owner && other && <span aria-hidden="true">·</span>}
-              {other && <span title={other.displayName}>{other.displayName}</span>}
+              {other && <span title={`${other.displayName} · ${other.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}`}>
+                <strong>{other.displayName}</strong>
+                <small className={`private-room-pair-presence${other.isOnline ? ' online' : ''}`}>
+                  {other.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}
+                </small>
+              </span>}
             </div>
             <div className="private-room-pair-icons">
               <span className="private-room-pair-icon" role="img" aria-label={roomIcon ? `${roomIcon.label} odası` : 'İkili oda'}>

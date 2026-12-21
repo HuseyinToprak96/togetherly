@@ -462,10 +462,10 @@ public sealed class RoomHub(
                 await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyRoomArrivals, Context.ConnectionAborted))
             {
                 var notification = new RoomArrivalNotification(Guid.NewGuid(), room.Id, room.Name, room.JoinCode, name, LiveRoom.Now());
-                await rooms.RecordRoomArrivalAsync(recipientAccountId, notification);
+                notification = await rooms.RecordRoomArrivalAsync(recipientAccountId, notification);
                 await Clients.Group(AccountGroup(recipientAccountId)).SendAsync("privateRoomParticipantJoined", notification, Context.ConnectionAborted);
                 push?.Enqueue(recipientAccountId, new WebPushNotification("MIMO · Özel odaya katılım",
-                    $"{name}, “{room.Name}” odasına girdi.", $"arrival:{notification.Id:N}"));
+                    $"{name}, “{room.Name}” odasına girdi.", $"arrival:{room.Id:N}"));
             }
             if (live.HasVoiceLimit && !live.ListenerOnly && (!live.UsesVoiceSeats || autoSeatOwner) && accountId is { } balanceAccountId)
                 await Clients.Group(AccountGroup(balanceAccountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(balanceAccountId));
