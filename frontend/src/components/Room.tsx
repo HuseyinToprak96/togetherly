@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomRights, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
@@ -196,6 +196,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [reportBusy, setReportBusy] = useState(false)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
+  const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
   const [flagStatus, setFlagStatus] = useState<{ roomId: string; game: string; active: boolean } | null>(null)
   const [gifts, setGifts] = useState<GiftTariff[] | null>(null)
   const [giftError, setGiftError] = useState<string | null>(null)
@@ -203,6 +204,22 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [walletError, setWalletError] = useState<string | null>(null)
   const [walletRetry, setWalletRetry] = useState(0)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (status !== 'online' || !me?.accountId || !state?.cardKind || state.isOneToOne) return
+    let active = true
+    const refresh = () => {
+      void getRoomRights().then((rights) => { if (active) setRoomRights(rights) })
+        .catch((error: unknown) => {
+          if (active) {
+            setRoomRights(null)
+            setSocialError(error instanceof Error ? error.message : 'Oda hakları alınamadı.')
+          }
+        })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [status, me?.accountId, me?.extensionsUsedToday, state?.cardKind, state?.isOneToOne])
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [showGuests, setShowGuests] = useState(false)
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
@@ -558,8 +575,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const remainingSeconds = state && state.cardKind !== 0 && !state.isOneToOne && me?.expiresAt
     ? Math.max(0, Math.ceil((me.expiresAt - (clockNow + state.serverOffset)) / 1000))
     : null
-  const freeExtensionsRemaining = (me?.extensionsUsedToday ?? 0) < 5
-  const extensionPrice = freeExtensionsRemaining ? 0 : operationTariffs?.timeExtension
+  const freeExtensionsRemaining = roomRights !== null && (roomRights.extensionsUnlimited || roomRights.extensionsRemaining > 0)
+  const extensionPrice = roomRights === null ? undefined : freeExtensionsRemaining ? 0 : operationTariffs?.timeExtension
   const canPayForExtension = extensionPrice !== undefined && (room.walletBalance ?? 0) >= extensionPrice
   const leaveRoom = () => {
     if (isOwner && state?.cardKind === 0 &&
@@ -601,12 +618,21 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }
   const extendTime = async () => {
     if (extensionPrice === undefined) return
-    if (extensionPrice > 0 && !window.confirm(`Süre uzatma ${extensionPrice} altın. Devam edilsin mi?`)) return
     setExtendBusy(true)
     try {
-      await room.extendTime(extensionPrice)
-    } catch {
-      // The room hook displays the server's error.
+      const rights = await getRoomRights()
+      setRoomRights(rights)
+      const price = rights.extensionsUnlimited || rights.extensionsRemaining > 0 ? 0 : operationTariffs?.timeExtension
+      if (price === undefined) throw new Error('Süre uzatma ücreti alınamadı.')
+      if (price > 0 && !window.confirm(`Süre uzatma ${price} altın. Devam edilsin mi?`)) return
+      await room.extendTime(price)
+      try { setRoomRights(await getRoomRights()) }
+      catch {
+        setRoomRights(null)
+        setSocialError('Süre uzatıldı, ancak hakların güncel durumu alınamadı.')
+      }
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Oda hakları alınamadı.')
     } finally {
       setExtendBusy(false)
     }

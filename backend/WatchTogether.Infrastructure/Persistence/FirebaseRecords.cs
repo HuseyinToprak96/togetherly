@@ -146,6 +146,9 @@ public sealed class FirebaseDailyRoomUsageRecord
     public int PublicRoomJoins { get; set; }
     public int TimeExtensions { get; set; }
     public int FriendRequests { get; set; }
+    public int ExtraVoiceJoins { get; set; }
+    public int ExtraTimeExtensions { get; set; }
+    public int ExtraFriendRequests { get; set; }
 }
 
 public sealed record FirebaseCardTimeExtensionOperation(
@@ -157,6 +160,8 @@ public sealed record FirebaseCardTimeExtensionPayment(
     Guid RoomId, string Day, int Amount, int UsageCount, bool Refunded,
     Guid OwnerAccountId = default, bool UseDailyAllowance = true);
 
+public sealed record FirebaseBulkRightsReceipt(string Day, int VoiceJoins, int TimeExtensions, int FriendRequests, int Gold);
+
 public sealed class FirebaseWalletRecord
 {
     public int Balance { get; set; }
@@ -166,6 +171,7 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseSocialPaymentRecord> SocialPayments { get; set; } = new();
     public Dictionary<string, FirebaseFriendRequestAllowance> FriendRequestAllowances { get; set; } = new();
     public Dictionary<string, FirebaseCardTimeExtensionPayment> CardTimeExtensionPayments { get; set; } = new();
+    public Dictionary<string, FirebaseBulkRightsReceipt> BulkRightsReceipts { get; set; } = new();
 }
 
 public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt)

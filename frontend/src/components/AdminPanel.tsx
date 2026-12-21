@@ -399,6 +399,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
               </section>
             )}
             {access.isAdmin && section === 'members' && <AdminMembers
+              accountId={currentAccount?.id ?? null}
               allowedActions={(['gold', 'recovery', 'ban'] as const).filter((action) => canAccessAdminSection(access, action))}
               onAction={(action, member) => {
               if (action === 'gold') { setGoldTargetType('id'); setGoldTarget(member.id) }

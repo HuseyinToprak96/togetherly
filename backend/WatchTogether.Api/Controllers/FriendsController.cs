@@ -222,7 +222,8 @@ public sealed class FriendsController(
     {
         var dailyLimit = limit ?? await features.GetDailyFriendRequestLimitAsync();
         var wallet = await db.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}");
-        return (wallet?.DailyUsage.GetValueOrDefault(GoldWalletService.TurkeyDay())?.FriendRequests ?? 0) < dailyLimit;
+        var usage = wallet?.DailyUsage.GetValueOrDefault(GoldWalletService.TurkeyDay());
+        return (long)(usage?.FriendRequests ?? 0) < (long)dailyLimit + (usage?.ExtraFriendRequests ?? 0);
     }
 
     [HttpPost("requests/{requesterId:guid}/accept")]

@@ -25,11 +25,11 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
         Response.Headers.CacheControl = "no-store";
         return Ok(new
         {
-            voiceRemaining = Math.Max(0, usageLimits.VoiceJoins - daily.PublicRoomJoins),
-            extensionsRemaining = Math.Max(0, usageLimits.TimeExtensions - daily.TimeExtensions),
+            voiceRemaining = Math.Max(0L, (long)usageLimits.VoiceJoins + daily.ExtraVoiceJoins - daily.PublicRoomJoins),
+            extensionsRemaining = Math.Max(0L, (long)usageLimits.TimeExtensions + daily.ExtraTimeExtensions - daily.TimeExtensions),
             voiceUnlimited = moderation.IsAdmin(accountId) || tariffs.VoiceEntry == 0,
             extensionsUnlimited = moderation.IsAdmin(accountId) || tariffs.TimeExtension == 0,
-            friendRequestsRemaining = Math.Max(0, friendLimit - daily.FriendRequests),
+            friendRequestsRemaining = Math.Max(0L, (long)friendLimit + daily.ExtraFriendRequests - daily.FriendRequests),
             friendRequestsUnlimited = friendTariff.Price == 0,
             cards = available
         });

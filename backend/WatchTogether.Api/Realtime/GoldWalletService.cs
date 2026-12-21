@@ -295,6 +295,45 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         return wallet?.DailyUsage.GetValueOrDefault(TurkeyDay());
     }
 
+    public async Task GrantBulkRightsAsync(Guid accountId, Guid operationId, FirebaseBulkRightsReceipt grant)
+    {
+        if (accountId == Guid.Empty || operationId == Guid.Empty ||
+            !DateOnly.TryParseExact(grant.Day, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ||
+            grant.VoiceJoins < 0 || grant.TimeExtensions < 0 || grant.FriendRequests < 0 || grant.Gold < 0)
+            throw new ArgumentException("Toplu hak bilgileri geçersiz.");
+        await EnsureWalletAsync(accountId);
+        var limits = await features.GetDailyRoomUsageLimitsAsync();
+        var friendLimit = await features.GetDailyFriendRequestLimitAsync();
+        var legacy = await database.GetAsync<FirebaseDailyRoomUsageRecord>($"dailyRoomUsage/{accountId:N}/{grant.Day}") ?? new();
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            var key = operationId.ToString("N");
+            if (current.BulkRightsReceipts.TryGetValue(key, out var existing))
+            {
+                if (existing != grant) throw new GoldTransactionConflictException("Toplu işlem kimliği başka haklar için kullanılmış.");
+                return current;
+            }
+            if (!current.DailyUsage.TryGetValue(grant.Day, out var usage))
+                current.DailyUsage[grant.Day] = usage = CopyUsage(legacy);
+            // Earlier paid uses must not consume newly granted free uses.
+            if (grant.VoiceJoins > 0)
+                usage.ExtraVoiceJoins = checked(Math.Max(usage.ExtraVoiceJoins, usage.PublicRoomJoins - limits.VoiceJoins) + grant.VoiceJoins);
+            if (grant.TimeExtensions > 0)
+                usage.ExtraTimeExtensions = checked(Math.Max(usage.ExtraTimeExtensions, usage.TimeExtensions - limits.TimeExtensions) + grant.TimeExtensions);
+            if (grant.FriendRequests > 0)
+                usage.ExtraFriendRequests = checked(Math.Max(usage.ExtraFriendRequests, usage.FriendRequests - friendLimit) + grant.FriendRequests);
+            if (grant.Gold > 0)
+            {
+                if (current.Transactions.ContainsKey($"bulk-grant:{key}"))
+                    throw new GoldTransactionConflictException("Toplu altın işlem kimliği başka bir işlem için kullanılmış.");
+                current.Balance = checked(current.Balance + grant.Gold);
+                current.Transactions[$"bulk-grant:{key}"] = NewTransaction("credit", grant.Gold, "Toplu yönetici tanımlaması");
+            }
+            current.BulkRightsReceipts[key] = grant;
+            return current;
+        });
+    }
+
     public async Task ReserveFriendRequestAllowanceAsync(Guid accountId, Guid operationId, Guid targetId, string day, int limit)
     {
         await EnsureWalletAsync(accountId);
@@ -309,8 +348,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                 return current;
             }
             if (!current.DailyUsage.TryGetValue(day, out var usage))
-                current.DailyUsage[day] = usage = legacy;
-            if (usage.FriendRequests >= limit)
+                current.DailyUsage[day] = usage = CopyUsage(legacy);
+            if ((long)usage.FriendRequests >= (long)limit + usage.ExtraFriendRequests)
                 throw new FriendRequestAllowanceChangedException("Ücretsiz arkadaşlık hakkın değişti; güncel ücreti kontrol et.");
             usage.FriendRequests++;
             current.FriendRequestAllowances[key] = new(targetId, day, false);
@@ -354,15 +393,11 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             }
             if (!current.DailyUsage.TryGetValue(operation.Day, out var usage))
             {
-                usage = new FirebaseDailyRoomUsageRecord
-                {
-                    PublicRoomJoins = legacy.PublicRoomJoins,
-                    TimeExtensions = legacy.TimeExtensions
-                };
+                usage = CopyUsage(legacy);
                 current.DailyUsage[operation.Day] = usage;
             }
             var amount = !operation.UseDailyAllowance ||
-                usage.TimeExtensions >= limits.TimeExtensions ? operation.Price : 0;
+                (long)usage.TimeExtensions >= (long)limits.TimeExtensions + usage.ExtraTimeExtensions ? operation.Price : 0;
             if (amount > 0 && operation.ExpectedPrice != amount)
                 throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
             if (current.Balance < amount)
@@ -420,16 +455,13 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         {
             if (!current.DailyUsage.TryGetValue(day, out var usage))
             {
-                usage = new FirebaseDailyRoomUsageRecord
-                {
-                    PublicRoomJoins = legacyUsage.PublicRoomJoins,
-                    TimeExtensions = legacyUsage.TimeExtensions
-                };
+                usage = CopyUsage(legacyUsage);
                 current.DailyUsage[day] = usage;
             }
 
             var count = extendTime ? usage.TimeExtensions : usage.PublicRoomJoins;
-            if (count >= freeLimit && price > 0)
+            var extra = extendTime ? usage.ExtraTimeExtensions : usage.ExtraVoiceJoins;
+            if ((long)count >= (long)freeLimit + extra && price > 0)
             {
                 if (expectedPrice != price)
                     throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
@@ -462,6 +494,16 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
     private static FirebaseWalletTransactionRecord NewTransaction(string type, int amount, string description) =>
         new(type, amount, description, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
+    private static FirebaseDailyRoomUsageRecord CopyUsage(FirebaseDailyRoomUsageRecord usage) => new()
+    {
+        PublicRoomJoins = usage.PublicRoomJoins,
+        TimeExtensions = usage.TimeExtensions,
+        FriendRequests = usage.FriendRequests,
+        ExtraVoiceJoins = usage.ExtraVoiceJoins,
+        ExtraTimeExtensions = usage.ExtraTimeExtensions,
+        ExtraFriendRequests = usage.ExtraFriendRequests
+    };
+
     private static void EnsureSameTransaction(FirebaseWalletTransactionRecord existing, string type, int amount)
     {
         if (existing.Type != type || existing.Amount != amount)
@@ -479,10 +521,10 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             or GoldTransactionConflictException
             or OverflowException;
 
-    public static string TurkeyDay()
+    public static string TurkeyDay(DateTimeOffset? instant = null)
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(
             OperatingSystem.IsWindows() ? "Turkey Standard Time" : "Europe/Istanbul");
-        return TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        return TimeZoneInfo.ConvertTime(instant ?? DateTimeOffset.UtcNow, zone).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
     }
 }

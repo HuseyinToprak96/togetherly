@@ -2,12 +2,14 @@ import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getAdminMembers, grantRoomCard, type AdminMember, type AdminMembersPage } from '../lib/api'
 import { useSocialFeatures } from './SocialFeaturesProvider'
+import { AdminBulkRights } from './AdminBulkRights'
 
 type MemberAction = 'gold' | 'recovery' | 'ban'
 
-export function AdminMembers({ onAction, allowedActions }: {
+export function AdminMembers({ onAction, allowedActions, accountId }: {
   onAction: (action: MemberAction, member: AdminMember) => void
   allowedActions: MemberAction[]
+  accountId: string | null
 }) {
   const { features } = useSocialFeatures()
   const [input, setInput] = useState('')
@@ -56,6 +58,7 @@ export function AdminMembers({ onAction, allowedActions }: {
     <section className="admin-section">
       <h2>Üyeler</h2>
       <p className="account-empty">Kayıtlı üyeleri ve misafir profillerini kullanıcı adı, e-posta veya hesap ID’si ile ara.</p>
+      {accountId && <AdminBulkRights key={accountId} accountId={accountId} canGrantGold={allowedActions.includes('gold')} />}
       {cardMessage && <p role="status">{cardMessage}</p>}
       {cardTarget && <div className="account-form">
         <h3>{cardTarget.displayName} · Oda kartı tanımla</h3>

@@ -220,6 +220,100 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+await CheckBulkRights();
+async Task CheckBulkRights()
+{
+    var fake = new FakeFirebase();
+    var db = new FirebaseRealtimeDatabase(new HttpClient(fake), GoogleCredential.FromAccessToken("test"), config);
+    var settings = new SocialFeatureSettings(db);
+    var mod = new ModerationService(db, config);
+    var bank = new GoldWalletService(db, settings);
+    var cardService = new RoomCardService(db, settings, NullLogger<RoomCardService>.Instance);
+    var roomUsage = new RoomUsageService(db, bank, settings, mod);
+    var controller = new BulkRightsController(db, cardService, bank, mod);
+    var member = Guid.NewGuid();
+    var second = Guid.NewGuid();
+    var guest = Guid.NewGuid();
+    var bot = Guid.NewGuid();
+    var late = Guid.NewGuid();
+    var memberAdmin = Guid.NewGuid();
+    var day = GoldWalletService.TurkeyDay();
+    await db.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{member:N}"] = new FirebaseAccountRecord(member, "", "", "Member", "", 0),
+        [$"accounts/{second:N}"] = new FirebaseAccountRecord(second, "", "", "Second", "", 0),
+        [$"accounts/{guest:N}"] = new FirebaseAccountRecord(guest, "", "", "Guest", "", 0, IsGuest: true),
+        [$"accounts/{bot:N}"] = new FirebaseAccountRecord(bot, "", "", "Bot", "", 0, IsBot: true),
+        [$"wallets/{member:N}"] = new FirebaseWalletRecord
+        {
+            Balance = 50,
+            DailyUsage = new() { [day] = new FirebaseDailyRoomUsageRecord { PublicRoomJoins = 20, TimeExtensions = 8, FriendRequests = 3 } }
+        },
+        [$"moderation/admins/{memberAdmin:N}"] = new FirebaseDelegatedAdminRecord(memberAdmin, admin, 0, ["members"])
+    });
+    await settings.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 2, TimeExtension: 3));
+    var id = Guid.NewGuid();
+    var amounts = new BulkRightsAmounts(2, 2, 2, 3, 2, 10);
+    As(controller, memberAdmin);
+    Check(await controller.Create(new(id, amounts), default) is ForbidResult, "bulk gold requires gold permission");
+    Check(await controller.Create(new(Guid.NewGuid(), new(1, 0, 0, 0, 0, 0)), default) is OkObjectResult,
+        "members administrators may grant cards without gold permission");
+    As(controller, other);
+    Check(await controller.Create(new(id, amounts), default) is ForbidResult, "bulk rights require members permission");
+    As(controller, admin);
+    Check(await controller.Create(new(id, amounts), default) is OkObjectResult, "bulk job snapshots eligible members");
+    Check(await controller.Create(new(id, amounts with { Gold = 11 }), default) is ConflictObjectResult,
+        "bulk job parameters cannot change on retry");
+    await db.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{late:N}"] = new FirebaseAccountRecord(late, "", "", "Late", "", 0)
+    });
+    fake.FailNextPutPath = $"bulkRightsJobs/{id:N}/completed/{member:N}";
+    try { await controller.Advance(id, default); throw new Exception("injected bulk failure was not observed"); }
+    catch (HttpRequestException) { }
+    await Task.WhenAll(controller.Advance(id, default), controller.Advance(id, default));
+    var status = JsonSerializer.SerializeToElement(((OkObjectResult)await controller.Status(id, default)).Value);
+    Check(status.GetProperty("total").GetInt32() == 2 && status.GetProperty("completed").GetInt32() == 2,
+        "interrupted and concurrent bulk retries complete the original snapshot");
+    Check((await cardService.AvailableAsync(member)).Length == 4 && (await cardService.AvailableAsync(second)).Length == 4 &&
+          (await cardService.AvailableAsync(guest)).Length == 0 && (await cardService.AvailableAsync(bot)).Length == 0 &&
+          (await cardService.AvailableAsync(late)).Length == 0 && await bank.GetBalanceAsync(member) == 60 &&
+          await bank.GetBalanceAsync(second) == 10,
+        "bulk retries grant each selected card and gold once and exclude guests, bots and later members");
+    var grantedCards = await cardService.AvailableAsync(member);
+    Check(grantedCards.Count(card => card.ExpiresAt is null) == 2 &&
+          grantedCards.Count(card => card.ExpiresAt > DateTimeOffset.UtcNow.AddHours(23).ToUnixTimeMilliseconds()) == 2,
+        "bulk cards have the requested unlimited and 24-hour lifetimes");
+    var rightsController = new RoomCardsController(cardService, roomUsage, settings, mod, db);
+    As(rightsController, member);
+    var rights = JsonSerializer.SerializeToElement(((OkObjectResult)await rightsController.Rights(default)).Value);
+    Check(rights.GetProperty("voiceRemaining").GetInt32() == 2 && rights.GetProperty("extensionsRemaining").GetInt32() == 3 &&
+          rights.GetProperty("friendRequestsRemaining").GetInt32() == 2,
+        "bonus rights remain available after previously paid usage");
+    await roomUsage.RecordVoiceJoinAsync(member, 0);
+    await roomUsage.RecordVoiceJoinAsync(member, 0);
+    await roomUsage.RecordVoiceJoinAsync(member, 2);
+    await roomUsage.RecordTimeExtensionAsync(member, 0);
+    var room = Guid.NewGuid();
+    var first = Guid.NewGuid();
+    var firstPayment = await bank.ReserveCardTimeExtensionAsync(room, new(first, member, member, 3, 0, day));
+    var secondPayment = await bank.ReserveCardTimeExtensionAsync(room, new(Guid.NewGuid(), member, member, 3, 0, day));
+    await bank.RefundCardTimeExtensionAsync(member, first, room);
+    var restored = await bank.ReserveCardTimeExtensionAsync(room, new(Guid.NewGuid(), member, member, 3, 0, day));
+    var paid = await bank.ReserveCardTimeExtensionAsync(room, new(Guid.NewGuid(), member, member, 3, 3, day));
+    var friendOp = Guid.NewGuid();
+    await bank.ReserveFriendRequestAllowanceAsync(member, friendOp, Guid.NewGuid(), day, 0);
+    await bank.RefundFriendRequestAllowanceAsync(member, friendOp);
+    rights = JsonSerializer.SerializeToElement(((OkObjectResult)await rightsController.Rights(default)).Value);
+    Check(firstPayment.Amount == 0 && secondPayment.Amount == 0 && restored.Amount == 0 && paid.Amount == 3 &&
+          await bank.GetBalanceAsync(member) == 55 && rights.GetProperty("friendRequestsRemaining").GetInt32() == 2,
+        "bonus usage charges only after exhaustion and refunds restore allowances");
+    var yesterday = DateTime.UtcNow.AddDays(-1).ToString("yyyyMMdd");
+    await bank.GrantBulkRightsAsync(member, Guid.NewGuid(), new(yesterday, 7, 7, 7, 0));
+    rights = JsonSerializer.SerializeToElement(((OkObjectResult)await rightsController.Rights(default)).Value);
+    Check(rights.GetProperty("friendRequestsRemaining").GetInt32() == 2,
+        "rights granted for an earlier day do not carry into today");
+}
 var reportTestDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
     GoogleCredential.FromAccessToken("test"), config);
 var reportTestPresence = new RoomPresence();
@@ -1028,6 +1122,21 @@ var rightsJson = JsonSerializer.SerializeToNode(((OkObjectResult)await allowance
 Check(rightsJson["friendRequestsRemaining"]!.GetValue<int>() == 0 &&
       !rightsJson["friendRequestsUnlimited"]!.GetValue<bool>(),
     "profile rights report the actual remaining friend request allowance");
+var bonusTarget = Guid.NewGuid();
+allowanceRoom.Members["bonus-target"] = new LiveMember("bonus-target", "Bonus", false, false, false, bonusTarget);
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{bonusTarget:N}"] = new FirebaseAccountRecord(bonusTarget, "", "", "Bonus", "", 0)
+});
+await wallet.GrantBulkRightsAsync(allowanceOwner, Guid.NewGuid(), new(GoldWalletService.TurkeyDay(), 0, 0, 1, 0));
+rightsJson = JsonSerializer.SerializeToNode(((OkObjectResult)await allowanceRights.Rights(default)).Value)!;
+var bonusOperation = Guid.NewGuid();
+Check(rightsJson["friendRequestsRemaining"]!.GetValue<int>() == 1 &&
+      ((TargetSocialTariffs)((OkObjectResult)await allowanceFriends.GetTargetTariffs(bonusTarget, allowanceRoom.Id)).Value!).FriendRequests.Price == 0 &&
+      await allowanceFriends.Add(new(allowanceRoom.Id, bonusTarget, bonusOperation, 0)) is AcceptedResult &&
+      await allowanceFriends.Add(new(allowanceRoom.Id, bonusTarget, bonusOperation, 0)) is AcceptedResult &&
+      await wallet.GetBalanceAsync(allowanceOwner) == 1,
+    "bulk friend allowance affects the real tariff and is consumed once on retry");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
 rightsJson = JsonSerializer.SerializeToNode(((OkObjectResult)await allowanceRights.Rights(default)).Value)!;
 Check(rightsJson["friendRequestsUnlimited"]!.GetValue<bool>() &&

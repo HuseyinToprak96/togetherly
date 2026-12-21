@@ -39,7 +39,8 @@ public sealed class RoomUsageService(FirebaseRealtimeDatabase database, GoldWall
                 return await database.UpdateAsync<FirebaseDailyRoomUsageRecord>(path, usage =>
                 {
                     var count = extendTime ? usage.TimeExtensions : usage.PublicRoomJoins;
-                    if (count >= limit && price > 0)
+                    var extra = extendTime ? usage.ExtraTimeExtensions : usage.ExtraVoiceJoins;
+                    if ((long)count >= (long)limit + extra && price > 0)
                     {
                         var detail = extendTime
                             ? $"Bugünkü {limit} ücretsiz süre uzatma hakkını kullandın."

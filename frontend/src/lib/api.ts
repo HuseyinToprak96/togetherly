@@ -81,6 +81,16 @@ export const setDailyRoomUsageLimits = (limits: DailyRoomUsageLimits) =>
   request<DailyRoomUsageLimits>('/api/admin/social/room-usage-limits', { method: 'PUT', body: JSON.stringify(limits) })
 export const grantRoomCard = (accountId: string, operationId: string, unlimited: boolean) =>
   request<{ detail: string }>('/api/admin/room-cards/grant', { method: 'POST', body: JSON.stringify({ accountId, operationId, unlimited }) })
+export type BulkRightsAmounts = {
+  dailyCards: number; unlimitedCards: number; voiceJoins: number; timeExtensions: number; friendRequests: number; gold: number
+}
+export type BulkRightsProgress = {
+  operationId: string; amounts: BulkRightsAmounts; day: string; total: number; completed: number; dailyRightsExpired: boolean
+}
+export const createBulkRights = (operationId: string, amounts: BulkRightsAmounts) =>
+  request<BulkRightsProgress>('/api/admin/bulk-rights', { method: 'POST', body: JSON.stringify({ operationId, amounts }) })
+export const advanceBulkRights = (operationId: string) =>
+  request<BulkRightsProgress>(`/api/admin/bulk-rights/${encodeURIComponent(operationId)}/advance`, { method: 'POST' })
 export type Account = {
   id: string
   email: string
