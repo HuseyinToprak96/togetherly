@@ -20,6 +20,7 @@ import {
   getFriends,
   getFriendRequestBlocks,
   getGroupRooms,
+  getMessageAccess,
   getModerationAccess,
   getMyRooms,
   getOperationTariffs,
@@ -52,6 +53,7 @@ import {
   type DirectMessage,
   type GoldPackage,
   type ModerationAccess,
+  type MessageAccess,
   type RoomInfo,
   type RoomRights,
   type RoomInvite,
@@ -72,6 +74,7 @@ import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
+import { messageAccessStatus } from '../lib/messageAccess'
 
 type Props = {
   initialCode: string | null
@@ -501,6 +504,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [friends, setFriends] = useState<Friend[]>([])
   const [messageSummaries, setMessageSummaries] = useState<{ accountId: string; messages: Record<string, DirectMessage> } | null>(null)
   const [messageListError, setMessageListError] = useState<string | null>(null)
+  const [messageAccesses, setMessageAccesses] = useState<{
+    accountId: string
+    entries: Record<string, { access: MessageAccess | null; error: string | null }>
+  } | null>(null)
+  const [messageAccessClock, setMessageAccessClock] = useState(() => Date.now())
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>([])
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>([])
   const [socialError, setSocialError] = useState<string | null>(null)
@@ -640,6 +648,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
   const unreadMessageCount = unreadMessageSenders.length
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
+  const messageAccessEntries = messageAccesses && messageAccesses.accountId === accountId ? messageAccesses.entries : {}
+  const friendIds = friends.map((friend) => friend.id).sort().join(',')
   useEffect(() => {
     const dialog = createDialogRef.current
     if (!dialog) return
@@ -732,6 +742,60 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       window.removeEventListener('togetherly:direct-messages-refresh', onRefresh)
     }
   }, [accountId])
+  useEffect(() => {
+    if (!accountId || activeTab !== 'messages' || !goldEnabled || !friendIds) return
+    let active = true
+    const revisions = new Map<string, number>()
+    const ids = friendIds.split(',')
+    const refresh = (friendId: string) => {
+      const request = (revisions.get(friendId) ?? 0) + 1
+      revisions.set(friendId, request)
+      void getMessageAccess(friendId).then((access) => {
+        if (!active || revisions.get(friendId) !== request) return
+        setMessageAccessClock(Date.now())
+        setMessageAccesses((current) => ({
+          accountId,
+          entries: {
+            ...(current?.accountId === accountId ? current.entries : {}),
+            [friendId]: { access, error: null },
+          },
+        }))
+      }).catch((error: unknown) => {
+        if (!active || revisions.get(friendId) !== request) return
+        setMessageAccesses((current) => ({
+          accountId,
+          entries: {
+            ...(current?.accountId === accountId ? current.entries : {}),
+            [friendId]: { access: null, error: error instanceof Error ? error.message : 'Sohbet süresi alınamadı.' },
+          },
+        }))
+      })
+    }
+    const refreshAll = () => ids.forEach(refresh)
+    const onMessage = (event: Event) => {
+      const message = (event as CustomEvent<DirectMessage>).detail
+      if (!message) return
+      const friendId = message.fromAccountId === accountId ? message.toAccountId
+        : message.toAccountId === accountId ? message.fromAccountId : null
+      if (friendId && ids.includes(friendId)) refresh(friendId)
+    }
+    refreshAll()
+    const clockTimer = window.setInterval(() => setMessageAccessClock(Date.now()), 1000)
+    window.addEventListener('togetherly:direct-message', onMessage)
+    window.addEventListener('togetherly:direct-messages-refresh', refreshAll)
+    window.addEventListener('togetherly:social-features-changed', refreshAll)
+    window.addEventListener('togetherly:message-access-refresh', refreshAll)
+    window.addEventListener('focus', refreshAll)
+    return () => {
+      active = false
+      window.clearInterval(clockTimer)
+      window.removeEventListener('togetherly:direct-message', onMessage)
+      window.removeEventListener('togetherly:direct-messages-refresh', refreshAll)
+      window.removeEventListener('togetherly:social-features-changed', refreshAll)
+      window.removeEventListener('togetherly:message-access-refresh', refreshAll)
+      window.removeEventListener('focus', refreshAll)
+    }
+  }, [accountId, activeTab, friendIds, goldEnabled])
   useEffect(() => {
     let cancelled = false
     if (!accountId || isGuestAccount || !goldEnabled) return
@@ -1797,6 +1861,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           </p>
           {messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
           {unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
+          {goldEnabled && friends.some((friend) => messageAccessEntries[friend.id]?.error) && <div>
+            <p className="form-error" role="alert">Bazı sohbet süreleri alınamadı.</p>
+            <button type="button" className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:message-access-refresh'))}>Tekrar dene</button>
+          </div>}
           {unreadRoomChatCount > 0 && (
             <article className="owned-room message-unread">
               <div className="owned-room-info"><strong>Oda mesajları</strong><small>{unreadRoomChatCount} yeni mesaj</small></div>
@@ -1819,6 +1887,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <small className="message-list-preview">{latestMessages[friend.id]
                       ? `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${latestMessages[friend.id].text}`
                       : 'Henüz mesaj yok'}</small>
+                    {goldEnabled && (() => {
+                      const entry = messageAccessEntries[friend.id]
+                      if (entry?.error) return <small className="message-access-status is-error">Süre alınamadı</small>
+                      if (!entry?.access) return null
+                      const status = messageAccessStatus(entry.access, messageAccessClock)
+                      if (!status) return null
+                      return <small className={`message-access-status ${status.active ? 'is-active' : 'is-inactive'}`}>
+                        {status.active ? `Aktif · ${status.remaining}` : 'Süre aktif değil'}
+                      </small>
+                    })()}
                   </div>
                   <button
                     className="secondary-button friend-message-button"

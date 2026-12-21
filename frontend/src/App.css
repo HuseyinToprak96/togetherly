@@ -574,6 +574,12 @@ textarea::placeholder { color: #5f5e66; }
 .notification-dismiss:hover { color: var(--ink); background: #292a31; }
 .friend-message-button { padding: 8px 11px; font-size: 11px; }
 .message-list-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.owned-room-info .message-access-status { width: fit-content; padding: 3px 7px; border-radius: 6px; font-weight: 600; }
+.owned-room-info .message-access-status.is-active { color: #b6ebbe; background: #254632; }
+.owned-room-info .message-access-status.is-inactive { color: #e4c59a; background: #4a3524; }
+.owned-room-info .message-access-status.is-error { color: var(--danger); }
+:root[data-app-theme="day"] .owned-room-info .message-access-status.is-active { color: #155c33; background: #d3efda; }
+:root[data-app-theme="day"] .owned-room-info .message-access-status.is-inactive { color: #754316; background: #f3e4cf; }
 .owned-room.message-unread { margin: 4px 0; padding: 10px 12px; border: 1px solid rgba(var(--accent-rgb),.45); border-radius: 10px; background: var(--season-surface); }
 .message-unread .owned-room-info strong, .message-unread .message-list-preview { color: var(--lime); }
 .transient-error { display: flex; align-items: flex-start; gap: 6px; }

@@ -55,6 +55,7 @@ import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
 import { GAMES } from '../lib/games'
 import { DeletedMessageMarker } from './DeletedMessageMarker'
+import { messageAccessStatus } from '../lib/messageAccess'
 
 type Props = {
   host: HTMLElement | null
@@ -312,17 +313,29 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   useEffect(() => {
     if (!conversation) return
     let active = true
+    let revision = 0
     const refresh = () => {
+      const request = ++revision
       void getMessageAccess(conversation.friendId).then((result) => {
-        if (active) setMessageAccess(result)
+        if (active && request === revision) setMessageAccess(result)
       }).catch((e: unknown) => {
-        if (active) setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.')
+        if (active && request === revision) setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.')
       })
+    }
+    const onMessage = (event: Event) => {
+      const message = (event as CustomEvent<DirectMessage>).detail
+      if (message && (message.fromAccountId === conversation.friendId || message.toAccountId === conversation.friendId)) refresh()
     }
     refresh()
     const timer = window.setInterval(refresh, 30000)
     window.addEventListener('togetherly:social-features-changed', refresh)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:social-features-changed', refresh) }
+    window.addEventListener('togetherly:direct-message', onMessage)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('togetherly:social-features-changed', refresh)
+      window.removeEventListener('togetherly:direct-message', onMessage)
+    }
   }, [conversation])
 
   useEffect(() => {
@@ -913,8 +926,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       }
       setMessageDraft('')
       setDirectReplyTarget(null)
-      void getMessageAccess(conversation.friendId).then(setMessageAccess)
-        .catch((e: unknown) => setMessageError(e instanceof Error ? e.message : 'Mesajlaşma koşulları alınamadı.'))
     } catch (e) {
       if (!(e instanceof SocialActionCancelled)) setMessageError(e instanceof Error ? e.message : 'Mesaj gönderilemedi.')
     } finally {
@@ -1105,17 +1116,13 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
             {messageError && <TransientError message={messageError} onDismiss={() => setMessageError(null)}><p className="form-error small">{messageError}</p></TransientError>}
             {readError && <div><TransientError message={readError}><p className="form-error small">{readError}</p></TransientError><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
-            {messageAccess && <small className="account-empty">{messageAccess.active
-              ? messageAccess.expiresAt === null ? 'Mesajlaşma hakkı: sınırsız' : (() => {
-                const remaining = Math.max(0, Math.ceil((messageAccess.expiresAt - messageClock) / 1000))
-                const hours = Math.floor(remaining / 3600)
-                const minutes = Math.floor((remaining % 3600) / 60)
-                const seconds = remaining % 60
-                return remaining === 0
-                  ? 'Sohbet süresi doldu.'
-                  : `Kalan sohbet süresi: ${hours} saat ${minutes} dk ${seconds} sn`
-              })()
-              : `Mesajlaşma: ${!features?.gold || messageAccess.price === 0 ? 'ücretsiz' : `${messageAccess.price} altın`} · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>}
+            {features?.gold && messageAccess && (() => {
+              const status = messageAccessStatus(messageAccess, messageClock)
+              if (!status) return null
+              return <small className="account-empty">{status.active
+                ? `Kalan sohbet süresi: ${status.remaining}`
+                : `Sohbet süresi aktif değil · ${messageAccess.price} altın · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>
+            })()}
             {!features?.['direct-messages'] && <p className="account-empty">{features ? 'Mesaj gönderme yönetici tarafından kapatıldı.' : 'Mesaj ayarları yüklenemedi.'}</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
               {directReplyTarget && <div className="message-reply-composer">
