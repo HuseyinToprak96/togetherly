@@ -371,7 +371,7 @@ using (var botServices = new ServiceCollection()
           botPresence.ForRoom(unrelatedPrivateRoom.Id) is null &&
           publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
         "bots have unique nicknames and avatars and count only as listeners");
-    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, botOkey101Matchmaking, privateCalls);
+    var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, botOkey101Matchmaking);
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
     var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
     Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
@@ -1064,7 +1064,7 @@ catch (GoldWalletInsufficientFundsException)
     Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{unfundedId:N}") is null,
         "insufficient funds cannot create a paid room");
 }
-var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls);
+var creationController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
 void CreationAs(Guid id) => creationController.ControllerContext = new ControllerContext
 {
     HttpContext = new DefaultHttpContext
@@ -1912,7 +1912,7 @@ Check(defaultPrivateRoom.Name == "Owner Odası", "unnamed private rooms use the 
 var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, false, previewOwner, true);
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
-var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls);
+var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
 Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
       publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
@@ -1965,8 +1965,8 @@ privatePreviewLive.Members.Remove("owner");
 ownerPreviews = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Mine()).Result!).Value!;
 Check(ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id) is
       { OwnerDisplayName: null, OwnerAvatarId: null, Participants.Count: 2 } &&
-      ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).Participants!.All(member => !member.IsOnline),
-    "offline pair-room members remain visible and are marked offline");
+      ownerPreviews.Single(room => room.Id == privatePreviewRoom.Id).Participants!.All(member => !member.IsInRoom),
+    "pair-room members are marked outside the room when absent");
 var privateDetails = (RoomDto)((OkObjectResult)(await publicRoomsController.Get(privatePreviewRoom.Id)).Result!).Value!;
 var privateCodeDetails = (RoomDto)((OkObjectResult)(await publicRoomsController.GetByCode(privatePreviewRoom.JoinCode)).Result!).Value!;
 Check(!privateDetails.Members.Any() && !privateCodeDetails.Members.Any(),
@@ -2264,8 +2264,8 @@ var pendingPairMembers = pendingPairCard.GetProperty("participants").EnumerateAr
 Check(pendingPairMembers.Length == 2 &&
       pendingPairMembers.Select(member => member.GetProperty("displayName").GetString())
           .ToHashSet().SetEquals(["Owner", "Friend"]) &&
-      pendingPairMembers.All(member => !member.GetProperty("isOnline").GetBoolean()),
-    "empty publicly visible pair cards show both the founder and pending invitee as offline");
+      pendingPairMembers.All(member => !member.GetProperty("isInRoom").GetBoolean()),
+    "empty publicly visible pair cards show both participants outside the room");
 Check(await creationController.SetPairVisibility(persistentRoom.Id, new(false)) is NoContentResult,
     "founder can hide the empty pair room again");
 Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
@@ -2357,15 +2357,21 @@ await persistentOwnerHub.LeaveRoom();
 var pairCards = (RoomSummaryDto[])((OkObjectResult)(await creationController.Mine()).Result!).Value!;
 var pairCardMembers = pairCards.Single(room => room.Id == persistentRoom.Id).Participants!;
 Check(pairCardMembers.Count == 2 &&
-      pairCardMembers.Single(member => member.IsOwner) is { DisplayName: "Owner", IsOnline: false } &&
-      pairCardMembers.Single(member => !member.IsOwner) is { DisplayName: "Friend", IsOnline: false },
-    "two-person room cards retain both members and show them offline after they leave");
+      pairCardMembers.Single(member => member.IsOwner) is { DisplayName: "Owner", IsInRoom: false } &&
+      pairCardMembers.Single(member => !member.IsOwner) is { DisplayName: "Friend", IsInRoom: false },
+    "two-person room cards retain both members and show them outside the room after they leave");
 privateCalls.Connect(persistentOwner, "pair-card-owner-online");
 pairCards = (RoomSummaryDto[])((OkObjectResult)(await creationController.Mine()).Result!).Value!;
 pairCardMembers = pairCards.Single(room => room.Id == persistentRoom.Id).Participants!;
-Check(pairCardMembers.Single(member => member.IsOwner).IsOnline &&
-      !pairCardMembers.Single(member => !member.IsOwner).IsOnline,
-    "two-person room cards show each member's online state");
+Check(pairCardMembers.All(member => !member.IsInRoom),
+    "being online elsewhere does not mark a pair-room participant as in the room");
+await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
+pairCards = (RoomSummaryDto[])((OkObjectResult)(await creationController.Mine()).Result!).Value!;
+pairCardMembers = pairCards.Single(room => room.Id == persistentRoom.Id).Participants!;
+Check(pairCardMembers.Single(member => member.IsOwner).IsInRoom &&
+      !pairCardMembers.Single(member => !member.IsOwner).IsInRoom,
+    "two-person room cards show room-specific participant presence");
+await persistentOwnerHub.LeaveRoom();
 privateCalls.Disconnect(persistentOwner, "pair-card-owner-online");
 
 await database.PatchRootAsync(new Dictionary<string, object?>
@@ -4200,7 +4206,7 @@ Check(managedLive.MicrophoneSeats == 10 && managedLive.Members["managed-guest"] 
 await managedGuestHub.TakeSeat(1);
 await managedOwnerHub.MoveToListener("managed-guest");
 Check(managedLive.Members["managed-guest"].SeatIndex is null, "founder can move a speaker to the audience");
-var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls);
+var managedController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
 As(managedController, managedModerator);
 Check(await managedController.Rename(managedRoom.Id, new("Live room")) is OkObjectResult &&
       hub.Proxy.Events.Contains("roomNameChanged"),
@@ -4429,7 +4435,7 @@ var guestIdentityHub = new RoomHub(rooms, presence, usage, wallet, moderation, g
 };
 try { await guestIdentityHub.JoinRoom(openMicRoom.JoinCode, "Guest"); throw new Exception("guest joined an admin room"); }
 catch (HubException exception) when (exception.Message.Contains("üye ol")) { Console.WriteLine("PASS legacy guest identity cannot join"); }
-var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking, privateCalls)
+var guestJoinController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking)
 {
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };

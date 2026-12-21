@@ -121,6 +121,55 @@ textarea::placeholder { color: #5f5e66; }
 .profile-section-tabs button span { display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 10px; color: #f7f5f0; background: #34363d; font-size: 10px; }
 .profile-section-tabs button.active span { color: #24261e; background: rgba(0,0,0,.12); }
 .profile-section-tabs button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.profile-section-tabs button b { font-size: inherit; font-weight: inherit; }
+.profile-lobby .lobby-topbar { border-bottom-color: rgba(255,255,255,.14); background: linear-gradient(110deg, #073674, #0758bd); }
+.profile-lobby .lobby-brand.profile-lobby-title { position: absolute; left: 50%; color: #fff; font-size: 24px; transform: translateX(-50%); }
+.profile-lobby .lobby-content { margin-top: 0; }
+.profile-hero { width: calc(100% + 40px); margin: 0 -20px 18px; padding: 18px 24px 24px; color: #fff; background: linear-gradient(110deg, #073674, #0758bd); }
+.profile-hero-balance { display: flex; min-height: 38px; justify-content: flex-end; }
+.profile-balance-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; border-radius: 16px; color: #214663; background: #d3e6fb; font-size: 16px; }
+.profile-balance-chip span { font-size: 20px; }
+.profile-balance-chip strong { font-size: 17px; }
+.profile-hero-body { display: flex; align-items: center; gap: 22px; }
+.profile-hero-avatar { padding: 5px; border: 4px solid rgba(255,255,255,.45); background: rgba(255,255,255,.12); }
+.profile-hero-avatar .avatar-art { width: 116px; height: 116px; }
+.profile-hero-info { flex: 1; min-width: 0; }
+.profile-hero-identity { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.profile-hero-identity h2 { color: #fff; font-size: clamp(24px, 4vw, 34px); letter-spacing: -.025em; }
+.profile-hero-identity .profile-username-form { flex-wrap: wrap; }
+.profile-hero-identity .profile-username-form input { flex: 1 1 150px; color: #fff; background: rgba(0,0,0,.2); }
+.profile-hero-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.profile-hero-action { display: inline-grid; flex: none; place-items: center; width: 52px; height: 52px; padding: 12px; border: 0; border-radius: 50%; color: #fff; background: rgba(255,255,255,.19); text-decoration: none; }
+.profile-hero-action:hover:not(:disabled) { background: rgba(255,255,255,.3); }
+.profile-hero-action svg { width: 26px; height: 26px; }
+.profile-hero-about-form { margin: 8px 0 0; padding: 0; border: 0; background: transparent; }
+.profile-hero-about-form .profile-hero-about-display { display: flex; align-items: center; gap: 10px; color: rgba(255,255,255,.78); font-size: 17px; line-height: 1.4; }
+.profile-hero-about-edit { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; padding: 6px; border: 0; border-radius: 50%; color: #fff; background: rgba(255,255,255,.16); }
+.profile-hero-about-edit svg { width: 17px; height: 17px; }
+.profile-hero-about-form textarea { border-color: rgba(255,255,255,.28); color: #fff; background: rgba(0,0,0,.2); }
+.profile-hero-about-form .profile-edit-actions .profile-icon-button { border-color: rgba(255,255,255,.3); color: #fff; background: rgba(255,255,255,.16); }
+.profile-hero .form-error { color: #fff; background: rgba(80,10,20,.55); }
+.profile-friend-tabs { display: flex; gap: 6px; margin: 0 0 18px; padding: 5px; border-radius: 14px; background: #2d2d2f; }
+.profile-friend-tabs button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border: 0; border-radius: 11px; color: var(--ink); background: transparent; font-size: 15px; }
+.profile-friend-tabs button.active { color: #fff; background: #319df0; }
+.profile-friend-tabs button span { min-width: 22px; padding: 2px 6px; border-radius: 12px; color: inherit; background: rgba(0,0,0,.16); font-size: 12px; }
+.profile-friend-search { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 0 17px; border: 1px solid rgba(255,255,255,.18); border-radius: 99px; background: #2d2d2f; }
+.profile-friend-search > span { color: var(--muted); font-size: 26px; line-height: 1; }
+.profile-friend-search input { width: 100%; min-height: 50px; padding: 0; border: 0; color: var(--ink); background: transparent; font-size: 16px; }
+.profile-friend-search input:focus { border: 0; }
+.friend-row.profile-friend-card { min-height: 112px; margin: 0 0 12px; padding: 16px 18px; border: 0; border-radius: 20px; background: #2d2d2f; box-shadow: 0 3px 6px rgba(0,0,0,.16); }
+.profile-friend-card .friend-avatar { width: 76px; height: 76px; padding: 3px; border: 4px solid #787b80; border-radius: 50%; }
+.profile-friend-card .friend-avatar:has(.friend-presence-dot.is-online) { border-color: #04c853; }
+.profile-friend-card .friend-avatar > .avatar-art { width: 100%; height: 100%; }
+.profile-friend-card .friend-presence-dot { display: none; }
+.profile-friend-card .owned-room-info { gap: 5px; }
+.profile-friend-card .owned-room-info strong { font-size: 18px; font-weight: 500; }
+.profile-friend-card .owned-room-info small { font-size: 14px; }
+.profile-friend-card .owned-room-info small.friend-online { color: #00d65b; }
+.profile-friend-card .friend-actions { gap: 4px; }
+.profile-friend-card .profile-icon-button { width: 34px; height: 34px; padding: 6px; border: 0; color: #aaa; background: transparent; }
+.profile-friend-card .profile-icon-button svg { width: 18px; height: 18px; }
+.profile-friend-card .profile-icon-button:hover:not(:disabled) { color: #fff; background: rgba(255,255,255,.12); }
 .lobby-content { width: min(720px, 100%); margin-top: 28px; }
 .lobby-content.private-rooms-content { width: 100%; }
 .lobby-card { width: min(520px, 100%); margin: 0 auto; padding: 36px; border: 1px solid var(--line); border-radius: 18px; background: #16171c; box-shadow: 0 30px 80px rgba(0,0,0,.35); }
@@ -221,7 +270,7 @@ textarea::placeholder { color: #5f5e66; }
 .private-room-pair-names span:not([aria-hidden]) { display: grid; min-width: 0; text-align: center; }
 .private-room-pair-names strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .private-room-pair-presence { color: #ff9a9a; font-size: 9px; font-weight: 600; }
-.private-room-pair-presence.online { color: #4ade80; }
+.private-room-pair-presence.in-room { color: #4ade80; }
 .private-room-pair-icons { display: flex; flex: 1; align-items: center; justify-content: center; gap: 5px; min-height: 0; }
 .private-room-pair-icon { font-size: clamp(22px, 4vw, 32px); line-height: 1; }
 .private-room-pair-counts { margin-top: auto; }
@@ -361,14 +410,27 @@ textarea::placeholder { color: #5f5e66; }
 .private-call-message button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
 @media (max-width: 480px) {
   .profile-section-tabs { gap: 4px; }
-  .profile-section-tabs button { min-width: 36px; padding: 0 6px; font-size: 12px; }
-  .friend-row { flex-wrap: wrap; }
-  .account-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); }
-  .account-heading .account-header-actions { grid-column: 1 / -1; justify-self: end; }
-  .account-heading.is-editing .profile-username { grid-column: 1 / -1; }
-  .account-heading.is-editing .profile-username-form { width: 100%; flex-wrap: wrap; }
-  .account-heading.is-editing .profile-username-form input { flex: 1 1 140px; }
-  .account-heading.is-editing .account-header-actions { margin-left: 0; }
+  .profile-section-tabs button { flex: 0 0 auto; min-width: 36px; padding: 0 8px; font-size: 11px; }
+  .profile-section-tabs button > svg { width: 17px; height: 17px; }
+  .profile-hero { padding: 14px 18px 20px; }
+  .profile-hero-body { align-items: flex-start; gap: 14px; }
+  .profile-hero-avatar { margin-top: 5px; }
+  .profile-hero-avatar .avatar-art { width: 78px; height: 78px; }
+  .profile-hero-identity { align-items: flex-start; }
+  .profile-hero-identity h2 { font-size: 24px; }
+  .profile-hero-actions { gap: 5px; }
+  .profile-hero-action { width: 38px; height: 38px; padding: 9px; }
+  .profile-hero-action svg { width: 20px; height: 20px; }
+  .profile-hero-about-form .profile-hero-about-display { align-items: flex-start; font-size: 14px; }
+  .profile-friend-tabs button { min-height: 44px; font-size: 13px; }
+  .friend-row.profile-friend-card { flex-wrap: nowrap; gap: 11px; min-height: 88px; padding: 12px; border-radius: 16px; }
+  .profile-friend-card .friend-avatar { width: 58px; height: 58px; border-width: 3px; }
+  .profile-friend-card .owned-room-info strong { font-size: 15px; }
+  .profile-friend-card .owned-room-info small { font-size: 12px; }
+  .profile-friend-card .friend-actions { flex: none; flex-direction: column; }
+  .profile-friend-card .profile-icon-button { width: 30px; height: 30px; }
+  .profile-hero-body.is-editing { flex-wrap: wrap; }
+  .profile-hero-body.is-editing .profile-hero-info { flex-basis: 100%; }
   .logout-confirm-actions button { flex: 1; min-width: 0; }
   .private-room-content { padding: 12px; }
   .private-room-members { gap: 6px; }
@@ -1631,6 +1693,14 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .gold-package span { color: #536474; }
 :root[data-app-theme="day"] .wallet-history-list li { border-color: var(--line); }
 :root[data-app-theme="day"] .room-seat { background: #e8e5e0; }
+:root[data-app-theme="day"] .profile-friend-tabs { background: #d3d9df; }
+:root[data-app-theme="day"] .profile-friend-tabs button { color: #27394b; }
+:root[data-app-theme="day"] .profile-friend-tabs button.active { color: #fff; background: #2388d7; }
+:root[data-app-theme="day"] .profile-friend-search { border-color: rgba(48,63,88,.2); background: #e8e5de; }
+:root[data-app-theme="day"] .profile-friend-search input { color: #243247; background: transparent; }
+:root[data-app-theme="day"] .friend-row.profile-friend-card { background: #e8e5de; box-shadow: 0 3px 6px rgba(46,66,79,.12); }
+:root[data-app-theme="day"] .profile-friend-card .profile-icon-button { color: #586777; background: transparent; }
+:root[data-app-theme="day"] .profile-friend-card .profile-icon-button:hover:not(:disabled) { color: #243247; background: rgba(48,63,88,.1); }
 :root[data-app-theme="day"] .room-seat.occupied { border-color: rgba(var(--accent-rgb),.32); background: radial-gradient(ellipse at 50% 20%, rgba(var(--accent-rgb),.16), transparent 65%), #e4e9e8; }
 :root[data-app-theme="day"] .room-seat-mic-indicator { border-color: #fff; color: #405464; background: #dce5eb; }
 

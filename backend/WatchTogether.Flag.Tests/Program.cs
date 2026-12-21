@@ -72,7 +72,7 @@ deletedRoom.ActiveGame = "okey101";
 deletedRoom.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, owner, SeatIndex: 0);
 presence.Track("owner", deletedRoom.Id);
 var deletedFlag = matchmaking.PostFlag(deletedRoom.Id, "Room", "FLAG03", owner, "Owner")!;
-var roomsController = new RoomsController(rooms, presence, hub, null!, null!, null!, null!, matchmaking, new PrivateCallRegistry())
+var roomsController = new RoomsController(rooms, presence, hub, null!, null!, null!, null!, matchmaking)
 {
     ControllerContext = controller.ControllerContext
 };

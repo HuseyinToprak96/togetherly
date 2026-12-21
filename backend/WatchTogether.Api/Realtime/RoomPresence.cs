@@ -267,6 +267,14 @@ public sealed class RoomPresence
         return false;
     }
 
+    public bool IsInRoom(Guid roomId, Guid accountId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return false;
+        lock (room.Sync)
+            return !room.IsClosed && (room.Members.Values.Any(member => member.AccountId == accountId) ||
+                room.Bots.Concat(room.BotSpeakers).Any(bot => Guid.TryParseExact(bot.Id, "N", out var id) && id == accountId));
+    }
+
     public RoomVoicePreviewDto GetVoicePreview(Guid roomId)
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return new(0, 0, []);
@@ -318,10 +326,10 @@ public sealed class RoomPresence
         room.IsClosed || room.IsPublic && !room.IsGroupRoom ? [] :
         room.Members.Values.Where(member => !member.IsHiddenFromListeners && room.IsInVoice(member, now)).Select(member => new RoomCardMemberDto(
             member.DisplayName, member.AvatarId,
-            room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId, IsOnline: true))
+            room.OwnerAccountId is Guid ownerId && member.AccountId == ownerId, IsInRoom: true))
             .Concat(room.BotSpeakers.Select(bot => new RoomCardMemberDto(bot.DisplayName, bot.AvatarId,
                 room.OwnerAccountId is Guid ownerId && Guid.TryParseExact(bot.Id, "N", out var id) && id == ownerId,
-                IsOnline: true))).ToArray();
+                IsInRoom: true))).ToArray();
 
     public int GetOccupiedSeatCount(Guid roomId)
     {

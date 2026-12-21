@@ -21,7 +21,6 @@ public sealed class RoomsController(
     RoomCreationPayments creationPayments,
     FirebaseRealtimeDatabase database,
     Okey101MatchmakingService matchmaking,
-    PrivateCallRegistry calls,
     WebPushQueue? push = null) : ControllerBase
 {
     [Authorize]
@@ -238,7 +237,7 @@ public sealed class RoomsController(
                 return string.IsNullOrWhiteSpace(displayName) ? null :
                     new RoomCardMemberDto(liveMember?.DisplayName ?? displayName,
                         liveMember?.AvatarId ?? account?.AvatarId, room.OwnerAccountId == id,
-                        calls.IsOnline(id) || presence.IsInRoom(id));
+                        presence.IsInRoom(room.Id, id));
             })
             .OfType<RoomCardMemberDto>()
             .ToArray();

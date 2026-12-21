@@ -84,7 +84,7 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
-function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' }) {
+function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' | 'settings' }) {
   const paths = {
     edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></>,
     save: <path d="m5 12 4 4L19 6" />,
@@ -102,6 +102,7 @@ function ActionIcon({ name }: { name: 'edit' | 'save' | 'cancel' | 'logout' | 'm
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
+    settings: <><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3H3.7a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
 }
@@ -377,6 +378,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
   const [profileSubtab, setProfileSubtab] = useState<'profile' | 'friends' | 'wallet' | 'calls' | 'gold-history'>('profile')
+  const [friendListTab, setFriendListTab] = useState<'friends' | 'requests'>('friends')
+  const [friendSearch, setFriendSearch] = useState('')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'profile' : profileSubtab
   const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
   const [privateRoomSection, setPrivateRoomSection] = useState<'open' | 'oneToOne'>('open')
@@ -1293,15 +1296,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const selectedAvatarTab = avatarTabs.find((group) => group.id === avatarGroup) ?? avatarTabs[0]
 
   return (
-    <main className="lobby">
+    <main className={`lobby${activeTab === 'profile' ? ' profile-lobby' : ''}`}>
       <header className="lobby-topbar">
-        <div className="lobby-brand">
-          <span className="brand-mark">◒</span> MIMO
+        <div className={`lobby-brand${activeTab === 'profile' ? ' profile-lobby-title' : ''}`}>
+          {activeTab === 'profile' ? 'Profil' : <><span className="brand-mark">◒</span> MIMO</>}
         </div>
         <div className="lobby-topbar-actions">
           {activeTab === 'rooms' && <div className="notification-host" ref={displayHostRef} />}
           <div className="notification-host" ref={notificationHostRef} />
-          {goldEnabled && <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
+          {goldEnabled && activeTab !== 'profile' && <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
             <span aria-hidden="true">🪙</span>
             {accountLoading ? (
               <span>Yükleniyor…</span>
@@ -1699,6 +1702,119 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <p className="lobby-sub">Hesap kontrol ediliyor…</p>
         ) : account ? (
           <>
+            <section className="profile-hero" aria-labelledby="profile-hero-title">
+              <div className="profile-hero-balance">
+                {goldEnabled && !account.isGuest && <button type="button" className="profile-balance-chip"
+                  aria-label="Altın cüzdanını aç" onClick={openGoldWallet}>
+                  <span aria-hidden="true">🪙</span>
+                  <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0}</strong>
+                </button>}
+              </div>
+              <div className={`profile-hero-body${editingUsername ? ' is-editing' : ''}`}>
+                <button type="button" className="profile-avatar-button profile-hero-avatar" aria-label="Avatar seç"
+                  onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarDialogOpen(true) }}>
+                  <Avatar avatarId={account.avatarId} name={account.displayName} />
+                </button>
+                <div className="profile-hero-info">
+                  <div className="profile-hero-identity">
+                    {editingUsername ? (
+                      <form className="profile-username-form" onSubmit={updateUsername}>
+                        <input value={newUsername} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
+                          title={USERNAME_VALIDATION_MESSAGE} required autoFocus
+                          onChange={(e) => setNewUsername(e.target.value)} aria-label="Kullanıcı adı" />
+                        <button className="profile-icon-button" type="submit" aria-label="Kullanıcı adını kaydet" title="Kaydet"
+                          disabled={socialBusy !== null || newUsername.trim().length < 2}><ActionIcon name="save" /></button>
+                        <button className="profile-icon-button" type="button" aria-label="Kullanıcı adı düzenlemesini iptal et" title="İptal"
+                          disabled={socialBusy === 'username'} onClick={() => { setEditingUsername(false); setSocialError(null) }}><ActionIcon name="cancel" /></button>
+                      </form>
+                    ) : (
+                      <>
+                        <div>
+                          <h2 id="profile-hero-title">{account.displayName}</h2>
+                        </div>
+                        <div className="profile-hero-actions">
+                          <button type="button" className="profile-hero-action" aria-label="Kullanıcı adını düzenle" title="Profili düzenle"
+                            onClick={() => { setNewUsername(account.displayName); setSocialError(null); setSocialMessage(null); setEditingUsername(true) }}>
+                            <ActionIcon name="edit" />
+                          </button>
+                          <button type="button" className="profile-hero-action" aria-label="Profil ayrıntılarını aç" title="Profil ayrıntıları"
+                            onClick={() => setProfileSubtab('profile')}>
+                            <ActionIcon name="settings" />
+                          </button>
+                          {moderationAccess?.isAdmin && <button type="button" className="profile-hero-action"
+                            aria-label={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
+                            title={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
+                            aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
+                            onClick={() => void toggleAdminInvisibleMode()}>
+                            <ActionIcon name={moderationAccess.isInvisible ? 'eyeOff' : 'eye'} />
+                          </button>}
+                          {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="profile-hero-action profile-admin-button" href="/admin"
+                            aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" /></a>}
+                          <button type="button" className="profile-hero-action" aria-label="Çıkış yap" title="Çıkış yap"
+                            onClick={() => { setProfileSubtab('profile'); setSignOutDialogOpen(true) }}><ActionIcon name="logout" /></button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <form className="account-about-form profile-hero-about-form" onSubmit={saveAbout}>
+                    {editingAbout ? <>
+                      <textarea id="account-about" aria-label="Hakkında" value={aboutDraft} maxLength={100} rows={2}
+                        autoFocus placeholder="Kendinden kısaca bahset" onChange={(event) => setAboutDraft(event.target.value)} />
+                      <div className="account-about-footer">
+                        <small>{aboutDraft.length}/100</small>
+                        <div className="profile-edit-actions">
+                          <button className="profile-icon-button" type="submit" aria-label="Hakkında bilgisini kaydet" title="Kaydet"
+                            disabled={aboutBusy || aboutDraft === (account.about ?? '')}><ActionIcon name="save" /></button>
+                          <button className="profile-icon-button" type="button" aria-label="Hakkında düzenlemesini iptal et" title="İptal"
+                            disabled={aboutBusy} onClick={() => { setEditingAbout(false); setAboutDraft(account.about ?? ''); setAboutError(null) }}><ActionIcon name="cancel" /></button>
+                        </div>
+                      </div>
+                      {aboutError && <TransientError message={aboutError}><p className="form-error">{aboutError}</p></TransientError>}
+                    </> : <div className="profile-hero-about-display">
+                      <span>{account.about?.trim() || 'Hakkında bilgisi eklenmedi.'}</span>
+                      <button type="button" className="profile-hero-about-edit" aria-label="Hakkında bilgisini düzenle" title="Hakkında bilgisini düzenle"
+                        onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
+                        <ActionIcon name="edit" />
+                      </button>
+                    </div>}
+                  </form>
+                </div>
+              </div>
+              {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
+              {socialMessage && <p className="social-message">{socialMessage}</p>}
+              {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
+              <dialog ref={signOutDialogRef} className="logout-confirm-dialog" aria-labelledby="logout-confirm-title"
+                aria-describedby="logout-confirm-description" onClose={() => setSignOutDialogOpen(false)}>
+                <h2 id="logout-confirm-title">Çıkış yapmak istiyor musun?</h2>
+                <p id="logout-confirm-description">Hesabından çıkış yapacaksın.</p>
+                <div className="logout-confirm-actions">
+                  <button type="button" className="secondary-button" onClick={() => setSignOutDialogOpen(false)}>Vazgeç</button>
+                  <button type="button" className="primary-button" onClick={() => { setSignOutDialogOpen(false); signOut() }}>Çıkış yap</button>
+                </div>
+              </dialog>
+              <dialog ref={avatarDialogRef} className="avatar-dialog" aria-labelledby="avatar-dialog-title"
+                onClose={() => setAvatarDialogOpen(false)}>
+                <header className="avatar-dialog-heading">
+                  <h3 id="avatar-dialog-title">Avatarlar</h3>
+                  <button type="button" className="ghost-button" onClick={() => setAvatarDialogOpen(false)}>Kapat</button>
+                </header>
+                {!removedAvatars && <p className="account-empty">{avatarSettingsError ? 'Avatar seçenekleri alınamadı.' : 'Avatarlar yükleniyor…'}</p>}
+                {removedAvatars && !ownedAvatars && !avatarError && <p className="account-empty">Avatarlar yükleniyor…</p>}
+                {!moderationAccess && <p className={authError ? 'form-error' : 'account-empty'}>{authError ?? 'Avatar yetkileri kontrol ediliyor…'}</p>}
+                {removedAvatars && ownedAvatars && moderationAccess && <>
+                  <div className="avatar-group-tabs" role="tablist" aria-label="Avatar grupları">
+                    {avatarTabs.map((group) => <button key={group.id} type="button" role="tab"
+                      id={`avatar-tab-${group.id}`} aria-controls="avatar-group-panel"
+                      aria-selected={selectedAvatarTab?.id === group.id} onClick={() => setAvatarGroup(group.id)}>{group.name}</button>)}
+                  </div>
+                  {selectedAvatarTab ? <div id="avatar-group-panel" role="tabpanel" aria-labelledby={`avatar-tab-${selectedAvatarTab.id}`}>
+                    <div className="avatar-options">{selectedAvatarTab.avatars.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
+                  </div> : <p className="account-empty">Seçilebilir avatar yok.</p>}
+                </>}
+                {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
+                {avatarError && <TransientError message={avatarError}><p className="form-error">{avatarError}</p></TransientError>}
+              </dialog>
+            </section>
             <nav className="profile-section-tabs" role="tablist" aria-label="Profil bölümleri">
               <button
                 id="account-profile-tab"
@@ -1710,7 +1826,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 className={visibleProfileSubtab === 'profile' ? 'active' : ''}
                 onClick={() => setProfileSubtab('profile')}
               >
-                <ActionIcon name="profile" />
+                <ActionIcon name="profile" /> <b>Profil</b>
               </button>
               <button
                 id="account-friends-tab"
@@ -1722,7 +1838,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 className={visibleProfileSubtab === 'friends' ? 'active' : ''}
                 onClick={() => setProfileSubtab('friends')}
               >
-                <ActionIcon name="friends" /> <span>{friends.length}</span>
+                <ActionIcon name="friends" /> <b>Arkadaşlar</b> <span>{friends.length}</span>
               </button>
               {goldEnabled && <button
                 id="account-wallet-tab"
@@ -1734,7 +1850,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 className={visibleProfileSubtab === 'wallet' ? 'active' : ''}
                 onClick={() => setProfileSubtab('wallet')}
               >
-                <ActionIcon name="wallet" />
+                <ActionIcon name="wallet" /> <b>Cüzdan</b>
               </button>}
               <button
                 id="account-calls-tab"
@@ -1746,7 +1862,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 className={visibleProfileSubtab === 'calls' ? 'active' : ''}
                 onClick={() => setProfileSubtab('calls')}
               >
-                <ActionIcon name="call" />
+                <ActionIcon name="call" /> <b>Aramalar</b>
               </button>
               {goldEnabled && !account.isGuest && <button
                 id="account-gold-history-tab"
@@ -1758,115 +1874,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 className={visibleProfileSubtab === 'gold-history' ? 'active' : ''}
                 onClick={() => setProfileSubtab('gold-history')}
               >
-                <ActionIcon name="gold" />
+                <ActionIcon name="gold" /> <b>Altın geçmişi</b>
               </button>}
             </nav>
             {visibleProfileSubtab === 'calls' && <CallHistory key={account.id} />}
             {goldEnabled && visibleProfileSubtab === 'gold-history' && <WalletHistory key={account.id} id="account-gold-history-panel" labelledBy="account-gold-history-tab" />}
             {visibleProfileSubtab === 'profile' && (
             <div id="account-profile-panel" role="tabpanel" aria-labelledby="account-profile-tab">
-            <div className={`account-heading${editingUsername ? ' is-editing' : ''}`}>
-              <button type="button" className="profile-avatar-button" aria-label="Avatar seç"
-                onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarDialogOpen(true) }}>
-                <Avatar avatarId={account.avatarId} name={account.displayName} />
-              </button>
-              <div className="profile-username">
-                {editingUsername ? (
-                  <form className="profile-username-form" onSubmit={updateUsername}>
-                    <input value={newUsername} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
-                      title={USERNAME_VALIDATION_MESSAGE} required autoFocus
-                      onChange={(e) => setNewUsername(e.target.value)} aria-label="Kullanıcı adı" />
-                    <button className="profile-icon-button" type="submit" aria-label="Kullanıcı adını kaydet" title="Kaydet"
-                      disabled={socialBusy !== null || newUsername.trim().length < 2}><ActionIcon name="save" /></button>
-                    <button className="profile-icon-button" type="button" aria-label="Kullanıcı adı düzenlemesini iptal et" title="İptal"
-                      disabled={socialBusy === 'username'} onClick={() => { setEditingUsername(false); setSocialError(null) }}><ActionIcon name="cancel" /></button>
-                  </form>
-                ) : (
-                  <>
-                    <h2>{account.displayName}</h2>
-                    <button type="button" className="profile-icon-button" aria-label="Kullanıcı adını düzenle" title="Kullanıcı adını düzenle"
-                      onClick={() => { setNewUsername(account.displayName); setSocialError(null); setSocialMessage(null); setEditingUsername(true) }}>
-                      <ActionIcon name="edit" />
-                    </button>
-                  </>
-                )}
-              </div>
-              <div className="account-header-actions">
-                {moderationAccess?.isAdmin && <button type="button" className="profile-icon-button"
-                  aria-label={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
-                  title={moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}
-                  aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
-                  onClick={() => void toggleAdminInvisibleMode()}>
-                  <ActionIcon name={moderationAccess.isInvisible ? 'eyeOff' : 'eye'} />
-                </button>}
-                {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a className="profile-icon-button profile-admin-button" href="/admin"
-                  aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" /></a>}
-                <button type="button" className="profile-icon-button" aria-label="Çıkış yap" title="Çıkış yap" onClick={() => setSignOutDialogOpen(true)}><ActionIcon name="logout" /></button>
-              </div>
-            </div>
-            <dialog ref={signOutDialogRef} className="logout-confirm-dialog" aria-labelledby="logout-confirm-title"
-              aria-describedby="logout-confirm-description" onClose={() => setSignOutDialogOpen(false)}>
-              <h2 id="logout-confirm-title">Çıkış yapmak istiyor musun?</h2>
-              <p id="logout-confirm-description">Hesabından çıkış yapacaksın.</p>
-              <div className="logout-confirm-actions">
-                <button type="button" className="secondary-button" onClick={() => setSignOutDialogOpen(false)}>Vazgeç</button>
-                <button type="button" className="primary-button" onClick={() => { setSignOutDialogOpen(false); signOut() }}>Çıkış yap</button>
-              </div>
-            </dialog>
-            {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
-            {socialMessage && <p className="social-message">{socialMessage}</p>}
-            {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
-            <dialog ref={avatarDialogRef} className="avatar-dialog" aria-labelledby="avatar-dialog-title"
-              onClose={() => setAvatarDialogOpen(false)}>
-              <header className="avatar-dialog-heading">
-                <h3 id="avatar-dialog-title">Avatarlar</h3>
-                <button type="button" className="ghost-button" onClick={() => setAvatarDialogOpen(false)}>Kapat</button>
-              </header>
-              {!removedAvatars && <p className="account-empty">{avatarSettingsError ? 'Avatar seçenekleri alınamadı.' : 'Avatarlar yükleniyor…'}</p>}
-              {removedAvatars && !ownedAvatars && !avatarError && <p className="account-empty">Avatarlar yükleniyor…</p>}
-              {!moderationAccess && <p className={authError ? 'form-error' : 'account-empty'}>{authError ?? 'Avatar yetkileri kontrol ediliyor…'}</p>}
-              {removedAvatars && ownedAvatars && moderationAccess && <>
-                <div className="avatar-group-tabs" role="tablist" aria-label="Avatar grupları">
-                  {avatarTabs.map((group) => <button key={group.id} type="button" role="tab"
-                    id={`avatar-tab-${group.id}`} aria-controls="avatar-group-panel"
-                    aria-selected={selectedAvatarTab?.id === group.id} onClick={() => setAvatarGroup(group.id)}>{group.name}</button>)}
-                </div>
-                {selectedAvatarTab ? <div id="avatar-group-panel" role="tabpanel" aria-labelledby={`avatar-tab-${selectedAvatarTab.id}`}>
-                  <div className="avatar-options">{selectedAvatarTab.avatars.map((option) => renderAvatarChoice(option, account.avatarId))}</div>
-                </div> : <p className="account-empty">Seçilebilir avatar yok.</p>}
-              </>}
-              {avatarBusy && <p className="account-empty">Avatar kaydediliyor…</p>}
-              {avatarError && <TransientError message={avatarError}><p className="form-error">{avatarError}</p></TransientError>}
-            </dialog>
-            <form className="account-about-form" onSubmit={saveAbout}>
-              <div className="account-about-heading">
-                <strong>Hakkında</strong>
-                {!editingAbout && <button type="button" className="profile-icon-button" aria-label="Hakkında bilgisini düzenle" title="Hakkında bilgisini düzenle"
-                  onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}><ActionIcon name="edit" /></button>}
-              </div>
-              {editingAbout ? <>
-                <textarea
-                  id="account-about"
-                  aria-label="Hakkında"
-                  value={aboutDraft}
-                  maxLength={100}
-                  rows={3}
-                  autoFocus
-                  placeholder="Kendinden kısaca bahset"
-                  onChange={(event) => setAboutDraft(event.target.value)}
-                />
-                <div className="account-about-footer">
-                  <small>{aboutDraft.length}/100</small>
-                  <div className="profile-edit-actions">
-                    <button className="profile-icon-button" type="submit" aria-label="Hakkında bilgisini kaydet" title="Kaydet"
-                      disabled={aboutBusy || aboutDraft === (account.about ?? '')}><ActionIcon name="save" /></button>
-                    <button className="profile-icon-button" type="button" aria-label="Hakkında düzenlemesini iptal et" title="İptal"
-                      disabled={aboutBusy} onClick={() => { setEditingAbout(false); setAboutDraft(account.about ?? ''); setAboutError(null) }}><ActionIcon name="cancel" /></button>
-                  </div>
-                </div>
-                {aboutError && <TransientError message={aboutError}><p className="form-error">{aboutError}</p></TransientError>}
-              </> : <p className="account-about-text">{account.about?.trim() || 'Henüz eklenmedi.'}</p>}
-            </form>
             <section className="profile-room-rights" aria-label="Günlük oda hakları">
               <h3>Günlük haklarım</h3>
               {roomRightsError ? <div><p className="form-error" role="alert">{roomRightsError}</p>
@@ -1965,12 +1979,21 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             )}
             {visibleProfileSubtab === 'friends' && (
             <div id="account-friends-panel" role="tabpanel" aria-labelledby="account-friends-tab">
-            <div className="account-room-heading">
-              <h3>Arkadaşların</h3>
-              <span>{friends.length}</span>
+            <div className="profile-friend-tabs" role="tablist" aria-label="Arkadaş bölümleri">
+              <button id="account-friend-list-tab" type="button" role="tab" aria-controls="account-friend-list-panel"
+                aria-selected={friendListTab === 'friends'}
+                className={friendListTab === 'friends' ? 'active' : ''} onClick={() => setFriendListTab('friends')}>
+                Arkadaşlar <span>{friends.length}</span>
+              </button>
+              <button id="account-friend-requests-tab" type="button" role="tab" aria-controls="account-friend-requests-panel"
+                aria-selected={friendListTab === 'requests'}
+                className={friendListTab === 'requests' ? 'active' : ''} onClick={() => setFriendListTab('requests')}>
+                İstekler <span>{incomingRequests.length + outgoingRequests.length}</span>
+              </button>
             </div>
             {socialFeaturesError && <div><TransientError message={socialFeaturesError}><p className="form-error">Sosyal ayarlar alınamadı: {socialFeaturesError}</p></TransientError><button className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
             {socialFeatures && !socialFeatures['friend-requests'] && <p className="account-empty">Arkadaşlık istekleri yönetici tarafından kapatıldı.</p>}
+            {friendListTab === 'requests' && <div id="account-friend-requests-panel" role="tabpanel" aria-labelledby="account-friend-requests-tab">
             {incomingRequests.length > 0 && (
               <div className="friend-request-list">
                 <p className="account-list-label">Gelen istekler</p>
@@ -1984,10 +2007,30 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 ))}
               </div>
             )}
+            {outgoingRequests.length > 0 && (
+              <div className="friend-request-list">
+                <p className="account-list-label">Gönderilen istekler</p>
+                {outgoingRequests.map((request) => (
+                  <article className="owned-room" key={request.accountId}>
+                    <div className="owned-room-info"><strong>{request.displayName}</strong><small>Yanıt bekleniyor</small></div>
+                  </article>
+                ))}
+              </div>
+            )}
+            {incomingRequests.length === 0 && outgoingRequests.length === 0 && (
+              <p className="account-empty">Bekleyen arkadaşlık isteğin yok.</p>
+            )}
+            </div>}
+            {friendListTab === 'friends' && <div id="account-friend-list-panel" role="tabpanel" aria-labelledby="account-friend-list-tab">
+            <label className="profile-friend-search">
+              <span aria-hidden="true">⌕</span>
+              <input value={friendSearch} onChange={(event) => setFriendSearch(event.target.value)} placeholder="Arkadaş ara"
+                aria-label="Arkadaş ara" />
+            </label>
             {friends.length > 0 && (
               <div className="friend-list">
-                {friends.map((friend) => (
-                  <article className="owned-room friend-row" key={friend.id}>
+                {friends.filter((friend) => friend.displayName.toLocaleLowerCase('tr').includes(friendSearch.trim().toLocaleLowerCase('tr'))).map((friend) => (
+                  <article className="owned-room friend-row profile-friend-card" key={friend.id}>
                     <div className="friend-avatar">
                       <Avatar avatarId={friend.avatarId} name={friend.displayName} />
                       <span className={`friend-presence-dot${friend.isOnline ? ' is-online' : ''}`} aria-hidden="true" />
@@ -2021,13 +2064,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 ))}
               </div>
             )}
-            {outgoingRequests.length > 0 && (
-              <p className="account-empty">
-                Bekleyen istekler: {outgoingRequests.map((request) => request.displayName).join(', ')}
-              </p>
+            {friends.length > 0 && friendSearch.trim() &&
+              !friends.some((friend) => friend.displayName.toLocaleLowerCase('tr').includes(friendSearch.trim().toLocaleLowerCase('tr'))) && (
+              <p className="account-empty">Aramanla eşleşen arkadaş yok.</p>
             )}
-            {socialMessage && <p className="social-message">{socialMessage}</p>}
-            {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
+            {friends.length === 0 && <p className="account-empty">Henüz arkadaşın yok.</p>}
+            </div>}
             </div>
             )}
           </>

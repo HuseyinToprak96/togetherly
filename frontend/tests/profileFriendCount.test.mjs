@@ -20,7 +20,7 @@ const contrast = (a, b) => {
 }
 
 test('friend count is visible on inactive and active profile tabs in every season', () => {
-  assert.match(lobby, /<ActionIcon name="friends" \/>\s*<span>\{friends\.length\}<\/span>/)
+  assert.match(lobby, /<ActionIcon name="friends" \/>\s*<b>Arkadaşlar<\/b>\s*<span>\{friends\.length\}<\/span>/)
   const inactive = rule('.profile-section-tabs button span')
   const active = rule('.profile-section-tabs button.active span')
   const inactiveText = rgb(inactive.match(/color:\s*(#[0-9a-f]{6})/i)[1])
@@ -34,12 +34,13 @@ test('friend count is visible on inactive and active profile tabs in every seaso
   }
 })
 
-test('admin panel is an icon-only profile action and the profile heading reflows on mobile', () => {
-  assert.match(lobby, /<a className="profile-icon-button profile-admin-button" href="\/admin"\s+aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" \/><\/a>/)
-  assert.doesNotMatch(lobby, /<a className="secondary-button" href="\/admin">Yönetim paneli<\/a>/)
+test('profile hero shows account controls and friend list reflows for mobile', () => {
+  assert.match(lobby, /<a className="profile-hero-action profile-admin-button" href="\/admin"\s+aria-label="Yönetim paneli" title="Yönetim paneli"><ActionIcon name="admin" \/><\/a>/)
+  assert.match(lobby, /className="profile-hero"/)
+  assert.match(lobby, /placeholder="Arkadaş ara"/)
   assert.match(css, /\.profile-section-tabs button \{[^}]*flex: 1 1 0;/)
-  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?\.account-heading \{ display: grid; grid-template-columns: auto minmax\(0, 1fr\);/)
-  assert.match(css, /\.account-heading\.is-editing \.profile-username-form \{ width: 100%; flex-wrap: wrap; \}/)
+  assert.match(css, /@media \(max-width: 480px\) \{[\s\S]*?\.profile-hero-body \{ align-items: flex-start; gap: 14px; \}/)
+  assert.match(css, /\.profile-friend-card \.friend-avatar \{ width: 76px; height: 76px;/)
 })
 
 test('registration and profile username fields enforce the 15-character alphanumeric rule', () => {

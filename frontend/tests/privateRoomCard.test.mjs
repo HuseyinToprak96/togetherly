@@ -119,14 +119,26 @@ test('publicly visible pair cards are view-only, including when locked', () => {
   assert.equal(elements(PrivateRoomCard(props)).find((node) => node.props?.className === 'private-room-entry').props.disabled, true)
 })
 
-test('empty public pair cards show both expected participants and their offline status', () => {
+test('empty public pair cards show both expected participants as outside the room', () => {
   const markup = renderToStaticMarkup(createElement(PrivateRoomCard, {
     room: { ...room, isOneToOne: true, isOwner: false, canEnter: false, participants: [
-      { displayName: 'Deniz', isOwner: true, isOnline: false },
-      { displayName: 'Ege', isOwner: false, isOnline: false },
+      { displayName: 'Deniz', isOwner: true, isInRoom: false },
+      { displayName: 'Ege', isOwner: false, isInRoom: false },
     ] },
     canJoin: false, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
   }))
-  assert.match(markup, /Deniz<\/strong>.*Çevrim dışı.*Ege<\/strong>.*Çevrim dışı/)
+  assert.match(markup, /Deniz<\/strong>.*Odada değil.*Ege<\/strong>.*Odada değil/)
   assert.match(markup, /Yalnızca görüntülenebilir/)
+})
+
+test('public pair cards mark participants who are present in that room', () => {
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, {
+    room: { ...room, isOneToOne: true, isOwner: false, canEnter: false, participants: [
+      { displayName: 'Deniz', isOwner: true, isInRoom: true },
+      { displayName: 'Ege', isOwner: false, isInRoom: false },
+    ] },
+    canJoin: false, roomAction: null, onJoin() {}, onUnlock() {}, onRemove() {},
+  }))
+  assert.match(markup, /Deniz<\/strong>.*class="private-room-pair-presence in-room">Odada/)
+  assert.match(markup, /Ege<\/strong>.*Odada değil/)
 })

@@ -76,7 +76,7 @@ public record RoomSummaryDto(
     RoomCardKind? CardKind = null,
     long? CardRoomExpiresAt = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
-public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner, bool IsOnline = false);
+public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner, bool IsInRoom = false);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
     string? Activity = null, long? OwnerExpiresAt = null, string? CurrentTrackTitle = null);
 public record RoomMemberDto(Guid Id, string DisplayName);
