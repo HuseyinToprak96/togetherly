@@ -76,6 +76,17 @@ test('incoming friend requests can be rejected and refresh the social lists', ()
   assert.match(css, /\.friend-request-action svg \{ width: 18px; height: 18px; \}/)
 })
 
+test('incoming requests show avatars and offer a block action with profile unblock controls', () => {
+  assert.match(lobby, /<Avatar avatarId=\{request\.avatarId\} name=\{request\.displayName\} \/>/)
+  assert.match(lobby, /await blockFriendRequester\(request\.accountId\)\s+await refreshSocial\(\)/)
+  assert.match(lobby, /aria-label=\{`\$\{request\.displayName\} kişisini engelle`\}/)
+  assert.match(lobby, />Engellediklerim<\/button>/)
+  assert.match(lobby, /await unblockFriendRequester\(blocked\.accountId\)/)
+  assert.match(lobby, /Engelleme ne yapar\?/)
+  assert.match(lobby, /yalnızca arkadaşlık isteklerini kapsar/)
+  assert.match(api, /\/api\/friends\/request-blocks/)
+})
+
 test('registration and profile username fields enforce the 15-character alphanumeric rule', () => {
   assert.equal((lobby.match(/maxLength=\{15\} minLength=\{2\} pattern=\{USERNAME_PATTERN\}/g) ?? []).length, 2)
   assert.match(lobby, /if \(accountMode === 'register' && !isValidUsername\(accountName\)\)/)

@@ -73,7 +73,7 @@ Check(await uiController.Record(new UiActivityRequest("room", "game-okey101", nu
     "client receives an explicit failure when its event cannot be saved");
 Check(await uiController.Record(new UiActivityRequest("room", "arbitrary-sensitive-text", null)) is BadRequestResult,
     "client event labels are allowlisted");
-var controller = new AdminActivityController(audit, new ModerationService(db, config))
+var controller = new AdminActivityController(audit, new ModerationService(db, config), db)
 {
     ControllerContext = new ControllerContext
     {

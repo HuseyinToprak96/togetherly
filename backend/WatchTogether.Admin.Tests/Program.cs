@@ -5462,7 +5462,7 @@ var requestSender = Guid.NewGuid();
 var requestTarget = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
-    [$"accounts/{requestSender:N}"] = new FirebaseAccountRecord(requestSender, "", "", "Sender", "", 0),
+    [$"accounts/{requestSender:N}"] = new FirebaseAccountRecord(requestSender, "", "", "Sender", "", 0, AvatarId: "hero-star"),
     [$"accounts/{requestTarget:N}"] = new FirebaseAccountRecord(requestTarget, "", "", "Target", "", 0, FriendCode: "ABCD1234"),
     ["friendCodes/ABCD1234"] = requestTarget.ToString("N"),
     [$"wallets/{requestSender:N}"] = new FirebaseWalletRecord { Balance = 2 }
@@ -5486,6 +5486,84 @@ Check(await friendsController.Add(paidRequest) is AcceptedResult &&
       await wallet.GetBalanceAsync(requestSender) == 1 &&
       await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{requestTarget:N}/{requestSender:N}") is not null,
     "paid friend request is delivered and retries are charged once");
+
+As(friendsController, requestTarget);
+var incomingWithAvatar = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
+Check(incomingWithAvatar.IncomingRequests.Single().AvatarId == "hero-star",
+    "incoming friend requests expose the sender's current avatar");
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{requestSender:N}"] = new FirebaseAccountRecord(requestSender, "", "", "Sender", "", 0, AvatarId: "cat")
+});
+incomingWithAvatar = (FriendsOverviewDto)((OkObjectResult)(await friendsController.Get()).Result!).Value!;
+Check(incomingWithAvatar.IncomingRequests.Single().AvatarId == "cat",
+    "changing the sender avatar updates an existing incoming request");
+Check(await friendsController.BlockRequester(Guid.NewGuid()) is NotFoundObjectResult,
+    "an account cannot block someone through a nonexistent incoming request");
+Check(await friendsController.BlockRequester(requestSender) is NoContentResult &&
+      await database.GetAsync<bool>($"friendRequestBlocks/{requestTarget:N}/{requestSender:N}") &&
+      await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{requestTarget:N}/{requestSender:N}") is null &&
+      await database.GetAsync<FirebaseFriendRequestRecord>($"sentFriendRequests/{requestSender:N}/{requestTarget:N}") is null,
+    "blocking a requester persists the block and removes the request from both accounts");
+var blockedList = (FriendRequestBlockDto[])((OkObjectResult)(await friendsController.GetRequestBlocks()).Result!).Value!;
+Check(blockedList.Single().AccountId == requestSender && blockedList.Single().AvatarId == "cat",
+    "the blocker can list blocked requesters with their current avatars");
+As(friendsController, requestSender);
+((ClaimsIdentity)friendsController.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+Check(await friendsController.Add(new AddFriendRequest(requestRoom, requestTarget, Guid.NewGuid(), 1)) is ForbidResult &&
+      await friendsController.Add(paidRequest) is ForbidResult && await wallet.GetBalanceAsync(requestSender) == 1,
+    "a blocked requester cannot send or retry a request and is not charged");
+Check(await friendsController.UnblockRequester(requestSender) is NotFoundObjectResult &&
+      ((FriendRequestBlockDto[])((OkObjectResult)(await friendsController.GetRequestBlocks()).Result!).Value!).Length == 0,
+    "a requester cannot view or remove another account's blocks");
+var queuedBlockedRequest = new SocialOperation(Guid.NewGuid(), requestSender, requestTarget,
+    SocialFeatureSettings.FriendRequests, 1, "Sender", "Target", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+await wallet.ReserveSocialPaymentAsync(requestSender, queuedBlockedRequest.Id, SocialFeatureSettings.FriendRequests, requestTarget, 1);
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"socialOperations/{requestSender:N}/{queuedBlockedRequest.Id:N}"] = queuedBlockedRequest
+});
+try
+{
+    await new SocialOperations(database, wallet, hub, socialFeatures).ProcessAsync(queuedBlockedRequest);
+    throw new Exception("blocked pending friend request was delivered");
+}
+catch (InvalidOperationException)
+{
+    Check(await wallet.GetBalanceAsync(requestSender) == 1 &&
+          await database.GetAsync<SocialOperation>($"socialOperations/{requestSender:N}/{queuedBlockedRequest.Id:N}") is null &&
+          await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{requestTarget:N}/{requestSender:N}") is null,
+        "blocked queued requests are cancelled and their reserved payment is refunded");
+}
+var allowanceDay = GoldWalletService.TurkeyDay();
+var queuedBlockedAllowance = new SocialOperation(Guid.NewGuid(), requestSender, requestTarget,
+    SocialFeatureSettings.FriendRequests, 0, "Sender", "Target", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+    FriendAllowanceDay: allowanceDay, FriendAllowanceLimit: 1);
+await wallet.ReserveFriendRequestAllowanceAsync(requestSender, queuedBlockedAllowance.Id, requestTarget, allowanceDay, 1);
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"socialOperations/{requestSender:N}/{queuedBlockedAllowance.Id:N}"] = queuedBlockedAllowance
+});
+try
+{
+    await new SocialOperations(database, wallet, hub, socialFeatures).ProcessAsync(queuedBlockedAllowance);
+    throw new Exception("blocked pending allowance request was delivered");
+}
+catch (InvalidOperationException)
+{
+    Check((await wallet.GetTodayUsageAsync(requestSender))?.FriendRequests == 0 &&
+          await database.GetAsync<SocialOperation>($"socialOperations/{requestSender:N}/{queuedBlockedAllowance.Id:N}") is null &&
+          await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{requestTarget:N}/{requestSender:N}") is null,
+        "blocked queued requests refund the reserved daily allowance");
+}
+As(friendsController, requestTarget);
+Check(await friendsController.UnblockRequester(requestSender) is NoContentResult &&
+      await friendsController.UnblockRequester(requestSender) is NotFoundObjectResult,
+    "only the blocker can remove an existing request block");
+As(friendsController, requestSender);
+((ClaimsIdentity)friendsController.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+Check(await friendsController.Add(new AddFriendRequest(requestRoom, requestTarget, Guid.NewGuid(), 1)) is AcceptedResult,
+    "a requester can send a new request after being unblocked");
 
 var concurrentA = Guid.NewGuid();
 var concurrentB = Guid.NewGuid();

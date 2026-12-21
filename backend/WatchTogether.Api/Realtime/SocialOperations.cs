@@ -346,7 +346,8 @@ public sealed class SocialOperations(
         var invalid = operation.Feature == SocialFeatureSettings.Pokes
             ? !await database.GetAsync<bool>($"friendships/{operation.AccountId:N}/{operation.TargetId:N}") ||
               !await database.GetAsync<bool>($"friendships/{operation.TargetId:N}/{operation.AccountId:N}")
-            : await database.GetAsync<bool>($"friendships/{operation.AccountId:N}/{operation.TargetId:N}") ||
+            : await database.GetAsync<bool>($"friendRequestBlocks/{operation.TargetId:N}/{operation.AccountId:N}") ||
+              await database.GetAsync<bool>($"friendships/{operation.AccountId:N}/{operation.TargetId:N}") ||
               await database.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{operation.AccountId:N}/{operation.TargetId:N}") is not null ||
               await database.GetAsync<FirebaseFriendRequestRecord>($"sentFriendRequests/{operation.AccountId:N}/{operation.TargetId:N}") is not null;
         if (invalid)

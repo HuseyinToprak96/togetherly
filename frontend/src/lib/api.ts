@@ -170,7 +170,8 @@ export type MessageAccess = SocialTariff & { active: boolean; expiresAt: number 
 export type FriendPoke = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendMissedCall = { id: string; fromAccountId: string; fromDisplayName: string; createdAt: number }
 export type FriendCallHistory = { id: string; friendId: string; friendName: string; createdAt: number }
-export type FriendRequest = { accountId: string; displayName: string; createdAt: string }
+export type FriendRequest = { accountId: string; displayName: string; createdAt: string; avatarId?: string | null }
+export type FriendRequestBlock = { accountId: string; displayName: string; avatarId: string | null }
 export type FriendsOverview = { friends: Friend[]; incomingRequests: FriendRequest[]; outgoingRequests: FriendRequest[] }
 export type RoomInvite = {
   roomId: string
@@ -581,6 +582,11 @@ export const acceptFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/accept`, { method: 'POST' })
 export const rejectFriendRequest = (accountId: string) =>
   request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/reject`, { method: 'POST' })
+export const blockFriendRequester = (accountId: string) =>
+  request<void>(`/api/friends/requests/${encodeURIComponent(accountId)}/block`, { method: 'POST' })
+export const getFriendRequestBlocks = () => request<FriendRequestBlock[]>('/api/friends/request-blocks', { cache: 'no-store' })
+export const unblockFriendRequester = (accountId: string) =>
+  request<void>(`/api/friends/request-blocks/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const removeFriend = (accountId: string) =>
   request<void>(`/api/friends/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 export const getFriendPokes = () => request<FriendPoke[]>('/api/friends/pokes', { cache: 'no-store' })

@@ -82,10 +82,13 @@ public sealed class FriendsController(
             }
         }
 
-        var incoming = (await incomingTask)?.Values
-            .Select(request => new FriendRequestDto(request.FromAccountId, request.FromDisplayName, DateTimeOffset.FromUnixTimeMilliseconds(request.CreatedAt).UtcDateTime))
-            .OrderByDescending(request => request.CreatedAt)
-            .ToArray() ?? [];
+        var incoming = await Task.WhenAll(((await incomingTask)?.Values.AsEnumerable() ?? [])
+            .Select(async request =>
+            {
+                var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{request.FromAccountId:N}");
+                return new FriendRequestDto(request.FromAccountId, request.FromDisplayName,
+                    DateTimeOffset.FromUnixTimeMilliseconds(request.CreatedAt).UtcDateTime, account?.AvatarId);
+            }));
         var outgoing = (await outgoingTask)?.Values
             .Select(request => new FriendRequestDto(request.FromAccountId, request.FromDisplayName, DateTimeOffset.FromUnixTimeMilliseconds(request.CreatedAt).UtcDateTime))
             .OrderByDescending(request => request.CreatedAt)
@@ -95,7 +98,7 @@ public sealed class FriendsController(
             .ThenByDescending(friend => friendDates?.GetValueOrDefault(friend.Id.ToString("N")) ?? 0)
             .ThenBy(friend => friend.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ThenBy(friend => friend.Id)
-            .ToArray(), incoming, outgoing));
+            .ToArray(), incoming.OrderByDescending(request => request.CreatedAt).ToArray(), outgoing));
     }
 
     [HttpGet("/api/calls/history")]
@@ -127,6 +130,8 @@ public sealed class FriendsController(
             return BadRequest(new { detail = "Arkadaşlık isteği için odadaki bir kişiyi seç." });
         if (targetIdResolved == accountId)
             return BadRequest(new { detail = "Kendini arkadaş olarak ekleyemezsin." });
+        if (await db.GetAsync<bool>($"friendRequestBlocks/{targetIdResolved:N}/{accountId:N}"))
+            return Forbid();
 
         try
         {
@@ -259,6 +264,59 @@ public sealed class FriendsController(
                 [$"sentFriendRequests/{requesterId:N}/{accountId:N}"] = null
             });
             await NotifyFriendshipUpdatedAsync(accountId, requesterId);
+            return NoContent();
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    [HttpPost("requests/{requesterId:guid}/block")]
+    public async Task<IActionResult> BlockRequester(Guid requesterId)
+    {
+        await features.ChangeGate.WaitAsync();
+        try
+        {
+            if (!TryGetAccountId(out var accountId)) return Unauthorized();
+            if (requesterId == accountId) return BadRequest(new { detail = "İstek geçersiz." });
+            if (await db.GetAsync<FirebaseFriendRequestRecord>($"friendRequests/{accountId:N}/{requesterId:N}") is null)
+                return NotFound(new { detail = "Arkadaşlık isteği bulunamadı." });
+
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"friendRequestBlocks/{accountId:N}/{requesterId:N}"] = true,
+                [$"friendRequests/{accountId:N}/{requesterId:N}"] = null,
+                [$"sentFriendRequests/{requesterId:N}/{accountId:N}"] = null
+            });
+            await NotifyFriendshipUpdatedAsync(accountId, requesterId);
+            return NoContent();
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
+    [HttpGet("request-blocks")]
+    public async Task<ActionResult<IReadOnlyList<FriendRequestBlockDto>>> GetRequestBlocks()
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        var blocks = await db.GetAsync<Dictionary<string, bool>>($"friendRequestBlocks/{accountId:N}");
+        var ids = (blocks ?? []).Where(pair => pair.Value && Guid.TryParseExact(pair.Key, "N", out _))
+            .Select(pair => Guid.ParseExact(pair.Key, "N"));
+        var results = await Task.WhenAll(ids.Select(async id =>
+        {
+            var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}");
+            return new FriendRequestBlockDto(id, account?.DisplayName ?? "Silinmiş hesap", account?.AvatarId);
+        }));
+        return Ok(results.OrderBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase).ToArray());
+    }
+
+    [HttpDelete("request-blocks/{blockedId:guid}")]
+    public async Task<IActionResult> UnblockRequester(Guid blockedId)
+    {
+        await features.ChangeGate.WaitAsync();
+        try
+        {
+            if (!TryGetAccountId(out var accountId)) return Unauthorized();
+            if (!await db.GetAsync<bool>($"friendRequestBlocks/{accountId:N}/{blockedId:N}"))
+                return NotFound(new { detail = "Engel bulunamadı." });
+            await db.DeleteAsync($"friendRequestBlocks/{accountId:N}/{blockedId:N}");
             return NoContent();
         }
         finally { features.ChangeGate.Release(); }

@@ -109,7 +109,8 @@ public record FriendMissedCall(Guid Id, Guid FromAccountId, string FromDisplayNa
 public record FriendCallHistory(Guid Id, Guid FriendId, string FriendName, long CreatedAt);
 public record RoomArrivalNotification(Guid Id, Guid RoomId, string RoomName, string JoinCode, string ParticipantName, long CreatedAt);
 public record FriendRoomOpenedNotification(Guid RoomId, Guid OwnerAccountId, string OwnerDisplayName, string RoomName, string JoinCode, long CreatedAt);
-public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt);
+public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt, string? AvatarId = null);
+public record FriendRequestBlockDto(Guid AccountId, string DisplayName, string? AvatarId);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
 public record AddFriendRequest(Guid? RoomId = null, Guid? TargetAccountId = null, Guid? OperationId = null, int? ExpectedPrice = null);
 public record RoomInviteDto(

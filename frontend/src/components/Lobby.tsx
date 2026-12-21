@@ -6,6 +6,7 @@ import {
   SocialActionCancelled,
   acceptFriendRequest,
   acceptRoomInvitation,
+  blockFriendRequester,
   changeUsername,
   changeAbout,
   changeAvatar,
@@ -17,6 +18,7 @@ import {
   getCallHistory,
   getDirectConversationSummaries,
   getFriends,
+  getFriendRequestBlocks,
   getGroupRooms,
   getModerationAccess,
   getMyRooms,
@@ -40,11 +42,13 @@ import {
   setAdminInvisibleMode,
   startGoldCheckout,
   unlockMyRoom,
+  unblockFriendRequester,
   type Account,
   type AdminPublicRoom,
   type Friend,
   type FriendCallHistory,
   type FriendRequest,
+  type FriendRequestBlock,
   type DirectMessage,
   type GoldPackage,
   type ModerationAccess,
@@ -465,10 +469,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false)
   const [signOutDialogOpen, setSignOutDialogOpen] = useState(false)
+  const [blockedDialogOpen, setBlockedDialogOpen] = useState(false)
+  const [blockedAccounts, setBlockedAccounts] = useState<FriendRequestBlock[] | null>(null)
+  const [blockedError, setBlockedError] = useState<string | null>(null)
+  const [blockedBusy, setBlockedBusy] = useState<string | null>(null)
+  const [blockedRevision, setBlockedRevision] = useState(0)
   const [avatarGroup, setAvatarGroup] = useState('general')
   const [ownedAvatars, setOwnedAvatars] = useState<Record<string, number> | null>(null)
   const avatarDialogRef = useRef<HTMLDialogElement>(null)
   const signOutDialogRef = useRef<HTMLDialogElement>(null)
+  const blockedDialogRef = useRef<HTMLDialogElement>(null)
   const [aboutDraft, setAboutDraft] = useState('')
   const [editingAbout, setEditingAbout] = useState(false)
   const [aboutBusy, setAboutBusy] = useState(false)
@@ -609,6 +619,26 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     if (signOutDialogOpen && activeTab === 'profile' && accountId && !dialog.open) dialog.showModal()
     if ((!signOutDialogOpen || activeTab !== 'profile' || !accountId) && dialog.open) dialog.close()
   }, [signOutDialogOpen, activeTab, accountId])
+
+  useEffect(() => {
+    const dialog = blockedDialogRef.current
+    if (!dialog) return
+    if (blockedDialogOpen && activeTab === 'profile' && accountId && !dialog.open) dialog.showModal()
+    if ((!blockedDialogOpen || activeTab !== 'profile' || !accountId) && dialog.open) dialog.close()
+  }, [blockedDialogOpen, activeTab, accountId])
+
+  useEffect(() => {
+    if (!blockedDialogOpen || activeTab !== 'profile' || !accountId) return
+    let cancelled = false
+    setBlockedAccounts(null)
+    setBlockedError(null)
+    void getFriendRequestBlocks().then((items) => {
+      if (!cancelled) setBlockedAccounts(items)
+    }).catch((e: unknown) => {
+      if (!cancelled) setBlockedError(e instanceof Error ? e.message : 'Engellenenler alınamadı.')
+    })
+    return () => { cancelled = true }
+  }, [blockedDialogOpen, activeTab, accountId, blockedRevision])
 
   useEffect(() => {
     if (!avatarDialogOpen || !accountId) return
@@ -1226,6 +1256,33 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
+  const blockRequest = async (request: FriendRequest) => {
+    if (!window.confirm(`${request.displayName} engellensin mi? Bu kişi sana arkadaşlık isteği gönderemez.`)) return
+    setSocialBusy(request.accountId)
+    setSocialError(null)
+    try {
+      await blockFriendRequester(request.accountId)
+      await refreshSocial()
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Kişi engellenemedi.')
+    } finally {
+      setSocialBusy(null)
+    }
+  }
+
+  const unblockRequest = async (blocked: FriendRequestBlock) => {
+    setBlockedBusy(blocked.accountId)
+    setBlockedError(null)
+    try {
+      await unblockFriendRequester(blocked.accountId)
+      setBlockedAccounts((current) => current?.filter((item) => item.accountId !== blocked.accountId) ?? null)
+    } catch (e) {
+      setBlockedError(e instanceof Error ? e.message : 'Engel kaldırılamadı.')
+    } finally {
+      setBlockedBusy(null)
+    }
+  }
+
   const unfriend = async (friend: Friend) => {
     if (!window.confirm(`${friend.displayName} arkadaş listesinden çıkarılsın mı? Aranızdaki 1'e 1 özel odalar silinir.`)) return
     setSocialBusy(friend.id)
@@ -1775,6 +1832,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                             onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
                             Hakkında bilgisini düzenle
                           </button>
+                          <button type="button" onClick={() => setBlockedDialogOpen(true)}>Engellediklerim</button>
                           {moderationAccess?.isAdmin && <button type="button"
                             aria-pressed={moderationAccess.isInvisible === true} disabled={socialBusy !== null}
                             onClick={() => void toggleAdminInvisibleMode()}>
@@ -1841,6 +1899,29 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               {!account.usernameUnique && <p className="form-error">Odaya katılmak için benzersiz bir kullanıcı adı seç.</p>}
               {socialMessage && <p className="social-message">{socialMessage}</p>}
               {socialError && <TransientError message={socialError}><p className="form-error">{socialError}</p></TransientError>}
+              <dialog ref={blockedDialogRef} className="avatar-dialog" aria-labelledby="blocked-dialog-title"
+                onClose={() => setBlockedDialogOpen(false)}>
+                <header className="avatar-dialog-heading">
+                  <h3 id="blocked-dialog-title">Engellediklerim</h3>
+                  <button type="button" className="ghost-button" onClick={() => setBlockedDialogOpen(false)}>Kapat</button>
+                </header>
+                <details className="blocked-info">
+                  <summary><span aria-hidden="true">ⓘ</span> Engelleme ne yapar?</summary>
+                  <p>Engellediğin kişiler sana arkadaşlık isteği gönderemez. Mevcut istekleri kaldırılır.
+                    Engel yalnızca arkadaşlık isteklerini kapsar; odalara katılmalarını veya diğer etkileşimleri engellemez.
+                    Engeli kaldırdığında yeniden istek gönderebilirler.</p>
+                </details>
+                {blockedError && <div><p className="form-error" role="alert">{blockedError}</p>
+                  {!blockedAccounts && <button type="button" className="secondary-button" onClick={() => setBlockedRevision((value) => value + 1)}>Tekrar dene</button>}</div>}
+                {!blockedAccounts && !blockedError && <p className="account-empty">Engellenenler yükleniyor…</p>}
+                {blockedAccounts?.length === 0 && <p className="account-empty">Engellediğin kişi yok.</p>}
+                {blockedAccounts?.map((blocked) => <article className="owned-room" key={blocked.accountId}>
+                  <div className="friend-avatar"><Avatar avatarId={blocked.avatarId} name={blocked.displayName} /></div>
+                  <div className="owned-room-info"><strong>{blocked.displayName}</strong></div>
+                  <button type="button" className="secondary-button" disabled={blockedBusy !== null}
+                    onClick={() => void unblockRequest(blocked)}>{blockedBusy === blocked.accountId ? '…' : 'Engeli kaldır'}</button>
+                </article>)}
+              </dialog>
               <dialog ref={signOutDialogRef} className="logout-confirm-dialog" aria-labelledby="logout-confirm-title"
                 aria-describedby="logout-confirm-description" onClose={() => setSignOutDialogOpen(false)}>
                 <h2 id="logout-confirm-title">Çıkış yapmak istiyor musun?</h2>
@@ -2021,6 +2102,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 <p className="account-list-label">Gelen istekler</p>
                 {incomingRequests.map((request) => (
                   <article className="owned-room" key={request.accountId}>
+                    <div className="friend-avatar"><Avatar avatarId={request.avatarId} name={request.displayName} /></div>
                     <div className="owned-room-info"><strong>{request.displayName}</strong><small>Arkadaş olmak istiyor</small></div>
                     <div className="friend-request-actions">
                       <button type="button" className="friend-request-action accept" aria-label={`${request.displayName} arkadaşlık isteğini kabul et`}
@@ -2033,6 +2115,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         title="Reddet" disabled={socialBusy !== null} onClick={() => void rejectRequest(request)}>
                         <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M18 6 6 18M6 6l12 12" />
+                        </svg>
+                      </button>
+                      <button type="button" className="friend-request-action reject" aria-label={`${request.displayName} kişisini engelle`}
+                        title="Engelle" disabled={socialBusy !== null} onClick={() => void blockRequest(request)}>
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" />
                         </svg>
                       </button>
                     </div>
