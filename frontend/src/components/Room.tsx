@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomRights, getRoomThemePrice, getWallet, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomRights } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
@@ -191,6 +191,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [socialBusy, setSocialBusy] = useState<string | null>(null)
   const [extendingMemberId, setExtendingMemberId] = useState<string | null>(null)
   const [sendingGiftTo, setSendingGiftTo] = useState<string | null>(null)
+  const [sendingRoomCardTo, setSendingRoomCardTo] = useState<string | null>(null)
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportReason, setReportReason] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
@@ -715,6 +716,28 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       setGiftRetry((retry) => retry + 1)
     } finally {
       setSendingGiftTo(null)
+    }
+  }
+
+  const sendRoomCardGift = async (connectionId: string, displayName: string, day: string) => {
+    const target = state?.members.find((member) => member.connectionId === connectionId)
+    if (!target?.accountId) {
+      setSocialError('Bu kart yalnızca üye hesabına gönderilebilir.')
+      return
+    }
+    if (!window.confirm(`${displayName} kişisine oda açma kartı gönderilsin mi?`)) return
+    setSendingRoomCardTo(connectionId)
+    setSocialError(null)
+    setSocialMessage(null)
+    try {
+      await giftRoomCard(target.accountId, day, crypto.randomUUID())
+      const rights = await getRoomRights()
+      setRoomRights(rights)
+      setSocialMessage({ text: `${displayName} kişisine oda açma kartı gönderildi.` })
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Oda kartı gönderilemedi.')
+    } finally {
+      setSendingRoomCardTo(null)
     }
   }
 
@@ -1536,6 +1559,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onRetryWallet={() => setWalletRetry((retry) => retry + 1)}
         onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
+        roomCards={roomRights?.cards}
+        onSendRoomCard={(connectionId, displayName, day) => void sendRoomCardGift(connectionId, displayName, day)}
+        sendingRoomCardTo={sendingRoomCardTo}
         visibleMembers={state.isOneToOne ? visibleRoomMembers : tabooActive
           ? visibleRoomMembers.filter((member) => (member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}

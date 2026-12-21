@@ -7,6 +7,7 @@ public sealed record RoomCardSettings(bool Enabled = true, int DailyCount = 2, i
 public sealed record RoomCardGrant(Guid AccountId, long? ExpiresAt, Guid? OperationId = null);
 public sealed record RoomCardDistribution(long CreatedAt, Dictionary<string, RoomCardGrant> Grants);
 public sealed record AvailableRoomCard(string Day, long? ExpiresAt);
+public sealed record RoomCardGiftOperation(Guid SenderAccountId, Guid RecipientAccountId, string Day, long? ExpiresAt);
 
 public sealed class RoomCardService(FirebaseRealtimeDatabase database, SocialFeatureSettings features, ILogger<RoomCardService> logger)
 {
@@ -129,6 +130,80 @@ public sealed class RoomCardService(FirebaseRealtimeDatabase database, SocialFea
                 throw new GoldTransactionConflictException("Kart işlem kimliği farklı bir işlem için kullanılmış.");
         }
         else logger.LogInformation("Manual room card granted to account {AccountId}; unlimited: {Unlimited}.", accountId, unlimited);
+    }
+
+    public async Task<AvailableRoomCard> GiftAsync(Guid senderId, Guid recipientId, string day, Guid operationId, CancellationToken cancellationToken)
+    {
+        if (senderId == Guid.Empty || recipientId == Guid.Empty || senderId == recipientId)
+            throw new GoldTransactionConflictException("Geçerli bir kart alıcısı gerekli.");
+        if (operationId == Guid.Empty)
+            throw new GoldTransactionConflictException("Kart hediye işlem kimliği gerekli.");
+
+        var operationPath = $"roomCardGiftOperations/{operationId:N}";
+        var existing = await database.GetAsync<RoomCardGiftOperation>(operationPath, cancellationToken);
+        if (existing is not null)
+        {
+            if (existing.SenderAccountId != senderId || existing.RecipientAccountId != recipientId || existing.Day != day)
+                throw new GoldTransactionConflictException("Kart hediye işlem kimliği farklı bir işlem için kullanılmış.");
+            return new AvailableRoomCard(existing.Day, existing.ExpiresAt);
+        }
+
+        AvailableRoomCard gifted;
+        if (day.Length == 33 && day[0] == 'm' && Guid.TryParseExact(day[1..], "N", out var manualId))
+        {
+            var senderPath = $"manualRoomCards/{senderId:N}/{manualId:N}";
+            var card = await database.GetAsync<RoomCardGrant>(senderPath, cancellationToken)
+                ?? throw new GoldTransactionConflictException("Gönderilecek oda kartı bulunamadı.");
+            if (card.AccountId != senderId || card.OperationId is not null ||
+                card.ExpiresAt is { } expiry && expiry <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+                throw new GoldTransactionConflictException("Oda kartı kullanılamıyor veya süresi doldu.");
+
+            await database.UpdateAsync<RoomCardGrant>(senderPath, current =>
+                current.AccountId == senderId && current.OperationId is null
+                    ? current with { OperationId = operationId }
+                    : throw new GoldTransactionConflictException("Oda kartı kullanılamıyor."),
+                cancellationToken);
+
+            var recipientPath = $"manualRoomCards/{recipientId:N}/{operationId:N}";
+            var recipientCard = new RoomCardGrant(recipientId, card.ExpiresAt);
+            if (!await database.TryCreateAsync(recipientPath, recipientCard, cancellationToken))
+            {
+                await ReleaseAsync(senderId, day, operationId);
+                throw new GoldTransactionConflictException("Kart alıcıya aktarılamadı.");
+            }
+            await database.DeleteAsync(senderPath, cancellationToken);
+            gifted = new AvailableRoomCard($"m{operationId:N}", card.ExpiresAt);
+        }
+        else
+        {
+            if (!ValidDay(day)) throw new GoldTransactionConflictException("Oda kartı geçersiz.");
+            var card = await database.UpdateAsync<RoomCardDistribution>(Path(day), distribution =>
+            {
+                var senderKey = senderId.ToString("N");
+                var recipientKey = recipientId.ToString("N");
+                if (!distribution.Grants.TryGetValue(senderKey, out var senderCard) ||
+                    senderCard.AccountId != senderId ||
+                    senderCard.OperationId is not null)
+                    throw new GoldTransactionConflictException("Gönderilecek oda kartı bulunamadı.");
+                distribution.Grants.Remove(senderKey);
+                distribution.Grants[recipientKey] = senderCard with { AccountId = recipientId, OperationId = null };
+                return distribution;
+            }, cancellationToken);
+            var giftedCard = card.Grants.TryGetValue(recipientId.ToString("N"), out var recipientCard)
+                ? recipientCard
+                : throw new GoldTransactionConflictException("Kart alıcıya aktarılamadı.");
+            gifted = new AvailableRoomCard(day, giftedCard.ExpiresAt);
+        }
+
+        var gift = new RoomCardGiftOperation(senderId, recipientId, day, gifted.ExpiresAt);
+        if (!await database.TryCreateAsync(operationPath, gift, cancellationToken))
+        {
+            var recorded = await database.GetAsync<RoomCardGiftOperation>(operationPath, cancellationToken);
+            if (recorded is null || recorded.SenderAccountId != senderId ||
+                recorded.RecipientAccountId != recipientId || recorded.Day != gifted.Day)
+                throw new GoldTransactionConflictException("Kart hediye işlemi doğrulanamadı.");
+        }
+        return gifted;
     }
 
     public async Task<RoomCardGrant> ReserveAsync(Guid accountId, string day, Guid operationId)

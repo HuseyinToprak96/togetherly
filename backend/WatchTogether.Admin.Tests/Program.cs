@@ -1441,6 +1441,18 @@ Check(await cardController.Grant(new(cardOwner, timedGrant, false), default) is 
       cardTimedExpiry >= grantStartedAt + 86_400_000 &&
       cardTimedExpiry <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 86_400_000,
     "admin can grant a separate 24-hour card");
+var cardRecipient = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{cardRecipient:N}", new FirebaseAccountRecord(cardRecipient, "", "", "Card recipient", "", 0));
+var cardGiftOperation = Guid.NewGuid();
+As(cardController, cardOwner);
+Check(await cardController.Gift(new(cardRecipient, $"m{timedGrant:N}", cardGiftOperation), default) is OkObjectResult &&
+      await cardController.Gift(new(cardRecipient, $"m{timedGrant:N}", cardGiftOperation), default) is OkObjectResult &&
+      !(await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{timedGrant:N}") &&
+      (await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null),
+    "registered members can receive one room card and retry the gift safely");
+var selfGiftOperation = Guid.NewGuid();
+Check(await cardController.Gift(new(cardOwner, $"m{unlimitedGrant:N}", selfGiftOperation), default) is BadRequestObjectResult,
+    "members cannot send room cards to themselves");
 Check(await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PublicRoomCreation) &&
       await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PairRoomCreation),
     "both room creation switches are enabled by default");

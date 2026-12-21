@@ -24,6 +24,7 @@ import {
   getWallet,
   getModerationAccess,
   getNotifications,
+  getRoomRights,
   getOkey101Flags,
   getRoom,
   getRoomInvitations,
@@ -33,6 +34,7 @@ import {
   editDirectMessage,
   deleteDirectMessage,
   setDirectTyping,
+  giftRoomCard,
   type DirectMessage,
   type DirectMessagesRead,
   type FriendRequest,
@@ -44,6 +46,7 @@ import {
   type RoomInvite,
   type RoomArrivalNotification,
   type Okey101Flag,
+  type RoomRights,
 } from '../lib/api'
 import { PushNotificationSettings } from './PushNotificationSettings'
 import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
@@ -193,6 +196,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [directReplyTarget, setDirectReplyTarget] = useState<DirectMessage | null>(null)
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
+  const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
+  const [roomCardGiftOpen, setRoomCardGiftOpen] = useState(false)
+  const [roomCardPreview, setRoomCardPreview] = useState<string | null>(null)
+  const [roomCardGiftBusy, setRoomCardGiftBusy] = useState(false)
+  const [roomCardGiftNotice, setRoomCardGiftNotice] = useState<string | null>(null)
   const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
   const [messageClock, setMessageClock] = useState(() => Date.now())
   const [messagesLoading, setMessagesLoading] = useState(false)
@@ -308,6 +316,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setDirectReplyTarget(null)
     setEditingDirectMessageId(null)
     setMessageAccess(null)
+    setRoomCardGiftOpen(false)
+    setRoomCardPreview(null)
+    setRoomCardGiftNotice(null)
     setMessageHistory({ friendId, messages: [], hasMore: false })
     setOlderMessagesLoading(false)
     setOlderMessageError(null)
@@ -320,6 +331,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     clearTyping()
     conversationRef.current = null
     setConversation(null)
+    setRoomCardGiftOpen(false)
+    setRoomCardPreview(null)
+    setRoomCardGiftNotice(null)
     setFriendAvatars({})
     setOlderMessagesLoading(false)
     setOlderMessageError(null)
@@ -415,6 +429,15 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
 
   useEffect(() => {
     conversationRef.current = conversation
+  }, [conversation])
+
+  useEffect(() => {
+    if (!conversation) return
+    let active = true
+    void getRoomRights()
+      .then((rights) => { if (active) setRoomRights(rights) })
+      .catch(() => { if (active) setRoomRights(null) })
+    return () => { active = false }
   }, [conversation])
 
   useEffect(() => {
@@ -919,6 +942,30 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     } finally { setActionId(null) }
   }
 
+  const sendRoomCardGift = async (day: string) => {
+    if (!conversation || roomCardGiftBusy) return
+    if (!window.confirm(`${conversation.friendName} kişisine oda açma kartı gönderilsin mi?`)) return
+    setRoomCardGiftBusy(true)
+    setMessageError(null)
+    try {
+      await giftRoomCard(conversation.friendId, day, crypto.randomUUID())
+      setRoomRights(await getRoomRights())
+      setRoomCardPreview(null)
+      setRoomCardGiftOpen(false)
+      setMessageError(null)
+      setRoomCardGiftNotice(`${conversation.friendName} kişisine oda açma kartı gönderildi.`)
+      setMessageToast(null)
+      setMessageDraft((current) => current)
+      window.dispatchEvent(new CustomEvent('togetherly:room-card-gifted', {
+        detail: { friendId: conversation.friendId, friendName: conversation.friendName },
+      }))
+    } catch (e) {
+      setMessageError(e instanceof Error ? e.message : 'Oda kartı gönderilemedi.')
+    } finally {
+      setRoomCardGiftBusy(false)
+    }
+  }
+
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!conversation) return
@@ -1082,8 +1129,50 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 <p className="eyebrow">ÖZEL MESAJ</p>
                 <h2>{conversation.friendName}</h2>
               </div>
+              {roomRights?.cards.length ? <button type="button" className="direct-room-card-gift-button"
+                aria-expanded={roomCardGiftOpen} onClick={() => {
+                  setRoomCardGiftOpen((open) => !open)
+                  setRoomCardPreview(null)
+                  setRoomCardGiftNotice(null)
+                }}>
+                <span aria-hidden="true">🎟️</span><span>Oda kartı</span>
+              </button> : null}
               <button className="notification-dismiss" aria-label="Mesaj penceresini kapat" onClick={closeConversation}>×</button>
             </header>
+            {roomCardGiftOpen && (
+              <div className="direct-room-card-gift-panel" aria-label="Oda kartı hediye gönder">
+                <header><strong>Oda kartı gönder</strong>
+                  <button type="button" className="ghost-button" aria-label="Oda kartı seçimini kapat"
+                    onClick={() => { setRoomCardGiftOpen(false); setRoomCardPreview(null) }}>×</button></header>
+                {roomCardGiftNotice && <p className="social-message">{roomCardGiftNotice}</p>}
+                <div className="direct-room-card-options">
+                  {roomRights?.cards.map((card) => (
+                    <button type="button" key={card.day}
+                      className={roomCardPreview === card.day ? 'selected' : ''}
+                      onClick={() => setRoomCardPreview(card.day)}>
+                      <span aria-hidden="true">🎟️</span>
+                      <span>{card.expiresAt === null ? 'Süresiz kart' : '24 saatlik kart'}</span>
+                    </button>
+                  ))}
+                </div>
+                {roomCardPreview && (() => {
+                  const card = roomRights?.cards.find((item) => item.day === roomCardPreview)
+                  if (!card) return null
+                  return (
+                    <div className="direct-room-card-preview" role="dialog" aria-label="Oda kartı önizleme">
+                      <span aria-hidden="true">🎟️</span>
+                      <strong>{card.expiresAt === null ? 'Süresiz herkese açık oda kartı' : '24 saatlik herkese açık oda kartı'}</strong>
+                      <small>{card.expiresAt === null ? 'Kart kullanıldığında süresi sınırsızdır.' : `Son kullanım: ${new Date(card.expiresAt).toLocaleString('tr-TR')}`}</small>
+                      <div>
+                        <button type="button" className="secondary-button" onClick={() => setRoomCardPreview(null)}>Geri</button>
+                        <button type="button" className="primary-button" disabled={roomCardGiftBusy}
+                          onClick={() => void sendRoomCardGift(card.day)}>{roomCardGiftBusy ? 'Gönderiliyor…' : 'Kartı hediye et'}</button>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </div>
+            )}
             <div
               className="direct-message-list"
               ref={messageListRef}

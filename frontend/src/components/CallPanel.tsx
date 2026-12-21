@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
-import type { GiftTariff } from '../lib/api'
+import type { GiftTariff, RoomRights } from '../lib/api'
 import type { Member, RoomLikeEffect, RoomListener } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
@@ -278,6 +278,9 @@ export function RoomPeopleGrid({
   onRetryWallet,
   onSendGift,
   sendingGiftTo,
+  roomCards,
+  onSendRoomCard,
+  sendingRoomCardTo,
   visibleMembers,
   cinemaSeats,
   guests,
@@ -340,6 +343,9 @@ export function RoomPeopleGrid({
   onRetryWallet: () => void
   onSendGift: (connectionId: string, gift: GiftTariff, displayName: string) => void
   sendingGiftTo: string | null
+  roomCards?: RoomRights['cards']
+  onSendRoomCard?: (connectionId: string, displayName: string, day: string) => void
+  sendingRoomCardTo: string | null
   visibleMembers?: Member[]
   cinemaSeats?: Record<string, number>
   guests?: Member[]
@@ -362,6 +368,8 @@ export function RoomPeopleGrid({
   const { removed: removedAvatars, options: avatarOptions } = useAvatarSettings()
   const { catalog: roomThemes } = useRoomThemes()
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
+  const [roomCardMemberId, setRoomCardMemberId] = useState<string | null>(null)
+  const [roomCardPreview, setRoomCardPreview] = useState<string | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
   const additionalMembers: Member[] = (additionalGuests ?? []).map((guest) => ({
     connectionId: guest.id, accountId: listenerAccountId(guest.id), displayName: guest.displayName, avatarId: guest.avatarId,
@@ -509,6 +517,8 @@ export function RoomPeopleGrid({
                   const canShowFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && friendsLoaded
                   const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
+                  const canSendRoomCard = Boolean(onSendRoomCard && roomCards?.length && !isMe && !sameAccount &&
+                    Boolean(selectedMember.accountId) && !selectedMember.isGuest)
                   const canChangeModerator = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canChangeCamera = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
                   const canChangeMicrophone = !isOneToOne && isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
@@ -527,7 +537,7 @@ export function RoomPeopleGrid({
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canShowFriend || canSendGift || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowFriend || canSendGift || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
@@ -601,6 +611,54 @@ export function RoomPeopleGrid({
                           </div>
                         </div>
                       )}
+                      {canSendRoomCard && (
+                        <button
+                          type="button"
+                          className="member-action action-room-card"
+                          aria-label={roomCardMemberId === selectedMember.connectionId ? 'Oda kartı seçeneklerini kapat' : 'Oda kartı gönder'}
+                          aria-expanded={roomCardMemberId === selectedMember.connectionId}
+                          onClick={() => {
+                            setRoomCardMemberId(roomCardMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)
+                            setRoomCardPreview(null)
+                          }}
+                        >
+                          <span aria-hidden="true">🎟️</span><span>Oda kartı gönder</span>
+                        </button>
+                      )}
+                      {canSendRoomCard && roomCardMemberId === selectedMember.connectionId && (
+                        <div className="room-card-gift-picker" aria-label="Oda kartı hediye seçenekleri">
+                          <strong>Gönderilecek kartı seç</strong>
+                          <div className="room-card-gift-options">
+                            {roomCards!.map((card) => (
+                              <button type="button" key={card.day}
+                                className={roomCardPreview === card.day ? 'selected' : ''}
+                                onClick={() => setRoomCardPreview(card.day)}>
+                                <span aria-hidden="true">🎟️</span>
+                                <span>{card.expiresAt === null ? 'Süresiz kart' : '24 saatlik kart'}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {canSendRoomCard && roomCardMemberId === selectedMember.connectionId && roomCardPreview && (() => {
+                        const card = roomCards!.find((item) => item.day === roomCardPreview)!
+                        return (
+                          <div className="room-card-gift-preview" role="dialog" aria-label="Oda kartı önizleme">
+                            <span className="room-card-gift-preview-icon" aria-hidden="true">🎟️</span>
+                            <strong>{card.expiresAt === null ? 'Süresiz herkese açık oda kartı' : '24 saatlik herkese açık oda kartı'}</strong>
+                            <small>{card.expiresAt === null ? 'Kart kullanıldığında süresi sınırsızdır.' : `Son kullanım: ${new Date(card.expiresAt).toLocaleString('tr-TR')}`}</small>
+                            <div>
+                              <button type="button" className="secondary-button"
+                                onClick={() => setRoomCardPreview(null)}>Geri</button>
+                              <button type="button" className="primary-button"
+                                disabled={sendingRoomCardTo !== null}
+                                onClick={() => onSendRoomCard?.(selectedMember.connectionId, selectedMember.displayName, card.day)}>
+                                {sendingRoomCardTo === selectedMember.connectionId ? 'Gönderiliyor…' : 'Kartı hediye et'}
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })()}
                       {canExtendTime && (
                         <button type="button" className="member-action icon-only action-time-extension"
                           aria-label={extendingMemberId === selectedMember.connectionId ? 'Süre uzatılıyor' : 'Süreyi uzat'}

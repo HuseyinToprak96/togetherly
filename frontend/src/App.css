@@ -611,6 +611,18 @@ textarea::placeholder { color: #5f5e66; }
 .direct-message-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .direct-message-heading h2 { font-size: 20px; }
 .direct-message-heading > div { flex: 1; }
+.direct-room-card-gift-button { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #202127; font-size: 11px; }
+.direct-room-card-gift-panel { position: relative; flex: none; display: grid; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.direct-room-card-gift-panel > header { display: flex; align-items: center; justify-content: space-between; }
+.direct-room-card-gift-panel .social-message { margin: 0; color: var(--lime); font-size: 12px; }
+.direct-room-card-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.direct-room-card-options button { display: flex; min-height: 58px; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: #202127; font-size: 12px; }
+.direct-room-card-options button.selected { border-color: var(--lime); background: rgba(var(--accent-rgb),.08); }
+.direct-room-card-options button span:first-child { font-size: 24px; }
+.direct-room-card-preview { display: grid; justify-items: center; gap: 7px; padding: 12px; border: 1px solid rgba(var(--accent-rgb),.28); border-radius: 12px; background: rgba(var(--accent-rgb),.06); text-align: center; }
+.direct-room-card-preview > span { font-size: 42px; }
+.direct-room-card-preview small { color: var(--muted); }
+.direct-room-card-preview > div { display: flex; gap: 8px; }
 .group-messages-card { margin-top: 16px; }
 .group-message-dialog { width: min(560px, 100%); max-height: min(820px, calc(100dvh - 24px)); }
 .group-message-settings { max-height: min(760px, calc(100dvh - 32px)); overflow-y: auto; }
@@ -1270,6 +1282,17 @@ select:focus { outline: 1px solid #6f7450; }
 .room-gift-picker > strong { color: var(--ink); font-size: 11px; }
 .room-gift-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
 .room-gift-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.room-card-gift-picker { display: grid; gap: 7px; width: 100%; }
+.room-card-gift-picker > strong { color: var(--ink); font-size: 11px; }
+.room-card-gift-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.room-card-gift-options button { display: flex; min-height: 54px; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #202127; font-size: 10px; }
+.room-card-gift-options button.selected { border-color: var(--lime); background: rgba(var(--accent-rgb),.08); }
+.room-card-gift-options button span:first-child { font-size: 22px; }
+.room-card-gift-preview { display: grid; justify-items: center; gap: 7px; width: 100%; padding: 10px 8px; border: 1px solid rgba(var(--accent-rgb),.28); border-radius: 10px; background: rgba(var(--accent-rgb),.06); text-align: center; }
+.room-card-gift-preview-icon { font-size: 38px; }
+.room-card-gift-preview strong { font-size: 11px; }
+.room-card-gift-preview small { color: var(--muted); font-size: 10px; }
+.room-card-gift-preview > div { display: flex; gap: 6px; }
 .room-gift-option { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border: 1px solid transparent; border-radius: 9px; color: var(--ink); background: transparent; text-align: center; }
 .room-gift-option:hover:not(:disabled) { border-color: var(--line); background: rgba(255,255,255,.04); }
 .room-gift-option:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }

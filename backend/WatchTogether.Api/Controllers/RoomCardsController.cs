@@ -35,6 +35,25 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
         });
     }
 
+    [HttpPost("api/room-cards/gift")]
+    public async Task<IActionResult> Gift(RoomCardGiftRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var senderId))
+            return Unauthorized();
+        if (request.RecipientAccountId == Guid.Empty || request.RecipientAccountId == senderId ||
+            request.OperationId == Guid.Empty || string.IsNullOrWhiteSpace(request.Day))
+            return BadRequest(new { detail = "Hediye alıcısı, kart ve işlem kimliği gerekli." });
+        if (await database.GetAsync<FirebaseAccountRecord>($"accounts/{request.RecipientAccountId:N}", cancellationToken)
+            is not { IsGuest: false, IsBot: false })
+            return BadRequest(new { detail = "Oda kartı yalnızca üye hesabına gönderilebilir." });
+        try
+        {
+            var gifted = await cards.GiftAsync(senderId, request.RecipientAccountId, request.Day, request.OperationId, cancellationToken);
+            return Ok(gifted);
+        }
+        catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
+    }
+
     [HttpGet("api/admin/room-cards")]
     public async Task<IActionResult> Settings(CancellationToken cancellationToken)
     {
@@ -80,3 +99,4 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
 
 public sealed record RoomCardSettingsRequest(bool? Enabled, int? DailyCount, int? DailyCountWithoutGold);
 public sealed record RoomCardGrantRequest(Guid AccountId, Guid OperationId, bool? Unlimited);
+public sealed record RoomCardGiftRequest(Guid RecipientAccountId, string Day, Guid OperationId);
