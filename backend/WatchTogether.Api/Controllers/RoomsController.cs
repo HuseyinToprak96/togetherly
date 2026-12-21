@@ -214,7 +214,7 @@ public sealed class RoomsController(
     private static Guid[] GetPairParticipantIds(FirebaseRoomRecord room) =>
         room.IsOneToOne
             ? (room.OwnerAccountId is { } ownerId ? new[] { ownerId } : [])
-                .Concat(room.InvitedAccountIds.Where(room.AcceptedAccountIds.Contains))
+                .Concat(room.InvitedAccountIds)
                 .Where(id => !room.KickedAccountIds.Contains(id))
                 .Distinct()
                 .ToArray()

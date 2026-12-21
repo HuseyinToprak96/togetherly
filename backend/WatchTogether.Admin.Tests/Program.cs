@@ -2249,6 +2249,23 @@ try
 catch (ArgumentException) { }
 Check(!await rooms.CanKickAsync(persistentRoom.Id, persistentFriend),
     "invited pair participant has no management rights before accepting");
+CreationAs(persistentOwner);
+Check(await creationController.SetPairVisibility(persistentRoom.Id, new(true)) is NoContentResult,
+    "founder can show an empty pair room before its invitation is accepted");
+var pendingVisibleResponse = (await creationController.VisiblePairs()).Result as OkObjectResult
+    ?? throw new Exception("visible pair rooms response was not successful");
+var pendingVisiblePairs = JsonSerializer.SerializeToElement(
+    pendingVisibleResponse.Value, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+var pendingPairCard = pendingVisiblePairs.EnumerateArray()
+    .Single(room => room.GetProperty("id").GetGuid() == persistentRoom.Id);
+var pendingPairMembers = pendingPairCard.GetProperty("participants").EnumerateArray().ToArray();
+Check(pendingPairMembers.Length == 2 &&
+      pendingPairMembers.Select(member => member.GetProperty("displayName").GetString())
+          .ToHashSet().SetEquals(["Owner", "Friend"]) &&
+      pendingPairMembers.All(member => !member.GetProperty("isOnline").GetBoolean()),
+    "empty publicly visible pair cards show both the founder and pending invitee as offline");
+Check(await creationController.SetPairVisibility(persistentRoom.Id, new(false)) is NoContentResult,
+    "founder can hide the empty pair room again");
 Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
 RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
 {
