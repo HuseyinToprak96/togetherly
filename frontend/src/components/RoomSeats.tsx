@@ -52,6 +52,8 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
+          const canLikeOccupant = occupant && occupant.connectionId !== me
+            && (!occupant.accountId || !myAccountId || occupant.accountId !== myAccountId)
           const remainingSeconds = !hideVoiceTimers && occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
           const videoStream = occupant?.cam ? (occupant.connectionId === me ? localStream : videoStreams?.[occupant.connectionId]) : null
           const details = occupant && remainingSeconds !== null && (
@@ -74,11 +76,11 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 </button>
               )}
               {details}
-              {onLikeMember && occupant.connectionId !== me && (!occupant.accountId || !myAccountId || occupant.accountId !== myAccountId) && <RoomLikeButton
+              {onLikeMember && <RoomLikeButton
                 targetConnectionId={occupant.connectionId}
                 likeCount={likeCounts[occupant.connectionId] ?? 0}
                 liked={likedMemberConnectionIds.includes(occupant.connectionId)}
-                disabled={!connected}
+                disabled={!connected || !canLikeOccupant}
                 onLike={onLikeMember}
               />}
               <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />

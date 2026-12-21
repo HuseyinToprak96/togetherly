@@ -388,6 +388,7 @@ export function RoomPeopleGrid({
   })()
   const isSelectedMemberMe = selectedMember?.connectionId === me
   const isSelectedMemberSameAccount = Boolean(selectedMember?.accountId && myAccountId && selectedMember.accountId === myAccountId)
+  const isListener = (connectionId: string) => listenerMemberIds?.includes(connectionId) ?? false
 
   useEffect(() => {
     if (guestsOpen) guestsDialogRef.current?.focus()
@@ -407,6 +408,9 @@ export function RoomPeopleGrid({
         {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const isMe = member.connectionId === me
+          const canShowLikeButton = Boolean(onLikeMember) && !isListener(member.connectionId)
+          const canLikeMember = canShowLikeButton && !isMe
+            && (!member.accountId || !myAccountId || member.accountId !== myAccountId)
           const privateRoom = videoStreams !== undefined && !publicStyle
           const showMemberMicrophoneStatus = showMicrophoneStatus && !listenerMemberIds?.includes(member.connectionId)
           const videoStream = member.cam ? (isMe ? localStream : videoStreams?.[member.connectionId]) : null
@@ -415,7 +419,7 @@ export function RoomPeopleGrid({
             : null
 
           return (
-            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}`} key={member.connectionId}>
+            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}${canShowLikeButton ? '' : ' without-like-button'}`} key={member.connectionId}>
               <button
                 type="button"
                 className="room-person-trigger"
@@ -453,10 +457,10 @@ export function RoomPeopleGrid({
                   {member.cam && <i title="Kamera açık">📹</i>}
                 </span>}
               </button>
-              {onLikeMember && !isMe && (!member.accountId || !myAccountId || member.accountId !== myAccountId) && <RoomLikeButton targetConnectionId={member.connectionId}
+              {canShowLikeButton && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
                 likeCount={likeCounts[member.connectionId] ?? 0}
                 liked={likedMemberConnectionIds.includes(member.connectionId)}
-                disabled={!connected} onLike={onLikeMember} />}
+                disabled={!connected || !canLikeMember} onLike={onLikeMember} />}
               <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
               <RoomLikeEffects effects={roomLikes} targetConnectionId={member.connectionId} />
             </article>
@@ -502,13 +506,13 @@ export function RoomPeopleGrid({
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
                 )}
               </div>
-              {!isSelectedMemberMe && !isSelectedMemberSameAccount && onLikeMember && (
+              {!isListener(selectedMember.connectionId) && onLikeMember && (
                 <div className="room-person-sheet-like-actions">
                   <RoomLikeButton
                     targetConnectionId={selectedMember.connectionId}
                     likeCount={likeCounts[selectedMember.connectionId] ?? 0}
                     liked={likedMemberConnectionIds.includes(selectedMember.connectionId)}
-                    disabled={!connected}
+                    disabled={!connected || isSelectedMemberMe || isSelectedMemberSameAccount}
                     onLike={onLikeMember}
                   />
                   <RoomLikeCount count={likeCounts[selectedMember.connectionId] ?? 0} />

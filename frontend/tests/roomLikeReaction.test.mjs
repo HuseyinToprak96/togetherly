@@ -8,6 +8,7 @@ import ts from 'typescript'
 const source = await readFile(new URL('../src/components/RoomLikeReaction.tsx', import.meta.url), 'utf8')
 const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const callPanel = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
+const roomSeats = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -30,7 +31,19 @@ test('like control toggles on one tap, stays outside the profile card, and has a
   assert.match(styles, /bottom: 8px/)
   assert.match(styles, /\.room-seat\.occupied > \.room-like-button \{ top: auto; right: 8px; bottom: 8px; \}/)
   assert.match(styles, /\.room-seat\.occupied > \.room-like-count \{ top: auto; right: 44px; bottom: 13px; \}/)
+  assert.match(styles, /\.room-person-card\.without-like-button > \.room-like-count \{ right: 8px; \}/)
   assert.match(styles, /\.room-like-button \{[^}]*place-items: center/)
   assert.match(styles, /\.room-like-button\.liked svg/)
-  assert.match(callPanel, /room-person-sheet-like-actions[\s\S]*RoomLikeButton/)
+  assert.match(callPanel, /const isListener = \(connectionId: string\) => listenerMemberIds\?\.includes\(connectionId\) \?\? false/)
+  assert.match(callPanel, /const canShowLikeButton = Boolean\(onLikeMember\) && !isListener\(member\.connectionId\)/)
+  assert.match(callPanel, /const canLikeMember = canShowLikeButton && !isMe/)
+  assert.match(callPanel, /canShowLikeButton \? '' : ' without-like-button'/)
+  assert.match(callPanel, /\{canShowLikeButton && onLikeMember && <RoomLikeButton/)
+  assert.match(callPanel, /disabled=\{!connected \|\| !canLikeMember\} onLike=\{onLikeMember\}/)
+  assert.match(callPanel, /!connected \|\| isSelectedMemberMe \|\| isSelectedMemberSameAccount/)
+  assert.match(callPanel, /!isListener\(selectedMember\.connectionId\) && onLikeMember && \([\s\S]*room-person-sheet-like-actions[\s\S]*RoomLikeButton/)
+  assert.match(roomSeats, /\{onLikeMember && <RoomLikeButton/)
+  assert.match(roomSeats, /disabled=\{!connected \|\| !canLikeOccupant\}/)
+  assert.match(callPanel, /<RoomLikeCount count=\{likeCounts\[member\.connectionId\] \?\? 0\} \/>/)
+  assert.match(callPanel, /className="room-person-sheet-like-count">❤️ \{likeCounts\[selectedMember\.connectionId\] \?\? 0\} beğeni/)
 })
