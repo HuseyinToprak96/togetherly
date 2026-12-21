@@ -1571,8 +1571,8 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seat .seat-manage-remove { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 19px; line-height: 1; }
 .room-seat .seat-manage-remove { position: absolute; top: 6px; right: 6px; z-index: 1; }
 .room-seat.occupied { position: relative; border-color: rgba(var(--accent-rgb),.23); background: radial-gradient(ellipse at 50% 20%, rgba(var(--accent-rgb),.13), transparent 65%), #1b1c22; }
-.room-seat.occupied > .room-like-button { top: 4px; right: 4px; }
-.room-seat.occupied > .room-like-count { top: 35px; right: 5px; }
+.room-seat.occupied > .room-like-button { top: auto; right: 8px; bottom: 8px; }
+.room-seat.occupied > .room-like-count { top: auto; right: 44px; bottom: 13px; }
 .room-seat.occupied > .room-like-effect { top: 35%; }
 .room-seat strong { max-width: 100%; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .room-seat small { color: var(--muted); font-size: 11px; }
