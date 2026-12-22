@@ -44,7 +44,7 @@ test('profile uses theme colors and keeps about text readable in both themes', (
   assert.match(lobby, /style=\{profileAvatarCardStyle\} aria-label="Profil bilgileri"/)
 })
 
-test('room rights remain available in the profile header and rooms follow calls', () => {
+test('room rights remain available in the profile header and rooms remain a profile tab', () => {
   const hero = lobby.slice(lobby.indexOf('aria-label="Profil bilgileri"'), lobby.indexOf('<nav className="profile-section-tabs"'))
   assert.match(hero, /aria-label=\{`Sese çıkma hakkı:/)
   assert.match(hero, /aria-label=\{`Süre uzatma hakkı:/)
@@ -57,9 +57,18 @@ test('room rights remain available in the profile header and rooms follow calls'
   assert.match(hero, /Süresiz oda kartı/)
   assert.match(hero, /Süreli oda kartı: 1/)
   assert.match(hero, /\.slice\(0, 1\)/)
-  assert.ok(lobby.indexOf('id="account-rooms-tab"') > lobby.indexOf('id="account-calls-tab"'))
+  assert.match(lobby, /id="account-rooms-tab"/)
   assert.match(lobby, /id="account-rooms-panel" role="tabpanel" aria-labelledby="account-rooms-tab"/)
   assert.match(lobby, /sortRooms\(ownPairs\)/)
+})
+
+test('call history opens from the profile action menu rather than the profile tabs', () => {
+  const menu = lobby.slice(lobby.indexOf('<ActionMenu label="Profil işlemleri">'), lobby.indexOf('</ActionMenu>', lobby.indexOf('<ActionMenu label="Profil işlemleri">')))
+  const tabs = lobby.slice(lobby.indexOf('<nav className="profile-section-tabs"'), lobby.indexOf('</nav>', lobby.indexOf('<nav className="profile-section-tabs"')))
+  assert.match(menu, /onClick=\{\(\) => setProfileSubtab\('calls'\)\}>\s*<ActionIcon name="call" \/><span>Aramalar<\/span>/)
+  assert.doesNotMatch(tabs, /Aramalar|account-calls-tab/)
+  assert.match(lobby, /visibleProfileSubtab === 'calls' && <CallHistory/)
+  assert.match(lobby, /id="account-calls-panel" aria-labelledby="account-calls-title"/)
 })
 
 test('profile rights fit five compact controls with legible counters', () => {

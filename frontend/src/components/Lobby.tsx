@@ -419,8 +419,8 @@ function CallHistory() {
     return () => observer.disconnect()
   }, [hasMore, loadingMore, history])
   return (
-    <section id="account-calls-panel" role="tabpanel" aria-labelledby="account-calls-tab">
-      <div className="account-room-heading"><h3>Arama geçmişi</h3></div>
+    <section id="account-calls-panel" aria-labelledby="account-calls-title">
+      <div className="account-room-heading"><h3 id="account-calls-title">Arama geçmişi</h3></div>
       {error ? <><TransientError message={error}><p className="form-error">{error}</p></TransientError><button className="secondary-button" onClick={() => { setError(null); setRevision((value) => value + 1) }}>Tekrar dene</button></> : history === null ? (
         <p className="account-empty">Yükleniyor…</p>
       ) : history.length === 0 ? (
@@ -1979,6 +1979,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                           <button type="button" onClick={() => setBlockedDialogOpen(true)}>
                             <ActionIcon name="blocked" /><span>Engellediklerim</span>
                           </button>
+                          <button type="button" onClick={() => setProfileSubtab('calls')}>
+                            <ActionIcon name="call" /><span>Aramalar</span>
+                          </button>
                           {appearanceAvailable && <button type="button" onClick={() => onChooseAppearance(!modernAppearance)}>
                             <ActionIcon name="appearance" /><span>{modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}</span>
                           </button>}
@@ -2189,18 +2192,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               >
                 <ActionIcon name="wallet" /> <b>Cüzdan</b>
               </button>}
-              <button
-                id="account-calls-tab"
-                role="tab"
-                aria-selected={visibleProfileSubtab === 'calls'}
-                aria-controls="account-calls-panel"
-                aria-label="Aramalar"
-                title="Aramalar"
-                className={visibleProfileSubtab === 'calls' ? 'active' : ''}
-                onClick={() => setProfileSubtab('calls')}
-              >
-                <ActionIcon name="call" /> <b>Aramalar</b>
-              </button>
               <button id="account-rooms-tab" role="tab" aria-selected={visibleProfileSubtab === 'rooms'}
                 aria-controls="account-rooms-panel" className={visibleProfileSubtab === 'rooms' ? 'active' : ''}
                 onClick={() => setProfileSubtab('rooms')}>
