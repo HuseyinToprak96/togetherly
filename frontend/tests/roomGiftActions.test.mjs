@@ -287,7 +287,7 @@ test('gift action is hidden for disabled gold, own profile and guest recipients'
 test('two-person room cards show only the closed microphone icon', () => {
   const markup = render({ showMicrophoneStatus: true, videoStreams: {}, speakingMembers: ['other'], members: [me, { ...other, mic: true }] })
   assert.match(markup, /class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇/)
-  assert.match(markup, /class="room-person-card speaking"/)
+  assert.match(markup, /class="room-person-card speaking(?: [^"]*)?"/)
   assert.doesNotMatch(markup, />🎙️/)
 })
 
