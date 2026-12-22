@@ -18,7 +18,7 @@ import { SocialActionCancelled } from '../lib/api'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { TransientError } from './TransientError'
 import { MessageContent, StickerPicker } from './Stickers'
-import { MessageReactions } from './MessageReactions'
+import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
 
 export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange }: {
   accountId: string
@@ -313,9 +313,12 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
               onContextMenu={(event) => { event.preventDefault(); setReactionMenuId(message.id) }}>
               {message.fromAccountId !== accountId && <strong className="direct-message-sender">{message.fromDisplayName}</strong>}
               <p><MessageContent text={message.text} /></p>
-              <MessageReactions reactions={message.reactions} open={reactionMenuId === message.id}
+              <MessageReactionPicker open={reactionMenuId === message.id}
                 onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />
-              <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+              <div className="direct-message-meta">
+                <MessageReactionCounts reactions={message.reactions} onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />
+                <div className="direct-message-status"><time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time></div>
+              </div>
             </article>)}
           </div>
           <form className="direct-message-compose" onSubmit={(event) => { void send(event) }}>

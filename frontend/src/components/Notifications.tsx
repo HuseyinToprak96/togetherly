@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { MessageContent, StickerPicker } from './Stickers'
-import { MessageReactions } from './MessageReactions'
+import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { createPortal } from 'react-dom'
@@ -1253,11 +1253,17 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                       ? <p><MessageContent text={message.text} /><DeletedMessageMarker /></p>
                       : <p className="message-deleted-placeholder">Mesaj silindi</p>
                       : <p><MessageContent text={message.text} /></p>}
-                    {!pending && !message.isDeleted && <MessageReactions reactions={message.reactions}
+                    {!pending && !message.isDeleted && <MessageReactionPicker
                       open={directMessageMenuId === message.id} onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />}
-                    <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
-                    {pending ? <small className="direct-message-seen">{pending.error ?? 'Bekliyor'}</small>
-                      : ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
+                    <div className="direct-message-meta">
+                      {!pending && !message.isDeleted && <MessageReactionCounts reactions={message.reactions}
+                        onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />}
+                      <div className="direct-message-status">
+                        <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+                        {pending ? <small className="direct-message-seen">{pending.error ?? 'Bekliyor'}</small>
+                          : ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
+                      </div>
+                    </div>
                     {pending?.blocked && <button type="button" className="secondary-button" onClick={() => outbox.retry(pending)}>Tekrar dene</button>}
                     {!pending && !message.isDeleted && directMessageMenuId === message.id && (
                       <MessageActionIcons own={ownMessage}
@@ -1277,8 +1283,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 <article className="direct-message own" key={pending.id}>
                   <strong className="direct-message-sender">Sen</strong>
                   <p><MessageContent text={pending.text} /></p>
-                  <time>{new Date(pending.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
-                  <small className="direct-message-seen">{pending.error ?? 'Bekliyor'}</small>
+                  <div className="direct-message-meta"><div className="direct-message-status">
+                    <time>{new Date(pending.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
+                    <small className="direct-message-seen">{pending.error ?? 'Bekliyor'}</small>
+                  </div></div>
                   {pending.blocked && <button type="button" className="secondary-button" onClick={() => outbox.retry(pending)}>Tekrar dene</button>}
                 </article>
               ))}
