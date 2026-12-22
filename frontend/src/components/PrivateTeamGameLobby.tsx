@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react'
 import { GAMES, type GameId } from '../lib/games'
-import type { TeamGamePairQueue } from '../lib/types'
+import type { TeamGamePairQueue, TeamGamePairTable } from '../lib/types'
 import { PublicGameParticipation } from './PublicGameParticipation'
 import './PrivateTeamGameLobby.css'
 
@@ -19,6 +20,10 @@ type Props = {
   pairQueue?: TeamGamePairQueue | null
   myAccountId?: string | null
   onPairConsent?: (consent: boolean) => Promise<void | undefined>
+  pairTable?: TeamGamePairTable | null
+  onPairReady?: (ready: boolean) => Promise<void | undefined>
+  onPairRematch?: () => Promise<void | undefined>
+  serverOffset?: number
   flagActive?: boolean
   flagFee?: number | null
   onPostFlag?: (expectedPrice: number) => Promise<void | undefined>
@@ -29,10 +34,25 @@ export function PrivateTeamGameLobby({
   game, playerCount, canStart, connected, onStart, onClose, pairMode = false, pairQueue, myAccountId,
   onPairConsent, flagActive = false, flagFee, onPostFlag, onCancelFlag, directPairMode = false,
   isPublic = false, publicGameParticipantAccountIds = [], onSetPublicGameParticipation, flexiblePisti = false,
+  pairTable = null, onPairReady, onPairRematch, serverOffset = 0,
 }: Props) {
+  const [serverNow, setServerNow] = useState(() => Date.now() + serverOffset)
+  const pairTableId = pairTable?.id
+  const pairTableStarted = pairTable?.started
+  useEffect(() => {
+    if (!pairTableId || pairTableStarted) return
+    const update = () => setServerNow(Date.now() + serverOffset)
+    update()
+    const interval = window.setInterval(update, 250)
+    return () => window.clearInterval(interval)
+  }, [pairTableId, pairTableStarted, serverOffset])
   const details = GAMES.find((item) => item.id === game)!
   const consented = pairQueue?.consentedPlayerIds ?? []
   const hasConsented = Boolean(myAccountId && consented.includes(myAccountId))
+  const hasReady = Boolean(myAccountId && pairTable?.readyPlayerIds.includes(myAccountId))
+  const rematchSeconds = pairTable
+    ? Math.max(0, Math.ceil((pairTable.rematchAvailableAt - serverNow) / 1000))
+    : 0
   return <section className="private-team-lobby" aria-labelledby="private-team-lobby-title">
     <div className="private-team-lobby-icon" aria-hidden="true"><span>{details.icon}</span></div>
     <p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' : flexiblePisti ? '2 VEYA 4 OYUNCU' : directPairMode ? '2 OYUNCU' : 'GRUP ODASI · 4 OYUNCU'}</p>
@@ -61,15 +81,40 @@ export function PrivateTeamGameLobby({
     />}
     {pairMode && onPairConsent && <div className="team-game-pair-consent">
       <p role="status" aria-live="polite">
-        {consented.length === 2 ? 'İkiniz de onayladınız; karşı oda aranıyor.' :
+        {pairTable?.started ? 'Oyun başladı!' :
+          pairTable?.countdown ? `Tüm oyuncular hazır · ${pairTable.countdown}` :
+          pairTable ? hasReady ? 'Hazırsın · diğer oyuncular bekleniyor.' : 'Rakip oda bulundu · tüm oyuncular Başla demeli.' :
+          consented.length === 2 ? 'İkiniz de onayladınız; karşı oda aranıyor.' :
           consented.length === 1 ? 'Bir oyuncu onayladı; diğer oyuncunun onayı bekleniyor.' :
             'İki oyuncunun da eşleşmeyi onaylaması gerekir.'}
       </p>
-      <button type="button" className={hasConsented ? 'secondary-button' : 'primary-button'}
-        disabled={!connected || playerCount !== 2}
-        onClick={() => void onPairConsent(!hasConsented)}>
-        {hasConsented ? 'Onayı geri al' : 'Eşleşmeye katıl · Ücretsiz'}
-      </button>
+      {pairTable ? <>
+        {pairTable.rooms.map((room, roomIndex) => <div className="team-game-pair-room" key={room.roomId}>
+          <strong>{roomIndex === 0 ? 'Senin tarafın' : 'Rakip taraf'}</strong>
+          <div className="team-game-pair-members">
+            {room.members.map((member) => <span key={member.accountId}
+              className={pairTable.readyPlayerIds.includes(member.accountId) ? 'is-ready' : ''}>
+              {member.displayName}{pairTable.readyPlayerIds.includes(member.accountId) ? ' · Hazır' : ''}
+            </span>)}
+          </div>
+        </div>)}
+        <button type="button" className={hasReady ? 'secondary-button' : 'primary-button'}
+          disabled={!connected || pairTable.started || pairTable.countdown !== null ||
+            !pairTable.players.some((player) => player.accountId === myAccountId)}
+          onClick={() => void onPairReady?.(!hasReady)}>
+          {pairTable.started ? 'Oyun başladı' : pairTable.countdown !== null ? `${pairTable.countdown}...` :
+            hasReady ? 'Hazırlığı geri al' : 'Başla'}
+        </button>
+        {!pairTable.started && onPairRematch && <button type="button" className="secondary-button"
+          disabled={!connected || rematchSeconds > 0 || pairTable.countdown !== null}
+          onClick={() => void onPairRematch()}>
+          {rematchSeconds > 0 ? `Tekrar eşleş · ${rematchSeconds} sn` : 'Tekrar eşleş'}
+        </button>}
+      </> : <button type="button" className={hasConsented ? 'secondary-button' : 'primary-button'}
+          disabled={!connected || playerCount !== 2}
+          onClick={() => void onPairConsent(!hasConsented)}>
+          {hasConsented ? 'Onayı geri al' : 'Eşleşmeye katıl · Ücretsiz'}
+        </button>}
     </div>}
     {!pairMode && canStart && <button type="button" className="primary-button" disabled={!connected || (flexiblePisti ? playerCount !== 2 && playerCount !== 4 : playerCount < (directPairMode ? 2 : 4))} onClick={onStart}>
       Oyunu başlat

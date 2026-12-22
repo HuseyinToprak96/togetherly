@@ -43,3 +43,11 @@ test('all active games expose the fullscreen control without extra public-room b
   assert.match(roomSource, /<GameFullscreenButton active=\{Boolean\(gamesEnabled && \(state\.activeGame \|\| pairTableActive\)\)\}/)
   assert.match(cssSource, /\.public-seat-room:not\(\.room-game-active\) \.room-content:has/)
 })
+
+test('backgammon live screen uses the neon wood-table layout and removes pass control', async () => {
+  const backgammon = await readFile(new URL('../src/components/Backgammon.tsx', import.meta.url), 'utf8')
+  assert.match(backgammon, /backgammon-live/)
+  assert.doesNotMatch(backgammon, /Pas Geç/)
+  assert.match(cssSource, /\.backgammon\.backgammon-live/)
+  assert.match(cssSource, /\.backgammon-live \.backgammon-board/)
+})

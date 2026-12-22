@@ -309,6 +309,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       update((r) => ({ ...r, teamGame, teamGameTablePeerConnectionIds: peerConnectionIds, teamGameTablePeers: peers })))
     connection.on('teamGamePairConsentChanged', (teamGamePairQueue: TeamGamePairQueue | null) =>
       update((r) => ({ ...r, teamGamePairQueue })))
+    connection.on('teamGamePairTableChanged', (
+      teamGamePairTable: RoomSnapshot['teamGamePairTable'],
+      peerConnectionIds: string[] = [],
+      peers: RoomSnapshot['teamGameTablePeers'] = [],
+    ) => update((r) => ({ ...r, teamGamePairTable, teamGameTablePeerConnectionIds: peerConnectionIds,
+      teamGameTablePeers: peers })))
     connection.on('pairGameQueueChanged', (pairGameQueue: RoomSnapshot['pairGameQueue']) =>
       update((r) => ({ ...r, pairGameQueue })))
     connection.on('pairGameTableChanged', (
@@ -666,6 +672,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         invoke('SetOkey101PairConsent', consent, approvedMaximum),
       setPrivateTeamGamePairConsent: (game: PrivateTeamGameId, consent: boolean) =>
         invoke('SetPrivateTeamGamePairConsent', game, consent),
+      setTeamGamePairReady: (game: PrivateTeamGameId, ready: boolean) =>
+        invoke('SetTeamGamePairReady', game, ready),
+      rematchTeamGamePairGame: (game: PrivateTeamGameId) =>
+        invoke('RematchTeamGamePairGame', game),
       drawOkey101TableFromStock: () => invoke('DrawOkey101TableFromStock'),
       takeOkey101TableDiscard: () => invoke('TakeOkey101TableDiscard'),
       openOkey101Table: (pairs: boolean, groups: { tileId: number; color: Okey101Color; number: number }[][]) => invoke('OpenOkey101Table', pairs, groups),

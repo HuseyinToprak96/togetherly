@@ -138,6 +138,17 @@ export type Okey101PairQueue = {
   expiresAt: number
 }
 export type TeamGamePairQueue = Okey101PairQueue & { game: PrivateTeamGameId }
+export type TeamGamePairTableRoom = { roomId: string; members: RoomPairGamePlayer[] }
+export type TeamGamePairTable = {
+  game: PrivateTeamGameId
+  id: string
+  players: RoomPairGamePlayer[]
+  rooms: TeamGamePairTableRoom[]
+  readyPlayerIds: string[]
+  countdown: number | null
+  rematchAvailableAt: number
+  started: boolean
+}
 export type Okey101TablePeer = { accountId: string; connectionId: string }
 
 export type TabooPlayer = { connectionId: string; displayName: string; avatarId: string | null; team: number }
@@ -257,6 +268,7 @@ export type RoomSnapshot = {
   taboo: TabooState | null
   teamGame: TeamGameState | null
   teamGamePairQueue: TeamGamePairQueue | null
+  teamGamePairTable: TeamGamePairTable | null
   teamGameTablePeerConnectionIds: string[]
   teamGameTablePeers?: Okey101TablePeer[]
   tabooSelections: TabooPlayer[]

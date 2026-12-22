@@ -27,7 +27,7 @@ public sealed record Okey101PairQueue(
 
 public sealed record Okey101PairQueueStats(int WaitingRooms, int WaitingPlayers, int PendingRooms);
 public sealed record TeamGamePairQueue(Guid RoomId, string Game, Guid[] PlayerIds, Guid[] ConsentedPlayerIds,
-    long CreatedAt, long ExpiresAt);
+    long CreatedAt, long ExpiresAt, RoomPairGamePlayer[]? RoomMembers = null);
 public sealed record RoomPairGamePlayer(Guid AccountId, string DisplayName, string? AvatarId);
 public sealed record RoomPairGameQueue(
     Guid RoomId, string Game, RoomPairGamePlayer Player, long CreatedAt, long ExpiresAt,
@@ -121,19 +121,81 @@ public sealed class RoomPairGameTable(
     }
 }
 
-public sealed class TeamGameTable(Guid id, string game, Guid[] roomIds, Guid[] playerIds, PrivateTeamGame match)
+public sealed record TeamGamePairTableRoom(Guid RoomId, RoomPairGamePlayer[] Members);
+public sealed record TeamGamePairTableView(
+    string Game, Guid Id, RoomPairGamePlayer[] Players, TeamGamePairTableRoom[] Rooms,
+    Guid[] ReadyPlayerIds, int? Countdown, long RematchAvailableAt, bool Started);
+
+public sealed class TeamGameTable(Guid id, string game, Guid[] roomIds, RoomPairGamePlayer[] players,
+    RoomPairGamePlayer[][] roomMembers, long rematchAvailableAt, PrivateTeamGame match)
 {
+    private readonly object _readySync = new();
+    private readonly HashSet<Guid> _readyPlayerIds = [];
+    private int? _countdown;
+    private bool _started;
     public Guid Id { get; } = id;
     public string Game { get; } = game;
     public Guid[] RoomIds { get; } = roomIds;
-    public Guid[] PlayerIds { get; } = playerIds;
+    public RoomPairGamePlayer[] Players { get; } = players;
+    public Guid[] PlayerIds { get; } = players.Select(player => player.AccountId).ToArray();
+    public TeamGamePairTableRoom[] Rooms { get; } =
+        roomIds.Distinct().Select((roomId, index) => new TeamGamePairTableRoom(roomId, roomMembers[index])).ToArray();
+    public long RematchAvailableAt { get; } = rematchAvailableAt;
     public PrivateTeamGame Match { get; } = match;
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
     public ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> Connections { get; } = new();
+    public Guid[] ReadyPlayerIds { get { lock (_readySync) return _readyPlayerIds.ToArray(); } }
+    public int? Countdown { get { lock (_readySync) return _countdown; } }
+    public bool Started { get { lock (_readySync) return _started; } }
     public bool ContainsPlayerInRoom(Guid accountId, Guid roomId)
     {
         var index = Array.IndexOf(PlayerIds, accountId);
         return index >= 0 && RoomIds[index] == roomId;
+    }
+
+    public bool SetReady(Guid accountId, bool ready)
+    {
+        lock (_readySync)
+        {
+            if (!PlayerIds.Contains(accountId))
+                throw new InvalidOperationException("Bu takım eşleşmesinin oyuncusu değilsin.");
+            if (_started)
+                throw new InvalidOperationException("Oyun zaten başladı.");
+            if (_countdown is not null)
+            {
+                if (!ready) throw new InvalidOperationException("Geri sayım başladı; hazırlık değiştirilemez.");
+                return false;
+            }
+            if (ready) _readyPlayerIds.Add(accountId);
+            else _readyPlayerIds.Remove(accountId);
+            if (_readyPlayerIds.Count != PlayerIds.Length) return false;
+            _countdown = 3;
+            return true;
+        }
+    }
+    public void SetCountdown(int seconds)
+    {
+        lock (_readySync)
+        {
+            if (_started || _countdown is null || seconds is < 1 or > 3)
+                throw new InvalidOperationException("Takım oyunu geri sayımı geçersiz.");
+            _countdown = seconds;
+        }
+    }
+    public void StartGame()
+    {
+        lock (_readySync)
+        {
+            if (_countdown != 1 || _readyPlayerIds.Count != PlayerIds.Length)
+                throw new InvalidOperationException("İki odadaki tüm oyuncular başlamadan oyun başlatılamaz.");
+            _countdown = null;
+            _started = true;
+        }
+    }
+    public TeamGamePairTableView View()
+    {
+        lock (_readySync)
+            return new(Game, Id, Players, Rooms, _readyPlayerIds.ToArray(), _countdown, RematchAvailableAt, _started);
     }
 }
 
@@ -183,6 +245,7 @@ public sealed class Okey101MatchmakingService
     private const long FlagLifetimeMilliseconds = 30 * 60 * 1000;
     private const long PairLifetimeMilliseconds = 20 * 60 * 1000;
     private const long PairGameRematchDelayMilliseconds = 10_000;
+    private const long TeamGameRematchDelayMilliseconds = 10_000;
 
     public IReadOnlyList<Okey101Flag> GetFlags()
     {
@@ -660,7 +723,8 @@ public sealed class Okey101MatchmakingService
         }
     }
 
-    public TeamGamePairQueue? SetTeamGamePairConsent(Guid roomId, string game, Guid[] playerIds, Guid accountId, bool consent)
+    public TeamGamePairQueue? SetTeamGamePairConsent(Guid roomId, string game, Guid[] playerIds, Guid accountId,
+        bool consent, RoomPairGamePlayer[]? roomMembers = null)
     {
         if (!PrivateTeamGame.IsKnown(game)) throw new InvalidOperationException("Bilinmeyen takım oyunu.");
         lock (_sync)
@@ -689,7 +753,8 @@ public sealed class Okey101MatchmakingService
             if (playerIds.Length != 2 || playerIds.Any(id => id == Guid.Empty) ||
                 playerIds.Distinct().Count() != 2 || !playerIds.Contains(accountId))
                 throw new InvalidOperationException("İkili oda eşleşmesi için iki oyuncu gerekir.");
-            existing = new TeamGamePairQueue(roomId, game, playerIds, [accountId], Now(), Now() + PairLifetimeMilliseconds);
+            existing = new TeamGamePairQueue(roomId, game, playerIds, [accountId], Now(), Now() + PairLifetimeMilliseconds,
+                roomMembers);
             _teamGamePairQueue[key] = existing;
             return existing;
         }
@@ -746,8 +811,27 @@ public sealed class Okey101MatchmakingService
             _teamGamePairQueue.Remove(secondEntry.Key);
             var second = secondEntry.Value;
             var players = new[] { first.PlayerIds[0], second.PlayerIds[0], first.PlayerIds[1], second.PlayerIds[1] };
+            var firstRoomMembers = first.RoomMembers ??
+                first.PlayerIds.Select(id => new RoomPairGamePlayer(id, id.ToString("N"), null)).ToArray();
+            var secondRoomMembers = second.RoomMembers ??
+                second.PlayerIds.Select(id => new RoomPairGamePlayer(id, id.ToString("N"), null)).ToArray();
+            var tablePlayers = players.Select((id, index) => index switch
+            {
+                0 => firstRoomMembers.FirstOrDefault(member => member.AccountId == id)
+                    ?? new RoomPairGamePlayer(id, id.ToString("N"), null),
+                1 => secondRoomMembers.FirstOrDefault(member => member.AccountId == id)
+                    ?? new RoomPairGamePlayer(id, id.ToString("N"), null),
+                2 => firstRoomMembers.FirstOrDefault(member => member.AccountId == id)
+                    ?? new RoomPairGamePlayer(id, id.ToString("N"), null),
+                _ => secondRoomMembers.FirstOrDefault(member => member.AccountId == id)
+                    ?? new RoomPairGamePlayer(id, id.ToString("N"), null),
+            }).ToArray();
             var table = new TeamGameTable(Guid.NewGuid(), game,
-                [roomId, second.RoomId, roomId, second.RoomId], players, PrivateTeamGame.Create(game, players));
+                [roomId, second.RoomId, roomId, second.RoomId],
+                tablePlayers,
+                [firstRoomMembers, secondRoomMembers],
+                Now() + TeamGameRematchDelayMilliseconds,
+                PrivateTeamGame.Create(game, players));
             _teamGameTables[table.Id] = table;
             foreach (var id in players) _accountTeamGameTables[id] = table.Id;
             foreach (var (connectionId, connection) in _connectionAccounts)
@@ -761,6 +845,18 @@ public sealed class Okey101MatchmakingService
     {
         lock (_sync)
             return _accountTeamGameTables.TryGetValue(accountId, out var id) ? _teamGameTables.GetValueOrDefault(id) : null;
+    }
+
+    public bool SetTeamGameTableReady(Guid accountId, Guid roomId, string game, bool ready)
+    {
+        lock (_sync)
+        {
+            if (!_accountTeamGameTables.TryGetValue(accountId, out var tableId) ||
+                !_teamGameTables.TryGetValue(tableId, out var table) ||
+                table.Game != game || !table.ContainsPlayerInRoom(accountId, roomId))
+                throw new InvalidOperationException("Aktif takım oyunu eşleşmesi bulunamadı.");
+            return table.SetReady(accountId, ready);
+        }
     }
 
     public bool RemoveTeamGameTable(Guid tableId)

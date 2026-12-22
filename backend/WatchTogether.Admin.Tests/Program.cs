@@ -153,6 +153,45 @@ Check(duplicateQueueRejected, "A player cannot wait for multiple team-game match
 Check(okey101Matchmaking.UnregisterConnection("team-pair-pending") &&
       okey101Matchmaking.GetTeamGamePairQueue(pendingPairRoom, "batak") is null,
     "A pending team-game pair queue is cleared when its player disconnects.");
+var teamFirstRoom = Guid.NewGuid();
+var teamSecondRoom = Guid.NewGuid();
+var teamFirstOne = new RoomPairGamePlayer(Guid.NewGuid(), "Takım A1", "fox");
+var teamFirstTwo = new RoomPairGamePlayer(Guid.NewGuid(), "Takım A2", "owl");
+var teamSecondOne = new RoomPairGamePlayer(Guid.NewGuid(), "Takım B1", "cat");
+var teamSecondTwo = new RoomPairGamePlayer(Guid.NewGuid(), "Takım B2", "bear");
+foreach (var (player, room, connectionId) in new[] {
+    (teamFirstOne, teamFirstRoom, "team-first-one"),
+    (teamFirstTwo, teamFirstRoom, "team-first-two"),
+    (teamSecondOne, teamSecondRoom, "team-second-one"),
+    (teamSecondTwo, teamSecondRoom, "team-second-two"),
+})
+    okey101Matchmaking.RegisterConnection(player.AccountId, connectionId, room);
+okey101Matchmaking.SetTeamGamePairConsent(teamFirstRoom, "batak",
+    [teamFirstOne.AccountId, teamFirstTwo.AccountId], teamFirstOne.AccountId, true,
+    [teamFirstOne, teamFirstTwo]);
+okey101Matchmaking.SetTeamGamePairConsent(teamFirstRoom, "batak",
+    [teamFirstOne.AccountId, teamFirstTwo.AccountId], teamFirstTwo.AccountId, true);
+okey101Matchmaking.SetTeamGamePairConsent(teamSecondRoom, "batak",
+    [teamSecondOne.AccountId, teamSecondTwo.AccountId], teamSecondOne.AccountId, true,
+    [teamSecondOne, teamSecondTwo]);
+okey101Matchmaking.SetTeamGamePairConsent(teamSecondRoom, "batak",
+    [teamSecondOne.AccountId, teamSecondTwo.AccountId], teamSecondTwo.AccountId, true);
+var teamTable = okey101Matchmaking.ConsumeOpposingTeamGamePair(teamFirstRoom, "batak");
+Check(teamTable is not null &&
+      teamTable.View().Rooms.Length == 2 &&
+      teamTable.View().Players.Length == 4 &&
+      teamTable.View().Rooms.All(room => room.Members.Length == 2) &&
+      !teamTable.Started,
+    "A two-versus-two match exposes both room rosters before the ready countdown.");
+foreach (var player in teamTable!.PlayerIds)
+    okey101Matchmaking.SetTeamGameTableReady(player, teamTable.RoomIds[Array.IndexOf(teamTable.PlayerIds, player)],
+        "batak", true);
+teamTable.SetCountdown(2);
+teamTable.SetCountdown(1);
+teamTable.StartGame();
+Check(teamTable.Started &&
+      teamTable.ReadyPlayerIds.ToHashSet().SetEquals(teamTable.PlayerIds),
+    "All four players must confirm before a 2v2 team game starts.");
 var firstRoomGameRoom = Guid.NewGuid();
 var secondRoomGameRoom = Guid.NewGuid();
 var firstRoomGamePlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Tavla oyuncusu", "fox");

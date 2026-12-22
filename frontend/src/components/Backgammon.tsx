@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { BackgammonMove, BackgammonState, Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
 import { PublicGameParticipation } from './PublicGameParticipation'
 import { PairGameRoomRosters } from './PairGameLobby'
+import { Avatar } from '../lib/Avatar'
 
 type Props = {
   game: BackgammonState | null
@@ -95,11 +96,20 @@ export function Backgammon({
   }
 
   return (
-    <section className="backgammon" aria-label="Tavla">
-      <header className="backgammon-heading">
-        <div><p className="eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME KOLTUĞU' : isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Tavla</h2></div>
-        {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
-      </header>
+    <section className={`backgammon${game ? ' backgammon-live' : ''}`} aria-label="Tavla">
+      {game ? (
+        <header className="backgammon-live-top">
+          {onClose ? <button type="button" className="backgammon-live-icon" aria-label="Oyundan geri" onClick={onClose}>←</button>
+            : <span aria-hidden="true" />}
+          <div className="backgammon-live-brand"><span>♛</span>MIMO</div>
+          <span aria-hidden="true" />
+        </header>
+      ) : (
+        <header className="backgammon-heading">
+          <div><p className="eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME KOLTUĞU' : isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Tavla</h2></div>
+          {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
+        </header>
+      )}
       {pairMode && <PairGameRoomRosters table={pairGameTable} myAccountId={myAccountId}
         participantAccountIds={publicGameParticipantAccountIds} friendRequestsEnabled={friendRequestsEnabled}
         friendIds={friendIds} outgoingFriendIds={outgoingFriendIds} friendRequestBusy={friendRequestBusy}
@@ -124,6 +134,31 @@ export function Backgammon({
         </div>
       ) : (
         <>
+          <div className="backgammon-live-players">
+            <div className="backgammon-live-side backgammon-live-side-left">
+              <Avatar avatarId={members.find((member) => member.accountId === game.players[0])?.avatarId}
+                name={names[0]} className="backgammon-live-avatar" />
+              <div className="backgammon-live-player-info">
+                <strong>{names[0]}</strong>
+                <small>{game.turn === 0 ? '● Sıra' : 'Hazır'}</small>
+              </div>
+            </div>
+            <div className="backgammon-live-turn">
+              <span aria-hidden="true">{game.turn === 0 ? '♠' : '◆'}</span>
+              <strong>Sıra: {names[game.turn]}</strong>
+            </div>
+            <div>
+              <div className="backgammon-live-side backgammon-live-side-right">
+                <div className="backgammon-live-player-info">
+                  <strong>{names[1]}</strong>
+                  <small>{game.turn === 1 ? '● Sıra' : 'Hazır'}</small>
+                </div>
+                <Avatar avatarId={members.find((member) => member.accountId === game.players[1])?.avatarId}
+                  name={names[1]} className="backgammon-live-avatar" />
+              </div>
+              <div className="backgammon-live-score">{game.off[0]} : {game.off[1]}</div>
+            </div>
+          </div>
           <div className="backgammon-status" role="status">
             <strong>{game.winner !== null ? `${names[game.winner]} kazandı${game.mars ? ' · Mars!' : ''}` : `${names[game.turn]} sırası${canAct ? ' · Sıra sende' : ''}`}</strong>
             <span>{game.message}{onlinePlayers < 2 ? ' Diğer oyuncu bekleniyor.' : ''}</span>
@@ -149,7 +184,7 @@ export function Backgammon({
             </div>
             <div className="backgammon-row bottom">{Array.from({ length: 12 }, (_, i) => point(11 - i))}</div>
           </div>
-          <div className="backgammon-actions">
+          <div className={`backgammon-actions${game.winner === null ? ' backgammon-live-actions' : ''}`}>
             {game.winner !== null ? (
               <>
                 {pairMode && pairGameQueue && <p role="status">Rakip aranıyor…
@@ -165,10 +200,27 @@ export function Backgammon({
                 />}
                 <button className="secondary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy} onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeni oyun'}</button>
               </>
-            ) : game.dice.length === 0 ? (
-              <button className="primary-button" disabled={!canAct || busy} onClick={() => void run(onRoll)}>Zar at</button>
             ) : (
-              <p>{canAct ? 'Pulunu seç, ardından hedef haneye veya aşağıdaki hamleye tıkla.' : 'Rakibinin hamlesi bekleniyor.'}</p>
+              <>
+                {onClose && <button type="button" className="backgammon-live-action backgammon-live-back" onClick={onClose}>
+                  <b>←</b><span>Geri</span>
+                </button>}
+                {game.dice.length === 0 ? (
+                  <button type="button" className="backgammon-live-action backgammon-live-roll"
+                    disabled={!canAct || busy} onClick={() => void run(onRoll)}>
+                    <b aria-hidden="true">⚄</b><span>Zar At</span>
+                  </button>
+                ) : (
+                  <button type="button" className="backgammon-live-action backgammon-live-roll"
+                    disabled={!canAct || busy} onClick={() => choices.length === 1 ? move(choices[0]) : undefined}>
+                    <b aria-hidden="true">◆</b><span>{choices.length === 1 ? 'Hamleyi Oyna' : 'Hamle Seç'}</span>
+                  </button>
+                )}
+                <button type="button" className="backgammon-live-action backgammon-live-state" disabled>
+                  <b aria-hidden="true">{game.dice.length || '—'}</b>
+                  <span>{canAct ? 'Sıra Sende' : 'Bekle'}</span>
+                </button>
+              </>
             )}
             {choices.length > 0 && (
               <div className="backgammon-moves" aria-label="Seçilen pulun hamleleri">

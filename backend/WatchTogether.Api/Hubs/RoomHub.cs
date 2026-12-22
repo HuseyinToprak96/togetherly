@@ -57,6 +57,7 @@ public sealed record RoomSnapshot(
     Okey101TablePeer[]? Okey101TablePeers = null,
     TeamGameView? TeamGame = null,
     TeamGamePairQueue? TeamGamePairQueue = null,
+    TeamGamePairTableView? TeamGamePairTable = null,
     string[]? TeamGameTablePeerConnectionIds = null,
     TeamGameTablePeer[]? TeamGameTablePeers = null,
     bool IsAdminControlRoom = false,
@@ -592,6 +593,7 @@ public sealed class RoomHub(
                             ? teamGame.Snapshot(groupTeamGameAccount) : null,
                     live.IsOneToOne && PrivateTeamGame.IsKnown(live.ActiveGame)
                         ? okey101Matchmaking.GetTeamGamePairQueue(live.Id, live.ActiveGame!) : null,
+                    TeamGamePairTable: teamGameTableForSnapshot?.View(),
                     teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
                     teamGameTablePeersForSnapshot,
                     room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
@@ -786,7 +788,11 @@ public sealed class RoomHub(
                         {
                             if (okey101Matchmaking.RemoveTeamGameTable(pairedTeamGameTable.Id))
                                 foreach (var pairedRoomId in pairedTeamGameTable.RoomIds.Distinct())
+                                {
                                     await Clients.Group(Group(pairedRoomId)).SendAsync("teamGameChanged", (TeamGameView?)null);
+                                    await Clients.Group(Group(pairedRoomId)).SendAsync("teamGamePairTableChanged",
+                                        (TeamGamePairTableView?)null, Array.Empty<string>(), Array.Empty<TeamGameTablePeer>());
+                                }
                         }
                         finally { pairedTeamGameTable.ChangeGate.Release(); }
                     }
@@ -954,7 +960,7 @@ public sealed class RoomHub(
     public async Task StartPrivateTeamGame()
     {
         var (live, me) = Current();
-        if (live.IsOneToOne && live.ActiveGame is not ("pisti" or "draw-guess" or "team-quiz"))
+        if (live.IsOneToOne)
             throw new HubException("İkili odalarda takım oyunu, eşleşme onaylandıktan sonra başlar.");
         if (me.AccountId is null)
             throw new HubException("Takım oyunu için üye hesabı gerekli.");
@@ -1039,17 +1045,25 @@ public sealed class RoomHub(
         }
 
         Guid[] players;
+        RoomPairGamePlayer[] roomMembers;
         lock (live.Sync)
         {
             EnsureCurrentMember(live, me);
             players = live.Members.Values.Where(member => member.AccountId is not null)
                 .Select(member => member.AccountId!.Value).Distinct().ToArray();
+            roomMembers = live.Members.Values
+                .Where(member => member.AccountId is not null)
+                .GroupBy(member => member.AccountId!.Value)
+                .Select(group => group.First())
+                .Select(member => new RoomPairGamePlayer(
+                    member.AccountId!.Value, member.DisplayName, member.AvatarId))
+                .ToArray();
             if (consent && players.Length != 2)
                 throw new HubException("İkili oda eşleşmesi için iki oyuncu odada olmalı.");
         }
 
         TeamGamePairQueue? queue;
-        try { queue = okey101Matchmaking.SetTeamGamePairConsent(live.Id, game, players, accountId, consent); }
+        try { queue = okey101Matchmaking.SetTeamGamePairConsent(live.Id, game, players, accountId, consent, roomMembers); }
         catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
         await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", queue);
         if (!consent || queue?.ConsentedPlayerIds.Length != 2) return;
@@ -1060,6 +1074,101 @@ public sealed class RoomHub(
         foreach (var pairedRoomId in table.RoomIds.Distinct())
             await Clients.Group(Group(pairedRoomId)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
         await BroadcastTeamGameTable(table);
+    }
+
+    public async Task SetTeamGamePairReady(string game, bool ready)
+    {
+        var (live, me) = Current();
+        if (!live.IsOneToOne || !PrivateTeamGame.IsKnown(game) ||
+            me.AccountId is not { } accountId)
+            throw new HubException("Bu takım eşleşmesinde hazırlık verilemiyor.");
+        var table = okey101Matchmaking.GetTeamGameTable(accountId);
+        if (table is null || table.Game != game || !table.ContainsPlayerInRoom(accountId, live.Id))
+            throw new HubException("Aktif takım oyunu eşleşmesi bulunamadı.");
+
+        await table.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (okey101Matchmaking.GetTeamGameTable(accountId) != table)
+                throw new HubException("Takım eşleşmesi artık geçerli değil.");
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (live.ActiveGame != game)
+                    throw new HubException("Takım oyunu bu odada açık değil.");
+            }
+
+            bool countdownStarted;
+            try { countdownStarted = okey101Matchmaking.SetTeamGameTableReady(accountId, live.Id, game, ready); }
+            catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+            await BroadcastTeamGameTable(table);
+            if (!countdownStarted) return;
+
+            for (var seconds = 2; seconds >= 1; seconds--)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                table.SetCountdown(seconds);
+                await BroadcastTeamGameTable(table);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            table.StartGame();
+            if (game == "pisti") presence.RecordTaskGame(["pisti"], table.PlayerIds, table.Id);
+            await BroadcastTeamGameTable(table);
+        }
+        finally { table.ChangeGate.Release(); }
+    }
+
+    public async Task RematchTeamGamePairGame(string game)
+    {
+        var (live, me) = Current();
+        if (!live.IsOneToOne || !PrivateTeamGame.IsKnown(game) ||
+            me.AccountId is not { } accountId)
+            throw new HubException("Bu takım eşleşmesinde yeniden rakip aranamaz.");
+        var table = okey101Matchmaking.GetTeamGameTable(accountId);
+        if (table is null || table.Game != game || !table.ContainsPlayerInRoom(accountId, live.Id))
+            throw new HubException("Aktif takım oyunu eşleşmesi bulunamadı.");
+
+        await table.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (okey101Matchmaking.GetTeamGameTable(accountId) != table)
+                throw new HubException("Takım eşleşmesi artık geçerli değil.");
+            if (table.Started || table.Countdown is not null)
+                throw new HubException("Oyun başlamak üzere; yeniden eşleşemezsin.");
+            if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < table.RematchAvailableAt)
+                throw new HubException("Yeniden eşleşme için geri sayımın bitmesini bekle.");
+            if (!okey101Matchmaking.RemoveTeamGameTable(table.Id))
+                throw new HubException("Takım eşleşmesi artık geçerli değil.");
+
+            foreach (var pairedRoomId in table.RoomIds.Distinct())
+            {
+                await Clients.Group(Group(pairedRoomId)).SendAsync("teamGameChanged", (TeamGameView?)null);
+                await Clients.Group(Group(pairedRoomId)).SendAsync("teamGamePairTableChanged",
+                    (TeamGamePairTableView?)null, Array.Empty<string>(), Array.Empty<TeamGameTablePeer>());
+            }
+        }
+        finally { table.ChangeGate.Release(); }
+        await SetPrivateTeamGamePairConsentAfterRematch(live, me, game);
+    }
+
+    private async Task SetPrivateTeamGamePairConsentAfterRematch(LiveRoom live, LiveMember me, string game)
+    {
+        if (me.AccountId is not { } accountId) return;
+        Guid[] players;
+        RoomPairGamePlayer[] roomMembers;
+        lock (live.Sync)
+        {
+            players = live.Members.Values.Where(member => member.AccountId is not null)
+                .Select(member => member.AccountId!.Value).Distinct().ToArray();
+            roomMembers = live.Members.Values.Where(member => member.AccountId is not null)
+                .GroupBy(member => member.AccountId!.Value)
+                .Select(group => group.First())
+                .Select(member => new RoomPairGamePlayer(member.AccountId!.Value, member.DisplayName, member.AvatarId))
+                .ToArray();
+        }
+        if (players.Length != 2) return;
+        var queue = okey101Matchmaking.SetTeamGamePairConsent(live.Id, game, players, accountId, true, roomMembers);
+        await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", queue);
     }
 
     public Task BidPrivateTeamGame(int? bid) =>
@@ -1116,6 +1225,8 @@ public sealed class RoomHub(
                 EnsureCurrentMember(live, me);
                 if (live.ActiveGame != table.Game || okey101Matchmaking.GetTeamGameTable(accountId) != table)
                     throw new HubException("Bu takım oyunu eşleşmesi artık etkin değil.");
+                if (!table.Started)
+                    throw new HubException("İki odadaki tüm oyuncular başlatmayı onaylamadan hamle yapılamaz.");
                 try { change(table.Match, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 catch (ArgumentException exception) { throw new HubException(exception.Message); }
@@ -1162,6 +1273,12 @@ public sealed class RoomHub(
 
     private async Task BroadcastTeamGameTable(TeamGameTable table)
     {
+        foreach (var roomId in table.RoomIds.Distinct())
+        {
+            await Clients.Group(Group(roomId)).SendAsync("teamGamePairTableChanged",
+                table.View(), Array.Empty<string>(), Array.Empty<TeamGameTablePeer>());
+        }
+        if (!table.Started) return;
         foreach (var playerId in table.PlayerIds)
         {
             if (!table.Connections.TryGetValue(playerId, out var connections)) continue;

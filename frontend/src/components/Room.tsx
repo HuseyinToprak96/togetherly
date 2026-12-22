@@ -1708,9 +1708,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 isPublic={state.isPublic}
                 publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
                 onSetPublicGameParticipation={room.setPublicGameParticipation}
-                canStart={(canModerate || publicPistiPlayer) && (!state.isOneToOne || ['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame))} connected={status === 'online'} onStart={() => void room.startTeamGame()}
-                pairMode={state.isOneToOne && !['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame)} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
-                directPairMode={['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && (state.isOneToOne || state.isPublic)}
+                canStart={(canModerate || publicPistiPlayer) && !state.isOneToOne} connected={status === 'online'} onStart={() => void room.startTeamGame()}
+                pairMode={state.isOneToOne} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
+                pairTable={state.teamGamePairTable?.game === privateTeamGame ? state.teamGamePairTable : null}
+                onPairReady={(ready) => room.setTeamGamePairReady(privateTeamGame, ready)}
+                onPairRematch={() => room.rematchTeamGamePairGame(privateTeamGame)}
+                serverOffset={state.serverOffset}
+                directPairMode={['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && state.isPublic}
                 flexiblePisti={privateTeamGame === 'pisti' && state.isPublic}
                 onPairConsent={(consent) => room.setPrivateTeamGamePairConsent(privateTeamGame, consent)}
                 flagActive={okeyFlagActive}

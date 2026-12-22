@@ -4,18 +4,21 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const jsx = moduleUrl('export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx')
+const jsx = moduleUrl('export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = Symbol("Fragment")')
 const avatar = moduleUrl('export const Avatar = () => null')
 const info = moduleUrl('export const GameInfo = () => null')
 const games = moduleUrl("export const GAMES = [{ id: 'pisti', name: 'Pişti', icon: 'x', description: 'Oyna' }]")
 const participation = moduleUrl('export const PublicGameParticipation = () => null')
+const react = moduleUrl('export const useEffect = () => {}; export const useState = (initial) => [typeof initial === "function" ? initial() : initial, () => {}]; export const useMemo = (factory) => factory();')
 const { PublicGameParticipation } = await import(participation)
 async function load(path, imports) {
   const source = await readFile(new URL(path, import.meta.url), 'utf8')
   let compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText.replaceAll('"react/jsx-runtime"', JSON.stringify(jsx))
-  for (const [from, to] of Object.entries(imports)) compiled = compiled.replaceAll(`'${from}'`, `'${to}'`)
+  for (const [from, to] of Object.entries(imports)) {
+    compiled = compiled.replaceAll(`'${from}'`, `'${to}'`).replaceAll(`"${from}"`, `"${to}"`)
+  }
   return import(moduleUrl(compiled))
 }
 const { TeamPistiTable } = await load('../src/components/TeamPistiTable.tsx', {
@@ -23,6 +26,7 @@ const { TeamPistiTable } = await load('../src/components/TeamPistiTable.tsx', {
 })
 const { PrivateTeamGameLobby } = await load('../src/components/PrivateTeamGameLobby.tsx', {
   '../lib/games': games, './PublicGameParticipation': participation, './PrivateTeamGameLobby.css': moduleUrl(''),
+  react,
 })
 function nodes(node) {
   if (!node || typeof node !== 'object') return []
@@ -61,4 +65,5 @@ test('free pair matchmaking is identified before consent', () => {
     canStart: false, onStart() {}, onPairConsent: async () => {},
   }))
   assert.ok(tree.some((node) => node.type === 'button' && node.props.children === 'Eşleşmeye katıl · Ücretsiz'))
+  assert.doesNotMatch(tree.map((node) => node.props?.children).join('|'), /Oyunu başlat/)
 })
