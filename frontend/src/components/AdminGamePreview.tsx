@@ -52,8 +52,9 @@ const initialBatak: BatakTableView = {
   trick: [], hand: cards, legalCardIds: [],
 }
 const initialPisti: PistiView = {
-  round: 2, phase: 'playing', players: ids.map((accountId) => ({ accountId, cardCount: 4 })),
-  turn: ids[0], teamScores: scores, captured: [7, 5], stockCount: 20, pile: cards.slice(0, 2),
+  round: 1, phase: 'playing', players: ids.map((accountId) => ({ accountId, cardCount: 4 })),
+  turn: ids[0], teamScores: [0, 0], captured: [0, 0], stockCount: 32,
+  pile: [null, null, null, { id: 'preview-table-7', suit: 'clubs', rank: 7 }],
   hand: cards, lastCapture: null,
 }
 const initialDrawGuess: DrawGuessView = {
@@ -186,8 +187,19 @@ export function AdminGamePreview({ game }: { game: GameId }) {
       onPlay={(cardId) => {
         setPisti((current) => {
           const card = current.hand.find((item) => item.id === cardId)
-          return card ? { ...current, hand: current.hand.filter((item) => item.id !== cardId), pile: [...current.pile, card],
-            players: current.players.map((player) => player.accountId === me ? { ...player, cardCount: Math.max(0, player.cardCount - 1) } : player) } : current
+          if (!card) return current
+          const top = current.pile.at(-1)
+          const captures = Boolean(top && (card.rank === 11 || card.rank === top.rank))
+          const pisti = captures && current.pile.length === 1 && card.rank !== 11
+          const capturedCards = [...current.pile, card]
+          const points = capturedCards.reduce<number>((total, item) => total + (item?.rank === 1 || item?.rank === 11 ? 1 :
+            item?.id === 'clubs-2' ? 2 : item?.id === 'diamonds-10' ? 3 : 0), 0) + (pisti ? 10 : 0)
+          return { ...current, hand: current.hand.filter((item) => item.id !== cardId),
+            pile: captures ? [] : capturedCards,
+            teamScores: [current.teamScores[0] + (captures ? points : 0), current.teamScores[1]],
+            captured: [current.captured[0] + (captures ? capturedCards.length : 0), current.captured[1]],
+            lastCapture: captures ? { team: 0, points, pisti } : null,
+            players: current.players.map((player) => player.accountId === me ? { ...player, cardCount: Math.max(0, player.cardCount - 1) } : player) }
         })
         record('Pişti kartı oynandı')
       }}

@@ -1449,7 +1449,7 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
                   <strong>{flag.roomName}</strong>
                   <span>{flag.ownerName} · {gameName}</span>
                   <span className="flag-okey-queue-count" role="status" aria-live="polite">
-                    {tableCount === 4
+                    {flag.game === 'pisti' ? `${tableCount} oyuncu odada · 2 veya 4 kişiyle oynanır` : tableCount === 4
                       ? 'Oyun masası dolu · 4/4 oyuncu'
                       : `Kuyrukta ${tableCount}/4 oyuncu · ${4 - tableCount} boş koltuk`}
                   </span>

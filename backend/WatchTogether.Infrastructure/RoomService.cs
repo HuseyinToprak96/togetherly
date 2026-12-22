@@ -183,7 +183,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         if (request.ActiveGame is not null && request.PublicYouTubeEnabled)
             throw new ArgumentException("Bir public odada yalnızca bir etkinlik kullanılabilir.");
         if (request.ActiveGame is not null &&
-            (request.ActiveGame is not ("backgammon" or "memory-match" or "taboo") || request.PublicSeatsRequired == false))
+            (request.ActiveGame is not ("backgammon" or "memory-match" or "taboo" or "pisti") || request.PublicSeatsRequired == false))
             throw new ArgumentException("Public oyun odaları koltuk modu gerektirir.");
         if (request.ActiveGame == "taboo" &&
             (request.PublicSeatCount is null || request.PublicSeatCount.Value < 4))

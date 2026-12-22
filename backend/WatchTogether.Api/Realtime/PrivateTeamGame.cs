@@ -9,7 +9,7 @@ public sealed record PistiCardView(string Id, string Suit, int Rank);
 public sealed record PistiPlayerView(Guid AccountId, int CardCount);
 public sealed record PistiCaptureView(int Team, int Points, bool Pisti);
 public sealed record PistiMatchView(int Round, string Phase, PistiPlayerView[] Players, Guid Turn, int[] TeamScores,
-    int[] Captured, int StockCount, PistiCardView[] Pile, PistiCardView[] Hand, PistiCaptureView? LastCapture);
+    int[] Captured, int StockCount, PistiCardView?[] Pile, PistiCardView[] Hand, PistiCaptureView? LastCapture);
 public sealed record DrawingPoint(double X, double Y);
 public sealed record DrawingStrokeView(DrawingPoint[] Points, string Color, double Width);
 public sealed record DrawingPlayerView(Guid AccountId, int Score);
@@ -130,8 +130,9 @@ public sealed class TeamPistiMatch
     private bool _finished;
     private PistiCaptureView? _lastCapture;
     private int _lastCaptureTeam;
+    private bool _initialPileCaptured;
 
-    public TeamPistiMatch(Guid[] players)
+    public TeamPistiMatch(Guid[] players, Func<int, int>? nextInt = null)
     {
         if (players.Length is not (2 or 4) || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
             throw new ArgumentException("Pişti için iki veya dört farklı oyuncu gerekir.", nameof(players));
@@ -139,9 +140,9 @@ public sealed class TeamPistiMatch
         _hands = players.Select(_ => new List<PistiCardView>()).ToArray();
         var cards = Suits.SelectMany(suit => Enumerable.Range(1, 13).Select(rank =>
             new PistiCardView($"{suit}-{rank}", suit, rank))).ToList();
-        Shuffle(cards);
-        _pile.Add(cards[0]);
-        _deck.AddRange(cards.Skip(1));
+        Shuffle(cards, nextInt ?? RandomNumberGenerator.GetInt32);
+        _pile.AddRange(cards.Take(4));
+        _deck.AddRange(cards.Skip(4));
         Deal();
     }
 
@@ -151,7 +152,8 @@ public sealed class TeamPistiMatch
         return new PistiMatchView(1, _finished ? "finished" : "playing",
             _players.Select((player, index) => new PistiPlayerView(player, _hands[index].Count)).ToArray(),
             _players[_turn], (int[])_scores.Clone(), (int[])_captured.Clone(), _deck.Count - _deckIndex,
-            _pile.ToArray(), seat < 0 ? [] : _hands[seat].ToArray(), _lastCapture);
+            _pile.Select((card, index) => !_initialPileCaptured && index < 3 ? null : card).ToArray(),
+            seat < 0 ? [] : _hands[seat].ToArray(), _lastCapture);
     }
 
     public void Play(Guid accountId, string cardId)
@@ -161,7 +163,7 @@ public sealed class TeamPistiMatch
             ?? throw new InvalidOperationException("Bu kart elinde değil.");
         _hands[seat].Remove(card);
         var captures = _pile.Count > 0 && (card.Rank == 11 || _pile[^1].Rank == card.Rank);
-        var pisti = captures && _pile.Count == 1;
+        var pisti = captures && _pile.Count == 1 && card.Rank != 11;
         if (captures)
         {
             var cards = _pile.Append(card).ToArray();
@@ -172,6 +174,7 @@ public sealed class TeamPistiMatch
             _lastCaptureTeam = team;
             _lastCapture = new PistiCaptureView(team, points, pisti);
             _pile.Clear();
+            _initialPileCaptured = true;
         }
         else
         {
@@ -219,11 +222,11 @@ public sealed class TeamPistiMatch
         card.Rank == 1 || card.Rank == 11 ? 1 :
         card.Id == "clubs-2" ? 2 : card.Id == "diamonds-10" ? 3 : 0;
 
-    private static void Shuffle<T>(IList<T> cards)
+    private static void Shuffle<T>(IList<T> cards, Func<int, int> nextInt)
     {
         for (var index = cards.Count - 1; index > 0; index--)
         {
-            var other = RandomNumberGenerator.GetInt32(index + 1);
+            var other = nextInt(index + 1);
             (cards[index], cards[other]) = (cards[other], cards[index]);
         }
     }

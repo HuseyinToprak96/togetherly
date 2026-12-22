@@ -226,7 +226,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
-  const [flagStatus, setFlagStatus] = useState<{ roomId: string; game: string; active: boolean } | null>(null)
+  const [flagStatus, setFlagStatus] = useState<{ roomId: string; game: string; active: boolean; postedBy: string | null } | null>(null)
   const [gifts, setGifts] = useState<GiftTariff[] | null>(null)
   const [giftError, setGiftError] = useState<string | null>(null)
   const [giftRetry, setGiftRetry] = useState(0)
@@ -254,7 +254,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
-  const hasFlagContext = Boolean(state?.roomId && state.isPublic && state.ownerAccountId &&
+  const hasFlagContext = Boolean(state?.roomId && state.isPublic && (state.ownerAccountId || state.activeGame === 'pisti') &&
     (state.activeGame === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)))
   const okeyFlagActive = Boolean(hasFlagContext && state?.roomId && state.activeGame &&
     flagStatus?.roomId === state.roomId && flagStatus.game === state.activeGame && flagStatus.active)
@@ -262,16 +262,17 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   useEffect(() => {
     const roomId = state?.roomId
     const game = state?.activeGame
-    if (!roomId || !game || !state?.isPublic || !state.ownerAccountId ||
+    if (!roomId || !game || !state?.isPublic || (!state.ownerAccountId && game !== 'pisti') ||
         !(game === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(game as PrivateTeamGameId))) {
       return
     }
     let active = true
     const refresh = () => {
       void getOkey101Flags()
-        .then((flags) => { if (active) setFlagStatus({
-          roomId, game, active: flags.some((flag) => flag.roomId === roomId && flag.game === game),
-        }) })
+        .then((flags) => {
+          const flag = flags.find((item) => item.roomId === roomId && item.game === game)
+          if (active) setFlagStatus({ roomId, game, active: Boolean(flag), postedBy: flag?.ownerAccountId ?? null })
+        })
         .catch((error: unknown) => { if (active) setSocialError(error instanceof Error ? error.message : 'Bayraklar alınamadı.') })
     }
     refresh()
@@ -499,6 +500,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
+  const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
+    me?.accountId && me.seatIndex != null)
+  const canManagePistiFlag = Boolean(me?.isRoomOwner || me?.canKick ||
+    publicPistiPlayer && (!okeyFlagActive || flagStatus?.postedBy === me?.accountId))
   const availableRoomGames = state ? GAMES.filter((game) => PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId)
     ? game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
     : game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
@@ -1681,7 +1686,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
-        {gamesEnabled && privateTeamGame && Boolean(state.ownerAccountId) && (
+        {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) || state.isPublic && privateTeamGame === 'pisti') && (
           <div className="private-team-game-room">
             {canModerate && <button type="button" className="secondary-button private-team-game-close"
               onClick={() => void selectGame(null)}>Oyunu kapat</button>}
@@ -1691,15 +1696,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 isPublic={state.isPublic}
                 publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
                 onSetPublicGameParticipation={room.setPublicGameParticipation}
-                canStart={canModerate && (!state.isOneToOne || ['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame))} connected={status === 'online'} onStart={() => void room.startTeamGame()}
+                canStart={(canModerate || publicPistiPlayer) && (!state.isOneToOne || ['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame))} connected={status === 'online'} onStart={() => void room.startTeamGame()}
                 pairMode={state.isOneToOne && !['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame)} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
                 directPairMode={['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && (state.isOneToOne || state.isPublic)}
+                flexiblePisti={privateTeamGame === 'pisti' && state.isPublic}
                 onPairConsent={(consent) => room.setPrivateTeamGamePairConsent(privateTeamGame, consent)}
                 flagActive={okeyFlagActive}
                 flagFee={operationTariffs?.okey101Flag ?? null}
-                onPostFlag={state.isPublic && (me?.isRoomOwner || me?.canKick)
+                onPostFlag={state.isPublic && (privateTeamGame === 'pisti' ? canManagePistiFlag : me?.isRoomOwner || me?.canKick)
                   ? (fee) => room.postTeamGameFlag(privateTeamGame, fee) : undefined}
-                onCancelFlag={state.isPublic && (me?.isRoomOwner || me?.canKick) ? room.cancelOkey101Flag : undefined}
+                onCancelFlag={state.isPublic && (privateTeamGame === 'pisti' ? canManagePistiFlag : me?.isRoomOwner || me?.canKick) ? room.cancelOkey101Flag : undefined}
                 onClose={canModerate ? () => void selectGame(null) : undefined} />
             ) : state.teamGame.game === 'batak' ? (
               <BatakTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
@@ -1707,7 +1713,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 onPlayCard={room.playBatakCard} onAdvance={room.advanceBatakRound} />
             ) : state.teamGame.game === 'pisti' ? (
               <TeamPistiTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
-                connected={status === 'online'} canStart={canModerate} onPlay={room.playPistiCard}
+                connected={status === 'online'} canStart={canModerate || publicPistiPlayer} onPlay={room.playPistiCard}
                 onNewGame={() => void room.startTeamGame()} />
             ) : state.teamGame.game === 'draw-guess' ? (
               <DrawGuessTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}

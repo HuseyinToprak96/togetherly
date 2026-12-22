@@ -15,6 +15,7 @@ type Props = {
   onClose?: () => void
   pairMode?: boolean
   directPairMode?: boolean
+  flexiblePisti?: boolean
   pairQueue?: TeamGamePairQueue | null
   myAccountId?: string | null
   onPairConsent?: (consent: boolean) => Promise<void | undefined>
@@ -27,31 +28,34 @@ type Props = {
 export function PrivateTeamGameLobby({
   game, playerCount, canStart, connected, onStart, onClose, pairMode = false, pairQueue, myAccountId,
   onPairConsent, flagActive = false, flagFee, onPostFlag, onCancelFlag, directPairMode = false,
-  isPublic = false, publicGameParticipantAccountIds = [], onSetPublicGameParticipation,
+  isPublic = false, publicGameParticipantAccountIds = [], onSetPublicGameParticipation, flexiblePisti = false,
 }: Props) {
   const details = GAMES.find((item) => item.id === game)!
   const consented = pairQueue?.consentedPlayerIds ?? []
   const hasConsented = Boolean(myAccountId && consented.includes(myAccountId))
   return <section className="private-team-lobby" aria-labelledby="private-team-lobby-title">
     <div className="private-team-lobby-icon" aria-hidden="true"><span>{details.icon}</span></div>
-    <p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' : directPairMode ? '2 OYUNCU' : 'GRUP ODASI · 4 OYUNCU'}</p>
+    <p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' : flexiblePisti ? '2 VEYA 4 OYUNCU' : directPairMode ? '2 OYUNCU' : 'GRUP ODASI · 4 OYUNCU'}</p>
     <h2 id="private-team-lobby-title">{details.name}</h2>
     <p>{details.description}. {pairMode
       ? 'İkiniz de onaylayınca aynı oyunu seçmiş başka bir ikili odayla eşleşeceksiniz.'
-      : directPairMode ? 'İki oyuncu doğrudan karşılıklı oynayacak.' : 'Oyun başladığında odadaki dört oyuncu iki takıma ayrılır.'}</p>
+      : flexiblePisti ? 'İki kişi karşılıklı veya dört kişi iki takım halinde oynayabilir.' :
+        directPairMode ? 'İki oyuncu doğrudan karşılıklı oynayacak.' : 'Oyun başladığında odadaki dört oyuncu iki takıma ayrılır.'}</p>
     <div className="private-team-lobby-seats" aria-label={`${playerCount} oyuncu hazır`}>
-      {Array.from({ length: pairMode || directPairMode ? 2 : 4 }, (_, index) =>
+      {Array.from({ length: pairMode || directPairMode && !flexiblePisti ? 2 : 4 }, (_, index) =>
         <span key={index} className={index < playerCount ? 'filled' : ''} aria-hidden="true">{index < playerCount ? '✓' : index + 1}</span>)}
     </div>
     <small>{pairMode
       ? playerCount < 2 ? `${2 - playerCount} oyuncu daha gerekli.` : 'İkiniz de odadasınız.'
+      : flexiblePisti
+        ? playerCount === 2 || playerCount === 4 ? `${playerCount} oyuncu hazır.` : 'Oynamak için iki veya dört oyuncu gerekli.'
       : directPairMode
         ? playerCount < 2 ? `${2 - playerCount} oyuncu daha gerekli.` : 'İki oyuncu hazır.'
         : playerCount < 4 ? `${4 - playerCount} oyuncu daha gerekli.` : 'Dört oyuncu hazır.'}</small>
     {isPublic && !pairMode && onSetPublicGameParticipation && <PublicGameParticipation
       participantAccountIds={publicGameParticipantAccountIds}
       myAccountId={myAccountId}
-      maxPlayers={directPairMode ? 2 : 4}
+      maxPlayers={directPairMode && !flexiblePisti ? 2 : 4}
       connected={connected}
       onChange={onSetPublicGameParticipation}
     />}
@@ -67,7 +71,7 @@ export function PrivateTeamGameLobby({
         {hasConsented ? 'Onayı geri al' : 'Eşleşmeye katıl'}
       </button>
     </div>}
-    {!pairMode && canStart && <button type="button" className="primary-button" disabled={!connected || playerCount < (directPairMode ? 2 : 4)} onClick={onStart}>
+    {!pairMode && canStart && <button type="button" className="primary-button" disabled={!connected || (flexiblePisti ? playerCount !== 2 && playerCount !== 4 : playerCount < (directPairMode ? 2 : 4))} onClick={onStart}>
       Oyunu başlat
     </button>}
     {!pairMode && !canStart && <p className="private-team-lobby-wait">Odayı yöneten kişi oyunu başlatınca burada buluşacağız.</p>}

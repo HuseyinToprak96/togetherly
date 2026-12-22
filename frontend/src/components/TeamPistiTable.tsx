@@ -12,7 +12,7 @@ export type PistiView = {
   teamScores: [number, number]
   captured: [number, number]
   stockCount: number
-  pile: PistiCard[]
+  pile: (PistiCard | null)[]
   hand: PistiCard[]
   lastCapture: { team: number; points: number; pisti: boolean } | null
 }
@@ -58,7 +58,8 @@ export function TeamPistiTable({ game, members, myAccountId, connected, canStart
     <div className="pisti-arena">
       {game.players.map((player, index) => {
         const member = members.find((item) => item.accountId === player.accountId)
-        const position = (index - Math.max(playerIndex, 0) + 4) % 4
+        const position = twoPlayer ? ((index - Math.max(playerIndex, 0) + 2) % 2) * 2 :
+          (index - Math.max(playerIndex, 0) + 4) % 4
         return <div key={player.accountId} className={`pisti-player seat-${position}${player.accountId === game.turn && game.phase === 'playing' ? ' active' : ''}`}>
           {member ? <Avatar avatarId={member.avatarId} name={member.displayName} className="pisti-avatar" /> :
             <span className="pisti-avatar placeholder">?</span>}
@@ -74,8 +75,8 @@ export function TeamPistiTable({ game, members, myAccountId, connected, canStart
         <div className="pisti-pile" aria-label="Ortadaki kartlar">
           <span className="pisti-table-mark">PİŞTİ</span>
           {game.pile.slice(-4).map((card, index) =>
-            <span className="pisti-pile-card" key={card.id} style={{ transform: `translate(${index * 2}px, ${-index * 2}px) rotate(${index % 2 ? 3 : -2}deg)` }}>
-              <PlayingCard card={card} /></span>)}
+            <span className="pisti-pile-card" key={card?.id ?? `hidden-${index}`} style={{ transform: `translate(${index * 7}px, ${-index * 3}px) rotate(${index % 2 ? 3 : -2}deg)` }}>
+              {card ? <PlayingCard card={card} /> : <span className="pisti-card-back pisti-pile-back" aria-label="Kapalı kart" />}</span>)}
           {!game.pile.length && <span className="pisti-empty-pile">Kartı ortaya bırak</span>}
           {game.lastCapture?.pisti && <span className="pisti-flash">PİŞTİ! +10</span>}
         </div>

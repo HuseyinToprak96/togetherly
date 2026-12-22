@@ -13,8 +13,9 @@ const instructions = {
   pisti: {
     title: 'Eşli Pişti nasıl oynanır?',
     rules: [
+      'Oyun iki veya dört kişiyle oynanır. Başlangıçta yere üçü kapalı, biri açık dört kart konur.',
       'Sıranda bir kartı ortaya at. Yerdeki son kartla aynı değerde kart atarsan ortadaki kartları alırsın.',
-      'Vale, yerdeki kartların tamamını alır. Tek kartı eşleyerek almak Pişti sayılır.',
+      'Vale yerdeki kartların tamamını alır ama Pişti sayılmaz. Tek kartı başka bir aynı değerli kartla almak Pişti sayılır.',
       'Aldığınız kartlar takımınızın puanına eklenir; deste bitince en yüksek puanlı takım kazanır.',
     ],
   },

@@ -153,7 +153,7 @@ export type TeamGameState =
   | { game: 'pisti'; state: {
       round: number; phase: 'playing' | 'finished'; players: { accountId: string; cardCount: number }[]; turn: string
       teamScores: [number, number]; captured: [number, number]; stockCount: number
-      pile: { id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number }[]
+      pile: ({ id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number } | null)[]
       hand: { id: string; suit: 'clubs' | 'diamonds' | 'hearts' | 'spades'; rank: number }[]
       lastCapture: { team: number; points: number; pisti: boolean } | null
     } }

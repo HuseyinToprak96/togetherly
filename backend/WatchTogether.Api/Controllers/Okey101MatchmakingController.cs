@@ -55,10 +55,12 @@ public sealed class Okey101MatchmakingController(
         if (request.Game != "okey101" && !PrivateTeamGame.IsKnown(request.Game))
             return BadRequest(new { detail = "Bu oyun için eşleşme bayrağı kullanılamıyor." });
         var room = await rooms.GetAsync(request.RoomId, accountId);
-        if (room is null || room.OwnerAccountId != accountId || room.IsOneToOne)
+        if (room is null || room.IsOneToOne)
             return Forbid();
         var live = presence.ForRoom(room.Id);
         if (live is null) return Conflict(new { detail = "Oda açık değil." });
+        var isManager = room.OwnerAccountId == accountId ||
+            request.Game == "pisti" && room.IsPublic && await rooms.CanKickAsync(room.Id, accountId);
         await live.ActivityChange.WaitAsync(cancellationToken);
         Okey101Flag? flag;
         try
@@ -66,6 +68,12 @@ public sealed class Okey101MatchmakingController(
             await matchmaking.FlagChange.WaitAsync(cancellationToken);
             try
             {
+                bool publicPistiPlayer;
+                lock (live.Sync)
+                    publicPistiPlayer = request.Game == "pisti" && live.IsPublic && !live.IsGroupRoom &&
+                        !live.IsAdminControlRoom && live.Members.Values.Any(member =>
+                            member.AccountId == accountId && member.SeatIndex is not null);
+                if (!isManager && !publicPistiPlayer) return Forbid();
                 if (!presence.IsGameFlagAvailable(room.Id, request.Game))
                     return Conflict(new { detail = "Oda kapalı, dolu veya bu oyun odada açık değil." });
                 if (matchmaking.HasFlag(request.RoomId))
@@ -97,12 +105,15 @@ public sealed class Okey101MatchmakingController(
             return Unauthorized();
         var flag = matchmaking.GetFlag(flagId);
         if (flag is null) return NotFound();
-        if (!await rooms.CanKickAsync(flag.RoomId, accountId)) return Forbid();
+        var isManager = await rooms.CanKickAsync(flag.RoomId, accountId);
+        var live = presence.ForRoom(flag.RoomId);
+        if (!isManager && (flag.Game != "pisti" || flag.OwnerAccountId != accountId ||
+            live is null || !live.IsPublic || live.IsGroupRoom)) return Forbid();
         await matchmaking.FlagChange.WaitAsync(HttpContext.RequestAborted);
         try
         {
             if (matchmaking.GetFlag(flagId) is null ||
-                !matchmaking.CancelFlag(flag.RoomId, accountId, isRoomManager: true)) return NotFound();
+                !matchmaking.CancelFlag(flag.RoomId, accountId, isRoomManager: isManager)) return NotFound();
         }
         finally { matchmaking.FlagChange.Release(); }
         await roomHub.Clients.All.SendAsync("okey101FlagsChanged");

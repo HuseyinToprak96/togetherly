@@ -784,11 +784,11 @@ public sealed class RoomHub(
                     live.ActiveGame is null or "taboo" or "element-parkour")
                     throw new HubException("Oyuncu seçimi bu odada kullanılamıyor.");
                 if (!live.Members.TryGetValue(Context.ConnectionId, out var current) ||
-                    current.AccountId != accountId || current.SeatIndex is null)
+                    current.AccountId != accountId || !CanJoinPublicGame(live, current))
                     throw new HubException("Oyuna katılmak için ses koltuğunda olmalısın.");
 
                 var seatedAccounts = live.Members.Values
-                    .Where(member => member.AccountId is not null && member.SeatIndex is not null)
+                    .Where(member => member.AccountId is not null && CanJoinPublicGame(live, member))
                     .Select(member => member.AccountId!.Value)
                     .ToHashSet();
                 live.PublicGameParticipants.RemoveAll(id => !seatedAccounts.Contains(id));
@@ -816,7 +816,10 @@ public sealed class RoomHub(
     }
 
     private static int PublicGameCapacity(string? game) =>
-        game is "backgammon" or "memory-match" or "pisti" or "draw-guess" or "team-quiz" ? 2 : 4;
+        game is "backgammon" or "memory-match" or "draw-guess" or "team-quiz" ? 2 : 4;
+
+    private static bool CanJoinPublicGame(LiveRoom live, LiveMember member) =>
+        member.SeatIndex is not null || live.ActiveGame == "pisti" && !live.SeatsRequired && live.IsInVoice(member, LiveRoom.Now());
 
     private static bool PublicGameIsInProgress(LiveRoom live) =>
         live.Backgammon is { } backgammon && backgammon.Snapshot().Winner is null ||
@@ -827,7 +830,7 @@ public sealed class RoomHub(
     private static Guid[] GetPublicGamePlayers(LiveRoom live, int capacity)
     {
         var seatedAccounts = live.Members.Values
-            .Where(member => member.AccountId is not null && member.SeatIndex is not null)
+            .Where(member => member.AccountId is not null && CanJoinPublicGame(live, member))
             .Select(member => member.AccountId!.Value)
             .ToHashSet();
         return live.PublicGameParticipants.Where(seatedAccounts.Contains).Take(capacity).ToArray();
@@ -915,9 +918,11 @@ public sealed class RoomHub(
                         throw new HubException("Bu takım oyunu yalnızca grup odalarında kullanılabilir.");
                     if (!visibleGames.GetValueOrDefault(live.ActiveGame!))
                         throw new HubException("Bu oyun şu anda kullanılamıyor.");
-                    if (!me.IsHost && !me.IsRoomOwner && !me.CanKick)
+                    if (live.IsPublic && !live.IsGroupRoom && live.ActiveGame == "pisti"
+                        ? !CanJoinPublicGame(live, live.Members[Context.ConnectionId])
+                        : !me.IsHost && !me.IsRoomOwner && !me.CanKick)
                         throw new HubException("Takım oyununu yalnızca oda yöneticisi başlatabilir.");
-                    if (live.TeamGame is { } currentGame)
+                    if (live.TeamGame is { } currentGame && !(live.IsPublic && live.ActiveGame == "pisti" && currentGame.IsFinished))
                     {
                         if (!currentGame.IsFinished)
                             throw new HubException("Takım oyunu zaten devam ediyor.");
@@ -939,13 +944,17 @@ public sealed class RoomHub(
                                 .Distinct()
                                 .Take(capacity)
                                 .ToArray();
-                        if (live.IsPublic && players.Length != capacity)
+                        if (live.IsPublic && live.ActiveGame == "pisti" && players.Length is not (2 or 4))
+                            throw new HubException("Pişti için iki veya dört oyuncunun katılması gerekiyor.");
+                        if (live.IsPublic && live.ActiveGame != "pisti" && players.Length != capacity)
                             throw new HubException($"Oyuna başlamak için {capacity} oyuncunun katılması gerekiyor.");
                         try { game = PrivateTeamGame.Create(live.ActiveGame!, players); }
                         catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                         live.TeamGame = game;
                     }
                 }
+                if (live.IsPublic && live.ActiveGame == "pisti")
+                    await RemoveUnavailableOkey101FlagsAsync(live);
                 await BroadcastTeamGame(live, game);
             }
             finally { live.ActivityChange.Release(); }
@@ -1199,7 +1208,10 @@ public sealed class RoomHub(
             throw new HubException("Bu oyun için eşleşme bayrağı kullanılamıyor.");
         if (me.AccountId is not { } accountId)
             throw new HubException("Bayrak göndermek için üye hesabı gerekli.");
-        if (live.OwnerAccountId is null || live.IsOneToOne || !me.IsRoomOwner && !me.CanKick)
+        var publicPistiPlayer = live.IsPublic && !live.IsGroupRoom && game == "pisti" &&
+            !live.IsAdminControlRoom && CanJoinPublicGame(live, me);
+        if (live.IsOneToOne || live.OwnerAccountId is null && !publicPistiPlayer ||
+            !me.IsRoomOwner && !me.CanKick && !publicPistiPlayer)
             throw new HubException("Bayrağı yalnızca oda sahibi veya moderatörü gönderebilir.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
@@ -1208,6 +1220,8 @@ public sealed class RoomHub(
             try
             {
                 EnsureCurrentMember(live, me);
+                if (publicPistiPlayer && !CanJoinPublicGame(live, live.Members[Context.ConnectionId]))
+                    throw new HubException("Bayrak göndermek için ses koltuğunda olmalısın.");
                 if (!presence.IsGameFlagAvailable(live.Id, game))
                     throw new HubException("Oda kapalı, dolu veya bu oyun odada açık değil.");
                 if (okey101Matchmaking.HasFlag(live.Id))
@@ -1236,13 +1250,14 @@ public sealed class RoomHub(
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
             throw new HubException("Bayrak için üye hesabı gerekli.");
-        if (!me.IsRoomOwner && !me.CanKick)
-            throw new HubException("Bayrağı yalnızca oda sahibi veya moderatörü kaldırabilir.");
         await okey101Matchmaking.FlagChange.WaitAsync(Context.ConnectionAborted);
         try
         {
             EnsureCurrentMember(live, me);
-            if (!okey101Matchmaking.CancelFlag(live.Id, accountId, isRoomManager: true))
+            var isManager = me.IsRoomOwner || me.CanKick;
+            if (!isManager && !(live.IsPublic && !live.IsGroupRoom && live.ActiveGame == "pisti"))
+                throw new HubException("Bayrağı yalnızca oda sahibi veya moderatörü kaldırabilir.");
+            if (!okey101Matchmaking.CancelFlag(live.Id, accountId, isRoomManager: isManager))
                 throw new HubException("Bu odanın bayrağı bulunamadı.");
         }
         finally { okey101Matchmaking.FlagChange.Release(); }

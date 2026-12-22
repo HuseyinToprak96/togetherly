@@ -351,7 +351,7 @@ public sealed class RoomPresence
         if (!_rooms.TryGetValue(roomId, out var room)) return [];
         lock (room.Sync)
         {
-            if (room.IsClosed || !room.IsGroupRoom || !IsTeamFlagGame(room.ActiveGame)) return [];
+            if (room.IsClosed || !CanUseGameFlag(room, room.ActiveGame)) return [];
             return room.Members.Values
                 .Where(member => !member.IsHiddenFromListeners && member.AccountId is not null &&
                     (!room.SeatsRequired || member.SeatIndex is not null))
@@ -369,7 +369,8 @@ public sealed class RoomPresence
         if (!_rooms.TryGetValue(roomId, out var room)) return false;
         lock (room.Sync)
         {
-            if (room.IsClosed || !room.IsGroupRoom || !IsTeamFlagGame(game) || room.ActiveGame != game) return false;
+            if (room.IsClosed || !CanUseGameFlag(room, game) || room.ActiveGame != game) return false;
+            if (game == "pisti" && room.TeamGame is { IsFinished: false }) return false;
             var members = room.Members.Values;
             var players = members.Where(member => member.AccountId is not null &&
                     (!room.SeatsRequired || member.SeatIndex is not null))
@@ -381,6 +382,8 @@ public sealed class RoomPresence
     }
 
     private static bool IsTeamFlagGame(string? game) => game == "okey101" || PrivateTeamGame.IsKnown(game);
+    private static bool CanUseGameFlag(LiveRoom room, string? game) =>
+        room.IsGroupRoom && IsTeamFlagGame(game) || room.IsPublic && !room.IsAdminControlRoom && game == "pisti";
 
     public bool RemoveUnavailableOkey101Flag(Okey101Flag flag, Okey101MatchmakingService matchmaking)
     {

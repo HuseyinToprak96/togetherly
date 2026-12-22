@@ -11,6 +11,26 @@ static void Reject(Action action, string message)
     throw new Exception(message);
 }
 
+static TeamPistiMatch PistiWithCards(Guid[] players)
+{
+    var cards = new[] { "spades", "hearts", "diamonds", "clubs" }
+        .SelectMany(suit => Enumerable.Range(1, 13).Select(rank => $"{suit}-{rank}")).ToList();
+    string[] prefix = ["spades-2", "spades-3", "spades-4", "spades-5",
+        "hearts-5", "spades-11", "hearts-7", "hearts-8",
+        "clubs-7", "hearts-11", "clubs-9", "clubs-10",
+        "diamonds-7", "diamonds-11", "diamonds-8", "diamonds-9",
+        "clubs-5", "clubs-6", "clubs-8", "clubs-12"];
+    var desired = prefix.Concat(cards.Except(prefix)).ToArray();
+    var choices = new Queue<int>();
+    for (var index = cards.Count - 1; index > 0; index--)
+    {
+        var other = cards.IndexOf(desired[index]);
+        choices.Enqueue(other);
+        (cards[index], cards[other]) = (cards[other], cards[index]);
+    }
+    return new TeamPistiMatch(players, _ => choices.Dequeue());
+}
+
 var players = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
 var match = new BatakMatch(players, 0, upper => upper - 1);
 var initial = players.Select(match.Snapshot).ToArray();
@@ -104,6 +124,63 @@ Check(pistiStart.Hand.Length == 4 && pistiStart.Players.Length == 4, "Pişti dö
 teamGame.PlayPistiCard(pistiStart.Turn, pistiStart.Hand[0].Id);
 Check(((PistiMatchView)teamGame.Snapshot(players[0]).State).Turn == players[1],
     "Pişti sırası saat yönünde ilerlemeli.");
+
+foreach (var count in new[] { 2, 4 })
+{
+    var pistiPlayers = players.Take(count).ToArray();
+    var pisti = PistiWithCards(pistiPlayers);
+    var start = pisti.Snapshot(players[0]);
+    Check(start.Pile.Length == 4 && start.Pile.Take(3).All(card => card is null) &&
+          start.Pile[3]?.Id == "spades-5" && start.StockCount == 48 - 4 * count &&
+          start.Players.All(player => player.CardCount == 4),
+        "Pişti başlangıcında üç kapalı ve bir açık kart ile oyunculara dörder kart dağıtılmalı.");
+    Check(pisti.Snapshot(Guid.NewGuid()).Pile.Take(3).All(card => card is null),
+        "İzleyici kapalı kartların değerlerini görmemeli.");
+    var pendingPile = PistiWithCards(pistiPlayers);
+    pendingPile.Play(players[0], "hearts-7");
+    Check(pendingPile.Snapshot(players[1]).Pile is [null, null, null, { Id: "spades-5" }, { Id: "hearts-7" }],
+        "İlk deste alınana kadar kapalı kartlar sonraki hamlelerde de gizli kalmalı.");
+    pisti.Play(players[0], "hearts-5");
+    var captured = pisti.Snapshot(players[1]);
+    Check(captured.Pile.Length == 0 && captured.Captured[0] == 5 && captured.LastCapture is { Pisti: false },
+        "İlk açık kart eşleşince kapalı kartlar da alınmalı ve pişti sayılmamalı.");
+    pisti.Play(players[1], "clubs-7");
+    if (count == 4)
+    {
+        pisti.Play(players[2], "diamonds-7");
+    }
+    else
+    {
+        pisti.Play(players[0], "hearts-7");
+    }
+    Check(pisti.Snapshot(players[1]).LastCapture is { Pisti: true, Points: 10 },
+        "Tek kart aynı değerli vale dışındaki kartla alınırsa pişti olmalı.");
+
+    while (pisti.Snapshot(players[0]).Phase != "finished")
+    {
+        var turn = pisti.Snapshot(players[0]).Turn;
+        pisti.Play(turn, pisti.Snapshot(turn).Hand[0].Id);
+    }
+    Check(pisti.Snapshot(players[0]).Captured.Sum() == 52,
+        "Oyun sonunda kapalı kartlar dahil 52 kart hesaplanmalı.");
+
+    foreach (var singleCard in new[] { "clubs-7", "hearts-11" })
+    {
+        var jack = PistiWithCards(pistiPlayers);
+        jack.Play(players[0], "hearts-5");
+        jack.Play(players[1], singleCard);
+        if (count == 4)
+        {
+            jack.Play(players[2], singleCard == "clubs-7" ? "diamonds-7" : "diamonds-11");
+            jack.Play(players[3], "clubs-5");
+        }
+        jack.Play(players[0], "spades-11");
+        var result = jack.Snapshot(players[1]);
+        Check(result.Pile.Length == 0 && result.LastCapture is { Pisti: false } &&
+              result.LastCapture.Points == (count == 2 && singleCard == "hearts-11" ? 2 : 1),
+            "Vale tek kartı veya valeyi alabilir ama pişti bonusu kazanmaz.");
+    }
+}
 
 var drawGame = PrivateTeamGame.Create("draw-guess", players);
 var drawingView = (DrawGuessMatchView)drawGame.Snapshot(players[0]).State;

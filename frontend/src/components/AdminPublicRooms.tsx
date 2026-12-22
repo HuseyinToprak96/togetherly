@@ -298,6 +298,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
           )}
           {activity === 'game' && <p className="account-empty">{game === 'taboo'
             ? 'En az 4 koltuk gerekir. Oyuna yalnızca dolu koltuklardaki çift sayıda oyuncu katılır.'
+            : game === 'pisti' ? 'Koltuktaki iki veya dört oyuncu Pişti oynayabilir.'
             : 'Yalnızca koltukta oturan iki oyuncu oyuna katılabilir; diğerleri dinleyici olur.'}</p>}
           <label>Ses modu<select value={seatsRequired ? 'seats' : 'everyone'} disabled={activity === 'game'} onChange={(event) => setSeatsRequired(event.target.value === 'seats')}><option value="seats">Yalnızca koltuktakiler konuşabilir</option><option value="everyone">Herkes konuşabilir</option></select></label>
           {seatsRequired && <label>Koltuk sayısı<input type="number" min={activity === 'game' && game === 'taboo' ? 4 : 2} max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
@@ -315,6 +316,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
           {seatsRequired ? <><RoomSeats seatCount={seatCount} members={[]} /><p className="account-empty">Koltuk almayanlar dinleyici olarak katılır ve sohbete yazabilir.</p></> : <p className="account-empty">Odaya giren herkes mikrofonunu açabilir.</p>}
           {activity === 'game' ? <div className="admin-preview-chat"><strong>{GAMES.find((item) => item.id === game)?.name}</strong><small>{game === 'taboo'
             ? 'Dolu koltuklardaki çift sayıda oyuncu iki takıma ayrılır.'
+            : game === 'pisti' ? 'Koltuktaki iki veya dört oyuncu oynayabilir.'
             : 'Koltukta oturan iki oyuncu oynayabilir.'}</small></div>
             : activity === 'youtube' ? <div className="admin-preview-chat"><strong>YouTube</strong><small>Odadakiler videoları senkron izleyebilir.</small></div>
               : <div className="admin-preview-chat"><strong>Sohbet</strong><small>Mesajlar burada gösterilir.</small></div>}

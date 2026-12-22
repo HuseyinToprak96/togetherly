@@ -134,7 +134,7 @@ public sealed class AdminPublicRoomsController(
         if (request.Activity is not ("chat" or "game" or "youtube"))
             return BadRequest(new { detail = "Oda etkinliği sohbet, oyun veya YouTube olmalı." });
         if (request.Activity == "game" &&
-            (request.Game is not ("backgammon" or "memory-match" or "taboo") || request.SeatsRequired != true))
+            (request.Game is not ("backgammon" or "memory-match" or "taboo" or "pisti") || request.SeatsRequired != true))
             return BadRequest(new { detail = "Oyun odası için görünür bir oyun ve koltuk modu seçilmeli." });
         if (request.Activity == "game" && request.Game == "taboo" && request.SeatCount.Value < TabooGame.MinimumPlayers)
             return BadRequest(new { detail = "Tabu odası en az dört koltuk gerektirir." });

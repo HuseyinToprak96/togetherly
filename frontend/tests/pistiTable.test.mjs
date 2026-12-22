@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+const jsx = moduleUrl('export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx')
+const avatar = moduleUrl('export const Avatar = () => null')
+const info = moduleUrl('export const GameInfo = () => null')
+const games = moduleUrl("export const GAMES = [{ id: 'pisti', name: 'Pişti', icon: 'x', description: 'Oyna' }]")
+const participation = moduleUrl('export const PublicGameParticipation = () => null')
+const { PublicGameParticipation } = await import(participation)
+async function load(path, imports) {
+  const source = await readFile(new URL(path, import.meta.url), 'utf8')
+  let compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText.replaceAll('"react/jsx-runtime"', JSON.stringify(jsx))
+  for (const [from, to] of Object.entries(imports)) compiled = compiled.replaceAll(`'${from}'`, `'${to}'`)
+  return import(moduleUrl(compiled))
+}
+const { TeamPistiTable } = await load('../src/components/TeamPistiTable.tsx', {
+  '../lib/Avatar': avatar, './GameInfo': info, './TeamPistiTable.css': moduleUrl(''),
+})
+const { PrivateTeamGameLobby } = await load('../src/components/PrivateTeamGameLobby.tsx', {
+  '../lib/games': games, './PublicGameParticipation': participation, './PrivateTeamGameLobby.css': moduleUrl(''),
+})
+function nodes(node) {
+  if (!node || typeof node !== 'object') return []
+  return [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)]
+}
+
+test('opening pile renders three card backs and one visible card for both player counts', () => {
+  for (const count of [2, 4]) {
+    const game = {
+      round: 1, phase: 'playing', players: Array.from({ length: count }, (_, index) => ({ accountId: `${index}`, cardCount: 4 })),
+      turn: '0', teamScores: [0, 0], captured: [0, 0], stockCount: 48 - count * 4,
+      pile: [null, null, null, { id: 'spades-5', suit: 'spades', rank: 5 }], hand: [], lastCapture: null,
+    }
+    const tree = nodes(TeamPistiTable({ game, members: [], myAccountId: '0', connected: true }))
+    assert.equal(tree.filter((node) => node.props?.['aria-label'] === 'Kapalı kart').length, 3)
+    assert.equal(tree.filter((node) => node.props?.card?.id === 'spades-5').length, 1)
+    if (count === 2) assert.ok(tree.some((node) => node.props?.className?.includes('pisti-player seat-2')))
+  }
+})
+
+test('public pişti allows a game to start with exactly two or four selected players', () => {
+  for (const count of [0, 1, 2, 3, 4]) {
+    const tree = nodes(PrivateTeamGameLobby({
+      game: 'pisti', playerCount: count, isPublic: true, directPairMode: true, flexiblePisti: true,
+      canStart: true, connected: true, onStart() {}, onSetPublicGameParticipation: async () => {},
+    }))
+    const start = tree.find((node) => node.type === 'button' && node.props.children === 'Oyunu başlat')
+    assert.equal(start.props.disabled, count !== 2 && count !== 4)
+    assert.equal(tree.find((node) => node.type === PublicGameParticipation).props.maxPlayers, 4)
+  }
+})

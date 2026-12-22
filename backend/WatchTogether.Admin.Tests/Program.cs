@@ -2161,6 +2161,9 @@ Check(await roomsController.Create(new("No seats", 4, false, "game", "memory-mat
 var publicTabooRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Taboo room", 4, true, "game", "taboo"))).Value!;
 Check((await database.GetAsync<FirebaseRoomRecord>($"rooms/{publicTabooRoom.Id:N}")) is { ActiveGame: "taboo", SeatsRequired: true },
     "admin can create a public Taboo room");
+var publicPistiRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Pisti room", 4, true, "game", "pisti"))).Value!;
+Check((await database.GetAsync<FirebaseRoomRecord>($"rooms/{publicPistiRoom.Id:N}")) is { ActiveGame: "pisti", SeatsRequired: true },
+    "admin can create a public pişti room");
 Check(await roomsController.Create(new("Small Taboo room", 2, true, "game", "taboo")) is BadRequestObjectResult,
     "public Taboo rooms require at least four seats");
 Check(await roomsController.SetMicrophoneMode(gameRoom.Id, new(false), default) is ConflictObjectResult,
@@ -3057,6 +3060,98 @@ Check(publicTeamLive.TeamGame is not null &&
     "public group team game uses only selected players and leaves other voice members available");
 Check(Enumerable.Range(4, 2).All(index => publicTeamLive.Members[$"team-waiter-{index}"].SeatIndex == index),
     "unselected public team game players remain seated in voice");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
+var platformPisti = presence.GetOrCreate(publicPistiRoom.Id, true, false, null, false, 4, true);
+platformPisti.ActiveGame = "pisti";
+platformPisti.Name = publicPistiRoom.Name;
+platformPisti.JoinCode = publicPistiRoom.JoinCode;
+var platformPistiIds = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+for (var index = 0; index < 4; index++)
+{
+    var connection = $"platform-pisti-{index}";
+    platformPisti.Members[connection] = new LiveMember(connection, $"Pisti {index}", false, false, false,
+        platformPistiIds[index], SeatIndex: index < 2 ? index : null);
+    presence.Track(connection, platformPisti.Id);
+}
+var platformPistiHubs = Enumerable.Range(0, 4).Select(index => new RoomHub(rooms, presence, usage, wallet, moderation,
+    games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+{
+    Context = new TestContext($"platform-pisti-{index}"),
+    Clients = new TestCallerClients(hub.Proxy),
+}).ToArray();
+try { await platformPistiHubs[2].PostTeamGameFlag("pisti", 0); throw new Exception("spectator posted a pişti flag"); }
+catch (HubException) { Console.WriteLine("PASS public pişti flag requires a seat"); }
+await platformPistiHubs[0].PostTeamGameFlag("pisti", 0);
+var platformFlag = okey101Matchmaking.GetFlags().Single(flag => flag.RoomId == platformPisti.Id);
+var flagController = new Okey101MatchmakingController(okey101Matchmaking, rooms, socialFeatures, moderation, wallet, presence, hub);
+As(flagController, platformPistiIds[1]);
+Check(await flagController.JoinFlag(platformFlag.Id) is OkObjectResult,
+    "a public pişti flag directs players to the correct room");
+try { await platformPistiHubs[1].CancelOkey101Flag(); throw new Exception("another player removed the flag"); }
+catch (HubException) { Console.WriteLine("PASS only the flag sender can remove a public pişti flag"); }
+await platformPistiHubs[0].CancelOkey101Flag();
+await platformPistiHubs[0].PostTeamGameFlag("pisti", 0);
+await platformPistiHubs[0].SetPublicGameParticipation(true);
+await platformPistiHubs[1].SetPublicGameParticipation(true);
+try { await platformPistiHubs[2].StartPrivateTeamGame(); throw new Exception("spectator started public pişti"); }
+catch (HubException) { Console.WriteLine("PASS a public pişti spectator cannot start the game"); }
+await platformPistiHubs[1].StartPrivateTeamGame();
+Check(((PistiMatchView)platformPisti.TeamGame!.Snapshot(platformPistiIds[1]).State).Players.Length == 2,
+    "a seated participant can start two-player pişti in a platform public room");
+Check(!okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == platformPisti.Id),
+    "a public pişti flag is removed when the game starts");
+lock (platformPisti.Sync)
+{
+    platformPisti.TeamGame = null;
+    for (var index = 2; index < 4; index++)
+        platformPisti.Members[$"platform-pisti-{index}"] =
+            platformPisti.Members[$"platform-pisti-{index}"] with { SeatIndex = index };
+}
+await platformPistiHubs[2].SetPublicGameParticipation(true);
+try { await platformPistiHubs[0].StartPrivateTeamGame(); throw new Exception("three-player platform pişti started"); }
+catch (HubException) { Console.WriteLine("PASS platform pişti rejects three players"); }
+await platformPistiHubs[3].SetPublicGameParticipation(true);
+await platformPistiHubs[3].StartPrivateTeamGame();
+Check(((PistiMatchView)platformPisti.TeamGame!.Snapshot(platformPistiIds[3]).State).Players.Length == 4,
+    "a seated participant can start four-player pişti in a platform public room");
+await publicTeamGameHub.SetActiveGameWithPrice("pisti", 0);
+lock (publicTeamLive.Sync)
+{
+    for (var index = 1; index < 3; index++)
+        publicTeamLive.Members[$"team-player-{index}"] = publicTeamLive.Members[$"team-player-{index}"] with { SeatIndex = null };
+    for (var index = 4; index < 6; index++)
+        publicTeamLive.Members[$"team-waiter-{index}"] = publicTeamLive.Members[$"team-waiter-{index}"] with { SeatIndex = null };
+}
+await publicTeamGameHub.PostTeamGameFlag("pisti", 0);
+Check(okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == publicTeamLive.Id && flag.Game == "pisti"),
+    "public pişti offers a flag to find players for either game size");
+await publicTeamGameHub.CancelOkey101Flag();
+await publicTeamGameHub.SetPublicGameParticipation(true);
+var pistiPublicHubs = Enumerable.Range(0, 3).Select(index => new RoomHub(rooms, presence, usage, wallet, moderation,
+    games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+{
+    Context = new TestContext($"team-player-{index}"),
+    Clients = new TestCallerClients(hub.Proxy),
+}).ToArray();
+await pistiPublicHubs[0].SetPublicGameParticipation(true);
+await publicTeamGameHub.StartPrivateTeamGame();
+Check(((PistiMatchView)publicTeamLive.TeamGame!.Snapshot(privateTeamGameOwner).State).Players.Length == 2,
+    "public pişti starts with two selected players");
+await publicTeamGameHub.SetActiveGameWithPrice(null, 0);
+await publicTeamGameHub.SetActiveGameWithPrice("pisti", 0);
+lock (publicTeamLive.Sync)
+    for (var index = 1; index < 3; index++)
+        publicTeamLive.Members[$"team-player-{index}"] = publicTeamLive.Members[$"team-player-{index}"] with { SeatIndex = index + 1 };
+await publicTeamGameHub.SetPublicGameParticipation(true);
+await pistiPublicHubs[0].SetPublicGameParticipation(true);
+await pistiPublicHubs[1].SetPublicGameParticipation(true);
+try { await publicTeamGameHub.StartPrivateTeamGame(); throw new Exception("three-player pişti started"); }
+catch (HubException) { Console.WriteLine("PASS public pişti rejects three players"); }
+await pistiPublicHubs[2].SetPublicGameParticipation(true);
+await publicTeamGameHub.StartPrivateTeamGame();
+Check(((PistiMatchView)publicTeamLive.TeamGame!.Snapshot(privateTeamGameOwner).State).Players.Length == 4,
+    "public pişti starts with four selected players");
+await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
 await publicTeamGameHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");
 await persistentFriendHub.JoinRoom(persistentRoom.JoinCode, "Friend");
