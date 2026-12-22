@@ -7,9 +7,15 @@ const source = await readFile(new URL('../src/lib/adminPermissions.ts', import.m
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { ADMIN_SECTIONS, canAccessAdminSection } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { ADMIN_SECTIONS, ADMIN_NAVIGATION_GROUPS, canAccessAdminSection } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const delegated = { isAdmin: true, isPrimaryAdmin: false, menus: ['members', 'avatars'], canBan: false, maximumBanMinutes: 0 }
+
+test('navigation groups contain each admin section exactly once', () => {
+  const grouped = ADMIN_NAVIGATION_GROUPS.flatMap((group) => group.sections)
+  assert.equal(new Set(grouped).size, grouped.length)
+  assert.deepEqual(grouped.toSorted(), ADMIN_SECTIONS.map(([key]) => key).toSorted())
+})
 
 test('root sees all menus while delegated administrators see only assigned menus', () => {
   for (const [section] of ADMIN_SECTIONS) {

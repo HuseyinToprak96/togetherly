@@ -300,6 +300,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
+    connection.on('avatarSettingsChanged', () => window.dispatchEvent(new Event('togetherly:avatar-settings-refresh')))
     connection.on('seatCountChanged', (microphoneSeats: number) => {
       update((r) => ({ ...r, microphoneSeats }))
       announceSetting('Ses koltukları değiştirildi.')

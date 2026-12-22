@@ -50,7 +50,7 @@
   box-shadow: 0 16px 42px rgba(11, 52, 104, .14);
 }
 
-:root[data-appearance="modern"][data-app-theme] :is(.room-section-tabs, .profile-section-tabs, .admin-navigation, .admin-account-id, .admin-section) {
+:root[data-appearance="modern"][data-app-theme] :is(.room-section-tabs, .profile-section-tabs, .admin-navigation, .admin-section) {
   background: var(--modern-raised);
   border-color: var(--line);
 }

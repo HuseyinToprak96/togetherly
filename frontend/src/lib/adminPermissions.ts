@@ -12,6 +12,15 @@ export const ADMIN_SECTIONS = [
 
 export type AdminSection = typeof ADMIN_SECTIONS[number][0]
 
+export const ADMIN_NAVIGATION_GROUPS: { id: string; label: string; sections: readonly AdminSection[] }[] = [
+  { id: 'overview', label: 'Genel', sections: ['overview'] },
+  { id: 'accounts', label: 'Üyeler ve hesaplar', sections: ['members', 'gold', 'recovery'] },
+  { id: 'moderation', label: 'Moderasyon', sections: ['ban', 'bans', 'reports', 'new-report', 'moderators'] },
+  { id: 'appearance', label: 'Görünüm', sections: ['themes', 'room-themes', 'avatars'] },
+  { id: 'features', label: 'Özellikler ve odalar', sections: ['games', 'social', 'buttons', 'public-rooms', 'bot-settings'] },
+  { id: 'administration', label: 'Yönetim', sections: ['administrators', 'activity'] },
+]
+
 export function canAccessAdminSection(access: ModerationAccess | null, section: AdminSection): boolean {
   if (!access) return false
   if (access.isPrimaryAdmin) return true

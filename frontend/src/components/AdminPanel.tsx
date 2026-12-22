@@ -10,6 +10,7 @@ import { AdminBotSettings, AdminPublicRooms } from './AdminPublicRooms'
 import { AdminAdministrators } from './AdminAdministrators'
 import { AdminButtons } from './AdminButtons'
 import { AdminActivity } from './AdminActivity'
+import { AdminNavigation } from './AdminNavigation'
 import { ADMIN_SECTIONS as sections, canAccessAdminSection, type AdminSection as Section } from '../lib/adminPermissions'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
@@ -304,16 +305,6 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
     }
   }
 
-  const copyAccountId = async () => {
-    if (!currentAccount) return
-    try {
-      await navigator.clipboard.writeText(currentAccount.id)
-      setMessage('Hesap ID’si kopyalandı.')
-    } catch {
-      setError('Hesap ID’si kopyalanamadı. ID’yi seçip elle kopyala.')
-    }
-  }
-
   return (
     <main className="lobby">
       <header className="lobby-brand">
@@ -335,24 +326,13 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             </span>
           )}
         </header>
-        {currentAccount && (
-          <div className="admin-account-id">
-            <small>Giriş yapılan hesabın ID’si: <code>{currentAccount.id}</code></small>
-            <button className="secondary-button" onClick={() => void copyAccountId()}>ID’yi kopyala</button>
-          </div>
-        )}
         {loading ? <p className="account-empty">Yetkiler kontrol ediliyor…</p> : null}
         {!loading && access && !access.isAdmin && !access.canBan && (
           <p className="form-error">Bu paneli kullanma yetkin yok. Yönetici hesabı yapılandırılmamış veya hesabına ban yetkisi verilmemiş.</p>
         )}
         {access && (access.isAdmin || access.canBan) && (
           <div className="admin-panel-layout">
-            <nav className="admin-navigation" aria-label="Yönetim bölümleri">
-              <span className="admin-navigation-heading">BÖLÜMLER</span>
-              {allowedSections.map(([key, label]) => (
-                <button key={key} data-audit-action={`section-${key}`} className={section === key ? 'active' : ''} aria-current={section === key ? 'page' : undefined} disabled={busy !== null} onClick={() => navigate(key)}>{label}</button>
-              ))}
-            </nav>
+            <AdminNavigation allowedSections={allowedSections} section={section} busy={busy !== null} onNavigate={navigate} />
             <div className="admin-panel-content">
               {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
             {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}

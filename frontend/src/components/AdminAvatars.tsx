@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useRef, useState, type FormEvent } from 'react'
-import { removeAdminAvatar, saveAvatarGroup, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
+import { removeAdminAvatar, saveAvatarGroup, setAvatarGroupOrder, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
 import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
 import { useRoomThemes } from '../lib/roomThemes'
 
@@ -34,7 +34,7 @@ function AvatarOptionsEditor({ id, name, groupId, price, themeId, themes, groups
 }
 
 export function AdminAvatars() {
-  const { removed, customAvatars, groups, options, error: settingsError } = useAvatarSettings()
+  const { removed, customAvatars, groups, options, error: settingsError, refresh } = useAvatarSettings()
   const { catalog: themes, error: themesError, refresh: refreshThemes } = useRoomThemes()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -45,6 +45,27 @@ export function AdminAvatars() {
   const [groupName, setGroupName] = useState('')
   const [groupHidden, setGroupHidden] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+
+  const moveGroup = async (index: number, direction: -1 | 1) => {
+    const ids = groups.map((group) => group.id)
+    const target = index + direction
+    if (target < 0 || target >= ids.length) return
+    const moved = ids[index]
+    ids[index] = ids[target]
+    ids[target] = moved
+    setBusy('order')
+    setError(null)
+    setMessage(null)
+    try {
+      await setAvatarGroupOrder(ids)
+      setMessage('Avatar gruplarının sırası güncellendi.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Avatar gruplarının sırası kaydedilemedi.')
+    } finally {
+      await refresh()
+      setBusy(null)
+    }
+  }
 
   const saveGroup = async (event: FormEvent) => {
     event.preventDefault()
@@ -161,6 +182,21 @@ export function AdminAvatars() {
           {busy === 'group' ? 'Kaydediliyor…' : editingGroup ? 'Grup adını güncelle' : 'Grup oluştur'}
         </button>
       </form>
+      <div className="admin-avatar-upload">
+        <h3>Avatar gruplarının görünüm sırası</h3>
+        <small>Grupları yukarı veya aşağı taşıyarak avatar seçimindeki sıralamayı değiştirin. Gizli ve boş gruplar kullanıcılara gösterilmez.</small>
+        <ol className="admin-avatar-group-order">
+          {groups.map((group, index) => <li key={group.id}>
+            <span>{group.name}{group.hidden ? ' (gizli)' : ''}</span>
+            <div className="admin-avatar-group-actions">
+              <button type="button" className="secondary-button" aria-label={`${group.name} grubunu yukarı taşı`}
+                disabled={busy !== null || !removed || !!settingsError || index === 0} onClick={() => void moveGroup(index, -1)}>↑</button>
+              <button type="button" className="secondary-button" aria-label={`${group.name} grubunu aşağı taşı`}
+                disabled={busy !== null || !removed || !!settingsError || index === groups.length - 1} onClick={() => void moveGroup(index, 1)}>↓</button>
+            </div>
+          </li>)}
+        </ol>
+      </div>
       <form className="admin-avatar-upload" onSubmit={(event) => void upload(event)}>
         <h3>Bilgisayardan avatar ekle</h3>
         <label>

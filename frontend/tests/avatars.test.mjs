@@ -76,6 +76,14 @@ test('tabs omit empty, removed and role-inaccessible groups, including owned or 
   assert.deepEqual(tabsFor(true, true).map((group) => group.id), ['admins', 'root'])
 })
 
+test('avatar tabs preserve the catalog order while omitting hidden and empty groups', () => {
+  const groups = [{ id: 'special', name: 'Özel' }, { id: 'hidden', name: 'Gizli', hidden: true },
+    { id: 'general', name: 'Genel' }, { id: 'empty', name: 'Boş' }]
+  const choices = Object.values(groupAvatars('fox', {}, {}, [], false, false,
+    { bee: { groupId: 'special', price: 0 }, cat: { groupId: 'hidden', price: 0 } })).flat()
+  assert.deepEqual(avatarGroupTabs(groups, choices).map((group) => group.id), ['special', 'general'])
+})
+
 test('new avatar can be selected without changing existing fallback avatars', () => {
   assert.ok(AVATAR_OPTIONS.some((option) => option.id === 'pink-cat'))
   assert.equal(avatarIdForDisplay('pink-cat', 'Ali'), 'pink-cat')

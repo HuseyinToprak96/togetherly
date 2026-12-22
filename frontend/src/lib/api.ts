@@ -422,6 +422,8 @@ export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catal
 export const saveAvatarGroup = (name: string, id?: string, hidden = false) =>
   request<AvatarGroup>(id ? `/api/admin/avatar-groups/${encodeURIComponent(id)}` : '/api/admin/avatar-groups',
   { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name, hidden }) })
+export const setAvatarGroupOrder = (ids: string[]) =>
+  request<void>('/api/admin/avatar-groups/order', { method: 'PUT', body: JSON.stringify({ ids }) })
 export const setAvatarOptions = (avatarId: string, groupId: string, price: number, themeId: string | null) =>
   request<AvatarPresentationOptions>(`/api/admin/avatars/${encodeURIComponent(avatarId)}/settings`,
     { method: 'PUT', body: JSON.stringify({ groupId, price, themeId }) })

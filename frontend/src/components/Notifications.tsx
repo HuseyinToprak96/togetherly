@@ -706,6 +706,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       .build()
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
+    connection.on('avatarSettingsChanged', () => window.dispatchEvent(new Event('togetherly:avatar-settings-refresh')))
     connection.on('friendRequestReceived', () => { void refresh() })
     connection.on('friendPokeReceived', () => { void refresh() })
     connection.on('roomInvitationReceived', () => { void refresh() })

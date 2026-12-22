@@ -5400,6 +5400,7 @@ As(avatarController, other);
 Check(await avatarController.Remove("mushroom", default) is ForbidResult,
     "non-admin cannot remove avatars");
 Check(await avatarController.AddGroup(new("Unauthorized", null), default) is ForbidResult &&
+      await avatarController.SetGroupOrder(new(["general"]), default) is ForbidResult &&
       await avatarController.SetOptions("bee", new("general", 1), default) is ForbidResult,
     "non-admin cannot change avatar groups or prices");
 As(avatarController, admin);
@@ -5415,6 +5416,24 @@ Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon", 
       await avatarController.AddGroup(new("Özel Koleksiyon", null), default) is ConflictObjectResult &&
       await avatarController.AddGroup(new(" ", null), default) is BadRequestObjectResult,
     "avatar groups can be created and renamed but duplicate or empty names are rejected");
+async Task<string[]> AvatarCatalogGroupIds() => JsonSerializer.SerializeToElement(((OkObjectResult)await avatarController.GetCatalog(default)).Value)
+    .GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("id").GetString()!).ToArray();
+Check((await AvatarCatalogGroupIds()).SequenceEqual(["general", avatarGroupId]),
+    "avatar groups retain the original default ordering before customization");
+Check(await avatarController.SetGroupOrder(new([avatarGroupId, avatarGroupId]), default) is BadRequestObjectResult &&
+      await avatarController.SetGroupOrder(new(["general"]), default) is BadRequestObjectResult &&
+      await avatarController.SetGroupOrder(new(["general", "missing"]), default) is BadRequestObjectResult &&
+      await avatarController.SetGroupOrder(new(null), default) is BadRequestObjectResult,
+    "avatar group ordering rejects duplicate, incomplete, unknown and missing groups");
+Check(await avatarController.SetGroupOrder(new([avatarGroupId, "general"]), default) is NoContentResult &&
+      (await AvatarCatalogGroupIds()).SequenceEqual([avatarGroupId, "general"]) &&
+      hub.Proxy.Events.Contains("avatarSettingsChanged"),
+    "avatar group ordering persists in the public catalog and notifies connected clients");
+var nextAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Yeni Koleksiyon", true), default);
+var nextAvatarGroupId = JsonSerializer.SerializeToElement(nextAvatarGroup.Value).GetProperty("id").GetString()!;
+Check((await AvatarCatalogGroupIds()).SequenceEqual([avatarGroupId, "general", nextAvatarGroupId]) &&
+      await avatarController.SetGroupOrder(new([avatarGroupId, "general"]), default) is BadRequestObjectResult,
+    "new groups follow the saved order and stale reorder requests cannot omit them");
 Check(await avatarController.SetOptions("bee", new("missing", 3), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("bee", new("general", -1), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("bee", new("general", 1000001), default) is BadRequestObjectResult &&

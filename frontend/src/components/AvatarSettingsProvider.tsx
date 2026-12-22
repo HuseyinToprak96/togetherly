@@ -51,7 +51,7 @@ export function AvatarSettingsProvider({ children }: { children: ReactNode }) {
   }, [refresh])
 
   return (
-    <AvatarSettingsContext.Provider value={{ removed, customAvatars, error, groups, options }}>
+    <AvatarSettingsContext.Provider value={{ removed, customAvatars, error, groups, options, refresh }}>
       {error && <div role="alert"><TransientError message={error}><p className="form-error">Avatar ayarları alınamadı: {error}</p></TransientError><button className="secondary-button" onClick={() => void refresh()}>Tekrar dene</button></div>}
       {children}
     </AvatarSettingsContext.Provider>

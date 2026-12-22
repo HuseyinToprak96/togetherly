@@ -116,7 +116,9 @@ export const AvatarSettingsContext = createContext<{
   error: string | null
   groups: AvatarGroup[]
   options: Record<string, AvatarPresentationOptions>
-}>({ removed: {}, customAvatars: [], error: null, groups: [{ id: 'general', name: 'Genel' }], options: {} })
+  refresh: () => Promise<void>
+}>({ removed: {}, customAvatars: [], error: null, groups: [{ id: 'general', name: 'Genel' }], options: {},
+  refresh: async () => { throw new Error('Avatar ayarları sağlayıcısı bulunamadı.') } })
 export const useAvatarSettings = () => useContext(AvatarSettingsContext)
 
 export const isUploadedAvatarId = (avatarId: string | null | undefined): avatarId is `upload-${string}` =>

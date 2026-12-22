@@ -528,7 +528,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [blockedError, setBlockedError] = useState<string | null>(null)
   const [blockedBusy, setBlockedBusy] = useState<string | null>(null)
   const [blockedRevision, setBlockedRevision] = useState(0)
-  const [avatarGroup, setAvatarGroup] = useState('general')
+  const [avatarGroup, setAvatarGroup] = useState('')
   const [ownedAvatars, setOwnedAvatars] = useState<Record<string, number> | null>(null)
   const avatarDialogRef = useRef<HTMLDialogElement>(null)
   const signOutDialogRef = useRef<HTMLDialogElement>(null)

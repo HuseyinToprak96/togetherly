@@ -21,6 +21,7 @@ public sealed class AvatarVisibilityController(
     private const int MaximumUploadBytes = 256 * 1024;
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
     public sealed record AvatarGroupRequest(string? Name, bool? Hidden);
+    public sealed record AvatarGroupOrderRequest(string[]? Ids);
 
     [HttpGet("api/avatars/removed")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -35,15 +36,38 @@ public sealed class AvatarVisibilityController(
         Response.Headers.CacheControl = "no-store";
         var customAvatars = await avatars.GetCustomAvatarsAsync(cancellationToken);
         var hiddenGroups = await avatars.GetHiddenGroupsAsync(cancellationToken);
+        var groupOrder = await avatars.GetGroupOrderAsync(cancellationToken);
         return Ok(new
         {
             removed = await avatars.GetRemovedAsync(cancellationToken),
             customAvatars = customAvatars.Values,
             groups = (await avatars.GetGroupsAsync(cancellationToken))
-                .OrderBy(group => group.Key == "general" ? 0 : 1).ThenBy(group => group.Value)
+                .OrderBy(group => groupOrder.GetValueOrDefault(group.Key, int.MaxValue))
+                .ThenBy(group => group.Key == "general" ? 0 : 1).ThenBy(group => group.Value).ThenBy(group => group.Key)
                 .Select(group => new { id = group.Key, name = group.Value, hidden = hiddenGroups.GetValueOrDefault(group.Key) }),
             options = await avatars.GetOptionsAsync(cancellationToken)
         });
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/avatar-groups/order")]
+    public async Task<IActionResult> SetGroupOrder(AvatarGroupOrderRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "avatars", cancellationToken)) return Forbid();
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var groups = await avatars.GetGroupsAsync(cancellationToken);
+            if (request.Ids is null || request.Ids.Length != groups.Count ||
+                request.Ids.Any(id => id is null || !groups.ContainsKey(id)) ||
+                request.Ids.Distinct(StringComparer.Ordinal).Count() != groups.Count)
+                return BadRequest(new { detail = "Grup listesi değişti. Sayfayı yenileyip tekrar deneyin." });
+            await avatars.SaveGroupOrderAsync(request.Ids, cancellationToken);
+        }
+        finally { features.ChangeGate.Release(); }
+        await hub.Clients.All.SendAsync("avatarSettingsChanged", cancellationToken);
+        return NoContent();
     }
 
     [Authorize]
