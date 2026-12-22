@@ -64,6 +64,7 @@ public sealed class AdminPublicRoomsController(
                 VoiceCount: isClosed ? 0 : preview.VoiceCount,
                 VoiceCapacity: record.SeatsRequired && !LiveRoom.IsListenerOnlyRoom(record.Id) ? record.MicrophoneSeats : null,
                 ListenerCount: isClosed ? 0 : preview.ListenerCount,
+                CameraCount: isClosed ? 0 : preview.CameraCount,
                 VoiceMembers: isClosed ? [] : preview.VoiceMembers.ToArray(),
                 Activity: isClosed ? null : preview.Activity,
                 CurrentTrackTitle: isClosed ? null : preview.CurrentTrackTitle);
@@ -409,7 +410,7 @@ public sealed record AdminPublicRoom(
     bool IsAdminControlRoom = false, bool CanManage = true, Guid? OwnerAccountId = null,
     AdminPublicRoomParticipant[]? Participants = null, int VoiceCount = 0, int? VoiceCapacity = null,
     int ListenerCount = 0, RoomVoiceMemberDto[]? VoiceMembers = null, string? Activity = null,
-    string? CurrentTrackTitle = null);
+    string? CurrentTrackTitle = null, int CameraCount = 0);
 public sealed record AdminPublicRoomParticipant(
     string DisplayName, string? AvatarId, bool Mic, bool Cam, int? SeatIndex, bool IsInVoice);
 public sealed record PublicRoomReportSummary(Guid RoomId, int ParticipantCount, PublicRoomReportedMember[] Targets);

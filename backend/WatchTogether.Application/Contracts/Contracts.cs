@@ -74,11 +74,12 @@ public record RoomSummaryDto(
     bool CanEnter = true,
     bool AdminBackgroundEnabled = false,
     RoomCardKind? CardKind = null,
-    long? CardRoomExpiresAt = null);
+    long? CardRoomExpiresAt = null,
+    int CameraCount = 0);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner, bool IsInRoom = false);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
-    string? Activity = null, long? OwnerExpiresAt = null, string? CurrentTrackTitle = null);
+    string? Activity = null, long? OwnerExpiresAt = null, string? CurrentTrackTitle = null, int CameraCount = 0);
 public record RoomMemberDto(Guid Id, string DisplayName);
 public record QueueItemDto(Guid Id, string Url, string Title, string? Author, string? ThumbnailUrl, string Provider, int Position, string AddedBy, bool Played, Guid? AddedByAccountId = null, Guid? PlaylistId = null, Guid? PlaylistTrackId = null);
 public record PlaylistTrackDto(Guid Id, string Url, string Title, string? Author, string Provider, string AddedBy, long AddedAt);

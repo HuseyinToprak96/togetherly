@@ -756,6 +756,7 @@ textarea::placeholder { color: #5f5e66; }
 .room-settings-panel::backdrop { background: rgba(0,0,0,.7); }
 .room-settings-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .room-settings-actions { display: flex; flex: none; gap: 6px; }
+#room-settings-panel > .room-settings-heading { position: sticky; top: 0; z-index: 2; background: inherit; }
 .room-settings-panel h2 { font-size: 17px; }
 .public-ban-form { display: flex; flex-direction: column; gap: 10px; }
 .public-ban-form > p:not(.form-error) { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }

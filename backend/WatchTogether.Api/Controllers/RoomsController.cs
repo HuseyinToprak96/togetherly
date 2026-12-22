@@ -200,6 +200,7 @@ public sealed class RoomsController(
             MemberCount = preview.VoiceCount + preview.ListenerCount,
             VoiceCount = preview.VoiceCount,
             ListenerCount = preview.ListenerCount,
+            CameraCount = preview.CameraCount,
             VoiceMembers = preview.VoiceMembers,
             Activity = preview.Activity,
             CurrentTrackTitle = preview.CurrentTrackTitle,

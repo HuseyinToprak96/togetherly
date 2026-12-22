@@ -183,7 +183,7 @@ function VoicePreview({ preview, compactCounts = false }: { preview: RoomVoicePr
   return (
     <div className="room-voice-preview">
       {compactCounts
-        ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} activity={preview.activity ? <RoomActivityBadge activity={preview.activity} /> : null} />
+        ? <RoomCardCounts voiceCount={preview.voiceCount} voiceCapacity={preview.voiceCapacity} listenerCount={preview.listenerCount} cameraCount={preview.cameraCount} activity={preview.activity ? <RoomActivityBadge activity={preview.activity} /> : null} />
         : <small><RoomVoiceCount count={preview.voiceCount} capacity={preview.voiceCapacity} /><span aria-hidden="true"> seste</span> · {preview.listenerCount} dinleyici <RoomActivityBadge activity={preview.activity} /></small>}
       {preview.currentTrackTitle && <div className="room-now-playing" title={preview.currentTrackTitle} aria-label={`Şimdi çalıyor: ${preview.currentTrackTitle}`}>
         <span className="room-now-playing-label" aria-hidden="true">Şimdi çalıyor</span>

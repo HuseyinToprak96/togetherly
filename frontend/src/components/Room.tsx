@@ -474,17 +474,18 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const avatarId = me?.avatarId
   const voiceCount = counts?.voiceCount
   const minimizedListenerCount = counts?.listenerCount
+  const cameraCount = state?.members.filter((member) => member.cam && !member.isHiddenFromListeners).length ?? 0
   const minimizedThemeId = previewTheme ? previewTheme.id : state?.themeId ?? null
   const minimizedGame = gamesEnabled ? state?.activeGame ?? null : null
   const minimizedYouTube = canUseYouTube
   useEffect(() => {
     if (roomName === undefined || voiceCount === undefined || minimizedListenerCount === undefined) return
     onRoomSummaryChange({
-      name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount,
+      name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount, cameraCount,
       activeGame: minimizedGame, canUseYouTube: minimizedYouTube,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
     })
-  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, minimizedGame, minimizedYouTube, minimizedThemeId, roomThemes, onRoomSummaryChange])
+  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, cameraCount, minimizedGame, minimizedYouTube, minimizedThemeId, roomThemes, onRoomSummaryChange])
 
   const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
   const isOwner = me?.isRoomOwner === true
@@ -618,7 +619,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setShowRoomSettings(false)
     roomChatRef.current?.closeForMinimize()
     onMinimize({
-      name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount,
+      name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount, cameraCount,
       activeGame: gamesEnabled ? state.activeGame : null, canUseYouTube,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
     })

@@ -36,7 +36,7 @@ function PublicRoomVoicePreview({ room }: { room: AdminPublicRoom }) {
   const voiceMembers = room.voiceMembers ?? []
   return <div className="room-voice-preview">
     <RoomCardCounts voiceCount={room.voiceCount ?? 0} voiceCapacity={room.voiceCapacity}
-      listenerCount={room.listenerCount ?? 0}
+      listenerCount={room.listenerCount ?? 0} cameraCount={room.cameraCount}
       activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
     {room.currentTrackTitle && <div className="room-now-playing" title={room.currentTrackTitle}
       aria-label={`Şimdi çalıyor: ${room.currentTrackTitle}`}>

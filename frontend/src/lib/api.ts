@@ -30,6 +30,7 @@ export type RoomVoicePreview = {
   voiceCount: number
   voiceCapacity?: number | null
   listenerCount: number
+  cameraCount?: number
   voiceMembers: { displayName: string; avatarId?: string | null }[]
   activity?: string | null
   currentTrackTitle?: string | null
@@ -281,7 +282,7 @@ export type AdminPublicRoom = {
   occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean
   listenerOnly?: boolean; category?: string | null; isAdminControlRoom?: boolean; canManage?: boolean
   ownerAccountId?: string | null; participants?: AdminPublicRoomParticipant[] | null
-  voiceCount?: number; voiceCapacity?: number | null; listenerCount?: number
+  voiceCount?: number; voiceCapacity?: number | null; listenerCount?: number; cameraCount?: number
   voiceMembers?: { displayName: string; avatarId?: string | null }[] | null
   activity?: string | null; currentTrackTitle?: string | null
 }

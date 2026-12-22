@@ -308,7 +308,8 @@ public sealed class RoomPresence
             voice.Select(member => new RoomVoiceMemberDto(member.DisplayName, member.AvatarId))
                 .Concat(room.BotSpeakers.Select(bot => new RoomVoiceMemberDto(bot.DisplayName, bot.AvatarId))).ToArray(),
             GetPrivateRoomActivity(room), ownerExpiry > now ? ownerExpiry : null,
-            room.ListenerOnly && room.Playback.Playing ? room.CurrentItem?.Title : null);
+            room.ListenerOnly && room.Playback.Playing ? room.CurrentItem?.Title : null,
+            visibleMembers.Count(member => member.Cam));
     }
 
     private static string? GetPrivateRoomActivity(LiveRoom room)

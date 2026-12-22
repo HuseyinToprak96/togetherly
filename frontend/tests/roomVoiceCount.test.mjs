@@ -18,6 +18,8 @@ const compiled = ts.transpileModule(source, {
   .replace("from './GameIcon'", "from 'data:text/javascript,export function GameIcon(){return null}'")
 const voiceModule = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 const { RoomVoiceCount, RoomCardCounts } = await import(voiceModule)
+const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+const appStyles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const membersSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
 const membersCompiled = ts.transpileModule(membersSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -80,6 +82,27 @@ test('room cards show voice and listener counts with icons, without visible labe
   assert.match(markup, />0\/4<\/span>/)
   assert.match(markup, />5<\/span>/)
   assert.doesNotMatch(markup, />[^<]*(?:seste|dinleyici|kişi içeride)/)
+})
+
+test('room cards show the camera icon and count after headphones only when cameras are open', () => {
+  const withoutCameras = renderToStaticMarkup(createElement(RoomCardCounts, {
+    voiceCount: 1, voiceCapacity: 4, listenerCount: 2, cameraCount: 0,
+  }))
+  assert.doesNotMatch(withoutCameras, /kamera açık/)
+  assert.equal((withoutCameras.match(/<svg /g) ?? []).length, 2)
+
+  const withCameras = renderToStaticMarkup(createElement(RoomCardCounts, {
+    voiceCount: 1, voiceCapacity: 4, listenerCount: 2, cameraCount: 3,
+  }))
+  assert.match(withCameras, /aria-label="3 kamera açık"/)
+  assert.match(withCameras, />3<\/span>/)
+  assert.ok(withCameras.indexOf('aria-label="2 dinleyici"') < withCameras.indexOf('aria-label="3 kamera açık"'))
+})
+
+test('room settings keep close and minimize actions separate and pin the heading while scrolling', () => {
+  assert.match(roomSource, /className="ghost-button room-toolbar-icon" onClick=\{minimizeRoom\} aria-label="Odayı küçült" title="Odayı küçült"/)
+  assert.match(roomSource, /onClick=\{\(\) => setShowRoomSettings\(false\)\} aria-label="Oda ayarlarını kapat"/)
+  assert.match(appStyles, /#room-settings-panel > \.room-settings-heading \{ position: sticky; top: 0;/)
 })
 
 test('room activity icon appears beneath participant counts', () => {

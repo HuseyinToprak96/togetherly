@@ -2413,13 +2413,14 @@ Check(!waitingGame.ViewFor(tabooMembers[1].ConnectionId).WaitingForPlayers &&
       waitingGame.ViewFor(tabooMembers[1].ConnectionId).TransitionEndsAt == 25_000,
     "returning player resumes the pending countdown");
 var previewRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
-previewRoom.Members["voice"] = new LiveMember("voice", "Voice", false, false, false, SeatIndex: 0, AvatarId: "hero-star");
+previewRoom.Members["voice"] = new LiveMember("voice", "Voice", false, true, false, SeatIndex: 0, AvatarId: "hero-star");
 previewRoom.Members["expired"] = new LiveMember("expired", "Expired", true, false, false, ExpiresAt: LiveRoom.Now() - 1, SeatIndex: 1);
 previewRoom.Members["listener"] = new LiveMember("listener", "Listener", false, false, false);
+previewRoom.Members["hidden-camera"] = new LiveMember("hidden-camera", "Hidden", false, true, false, IsHiddenFromListeners: true);
 var voicePreview = presence.GetVoicePreview(previewRoom.Id);
-Check(voicePreview is { VoiceCount: 1, ListenerCount: 2 } &&
+Check(voicePreview is { VoiceCount: 1, ListenerCount: 2, CameraCount: 1 } &&
       voicePreview.VoiceMembers.Single() is { DisplayName: "Voice", AvatarId: "hero-star" },
-    "room preview counts muted seated players and excludes expired voice sessions");
+    "room preview counts open cameras while excluding hidden members and expired voice sessions");
 var previewOwner = Guid.NewGuid();
 var previewInvitee = Guid.NewGuid();
 var previewOutsider = Guid.NewGuid();

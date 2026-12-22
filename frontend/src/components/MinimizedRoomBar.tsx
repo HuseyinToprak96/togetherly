@@ -11,6 +11,7 @@ export type MinimizedRoomSummary = {
   voiceCount: number
   voiceCapacity: number | null
   listenerCount: number
+  cameraCount?: number
   activeGame: GameId | null
   canUseYouTube: boolean
   themeStyle?: CSSProperties
@@ -33,7 +34,7 @@ export function MinimizedRoomBar({ summary, unreadCount, onRestore, buttonRef }:
     <div className="minimized-room-info">
       <strong>{summary.name}</strong>
       <div className="minimized-room-counts">
-        <RoomCardCounts voiceCount={summary.voiceCount} voiceCapacity={summary.voiceCapacity} listenerCount={summary.listenerCount}
+        <RoomCardCounts voiceCount={summary.voiceCount} voiceCapacity={summary.voiceCapacity} listenerCount={summary.listenerCount} cameraCount={summary.cameraCount}
           activity={summary.activeGame || summary.canUseYouTube ? <>
             {summary.activeGame && <RoomActivityBadge activity={summary.activeGame} />}
             {summary.canUseYouTube && <RoomActivityBadge activity="youtube" />}

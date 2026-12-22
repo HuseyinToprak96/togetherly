@@ -75,14 +75,14 @@ export function PrivateRoomCard({ room, canJoin, roomAction, style, themeIsDark 
             </div>
             {room.canEnter === false && <small className="private-room-view-only">Yalnızca görüntülenebilir</small>}
             <div className="private-room-pair-counts">
-              <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} />
+              <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} cameraCount={room.cameraCount} />
             </div>
           </>
         ) : (
           <>
             <div className="private-room-heading">
               <h3><span>{room.name}</span>{room.isLocked && <span className="private-room-lock" role="img" aria-label="Kilitli" title="Kilitli"><RoomLockIcon locked /></span>}</h3>
-              <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
+              <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} cameraCount={room.cameraCount} activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
             </div>
             {owner && <p className="private-room-owner" title={owner.displayName}>{owner.displayName} · Kurucu</p>}
             {remaining !== null && (
