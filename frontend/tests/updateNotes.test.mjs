@@ -12,12 +12,10 @@ const loadTypeScript = async (path) => {
 
 test('update notes describe user-facing changes without admin-only details', async () => {
   const { UPDATE_NOTES, UPDATE_NOTES_VERSION } = await loadTypeScript('../src/lib/updateNotes.ts')
-  assert.equal(UPDATE_NOTES_VERSION, '2026-12-21-ui-notifications')
+  assert.equal(UPDATE_NOTES_VERSION, '2026-12-22-member-likes-profile-rights')
   assert.deepEqual(UPDATE_NOTES.map(({ title }) => title), [
-    'Daha düzenli bildirimler',
-    'Çizim oyunu',
-    'Gündüz ve gece görünümü',
-    'Arkadaşlık istekleri',
+    'Kişi beğenileri kalıcı',
+    'Profilde daha küçük hak simgeleri',
   ])
   assert.ok(UPDATE_NOTES.every((note) => !/admin/i.test(`${note.title} ${note.detail}`)))
 })

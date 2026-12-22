@@ -1708,11 +1708,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <AvatarPackagePreview account={account} friend={friends.find((friend) => friend.id === selectedFriendId)}
                       name={roomName} isOneToOne={createType === 'oneToOne'} roomIcon={roomIcon} seatCount={publicSeatCount}
                       themeId={account.avatarId ? avatarOptions[account.avatarId]?.themeId ?? null : null} catalog={roomThemes} />
-                    <p className="room-create-note">
-                      {createType === 'open'
-                        ? 'Herkes Özel Odalar sekmesinden katılabilir. Günlük ücretsiz haklardan sonraki ücretler yönetim tarafından belirlenir.'
-                        : 'Yalnızca sen ve seçtiğin arkadaşın katılabilir; başka davetler ve oda bağlantıları kabul edilmez.'}
-                    </p>
+                    {createType === 'open' ? (
+                      <p className="room-create-note">
+                        Herkes Özel Odalar sekmesinden katılabilir. Günlük ücretsiz haklardan sonraki ücretler yönetim tarafından belirlenir.
+                      </p>
+                    ) : (
+                      <aside className="room-create-info" aria-label="Özel oda hakkında bilgi">
+                        <strong><span aria-hidden="true">ⓘ</span> Özel oda hakkında</strong>
+                        <ul>
+                          <li>Yalnızca sen ve seçtiğin arkadaşın katılabilir; üçüncü kişiler ve oda bağlantısıyla katılım kabul edilmez.</li>
+                          <li>Arkadaşını arkadaş listesinden çıkarırsan ikili özel odalarınız silinir.</li>
+                        </ul>
+                      </aside>
+                    )}
                     <button className="primary-button" disabled={busy || accountLoading ||
                       !socialFeatures?.[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'] ||
                       (createType === 'oneToOne' && friends.length === 0)}>

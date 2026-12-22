@@ -352,6 +352,10 @@ textarea::placeholder { color: #5f5e66; }
 .room-icon-options input:checked + span { border-color: var(--lime); background: rgba(var(--accent-rgb),.14); }
 .room-icon-options input:focus-visible + span { outline: 2px solid var(--lime); outline-offset: 2px; }
 .room-create-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.room-create-info { display: grid; gap: 6px; margin: 0; padding: 10px 12px; border: 1px solid rgba(var(--accent-rgb), .3); border-radius: 10px; color: var(--ink); background: rgba(var(--accent-rgb), .08); font-size: 12px; line-height: 1.45; }
+.room-create-info strong { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.room-create-info strong span { color: var(--lime); font-size: 15px; }
+.room-create-info ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--muted); }
 .room-create-fields-stacked .primary-button { align-self: flex-start; }
 .room-create-fields .primary-button { min-height: 42px; }
 .room-create-guidance { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1819,6 +1823,7 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .memory-match,
 :root[data-app-theme="day"] .room-seat,
 :root[data-app-theme="day"] .coop-game { border-color: var(--line); color: var(--ink); background-color: #e8e5e0; }
+:root[data-app-theme="day"] .room-create-info { border-color: rgba(var(--accent-rgb), .28); background: rgba(var(--accent-rgb), .07); }
 :root[data-app-theme="day"] .room-settings-panel,
 :root[data-app-theme="day"] .room-settings-choice,
 :root[data-app-theme="day"] .admin-avatar-upload,

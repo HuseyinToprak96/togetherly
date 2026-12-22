@@ -1,20 +1,12 @@
-export const UPDATE_NOTES_VERSION = '2026-12-21-ui-notifications'
+export const UPDATE_NOTES_VERSION = '2026-12-22-member-likes-profile-rights'
 
 export const UPDATE_NOTES = [
   {
-    title: 'Daha düzenli bildirimler',
-    detail: 'Oda işlem bildirimleri üst üste açılmaz. Geçici bildirimler 3 saniyede kapanır; istersen × ile hemen kapatabilirsin.',
+    title: 'Kişi beğenileri kalıcı',
+    detail: 'Bir kişiyi artık yalnızca bir kez beğenebilirsin. Beğeni geri alınmaz; tekrar tıklamalar yeni istek göndermez.',
   },
   {
-    title: 'Çizim oyunu',
-    detail: 'Çizim yaparken web sayfası artık kaymaz; çizim alanını rahatça kullanabilirsin.',
-  },
-  {
-    title: 'Gündüz ve gece görünümü',
-    detail: 'Yönetici görünümü etkinleştirdiğinde modern tasarımı seçebilirsin; renk görünümü günün saatine göre değişir.',
-  },
-  {
-    title: 'Arkadaşlık istekleri',
-    detail: 'Arkadaş listesi ve istekler daha anlaşılır hale geldi; istekleri kabul etmek, reddetmek ve istenmeyen istekleri engellemek daha kolay.',
+    title: 'Profilde daha küçük hak simgeleri',
+    detail: 'Günlük oda hakları ve sayaçları profilinde daha kompakt görünür; dar ekranlarda daha rahat yer açar.',
   },
 ] as const
