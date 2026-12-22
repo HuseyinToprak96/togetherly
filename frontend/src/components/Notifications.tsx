@@ -1223,7 +1223,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                     <button type="button" key={card.day}
                       disabled={roomCardGiftBusy}
                       onClick={() => void sendRoomCardGift(card.day)}>
-                      <span aria-hidden="true">🎟️</span>
+                      <span aria-hidden="true">{card.expiresAt === null ? '🎫' : '🎟️'}</span>
                       <span>{roomCardGiftBusy ? 'Gönderiliyor…' : card.expiresAt === null ? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'}</span>
                     </button>
                   ))}
@@ -1286,7 +1286,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                       ? <p><MessageContent text={message.text} /><DeletedMessageMarker /></p>
                       : <p className="message-deleted-placeholder">Mesaj silindi</p>
                       : message.type === 'room-card-gift' ? <div className="direct-message-card-gift">
-                      <span aria-hidden="true">🎟️</span>
+                      <span aria-hidden="true">{message.text.includes('Kalıcı') ? '🎫' : '🎟️'}</span>
                       <strong>{directMessageText(message, ownMessage)}</strong>
                     </div>
                       : <p><MessageContent text={message.text} /></p>}

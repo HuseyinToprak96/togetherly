@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { GameId } from '../lib/games'
 import type { Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
 import { Avatar } from '../lib/Avatar'
@@ -18,16 +18,37 @@ type Props = {
   onSelectGame: (game: GameId) => Promise<void>
   onJoinSeat: (join: boolean) => Promise<void>
   onStart: () => Promise<void>
+  onReady: (ready: boolean) => Promise<void>
+  onRematch: () => Promise<void>
+  serverOffset: number
   onCancelQueue: () => Promise<void>
+  friendRequestsEnabled: boolean
+  friendIds: string[]
+  outgoingFriendIds: string[]
+  friendRequestBusy: string | null
+  friendsLoaded: boolean
+  onAddFriend: (accountId: string) => void
   onClose: () => void
 }
 
 export function PairGameLobby({
   game, members, myAccountId, participantAccountIds, queue, table, waitingPlayers, availableGames,
-  connected, onSelectGame, onJoinSeat, onStart, onCancelQueue, onClose,
+  connected, onSelectGame, onJoinSeat, onStart, onReady, onCancelQueue, friendRequestsEnabled,
+  friendIds, outgoingFriendIds, friendRequestBusy, friendsLoaded, onAddFriend, onClose,
+  onRematch, serverOffset,
 }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [serverNow, setServerNow] = useState(() => Date.now() + serverOffset)
+  const tableId = table?.id
+  const tableStarted = table?.started
+  useEffect(() => {
+    if (!tableId || tableStarted) return
+    const updateTime = () => setServerNow(Date.now() + serverOffset)
+    updateTime()
+    const interval = window.setInterval(updateTime, 250)
+    return () => window.clearInterval(interval)
+  }, [tableId, tableStarted, serverOffset])
   const selected = participantAccountIds.includes(myAccountId ?? '')
   const myQueue = queue?.player.accountId === myAccountId
   const gameInfo = game === 'backgammon'
@@ -36,6 +57,16 @@ export function PairGameLobby({
   const localMembers = members.filter((member) => member.accountId)
     .filter((member, index, list) => list.findIndex((other) => other.accountId === member.accountId) === index)
     .slice(0, 2)
+  const localRoomId = table?.rooms.find((room) =>
+    room.members.some((member) => participantAccountIds.includes(member.accountId)))?.roomId
+  const opponentRoom = table?.rooms.find((room) => room.roomId !== localRoomId)
+  const opponentMembers = opponentRoom?.members ??
+    table?.players.filter((player) => !participantAccountIds.includes(player.accountId)) ?? []
+  const isMatchPlayer = Boolean(table?.players.some((player) => player.accountId === myAccountId))
+  const isReady = Boolean(myAccountId && table?.readyPlayerIds.includes(myAccountId))
+  const rematchSeconds = table ? Math.max(0, Math.ceil((table.rematchAvailableAt - serverNow) / 1000)) : 0
+  const opponentReady = Boolean(table?.players.some((player) =>
+    player.accountId !== myAccountId && table.readyPlayerIds.includes(player.accountId)))
   const run = async (action: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
@@ -56,12 +87,13 @@ export function PairGameLobby({
         {[0, 1].map((index) => {
           const member = localMembers[index]
           const participant = Boolean(member?.accountId && participantAccountIds.includes(member.accountId))
+          const ready = Boolean(member?.accountId && table?.readyPlayerIds.includes(member.accountId))
           return <div className={`pair-lobby-person${participant ? ' is-player' : ''}`} key={member?.accountId ?? index}>
             {member
               ? <Avatar avatarId={member.avatarId} name={member.displayName} className="pair-lobby-avatar" />
               : <span className="pair-lobby-placeholder" aria-hidden="true">?</span>}
             <div className="pair-lobby-person-info"><strong>{member?.displayName ?? 'Oda üyesi bekleniyor'}</strong>
-              <span>{member ? participant ? 'Eşleşme koltuğu' : 'İzleyici koltuğu' : 'Odaya katılınca izleyici kalabilir'}</span></div>
+              <span>{member ? ready ? 'Hazır' : participant ? 'Eşleşme koltuğu' : 'İzleyici koltuğu' : 'Odaya katılınca izleyici kalabilir'}</span></div>
             {member?.accountId === myAccountId && <span className="pair-lobby-you">SEN</span>}
           </div>
         })}
@@ -78,30 +110,67 @@ export function PairGameLobby({
           <h1>{gameInfo.title}</h1>
           <p>{gameInfo.description}</p>
         </div>
-        <div className="pair-lobby-vs">VS</div>
+        <div className={`pair-lobby-vs${table?.countdown ? ' is-countdown' : ''}`} aria-live="assertive">
+          {table?.countdown ?? 'VS'}
+        </div>
         <p className="pair-lobby-status" role="status" aria-live="polite">
-          {table ? 'Rakip bulundu · oyun başlıyor' :
+          {table?.started ? 'Oyun başladı!' :
+            table?.countdown ? `İki taraf da hazır · ${table.countdown}` :
+              table ? isReady ? 'Hazırsın · rakibin başlaması bekleniyor.' :
+                opponentReady ? 'Rakibin hazır · başlamak için sen de Başla.' :
+                  'Rakip bulundu · iki tarafta Başla deyince oyun başlayacak.' :
             queue ? 'Rakip aranıyor… diğer oda üyeleri izleyici olarak kalabilir.' :
               'Oyuncu koltuğuna katıl ve başka bir odadan rakip bul.'}
         </p>
-        {queue
+        {table
+          ? <button type="button" className={`pair-lobby-start${isReady ? ' secondary' : ''}`}
+              disabled={!connected || busy || !selected || !isMatchPlayer || table.countdown !== null || table.started}
+              onClick={() => void run(() => onReady(!isReady))}>
+              {table.started ? 'Oyun başladı' : table.countdown !== null ? `${table.countdown}...` :
+                !isMatchPlayer ? 'Oyuncu koltuğundaki üyeyi bekle' : isReady ? 'Hazırlığı geri al' : 'Başla'}
+            </button>
+          : queue
           ? myQueue
             ? <button type="button" className="pair-lobby-start secondary" disabled={!connected || busy}
                 onClick={() => void run(onCancelQueue)}>Eşleşmeyi iptal et</button>
             : <span className="pair-lobby-start secondary" aria-disabled="true">Eşleşme bekleniyor</span>
           : <button type="button" className="pair-lobby-start" disabled={!connected || busy || !selected || Boolean(table)}
               onClick={() => void run(onStart)}>Rakip ara</button>}
+        {table && !table.started && <button type="button" className="pair-lobby-rematch"
+          disabled={!connected || busy || rematchSeconds > 0 || table.countdown !== null}
+          aria-label={rematchSeconds > 0 ? `Tekrar eşleşme ${rematchSeconds} saniye sonra kullanılabilir` : 'Tekrar eşleş'}
+          onClick={() => void run(onRematch)}>
+          {rematchSeconds > 0 ? `Tekrar eşleş · ${rematchSeconds} sn` : 'Tekrar eşleş'}
+        </button>}
         {error && <p className="pair-lobby-error" role="alert">{error}</p>}
       </section>
       <section className="pair-lobby-side pair-lobby-opponent">
         <h2>{table ? 'Rakip' : 'Rakip oda'}</h2>
-        {(table?.players ?? [null, null]).map((player, index) => <div className="pair-lobby-person" key={player?.accountId ?? index}>
-          {player
-            ? <Avatar avatarId={player.avatarId} name={player.displayName} className="pair-lobby-avatar" />
-            : <span className="pair-lobby-placeholder" aria-hidden="true">?</span>}
-          <div className="pair-lobby-person-info"><strong>{player?.displayName ?? 'Oyuncu bekleniyor'}</strong>
-            <span>{player ? 'Eşleşme koltuğu' : 'Rakip eşleşince burada görünür'}</span></div>
-        </div>)}
+        {opponentMembers.length > 0
+          ? opponentMembers.map((player) => {
+            const ready = Boolean(table?.readyPlayerIds.includes(player.accountId))
+            const activePlayer = Boolean(table?.players.some((matchPlayer) => matchPlayer.accountId === player.accountId))
+            const alreadyFriend = friendIds.includes(player.accountId)
+            const requestSent = outgoingFriendIds.includes(player.accountId)
+            const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'İstek gönderildi' : 'Arkadaş ekle'
+            return <div className="pair-lobby-person" key={player.accountId}>
+              <Avatar avatarId={player.avatarId} name={player.displayName} className="pair-lobby-avatar" />
+              <div className="pair-lobby-person-info"><strong>{player.displayName}</strong>
+                <span>{ready ? 'Hazır' : activePlayer ? 'Eşleşme oyuncusu' : 'Rakip oda üyesi'}</span></div>
+              {friendsLoaded && <button type="button" className={`pair-lobby-friend${alreadyFriend ? ' is-friend' : requestSent ? ' is-pending' : ''}`}
+                aria-label={`${player.displayName}: ${friendLabel}`}
+                title={!friendRequestsEnabled && !alreadyFriend && !requestSent ? 'Arkadaşlık istekleri kapalı.' : friendLabel}
+                disabled={alreadyFriend || requestSent || !friendRequestsEnabled || friendRequestBusy !== null}
+                onClick={() => onAddFriend(player.accountId)}>
+                {alreadyFriend ? '✓' : requestSent ? '…' : '+'}
+              </button>}
+            </div>
+          })
+          : [null, null].map((_, index) => <div className="pair-lobby-person" key={index}>
+            <span className="pair-lobby-placeholder" aria-hidden="true">?</span>
+            <div className="pair-lobby-person-info"><strong>Oyuncu bekleniyor</strong>
+              <span>Rakip eşleşince burada görünür</span></div>
+          </div>)}
       </section>
     </main>
     <nav className="pair-lobby-games" aria-label="Oyun seçimi">
@@ -117,6 +186,69 @@ export function PairGameLobby({
       })}
     </nav>
   </section>
+}
+
+type RoomRostersProps = {
+  table: RoomPairGameView | null
+  myAccountId: string | null | undefined
+  participantAccountIds: string[]
+  friendRequestsEnabled: boolean
+  friendIds: string[]
+  outgoingFriendIds: string[]
+  friendRequestBusy: string | null
+  friendsLoaded: boolean
+  onAddFriend: (accountId: string) => void
+}
+
+export function PairGameRoomRosters({
+  table, myAccountId, participantAccountIds, friendRequestsEnabled, friendIds, outgoingFriendIds,
+  friendRequestBusy, friendsLoaded, onAddFriend,
+}: RoomRostersProps) {
+  if (!table?.started) return null
+  const localRoomId = table.rooms.find((room) =>
+    room.members.some((member) => participantAccountIds.includes(member.accountId)))?.roomId
+  return <section className="pair-live-rosters" aria-label="İki odanın oyuncuları">
+    {table.rooms.map((room) => <div className="pair-live-roster" key={room.roomId}>
+      <h3>{room.roomId === localRoomId ? 'Senin odan' : 'Rakip oda'}</h3>
+      {room.members.map((member) => <div className="pair-live-member" key={member.accountId}>
+        <Avatar avatarId={member.avatarId} name={member.displayName} className="pair-live-avatar" />
+        <strong>{member.displayName}</strong>
+        <span>{table.players.some((player) => player.accountId === member.accountId) ? 'Oyuncu' : 'İzleyici'}</span>
+        {member.accountId !== myAccountId && friendsLoaded && <FriendAction
+          accountId={member.accountId}
+          displayName={member.displayName}
+          friendRequestsEnabled={friendRequestsEnabled}
+          friendIds={friendIds}
+          outgoingFriendIds={outgoingFriendIds}
+          friendRequestBusy={friendRequestBusy}
+          onAddFriend={onAddFriend}
+        />}
+      </div>)}
+    </div>)}
+  </section>
+}
+
+function FriendAction({
+  accountId, displayName, friendRequestsEnabled, friendIds, outgoingFriendIds, friendRequestBusy, onAddFriend,
+}: {
+  accountId: string
+  displayName: string
+  friendRequestsEnabled: boolean
+  friendIds: string[]
+  outgoingFriendIds: string[]
+  friendRequestBusy: string | null
+  onAddFriend: (accountId: string) => void
+}) {
+  const alreadyFriend = friendIds.includes(accountId)
+  const requestSent = outgoingFriendIds.includes(accountId)
+  const label = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'İstek gönderildi' : 'Arkadaş ekle'
+  return <button type="button" className={`pair-lobby-friend${alreadyFriend ? ' is-friend' : requestSent ? ' is-pending' : ''}`}
+    aria-label={`${displayName}: ${label}`}
+    title={!friendRequestsEnabled && !alreadyFriend && !requestSent ? 'Arkadaşlık istekleri kapalı.' : label}
+    disabled={alreadyFriend || requestSent || !friendRequestsEnabled || friendRequestBusy !== null}
+    onClick={() => onAddFriend(accountId)}>
+    {alreadyFriend ? '✓' : requestSent ? '…' : '+'}
+  </button>
 }
 
 const GAMES_BY_ID: Record<'backgammon' | 'memory-match', { name: string }> = {

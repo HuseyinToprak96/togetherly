@@ -670,7 +670,7 @@ export function RoomPeopleGrid({
                               <button type="button" key={card.day}
                                 disabled={sendingRoomCardTo !== null}
                                 onClick={() => onSendRoomCard?.(selectedMember.connectionId, selectedMember.displayName, card.day)}>
-                                <span aria-hidden="true">🎟️</span>
+                                <span aria-hidden="true">{card.expiresAt === null ? '🎫' : '🎟️'}</span>
                                 <span>{sendingRoomCardTo === selectedMember.connectionId ? 'Gönderiliyor…' : card.expiresAt === null ? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'}</span>
                               </button>
                             ))}

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { BackgammonMove, BackgammonState, Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
 import { PublicGameParticipation } from './PublicGameParticipation'
+import { PairGameRoomRosters } from './PairGameLobby'
 
 type Props = {
   game: BackgammonState | null
@@ -10,6 +11,12 @@ type Props = {
   pairMode?: boolean
   pairGameQueue?: RoomPairGameQueue | null
   pairGameTable?: RoomPairGameView | null
+  friendRequestsEnabled?: boolean
+  friendIds?: string[]
+  outgoingFriendIds?: string[]
+  friendRequestBusy?: string | null
+  friendsLoaded?: boolean
+  onAddFriend?: (accountId: string) => void
   publicGameParticipantAccountIds?: string[]
   connected: boolean
   onStart: () => Promise<void | undefined>
@@ -23,6 +30,8 @@ type Props = {
 export function Backgammon({
   game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], connected,
   pairMode = false, pairGameQueue = null, pairGameTable = null,
+  friendRequestsEnabled = false, friendIds = [], outgoingFriendIds = [], friendRequestBusy = null,
+  friendsLoaded = false, onAddFriend = () => undefined,
   onStart, onSetPublicGameParticipation, onCancelQueue, onRoll, onMove, onClose,
 }: Props) {
   const [selected, setSelected] = useState<number | null>(null)
@@ -91,6 +100,10 @@ export function Backgammon({
         <div><p className="eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME KOLTUĞU' : isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Tavla</h2></div>
         {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
       </header>
+      {pairMode && <PairGameRoomRosters table={pairGameTable} myAccountId={myAccountId}
+        participantAccountIds={publicGameParticipantAccountIds} friendRequestsEnabled={friendRequestsEnabled}
+        friendIds={friendIds} outgoingFriendIds={outgoingFriendIds} friendRequestBusy={friendRequestBusy}
+        friendsLoaded={friendsLoaded} onAddFriend={onAddFriend} />}
       {!game ? (
         <div className="backgammon-wait">
           {(isPublic || pairMode) && onSetPublicGameParticipation && <PublicGameParticipation

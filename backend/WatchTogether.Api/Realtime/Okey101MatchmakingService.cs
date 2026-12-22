@@ -29,16 +29,34 @@ public sealed record Okey101PairQueueStats(int WaitingRooms, int WaitingPlayers,
 public sealed record TeamGamePairQueue(Guid RoomId, string Game, Guid[] PlayerIds, Guid[] ConsentedPlayerIds,
     long CreatedAt, long ExpiresAt);
 public sealed record RoomPairGamePlayer(Guid AccountId, string DisplayName, string? AvatarId);
-public sealed record RoomPairGameQueue(Guid RoomId, string Game, RoomPairGamePlayer Player, long CreatedAt, long ExpiresAt);
-public sealed record RoomPairGameView(string Game, RoomPairGamePlayer[] Players);
+public sealed record RoomPairGameQueue(
+    Guid RoomId, string Game, RoomPairGamePlayer Player, long CreatedAt, long ExpiresAt,
+    RoomPairGamePlayer[] RoomMembers);
+public sealed record RoomPairGameRoom(Guid RoomId, RoomPairGamePlayer[] Members);
+public sealed record RoomPairGameView(
+    string Game, Guid Id, RoomPairGamePlayer[] Players, RoomPairGameRoom[] Rooms,
+    Guid[] ReadyPlayerIds, int? Countdown, long RematchAvailableAt, bool Started);
 
-public sealed class RoomPairGameTable(Guid id, string game, Guid[] roomIds, RoomPairGamePlayer[] players)
+public sealed class RoomPairGameTable(
+    Guid id, string game, Guid[] roomIds, RoomPairGamePlayer[] players, RoomPairGamePlayer[][] roomMembers,
+    long rematchAvailableAt)
 {
+    private readonly object _readySync = new();
+    private readonly HashSet<Guid> _readyPlayerIds = [];
+    private int? _countdown;
+    private bool _started;
+
     public Guid Id { get; } = id;
     public string Game { get; } = game;
     public Guid[] RoomIds { get; } = roomIds;
     public RoomPairGamePlayer[] Players { get; } = players;
+    public RoomPairGameRoom[] Rooms { get; } =
+        roomIds.Select((roomId, index) => new RoomPairGameRoom(roomId, roomMembers[index])).ToArray();
+    public long RematchAvailableAt { get; } = rematchAvailableAt;
     public Guid[] PlayerIds => Players.Select(player => player.AccountId).ToArray();
+    public Guid[] ReadyPlayerIds { get { lock (_readySync) return _readyPlayerIds.ToArray(); } }
+    public int? Countdown { get { lock (_readySync) return _countdown; } }
+    public bool Started { get { lock (_readySync) return _started; } }
     public Backgammon? Backgammon { get; } = game == "backgammon"
         ? new Backgammon(players[0].AccountId, players[1].AccountId, () => Random.Shared.Next(1, 7))
         : null;
@@ -54,7 +72,53 @@ public sealed class RoomPairGameTable(Guid id, string game, Guid[] roomIds, Room
         return index >= 0 && RoomIds[index] == roomId;
     }
 
-    public RoomPairGameView View() => new(Game, Players);
+    public bool SetReady(Guid accountId, bool ready)
+    {
+        lock (_readySync)
+        {
+            if (!PlayerIds.Contains(accountId))
+                throw new InvalidOperationException("Bu eşleşmenin oyuncusu değilsin.");
+            if (_started)
+                throw new InvalidOperationException("Oyun zaten başladı.");
+            if (_countdown is not null)
+            {
+                if (!ready) throw new InvalidOperationException("Geri sayım başladı; hazırlık değiştirilemez.");
+                return false;
+            }
+            if (ready) _readyPlayerIds.Add(accountId);
+            else _readyPlayerIds.Remove(accountId);
+            if (_readyPlayerIds.Count != Players.Length) return false;
+            _countdown = 3;
+            return true;
+        }
+    }
+
+    public void SetCountdown(int seconds)
+    {
+        lock (_readySync)
+        {
+            if (_started || _countdown is null || seconds is < 1 or > 3)
+                throw new InvalidOperationException("Eşleşme geri sayımı geçersiz.");
+            _countdown = seconds;
+        }
+    }
+
+    public void StartGame()
+    {
+        lock (_readySync)
+        {
+            if (_countdown != 1 || _readyPlayerIds.Count != Players.Length)
+                throw new InvalidOperationException("İki taraf da başlamadan oyun başlatılamaz.");
+            _countdown = null;
+            _started = true;
+        }
+    }
+
+    public RoomPairGameView View()
+    {
+        lock (_readySync)
+            return new(Game, Id, Players, Rooms, _readyPlayerIds.ToArray(), _countdown, RematchAvailableAt, _started);
+    }
 }
 
 public sealed class TeamGameTable(Guid id, string game, Guid[] roomIds, Guid[] playerIds, PrivateTeamGame match)
@@ -118,6 +182,7 @@ public sealed class Okey101MatchmakingService
     public SemaphoreSlim FlagChange { get; } = new(1, 1);
     private const long FlagLifetimeMilliseconds = 30 * 60 * 1000;
     private const long PairLifetimeMilliseconds = 20 * 60 * 1000;
+    private const long PairGameRematchDelayMilliseconds = 10_000;
 
     public IReadOnlyList<Okey101Flag> GetFlags()
     {
@@ -384,12 +449,19 @@ public sealed class Okey101MatchmakingService
         }
     }
 
-    public RoomPairGameTable? JoinRoomPairGameQueue(Guid roomId, string game, RoomPairGamePlayer player)
+    public RoomPairGameTable? JoinRoomPairGameQueue(Guid roomId, string game, RoomPairGamePlayer player,
+        RoomPairGamePlayer[]? roomMembers = null)
     {
         if (game is not ("backgammon" or "memory-match"))
             throw new InvalidOperationException("Bu oyun ikili oda eşleşmesinde kullanılamıyor.");
         if (player.AccountId == Guid.Empty || string.IsNullOrWhiteSpace(player.DisplayName))
             throw new InvalidOperationException("Oyuncu bilgileri geçersiz.");
+        var members = (roomMembers ?? [player])
+            .Where(member => member.AccountId != Guid.Empty && !string.IsNullOrWhiteSpace(member.DisplayName))
+            .DistinctBy(member => member.AccountId)
+            .ToArray();
+        if (!members.Any(member => member.AccountId == player.AccountId))
+            members = [player, .. members];
         lock (_sync)
         {
             var now = Now();
@@ -429,13 +501,15 @@ public sealed class Okey101MatchmakingService
                 .FirstOrDefault();
             if (opponent is null)
             {
-                _roomPairGameQueue[key] = new RoomPairGameQueue(roomId, game, player, now, now + PairLifetimeMilliseconds);
+                _roomPairGameQueue[key] = new RoomPairGameQueue(
+                    roomId, game, player, now, now + PairLifetimeMilliseconds, members);
                 return null;
             }
 
             _roomPairGameQueue.Remove((opponent.RoomId, game));
             var players = new[] { opponent.Player, player };
-            var table = new RoomPairGameTable(Guid.NewGuid(), game, [opponent.RoomId, roomId], players);
+            var table = new RoomPairGameTable(Guid.NewGuid(), game, [opponent.RoomId, roomId], players,
+                [opponent.RoomMembers, members], now + PairGameRematchDelayMilliseconds);
             _roomPairGameTables[table.Id] = table;
             foreach (var participant in players)
                 _accountRoomPairGameTables[participant.AccountId] = table.Id;
@@ -496,6 +570,18 @@ public sealed class Okey101MatchmakingService
         lock (_sync)
             return _accountRoomPairGameTables.TryGetValue(accountId, out var id)
                 ? _roomPairGameTables.GetValueOrDefault(id) : null;
+    }
+
+    public bool SetRoomPairGameReady(Guid accountId, Guid roomId, string game, bool ready)
+    {
+        lock (_sync)
+        {
+            if (!_accountRoomPairGameTables.TryGetValue(accountId, out var tableId) ||
+                !_roomPairGameTables.TryGetValue(tableId, out var table) ||
+                table.Game != game || !table.ContainsPlayerInRoom(accountId, roomId))
+                throw new InvalidOperationException("Aktif eşleşme bulunamadı.");
+            return table.SetReady(accountId, ready);
+        }
     }
 
     public RoomPairGameTable? GetRoomPairGameTable(Guid roomId, string game)

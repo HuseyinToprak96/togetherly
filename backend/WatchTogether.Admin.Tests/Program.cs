@@ -157,21 +157,56 @@ var firstRoomGameRoom = Guid.NewGuid();
 var secondRoomGameRoom = Guid.NewGuid();
 var firstRoomGamePlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Tavla oyuncusu", "fox");
 var secondRoomGamePlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Rakip oyuncu", "cat");
+var firstRoomSpectator = new RoomPairGamePlayer(Guid.NewGuid(), "Oda izleyicisi", "owl");
+var secondRoomSpectator = new RoomPairGamePlayer(Guid.NewGuid(), "Rakip izleyicisi", "bear");
 okey101Matchmaking.RegisterConnection(firstRoomGamePlayer.AccountId, "room-game-first", firstRoomGameRoom);
 okey101Matchmaking.RegisterConnection(secondRoomGamePlayer.AccountId, "room-game-second", secondRoomGameRoom);
-Check(okey101Matchmaking.JoinRoomPairGameQueue(firstRoomGameRoom, "backgammon", firstRoomGamePlayer) is null &&
+Check(okey101Matchmaking.JoinRoomPairGameQueue(firstRoomGameRoom, "backgammon", firstRoomGamePlayer,
+          [firstRoomGamePlayer, firstRoomSpectator]) is null &&
       okey101Matchmaking.GetRoomPairGameQueue(firstRoomGameRoom, "backgammon")?.Player == firstRoomGamePlayer,
     "A seated one-to-one room player can wait alone for an external backgammon opponent.");
-var pairedRoomGame = okey101Matchmaking.JoinRoomPairGameQueue(secondRoomGameRoom, "backgammon", secondRoomGamePlayer);
+var pairedRoomGame = okey101Matchmaking.JoinRoomPairGameQueue(secondRoomGameRoom, "backgammon", secondRoomGamePlayer,
+    [secondRoomGamePlayer, secondRoomSpectator]);
 Check(pairedRoomGame is not null && pairedRoomGame.Backgammon?.Snapshot().Players.ToHashSet()
           .SetEquals([firstRoomGamePlayer.AccountId, secondRoomGamePlayer.AccountId]) == true &&
+      pairedRoomGame.View().Rooms[0].Members.Length == 2 &&
+      pairedRoomGame.View().Rooms[1].Members.Length == 2 &&
       okey101Matchmaking.GetRoomPairGameTable(firstRoomGameRoom, "backgammon") == pairedRoomGame &&
       okey101Matchmaking.GetRoomPairGameQueue(firstRoomGameRoom, "backgammon") is null,
-    "Players from separate rooms receive one shared backgammon game after matching.");
+    "Matched players receive one shared game and each room's full roster is visible.");
+Check(!okey101Matchmaking.SetRoomPairGameReady(firstRoomGamePlayer.AccountId, firstRoomGameRoom, "backgammon", true) &&
+      !pairedRoomGame!.Started &&
+      okey101Matchmaking.SetRoomPairGameReady(secondRoomGamePlayer.AccountId, secondRoomGameRoom, "backgammon", true) &&
+      pairedRoomGame.Countdown == 3 && !pairedRoomGame.Started,
+    "Both room players must confirm before the shared countdown begins.");
+pairedRoomGame!.SetCountdown(2);
+pairedRoomGame.SetCountdown(1);
+pairedRoomGame.StartGame();
+Check(pairedRoomGame.Started &&
+      pairedRoomGame.ReadyPlayerIds.ToHashSet().SetEquals([firstRoomGamePlayer.AccountId, secondRoomGamePlayer.AccountId]),
+    "The matched game starts only after the synchronized three-second countdown.");
 Check(okey101Matchmaking.GetRoomPairGameTablePeers(firstRoomGamePlayer.AccountId)
           .Any(peer => peer.ConnectionId == "room-game-second") &&
       okey101Matchmaking.IsRoomPairGameTablePeer(firstRoomGamePlayer.AccountId, "room-game-second"),
     "Paired players receive signaling peers across their rooms.");
+var rematchFirstRoom = Guid.NewGuid();
+var rematchSecondRoom = Guid.NewGuid();
+var rematchFirstPlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Yeniden oyuncu", null);
+var rematchSecondPlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Yeniden rakip", null);
+okey101Matchmaking.RegisterConnection(rematchFirstPlayer.AccountId, "rematch-first", rematchFirstRoom);
+okey101Matchmaking.RegisterConnection(rematchSecondPlayer.AccountId, "rematch-second", rematchSecondRoom);
+var rematchWindowStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+okey101Matchmaking.JoinRoomPairGameQueue(rematchFirstRoom, "backgammon", rematchFirstPlayer);
+var rematchTable = okey101Matchmaking.JoinRoomPairGameQueue(rematchSecondRoom, "backgammon", rematchSecondPlayer);
+var rematchWindowEndedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+Check(rematchTable is not null &&
+      rematchTable.View().RematchAvailableAt >= rematchWindowStartedAt + 10_000 &&
+      rematchTable.View().RematchAvailableAt <= rematchWindowEndedAt + 10_000 &&
+      okey101Matchmaking.RemoveRoomPairGameTable(rematchTable.Id) &&
+      okey101Matchmaking.GetRoomPairGameTable(rematchFirstRoom, "backgammon") is null &&
+      okey101Matchmaking.GetRoomPairGameTable(rematchSecondRoom, "backgammon") is null &&
+      okey101Matchmaking.JoinRoomPairGameQueue(rematchFirstRoom, "backgammon", rematchFirstPlayer) is null,
+    "A rematch unlocks after ten seconds and removing the match releases both players for a fresh queue.");
 var waitingMemoryRoom = Guid.NewGuid();
 var waitingMemoryPlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Hafıza oyuncusu", null);
 okey101Matchmaking.RegisterConnection(waitingMemoryPlayer.AccountId, "room-game-memory", waitingMemoryRoom);

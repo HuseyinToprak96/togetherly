@@ -98,8 +98,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const isGroupRoom = Boolean(state?.isPublic && (state.ownerAccountId || state.cardKind === 0))
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const pairGameLobbyActive = Boolean(state?.isOneToOne &&
-    (state.activeGame === 'backgammon' && !state.backgammon ||
-      state.activeGame === 'memory-match' && !state.memoryMatch))
+    (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') &&
+    state.pairGameTable?.started !== true)
   const hasCinemaSeat = Boolean(canUseYouTube && state?.cinemaMode && state.cinemaSeats[state.you] != null)
   const pairManager = Boolean(state?.isOneToOne && me?.canKick)
   const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !pairManager && !me?.canUseMicrophone)
@@ -1770,6 +1770,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onJoinSeat={room.setPublicGameParticipation}
             onStart={state.activeGame === 'backgammon' ? room.startBackgammon : room.startMemoryMatch}
             onCancelQueue={() => room.cancelRoomPairGameQueue(state.activeGame as 'backgammon' | 'memory-match')}
+            onReady={(ready) => room.setRoomPairGameReady(state.activeGame as 'backgammon' | 'memory-match', ready)}
+            onRematch={() => room.rematchRoomPairGame(state.activeGame as 'backgammon' | 'memory-match')}
+            serverOffset={state.serverOffset}
+            friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
+            friendIds={friendIds}
+            outgoingFriendIds={outgoingFriendIds}
+            friendRequestBusy={friendRequestBusy}
+            friendsLoaded={friendsLoaded}
+            onAddFriend={(accountId) => void addFriend(accountId)}
             onClose={() => void selectGame(null)}
           />
         )}
@@ -1783,6 +1792,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             pairGameQueue={state.pairGameQueue?.game === 'backgammon' ? state.pairGameQueue : null}
             pairGameTable={state.pairGameTable?.game === 'backgammon' ? state.pairGameTable : null}
             publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
+            friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
+            friendIds={friendIds}
+            outgoingFriendIds={outgoingFriendIds}
+            friendRequestBusy={friendRequestBusy}
+            friendsLoaded={friendsLoaded}
+            onAddFriend={(accountId) => void addFriend(accountId)}
             connected={status === 'online'}
             onStart={room.startBackgammon}
             onSetPublicGameParticipation={room.setPublicGameParticipation}
@@ -1802,6 +1817,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             pairGameQueue={state.pairGameQueue?.game === 'memory-match' ? state.pairGameQueue : null}
             pairGameTable={state.pairGameTable?.game === 'memory-match' ? state.pairGameTable : null}
             publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
+            friendRequestsEnabled={Boolean(socialFeatures?.['friend-requests'])}
+            friendIds={friendIds}
+            outgoingFriendIds={outgoingFriendIds}
+            friendRequestBusy={friendRequestBusy}
+            friendsLoaded={friendsLoaded}
+            onAddFriend={(accountId) => void addFriend(accountId)}
             connected={status === 'online'}
             onStart={room.startMemoryMatch}
             onSetPublicGameParticipation={room.setPublicGameParticipation}

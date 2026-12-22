@@ -12,6 +12,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from './PublicGameParticipation'", "from 'data:text/javascript,export function PublicGameParticipation(){return null}'")
+  .replace("from './PairGameLobby'", "from 'data:text/javascript,export function PairGameRoomRosters(){return null}'")
 const { MemoryMatch } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('a 20-card game renders all cards and the correct pair count', () => {

@@ -1644,7 +1644,14 @@ public sealed class RoomHub(
             try
             {
                 table = okey101Matchmaking.JoinRoomPairGameQueue(live.Id, game,
-                    new RoomPairGamePlayer(accountId, me.DisplayName, me.AvatarId));
+                    new RoomPairGamePlayer(accountId, me.DisplayName, me.AvatarId),
+                    live.Members.Values
+                        .Where(member => member.AccountId is not null)
+                        .GroupBy(member => member.AccountId!.Value)
+                        .Select(group => group.First())
+                        .Select(member => new RoomPairGamePlayer(
+                            member.AccountId!.Value, member.DisplayName, member.AvatarId))
+                        .ToArray());
             }
             catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
             queue = table is null ? okey101Matchmaking.GetRoomPairGameQueue(live.Id, game) : null;
@@ -1680,10 +1687,112 @@ public sealed class RoomHub(
             await Clients.Group(Group(pairedRoomId)).SendAsync("publicGameParticipantsChanged", participants);
             await Clients.Group(Group(pairedRoomId)).SendAsync("pairGameQueueChanged", (RoomPairGameQueue?)null);
         }
-        if (game == "memory-match")
-            presence.RecordTaskGame(["memory-match"], table.PlayerIds, table.Id);
         await BroadcastRoomPairGameTable(table);
         await BroadcastPairGameWaitingPlayers();
+    }
+
+    public async Task SetRoomPairGameReady(string game, bool ready)
+    {
+        var (live, me) = Current();
+        if (!live.IsOneToOne || game is not ("backgammon" or "memory-match") ||
+            me.AccountId is not { } accountId)
+            throw new HubException("Bu eşleşmede hazırlık verilemiyor.");
+        var table = okey101Matchmaking.GetRoomPairGameTable(accountId);
+        if (table is null || table.Game != game || !table.ContainsPlayerInRoom(accountId, live.Id))
+            throw new HubException("Aktif eşleşme bulunamadı.");
+
+        await table.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (okey101Matchmaking.GetRoomPairGameTable(accountId) != table)
+                throw new HubException("Eşleşme artık geçerli değil.");
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (live.ActiveGame != game)
+                    throw new HubException("Eşleşme oyunu bu odada açık değil.");
+            }
+
+            bool countdownStarted;
+            try { countdownStarted = okey101Matchmaking.SetRoomPairGameReady(accountId, live.Id, game, ready); }
+            catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+            await BroadcastRoomPairGameTable(table);
+            if (!countdownStarted) return;
+
+            for (var seconds = 2; seconds >= 1; seconds--)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                table.SetCountdown(seconds);
+                await BroadcastRoomPairGameTable(table);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(1));
+            table.StartGame();
+            if (game == "memory-match")
+                presence.RecordTaskGame(["memory-match"], table.PlayerIds, table.Id);
+            await BroadcastRoomPairGameTable(table);
+        }
+        finally { table.ChangeGate.Release(); }
+    }
+
+    public async Task RematchRoomPairGame(string game)
+    {
+        var (live, me) = Current();
+        if (!live.IsOneToOne || game is not ("backgammon" or "memory-match") ||
+            me.AccountId is not { } accountId)
+            throw new HubException("Bu eşleşmede yeniden rakip aranamaz.");
+        var table = okey101Matchmaking.GetRoomPairGameTable(accountId);
+        if (table is null || table.Game != game || !table.ContainsPlayerInRoom(accountId, live.Id))
+            throw new HubException("Aktif eşleşme bulunamadı.");
+
+        await table.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (okey101Matchmaking.GetRoomPairGameTable(accountId) != table)
+                throw new HubException("Eşleşme artık geçerli değil.");
+            if (table.Started || table.Countdown is not null)
+                throw new HubException("Oyun başlamak üzere; yeniden eşleşemezsin.");
+            if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < table.RematchAvailableAt)
+                throw new HubException("Yeniden eşleşme için geri sayımın bitmesini bekle.");
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (live.ActiveGame != game || !live.PublicGameParticipants.Contains(accountId))
+                    throw new HubException("Yeniden eşleşmek için oyuncu koltuğunda kalmalısın.");
+            }
+            if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
+                throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+            if (!(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(game))
+                throw new HubException("Bu oyun şu anda kullanılamıyor.");
+            if (!okey101Matchmaking.RemoveRoomPairGameTable(table.Id))
+                throw new HubException("Eşleşme artık geçerli değil.");
+
+            foreach (var pairedRoomId in table.RoomIds.Distinct())
+            {
+                var pairedRoom = presence.ForRoom(pairedRoomId);
+                if (pairedRoom is null) continue;
+                RoomActivity activity;
+                lock (pairedRoom.Sync)
+                {
+                    if (pairedRoom.RoomPairGame?.Id == table.Id)
+                    {
+                        pairedRoom.RoomPairGame = null;
+                        if (pairedRoom.ActiveGame == game)
+                        {
+                            pairedRoom.Backgammon = null;
+                            pairedRoom.MemoryMatch = null;
+                        }
+                    }
+                    activity = new RoomActivity(pairedRoom.CanUseYouTube, pairedRoom.ActiveGame,
+                        pairedRoom.Playback, pairedRoom.Backgammon?.Snapshot(), pairedRoom.MemoryMatch?.Snapshot());
+                }
+                await Clients.Group(Group(pairedRoomId)).SendAsync("roomActivityChanged", activity);
+                await Clients.Group(Group(pairedRoomId)).SendAsync("pairGameTableChanged",
+                    (RoomPairGameView?)null, Array.Empty<string>(), Array.Empty<Okey101TablePeer>());
+            }
+
+            await StartRoomPairGame(live, me, game);
+        }
+        finally { table.ChangeGate.Release(); }
     }
 
     public Task RollBackgammon() => ChangeBackgammon((live, accountId) =>
@@ -1709,6 +1818,8 @@ public sealed class RoomHub(
             await pairedTable.ChangeGate.WaitAsync(Context.ConnectionAborted);
             try
             {
+                if (!pairedTable.Started)
+                    throw new HubException("İki taraf da başlatmadan tavla oynanamaz.");
                 lock (live.Sync)
                 {
                     if (live.IsClosed || live.ActiveGame != "backgammon" ||
@@ -2089,6 +2200,8 @@ public sealed class RoomHub(
             await pairedTable.ChangeGate.WaitAsync(Context.ConnectionAborted);
             try
             {
+                if (!pairedTable.Started)
+                    throw new HubException("İki taraf da başlatmadan Eşini Bul oynanamaz.");
                 bool mismatch;
                 MemoryMatch pairedGame;
                 lock (live.Sync)

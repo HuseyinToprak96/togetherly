@@ -90,8 +90,19 @@ export type RoomPairGameQueue = {
   player: RoomPairGamePlayer
   createdAt: number
   expiresAt: number
+  roomMembers: RoomPairGamePlayer[]
 }
-export type RoomPairGameView = { game: 'backgammon' | 'memory-match'; players: RoomPairGamePlayer[] }
+export type RoomPairGameRoom = { roomId: string; members: RoomPairGamePlayer[] }
+export type RoomPairGameView = {
+  game: 'backgammon' | 'memory-match'
+  id: string
+  players: RoomPairGamePlayer[]
+  rooms: RoomPairGameRoom[]
+  readyPlayerIds: string[]
+  countdown: number | null
+  rematchAvailableAt: number
+  started: boolean
+}
 
 export type Okey101Color = 0 | 1 | 2 | 3
 export type Okey101Tile = { id: number; color: Okey101Color; number: number; isJoker: boolean; isFalseJoker: boolean }

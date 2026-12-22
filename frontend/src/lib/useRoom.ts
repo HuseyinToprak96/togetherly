@@ -627,6 +627,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
       cancelRoomPairGameQueue: (game: 'backgammon' | 'memory-match') => invoke('CancelRoomPairGameQueue', game),
+      setRoomPairGameReady: (game: 'backgammon' | 'memory-match', ready: boolean) =>
+        invoke('SetRoomPairGameReady', game, ready),
+      rematchRoomPairGame: (game: 'backgammon' | 'memory-match') =>
+        invoke('RematchRoomPairGame', game),
       likeMember: async (targetConnectionId: string) => {
         const current = roomRef.current
         if (!current || current.likedMemberConnectionIds.includes(targetConnectionId)) return
