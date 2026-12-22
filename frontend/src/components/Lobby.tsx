@@ -2000,7 +2000,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   <div className="owned-room-info">
                     <strong>{friend.displayName}{unreadMessageSenders.includes(friend.id) ? ' · Yeni mesaj' : ''}</strong>
                     <small className={`message-presence${friend.isOnline ? ' is-online' : ' is-offline'}`}>
-                      <span className="message-presence-dot" aria-hidden="true" />
                       {friend.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}
                     </small>
                     <small className="message-list-preview">{latestMessages[friend.id]

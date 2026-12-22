@@ -10,7 +10,8 @@ test('direct message list shows each friend online or offline status', () => {
   const list = lobby.slice(lobby.indexOf("messageCategory === 'direct' ? ("), lobby.indexOf('id="group-messages-panel"'))
   assert.match(list, /friend\.isOnline \? ' is-online' : ' is-offline'/)
   assert.match(list, /friend\.isOnline \? 'Çevrim içi' : 'Çevrim dışı'/)
-  assert.match(list, /message-presence-dot/)
+  assert.doesNotMatch(list, /message-presence-dot/)
+  assert.match(list, /friend-presence-dot/)
 })
 
 test('open direct conversation shows live friend presence from refreshed friend data', () => {

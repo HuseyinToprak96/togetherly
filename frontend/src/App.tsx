@@ -1,10 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Lobby } from './components/Lobby'
-import { Room } from './components/Room'
-import { AdminPanel } from './components/AdminPanel'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Notifications } from './components/Notifications'
 import { AppDisplayControls } from './components/AppDisplayControls'
-import { PrivateCall } from './components/PrivateCall'
 import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
 import { useSocialFeatures } from './lib/socialFeatures'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
@@ -20,6 +16,11 @@ import { useAppearance } from './lib/useAppearance'
 import './App.css'
 import './modernAppearance.css'
 import './themeText.css'
+
+const Lobby = lazy(() => import('./components/Lobby').then(({ Lobby }) => ({ default: Lobby })))
+const Room = lazy(() => import('./components/Room').then(({ Room }) => ({ default: Room })))
+const AdminPanel = lazy(() => import('./components/AdminPanel').then(({ AdminPanel }) => ({ default: AdminPanel })))
+const PrivateCall = lazy(() => import('./components/PrivateCall').then(({ PrivateCall }) => ({ default: PrivateCall })))
 
 type Session = { code: string; name: string; isAdminControlRoom?: boolean }
 
@@ -291,9 +292,10 @@ function App() {
         onUnreadErrorChanged={setUnreadMessageError}
         showFlagNotifications={!session && !adminPage}
       />
-      <PrivateCall onCallStatusChange={handleCallStatusChange} onBeforeAccept={leaveRoomBeforeCall} />
+      <Suspense fallback={null}><PrivateCall onCallStatusChange={handleCallStatusChange} onBeforeAccept={leaveRoomBeforeCall} /></Suspense>
       {roomEntryError && <TransientError message={roomEntryError} onDismiss={() => setRoomEntryError(null)}><div className="private-call-message" role="alert">{roomEntryError}<button onClick={() => setRoomEntryError(null)} aria-label="Kapat">×</button></div></TransientError>}
       {adminPage ? (
+        <Suspense fallback={<p role="status">Yönetim paneli yükleniyor...</p>}>
         <AdminPanel
           notificationHostRef={registerAdminNotificationHost}
           onEnterRoom={(code, name, returnToAdminRoomCode, isAdminControlRoom) =>
@@ -306,10 +308,12 @@ function App() {
             setInviteCode(null)
           }}
         />
+        </Suspense>
       ) : (
         <>
           {session && (
             <div className={`room-stage${roomMinimized ? ' room-stage-minimized' : ''}`} aria-hidden={roomMinimized}>
+              <Suspense fallback={<p role="status">Oda yükleniyor...</p>}>
               <Room
                 key={session.code}
                 code={session.code}
@@ -330,9 +334,11 @@ function App() {
                   enterRoom(code, session.name, undefined, undefined, returnToAdminRoomCode, isAdminControlRoom)}
                 onSessionReplaced={handleRoomSessionReplaced}
               />
+              </Suspense>
             </div>
           )}
           {(!session || roomMinimized) && (
+            <Suspense fallback={<p role="status">Lobi yükleniyor...</p>}>
             <Lobby
               key={inviteCode ?? 'new'}
               initialCode={roomMinimized ? null : inviteCode}
@@ -351,6 +357,7 @@ function App() {
               appearanceError={appearance.error}
               onChooseAppearance={appearance.choose}
             />
+            </Suspense>
           )}
           {session && roomMinimized && minimizedRoom && (
             <MinimizedRoomBar summary={minimizedRoom} unreadCount={unreadRoomChatCount}

@@ -5,12 +5,29 @@ import ts from 'typescript'
 
 const catalog = JSON.parse(await readFile(new URL('../src/lib/stickerCatalog.json', import.meta.url), 'utf8'))
 const source = (await readFile(new URL('../src/lib/stickers.ts', import.meta.url), 'utf8'))
-  .replace("import catalog from './stickerCatalog.json'", `const catalog = ${JSON.stringify(catalog)}`)
+  .replace("import catalogUrl from './stickerCatalog.json?url'", "const catalogUrl = '/catalog.json'")
   .replace('import.meta.env.BASE_URL', "'/app/'")
 const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { stickers, stickerText, stickerImage, findSticker, searchStickers, stickerGroups } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+const { stickers, stickerText, stickerImage, findSticker, searchStickers, stickerGroups, loadStickerCatalog } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+
+test('catalog failures are surfaced and a retry loads it once', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async (url) => {
+    assert.equal(url, '/catalog.json')
+    calls++
+    return calls === 1 ? { ok: false } : { ok: true, json: async () => catalog }
+  }
+  try {
+    await assert.rejects(loadStickerCatalog(), /yüklenemedi/)
+    await Promise.all([loadStickerCatalog(), loadStickerCatalog()])
+    await loadStickerCatalog()
+    assert.equal(calls, 2)
+    assert.equal(stickers.length, catalog.length)
+  } finally { globalThis.fetch = originalFetch }
+})
 
 test('known sticker messages resolve only to bundled images', async () => {
   assert.equal(stickers.length, 3145)

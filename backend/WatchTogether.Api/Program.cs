@@ -108,7 +108,8 @@ if (string.IsNullOrWhiteSpace(serviceAccountBase64))
     throw new InvalidOperationException("Set Firebase:ServiceAccountJsonBase64 to the base64-encoded service account JSON.");
 
 var serviceAccountJson = Encoding.UTF8.GetString(Convert.FromBase64String(serviceAccountBase64));
-var firebaseCredential = GoogleCredential.FromJson(serviceAccountJson)
+var firebaseCredential = CredentialFactory.FromJson<ServiceAccountCredential>(serviceAccountJson)
+    .ToGoogleCredential()
     .CreateScoped(
         "https://www.googleapis.com/auth/userinfo.email",
         "https://www.googleapis.com/auth/firebase.database");
