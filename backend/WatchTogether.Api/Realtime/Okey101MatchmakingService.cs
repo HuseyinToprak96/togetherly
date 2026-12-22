@@ -22,7 +22,8 @@ public sealed record Okey101PairQueue(
     Guid[] PlayerIds,
     Guid[] ConsentedPlayerIds,
     long CreatedAt,
-    long ExpiresAt);
+    long ExpiresAt,
+    Dictionary<Guid, int>? ApprovedMaximums = null);
 
 public sealed record Okey101PairQueueStats(int WaitingRooms, int WaitingPlayers, int PendingRooms);
 public sealed record TeamGamePairQueue(Guid RoomId, string Game, Guid[] PlayerIds, Guid[] ConsentedPlayerIds,
@@ -52,14 +53,17 @@ public sealed class Okey101Table
     public Guid[] RoomIds { get; }
     public Guid[] PlayerIds { get; }
     public Okey101Match Match { get; }
+    public IReadOnlyDictionary<Guid, int> ApprovedMaximums { get; }
     public ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> Connections { get; } = new();
 
-    public Okey101Table(Guid id, Guid[] roomIds, Guid[] playerIds, Okey101Match match)
+    public Okey101Table(Guid id, Guid[] roomIds, Guid[] playerIds, Okey101Match match,
+        IReadOnlyDictionary<Guid, int>? approvedMaximums = null)
     {
         Id = id;
         RoomIds = roomIds;
         PlayerIds = playerIds;
         Match = match;
+        ApprovedMaximums = approvedMaximums ?? new Dictionary<Guid, int>();
     }
 
     public bool ContainsPlayerInRoom(Guid accountId, Guid roomId)
@@ -151,10 +155,11 @@ public sealed class Okey101MatchmakingService
         }
     }
 
-    public Okey101PairQueue? SetPairConsent(Guid roomId, Guid[] playerIds, Guid accountId, bool consent)
+    public Okey101PairQueue? SetPairConsent(Guid roomId, Guid[] playerIds, Guid accountId, bool consent, int approvedMaximum = 0)
     {
         lock (_sync)
         {
+            if (consent && approvedMaximum < 0) throw new ArgumentOutOfRangeException(nameof(approvedMaximum));
             var now = Now();
             var existing = _pairQueue.TryGetValue(roomId, out var queue) ? queue : null;
             if (consent && playerIds.Any(_accountTables.ContainsKey))
@@ -170,7 +175,9 @@ public sealed class Okey101MatchmakingService
                 if (!existing.PlayerIds.ToHashSet().SetEquals(playerIds))
                     throw new InvalidOperationException("Odadaki oyuncular değişti; eşleşmeyi iptal edip yeniden onaylayın.");
                 var consented = existing.ConsentedPlayerIds.Append(accountId).Distinct().ToArray();
-                existing = existing with { ConsentedPlayerIds = consented };
+                var approved = new Dictionary<Guid, int>(existing.ApprovedMaximums ?? []);
+                approved[accountId] = approvedMaximum;
+                existing = existing with { ConsentedPlayerIds = consented, ApprovedMaximums = approved };
                 _pairQueue[roomId] = existing;
             }
             else
@@ -180,7 +187,8 @@ public sealed class Okey101MatchmakingService
                     throw new InvalidOperationException("İkili oda eşleşmesi için iki oyuncu gerekir.");
                 if (!playerIds.Contains(accountId))
                     throw new InvalidOperationException("Bu ikili odanın oyuncusu değilsin.");
-                existing = new Okey101PairQueue(roomId, playerIds, [accountId], now, now + PairLifetimeMilliseconds);
+                existing = new Okey101PairQueue(roomId, playerIds, [accountId], now, now + PairLifetimeMilliseconds,
+                    new() { [accountId] = approvedMaximum });
                 _pairQueue[roomId] = existing;
             }
             return existing;
@@ -210,8 +218,10 @@ public sealed class Okey101MatchmakingService
             _pairQueue.Remove(roomId);
             _pairQueue.Remove(second.RoomId);
             var playerIds = new[] { first.PlayerIds[0], second.PlayerIds[0], first.PlayerIds[1], second.PlayerIds[1] };
+            var approvedMaximums = (first.ApprovedMaximums ?? []).Concat(second.ApprovedMaximums ?? [])
+                .ToDictionary(item => item.Key, item => item.Value);
             var table = new Okey101Table(Guid.NewGuid(), [first.RoomId, second.RoomId], playerIds,
-                new Okey101Match(playerIds, Random.Shared.Next(4), rules));
+                new Okey101Match(playerIds, Random.Shared.Next(4), rules), approvedMaximums);
             _tables[table.Id] = table;
             foreach (var playerId in playerIds) _accountTables[playerId] = table.Id;
             foreach (var (connectionId, connection) in _connectionAccounts)

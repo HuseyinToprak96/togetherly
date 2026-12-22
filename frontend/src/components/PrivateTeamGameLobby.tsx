@@ -68,7 +68,7 @@ export function PrivateTeamGameLobby({
       <button type="button" className={hasConsented ? 'secondary-button' : 'primary-button'}
         disabled={!connected || playerCount !== 2}
         onClick={() => void onPairConsent(!hasConsented)}>
-        {hasConsented ? 'Onayı geri al' : 'Eşleşmeye katıl'}
+        {hasConsented ? 'Onayı geri al' : 'Eşleşmeye katıl · Ücretsiz'}
       </button>
     </div>}
     {!pairMode && canStart && <button type="button" className="primary-button" disabled={!connected || (flexiblePisti ? playerCount !== 2 && playerCount !== 4 : playerCount < (directPairMode ? 2 : 4))} onClick={onStart}>

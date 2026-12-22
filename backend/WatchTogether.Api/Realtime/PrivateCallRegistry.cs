@@ -9,7 +9,9 @@ public sealed record CallInvitation(Guid Id, Guid CallId, Guid InviterId, Guid R
 
 public sealed record PrivateCall(Guid Id, Guid CallerId, Guid RecipientId, string CallerConnection, string? RecipientConnection, string CallerName,
     int? DurationMinutes = null, long? ExpiresAt = null, int Price = 0, IReadOnlyList<CallParticipant>? Participants = null,
-    IReadOnlyList<CallInvitation>? Invitations = null, Guid? DepartedId = null, bool Closed = true);
+    IReadOnlyList<CallInvitation>? Invitations = null, Guid? DepartedId = null, bool Closed = true, long? AcceptedAt = null);
+
+public sealed record CompletedTaskCall(Guid Id, Guid CallerId, Guid RecipientId, long AcceptedAt, long EndedAt);
 
 public sealed record PendingCallHistory(Guid CallId, Guid CallerId, Guid RecipientId,
     FriendCallHistory CallerHistory, FriendCallHistory RecipientHistory)
@@ -37,6 +39,7 @@ public sealed class PrivateCallRegistry
     private readonly Dictionary<Guid, CallInvitation> _invitations = [];
     private readonly Dictionary<Guid, PrivateCall> _expired = [];
     private readonly Dictionary<Guid, PendingCallHistory> _pendingHistory = [];
+    private readonly Dictionary<Guid, CompletedTaskCall> _completedTaskCalls = [];
     private readonly HashSet<(Guid CallId, Guid AccountId, Guid OperationId, string Kind)> _completedPayments = [];
     private readonly long _startedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
     private bool _callingEnabled = true;
@@ -59,6 +62,24 @@ public sealed class PrivateCallRegistry
     public bool IsInCall(Guid accountId)
     {
         lock (_sync) return _calls.TryGetValue(accountId, out var state) && state.Participants.ContainsKey(accountId);
+    }
+
+    public PrivateCall[] ActiveCalls()
+    {
+        lock (_sync) return _live.Values
+            .Where(state => state.Call.RecipientConnection is not null && !IsExpired(state) &&
+                state.Participants.ContainsKey(state.Call.CallerId) && state.Participants.ContainsKey(state.Call.RecipientId))
+            .Select(Snapshot).ToArray();
+    }
+
+    public CompletedTaskCall[] CompletedTaskCalls()
+    {
+        lock (_sync) return _completedTaskCalls.Values.ToArray();
+    }
+
+    public void AcknowledgeTaskCall(Guid id)
+    {
+        lock (_sync) _completedTaskCalls.Remove(id);
     }
 
     public PrivateCall[] ResetAvatars(IReadOnlySet<Guid> accountIds)
@@ -132,6 +153,7 @@ public sealed class PrivateCallRegistry
             state.Call = state.Call with
             {
                 RecipientConnection = connectionId,
+                AcceptedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 Price = waivePrice ? 0 : state.Call.Price,
                 ExpiresAt = state.Call.DurationMinutes is int minutes
                     ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)minutes * 60_000
@@ -378,6 +400,8 @@ public sealed class PrivateCallRegistry
     private PrivateCall Leave(State state, Guid accountId)
     {
         var old = Snapshot(state) with { DepartedId = accountId };
+        if (accountId == state.Call.CallerId || accountId == state.Call.RecipientId)
+            CompleteTaskCall(state);
         state.Participants.Remove(accountId);
         _calls.Remove(accountId);
         foreach (var invite in state.Invitations.Values.Where(invite => invite.InviterId == accountId).ToArray())
@@ -413,10 +437,21 @@ public sealed class PrivateCallRegistry
     };
     private void Remove(State state)
     {
+        CompleteTaskCall(state);
         foreach (var accountId in state.Participants.Keys.Append(state.Call.CallerId).Append(state.Call.RecipientId))
             if (_calls.TryGetValue(accountId, out var current) && ReferenceEquals(current, state))
                 _calls.Remove(accountId);
         foreach (var invitation in state.Invitations.Values) _invitations.Remove(invitation.RecipientId);
         _live.Remove(state.Call.Id);
+    }
+
+    private void CompleteTaskCall(State state)
+    {
+        if (state.Call.AcceptedAt is not { } acceptedAt ||
+            !state.Participants.ContainsKey(state.Call.CallerId) ||
+            !state.Participants.ContainsKey(state.Call.RecipientId)) return;
+        var endedAt = Math.Min(state.Call.ExpiresAt ?? long.MaxValue, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        _completedTaskCalls.TryAdd(state.Call.Id,
+            new(state.Call.Id, state.Call.CallerId, state.Call.RecipientId, acceptedAt, endedAt));
     }
 }

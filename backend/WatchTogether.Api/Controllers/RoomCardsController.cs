@@ -26,14 +26,16 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
         var friendTariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.FriendRequests, cancellationToken);
         var friendLimit = await features.GetDailyFriendRequestLimitAsync(cancellationToken);
         var usageLimits = await features.GetDailyRoomUsageLimitsAsync(cancellationToken);
+        var wallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}", cancellationToken);
+        var task = wallet?.DailyTasks.GetValueOrDefault(DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow));
         Response.Headers.CacheControl = "no-store";
         return Ok(new
         {
-            voiceRemaining = Math.Max(0L, (long)usageLimits.VoiceJoins + daily.ExtraVoiceJoins - daily.PublicRoomJoins),
-            extensionsRemaining = Math.Max(0L, (long)usageLimits.TimeExtensions + daily.ExtraTimeExtensions - daily.TimeExtensions),
+            voiceRemaining = Math.Max(0L, (long)usageLimits.VoiceJoins + daily.ExtraVoiceJoins - daily.PublicRoomJoins) + (task?.VoiceJoins ?? 0),
+            extensionsRemaining = Math.Max(0L, (long)usageLimits.TimeExtensions + daily.ExtraTimeExtensions - daily.TimeExtensions) + (task?.TimeExtensions ?? 0),
             voiceUnlimited = moderation.IsAdmin(accountId) || tariffs.VoiceEntry == 0,
             extensionsUnlimited = moderation.IsAdmin(accountId) || tariffs.TimeExtension == 0,
-            friendRequestsRemaining = Math.Max(0L, (long)friendLimit + daily.ExtraFriendRequests - daily.FriendRequests),
+            friendRequestsRemaining = Math.Max(0L, (long)friendLimit + daily.ExtraFriendRequests - daily.FriendRequests) + (task?.FriendRequests ?? 0),
             friendRequestsUnlimited = friendTariff.Price == 0,
             cards = available
         });

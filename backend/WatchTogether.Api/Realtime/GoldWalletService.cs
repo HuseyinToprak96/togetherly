@@ -81,6 +81,159 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         return wallet.Balance;
     }
 
+    public async Task<bool> ConsumeDailyPairMatchRightAsync(Guid accountId, string period, Guid operationId)
+    {
+        if (operationId == Guid.Empty || !DateOnly.TryParseExact(period, "yyyyMMdd",
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var periodDate))
+            throw new ArgumentException("Eşleşme hakkı işlemi geçersiz.");
+        await EnsureWalletAsync(accountId);
+        var operation = operationId.ToString("N");
+        var consumed = false;
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            current.DailyTasks ??= new();
+            if (!current.DailyTasks.TryGetValue(period, out var progress))
+                current.DailyTasks[period] = progress = DailyTaskService.NewProgress(periodDate);
+            progress.PairMatchUses ??= new();
+            if (progress.PairMatchUses.TryGetValue(operation, out var state))
+            {
+                consumed = state == 1;
+                return current;
+            }
+            if (progress.PairMatchRights > 0)
+            {
+                progress.PairMatchRights--;
+                progress.PairMatchUses[operation] = 1;
+                consumed = true;
+            }
+            return current;
+        });
+        return consumed;
+    }
+
+    public async Task RefundDailyPairMatchRightAsync(Guid accountId, string period, Guid operationId)
+    {
+        var operation = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            current.DailyTasks ??= new();
+            if (!current.DailyTasks.TryGetValue(period, out var progress) ||
+                progress.PairMatchUses is null ||
+                !progress.PairMatchUses.TryGetValue(operation, out var state))
+                throw new GoldTransactionConflictException("Eşleşme hakkı kullanımı bulunamadı.");
+            if (state != 1) return current;
+            progress.PairMatchRights = checked(progress.PairMatchRights + 1);
+            progress.PairMatchUses[operation] = 2;
+            return current;
+        });
+    }
+
+    public async Task ReserveMatchPaymentAsync(Guid accountId, Guid operationId, int price, int approvedMaximum)
+    {
+        if (operationId == Guid.Empty || price < 0 || approvedMaximum < 0)
+            throw new ArgumentException("Eşleşme ödeme bilgileri geçersiz.");
+        await EnsureWalletAsync(accountId);
+        var key = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            current.MatchPayments ??= new();
+            if (current.MatchPayments.TryGetValue(key, out var existing))
+            {
+                if (existing.Price != price || existing.ApprovedMaximum != approvedMaximum || existing.Refunded)
+                    throw new GoldTransactionConflictException("Eşleşme ödeme bilgileri değişti.");
+                return current;
+            }
+            var period = DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow);
+            var progress = current.DailyTasks?.GetValueOrDefault(period);
+            var useRight = price > 0 && progress is { PairMatchRights: > 0 };
+            var amount = useRight ? 0 : price;
+            if (amount > approvedMaximum)
+                throw new GoldTransactionConflictException("Eşleşme ücreti değişti veya ücretsiz hakkın bitti; yeniden onayla.");
+            if (current.Balance < amount)
+                throw new GoldWalletInsufficientFundsException($"Bu eşleşme için {amount} altın gerekli; bakiyen yetersiz.");
+            if (useRight) progress!.PairMatchRights--;
+            current.Balance -= amount;
+            current.MatchPayments[key] = new(price, approvedMaximum, amount, useRight ? period : null, false,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), false, false);
+            if (amount > 0)
+                current.Transactions[$"match:{key}"] = NewTransaction("debit", -amount, "101 Okey eşleşme ücreti");
+            return current;
+        });
+    }
+
+    public async Task RefundMatchPaymentAsync(Guid accountId, Guid operationId)
+    {
+        var key = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (current.MatchPayments?.TryGetValue(key, out var payment) != true || payment is null || payment.Refunded) return current;
+            if (payment.TaskPeriod is { } period)
+            {
+                if (current.DailyTasks?.TryGetValue(period, out var progress) != true || progress is null)
+                    throw new InvalidOperationException("İade edilecek eşleşme hakkı bulunamadı.");
+                progress.PairMatchRights = checked(progress.PairMatchRights + 1);
+            }
+            if (payment.Amount > 0)
+            {
+                current.Balance = checked(current.Balance + payment.Amount);
+                current.Transactions[$"match-refund:{key}"] = NewTransaction("credit", payment.Amount, "İptal edilen 101 Okey eşleşmesi iadesi");
+            }
+            current.MatchPayments[key] = payment with { Refunded = true };
+            return current;
+        });
+    }
+
+    public async Task RequestMatchPaymentRefundAsync(Guid accountId, Guid operationId)
+    {
+        var key = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (current.MatchPayments?.TryGetValue(key, out var payment) != true ||
+                payment is null || payment.Refunded)
+                return current;
+            current.MatchPayments[key] = payment with { RefundRequested = true };
+            return current;
+        });
+    }
+
+    public async Task CaptureMatchPaymentAsync(Guid accountId, Guid operationId)
+    {
+        var key = operationId.ToString("N");
+        await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
+        {
+            if (current.MatchPayments?.TryGetValue(key, out var payment) != true ||
+                payment is null)
+                throw new GoldTransactionConflictException("Eşleşme ödeme kaydı bulunamadı.");
+            if (payment.Refunded || payment.RefundRequested)
+                throw new GoldTransactionConflictException("Eşleşme ücreti iade edildi veya iade bekliyor.");
+            if (!payment.Captured)
+                current.MatchPayments[key] = payment with { Captured = true };
+            return current;
+        });
+    }
+
+    public async Task<string?> RecoverPendingMatchPaymentsAsync(string? before, long cutoffMilliseconds,
+        CancellationToken cancellationToken = default)
+    {
+        var page = await database.GetLastByKeyAsync<FirebaseWalletRecord>("wallets", 51, before, cancellationToken);
+        var rows = page.Where(item => before is null || string.CompareOrdinal(item.Key, before) < 0)
+            .OrderByDescending(item => item.Key, StringComparer.Ordinal).Take(50).ToArray();
+        foreach (var (key, wallet) in rows)
+        {
+            if (!Guid.TryParseExact(key, "N", out var accountId)) continue;
+            foreach (var payment in wallet.MatchPayments
+                .Where(item => !item.Value.Refunded &&
+                    (item.Value.RefundRequested ||
+                     !item.Value.Captured && item.Value.ReservedAt > 0 && item.Value.ReservedAt <= cutoffMilliseconds))
+                .ToArray())
+            {
+                if (Guid.TryParseExact(payment.Key, "N", out var operationId))
+                    await RefundMatchPaymentAsync(accountId, operationId);
+            }
+        }
+        return rows.Length == 50 ? rows[^1].Key : null;
+    }
+
     public async Task<FirebaseSocialPaymentRecord> ReserveSocialPaymentAsync(
         Guid accountId, Guid operationId, string feature, Guid targetId, int amount)
     {
@@ -334,10 +487,12 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         });
     }
 
-    public async Task ReserveFriendRequestAllowanceAsync(Guid accountId, Guid operationId, Guid targetId, string day, int limit)
+    public async Task ReserveFriendRequestAllowanceAsync(Guid accountId, Guid operationId, Guid targetId, string day, int limit,
+        string? requestedTaskPeriod = null)
     {
         await EnsureWalletAsync(accountId);
         var key = operationId.ToString("N");
+        var taskPeriod = DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow);
         var legacy = await database.GetAsync<FirebaseDailyRoomUsageRecord>($"dailyRoomUsage/{accountId:N}/{day}") ?? new();
         await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
         {
@@ -349,10 +504,15 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             }
             if (!current.DailyUsage.TryGetValue(day, out var usage))
                 current.DailyUsage[day] = usage = CopyUsage(legacy);
-            if ((long)usage.FriendRequests >= (long)limit + usage.ExtraFriendRequests)
+            var task = current.DailyTasks.GetValueOrDefault(taskPeriod);
+            var useTask = requestedTaskPeriod == taskPeriod &&
+                taskPeriod == DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow) && day == TurkeyDay() &&
+                task is { FriendRequests: > 0 };
+            if (!useTask && (long)usage.FriendRequests >= (long)limit + usage.ExtraFriendRequests)
                 throw new FriendRequestAllowanceChangedException("Ücretsiz arkadaşlık hakkın değişti; güncel ücreti kontrol et.");
-            usage.FriendRequests++;
-            current.FriendRequestAllowances[key] = new(targetId, day, false);
+            if (useTask) task!.FriendRequests--;
+            else usage.FriendRequests++;
+            current.FriendRequestAllowances[key] = new(targetId, day, false, useTask ? taskPeriod : null);
             return current;
         });
     }
@@ -364,9 +524,18 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         {
             if (!current.FriendRequestAllowances.TryGetValue(key, out var allowance) || allowance.Refunded)
                 return current;
-            if (!current.DailyUsage.TryGetValue(allowance.Day, out var usage) || usage.FriendRequests <= 0)
-                throw new InvalidOperationException("İade edilecek arkadaşlık hakkı bulunamadı.");
-            usage.FriendRequests--;
+            if (allowance.TaskPeriod is { } period)
+            {
+                if (!current.DailyTasks.TryGetValue(period, out var task))
+                    throw new InvalidOperationException("İade edilecek görev hakkı bulunamadı.");
+                task.FriendRequests = checked(task.FriendRequests + 1);
+            }
+            else
+            {
+                if (!current.DailyUsage.TryGetValue(allowance.Day, out var usage) || usage.FriendRequests <= 0)
+                    throw new InvalidOperationException("İade edilecek arkadaşlık hakkı bulunamadı.");
+                usage.FriendRequests--;
+            }
             current.FriendRequestAllowances[key] = allowance with { Refunded = true };
             return current;
         });
@@ -381,6 +550,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             $"dailyRoomUsage/{operation.PayerAccountId:N}/{operation.Day}") ?? new();
         var limits = await features.GetDailyRoomUsageLimitsAsync();
         var key = operation.Id.ToString("N");
+        var taskPeriod = DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow);
         var wallet = await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
         {
             if (current.CardTimeExtensionPayments.TryGetValue(key, out var existing))
@@ -396,16 +566,22 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                 usage = CopyUsage(legacy);
                 current.DailyUsage[operation.Day] = usage;
             }
-            var amount = !operation.UseDailyAllowance ||
+            var task = current.DailyTasks.GetValueOrDefault(taskPeriod);
+            var useTask = operation.TaskPeriod == taskPeriod &&
+                taskPeriod == DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow) &&
+                operation.UseDailyAllowance && operation.Price > 0 && operation.Day == TurkeyDay() &&
+                task is { TimeExtensions: > 0 };
+            var amount = useTask ? 0 : !operation.UseDailyAllowance ||
                 (long)usage.TimeExtensions >= (long)limits.TimeExtensions + usage.ExtraTimeExtensions ? operation.Price : 0;
             if (amount > 0 && operation.ExpectedPrice != amount)
                 throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
             if (current.Balance < amount)
                 throw new RoomUsageLimitException($"Bu işlem için {amount} altın gerekli; bakiyen yetersiz.");
             current.Balance = checked(current.Balance - amount);
-            if (operation.UseDailyAllowance) usage.TimeExtensions++;
+            if (useTask) task!.TimeExtensions--;
+            else if (operation.UseDailyAllowance) usage.TimeExtensions++;
             current.CardTimeExtensionPayments[key] = new(roomId, operation.Day, amount, usage.TimeExtensions, false,
-                operation.OwnerAccountId, operation.UseDailyAllowance);
+                operation.OwnerAccountId, operation.UseDailyAllowance, useTask ? taskPeriod : null);
             if (amount > 0)
                 current.Transactions[$"card-room-extension:{key}"] =
                     NewTransaction("debit", -amount, "Kartlı oda süresi uzatma");
@@ -422,7 +598,13 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             if (!current.CardTimeExtensionPayments.TryGetValue(key, out var payment) || payment.RoomId != roomId)
                 throw new GoldTransactionConflictException("İade edilecek süre uzatma işlemi bulunamadı.");
             if (payment.Refunded) return current;
-            if (payment.UseDailyAllowance)
+            if (payment.TaskPeriod is { } period)
+            {
+                if (!current.DailyTasks.TryGetValue(period, out var task))
+                    throw new InvalidOperationException("İade için görev hakkı bulunamadı.");
+                task.TimeExtensions = checked(task.TimeExtensions + 1);
+            }
+            else if (payment.UseDailyAllowance)
             {
                 if (!current.DailyUsage.TryGetValue(payment.Day, out var usage) || usage.TimeExtensions <= 0)
                     throw new InvalidOperationException("İade için günlük süre hakkı bulunamadı.");
@@ -449,6 +631,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         }
 
         var day = TurkeyDay();
+        var taskPeriod = DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow);
         var legacyUsage = await database.GetAsync<FirebaseDailyRoomUsageRecord>($"dailyRoomUsage/{accountId:N}/{day}") ?? new();
         var transactionId = $"{(extendTime ? "time-extension" : "public-join")}:{Guid.NewGuid():N}";
         var wallet = await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
@@ -461,7 +644,10 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
 
             var count = extendTime ? usage.TimeExtensions : usage.PublicRoomJoins;
             var extra = extendTime ? usage.ExtraTimeExtensions : usage.ExtraVoiceJoins;
-            if ((long)count >= (long)freeLimit + extra && price > 0)
+            var task = current.DailyTasks.GetValueOrDefault(taskPeriod);
+            var useTask = taskPeriod == DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow) && price > 0 &&
+                (extendTime ? task?.TimeExtensions > 0 : task?.VoiceJoins > 0);
+            if (!useTask && (long)count >= (long)freeLimit + extra && price > 0)
             {
                 if (expectedPrice != price)
                     throw new RoomUsageLimitException("İşlem ücreti değişti veya onaylanmadı; güncel ücreti onaylayıp tekrar dene.");
@@ -484,7 +670,12 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                     "debit", -price, extendTime ? "Günlük sınır sonrası süre uzatma" : "Günlük sınır sonrası sese çıkış");
             }
 
-            if (extendTime) usage.TimeExtensions++;
+            if (useTask)
+            {
+                if (extendTime) task!.TimeExtensions--;
+                else task!.VoiceJoins--;
+            }
+            else if (extendTime) usage.TimeExtensions++;
             else usage.PublicRoomJoins++;
             return current;
         });

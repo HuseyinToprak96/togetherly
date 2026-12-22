@@ -187,12 +187,14 @@ var roomA = Guid.NewGuid();
 var roomB = Guid.NewGuid();
 for (var index = 0; index < players.Length; index++)
     matchmaking.RegisterConnection(players[index], $"peer-{index}", index < 2 ? roomA : roomB);
-matchmaking.SetPairConsent(roomA, players[..2], players[0], true);
-matchmaking.SetPairConsent(roomA, players[..2], players[1], true);
+matchmaking.SetPairConsent(roomA, players[..2], players[0], true, 0);
+matchmaking.SetPairConsent(roomA, players[..2], players[1], true, 5);
 matchmaking.SetPairConsent(roomB, players[2..], players[2], true);
 Check(matchmaking.ConsumeOpposingPair(roomA, new()) is null, "Dört onay olmadan masa oluşmamalı.");
 matchmaking.SetPairConsent(roomB, players[2..], players[3], true);
 var table = matchmaking.ConsumeOpposingPair(roomA, new()) ?? throw new InvalidOperationException("Masa oluşmalı.");
+Check(table.ApprovedMaximums[players[0]] == 0 && table.ApprovedMaximums[players[1]] == 5,
+    "Her oyuncunun onayladığı azami ücret masaya taşınmalı.");
 Check(table.PlayerIds.SequenceEqual([players[0], players[2], players[1], players[3]]),
     "Aynı odadaki oyuncular karşılıklı takım olmalı.");
 Check(table.ContainsPlayerInRoom(players[0], roomA) && !table.ContainsPlayerInRoom(players[0], roomB),

@@ -632,7 +632,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
       startMemoryMatch: () => invoke('StartMemoryMatch'),
       flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
-      startOkey101: (expectedMatchFee: number) => invoke('StartOkey101', expectedMatchFee),
+      startOkey101: (expectedMatchFee: number, expectedOwnCharge: number) => invoke('StartOkey101', expectedMatchFee, expectedOwnCharge),
       drawOkey101FromStock: () => invoke('DrawOkey101FromStock'),
       takeOkey101Discard: () => invoke('TakeOkey101Discard'),
       openOkey101: (pairs: boolean, groups: { tileId: number; color: Okey101Color; number: number }[][]) => invoke('OpenOkey101', pairs, groups),
@@ -643,7 +643,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       postOkey101Flag: (expectedPrice: number) => invoke('PostOkey101Flag', expectedPrice),
       postTeamGameFlag: (game: string, expectedPrice: number) => invoke('PostTeamGameFlag', game, expectedPrice),
       cancelOkey101Flag: () => invoke('CancelOkey101Flag'),
-      setOkey101PairConsent: (consent: boolean) => invoke('SetOkey101PairConsent', consent),
+      setOkey101PairConsent: (consent: boolean, approvedMaximum: number | null = null) =>
+        invoke('SetOkey101PairConsent', consent, approvedMaximum),
       setPrivateTeamGamePairConsent: (game: PrivateTeamGameId, consent: boolean) =>
         invoke('SetPrivateTeamGamePairConsent', game, consent),
       drawOkey101TableFromStock: () => invoke('DrawOkey101TableFromStock'),

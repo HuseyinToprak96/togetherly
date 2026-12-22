@@ -2,6 +2,7 @@ import { TransientError } from './TransientError'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getTargetSocialTariffs, getWallet, type Friend } from '../lib/api'
+import { displayErrorMessage } from '../lib/errorPresentation'
 import { Avatar } from '../lib/Avatar'
 import { DEFAULT_AVATAR_ID } from '../lib/avatars'
 import { useCall } from '../lib/useCall'
@@ -525,6 +526,10 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
         <button type="button" className="ghost-button" onClick={() => setRetryCall(null)} aria-label="Yeniden arama bildirimini kapat">×</button>
       </div>}
       {message && <TransientError message={message} onDismiss={() => setMessage(null)} showDismissButton={false}><div className="private-call-message" role="status">{message}<button onClick={() => setMessage(null)} aria-label="Bildirimi kapat">×</button></div></TransientError>}
+      {!message && !media.previewOpen && media.error && <TransientError message={media.error} onDismiss={media.clearError} showDismissButton={false}>
+        <div className="private-call-message" role="alert">{displayErrorMessage(media.error)}
+          <button onClick={media.clearError} aria-label="Bildirimi kapat">×</button></div>
+      </TransientError>}
       {call && (
         <div ref={minimizedPosition.barRef} style={minimizedPosition.style} className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>
           <section className={`private-call-dialog${participants.length > 0 ? ' group-call-dialog' : ''}`} role="dialog" aria-modal={minimized ? undefined : true} aria-label="Özel arama">
@@ -608,7 +613,6 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
                 </button>}
               </div>
             )}
-            {media.error && <TransientError message={media.error}><p className="form-error" role="alert">{media.error}</p></TransientError>}
             {!minimized && pendingInvites.length > 0 && <div className="private-call-invites">
               {pendingInvites.map((item) => <div key={item.id}>
                 <span>{item.name} · davet bekliyor </span>

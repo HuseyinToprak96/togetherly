@@ -306,6 +306,9 @@ public sealed class SocialOperations(
                 await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, false);
             }
         }
+        await new DailyTaskService(database, wallet).EnqueueAsync(operation.AccountId,
+            new DailyTaskEvent("friend-message", $"message:{operation.Id:N}", operation.CreatedAt,
+                PersonId: operation.TargetId));
         var target = await database.GetAsync<FirebaseAccountRecord>($"accounts/{operation.TargetId:N}");
         PendingDirectReply? replyPending = null;
         if (target is { IsBot: true })
@@ -378,7 +381,8 @@ public sealed class SocialOperations(
 
         if (operation.FriendAllowanceDay is not null)
             await wallet.ReserveFriendRequestAllowanceAsync(operation.AccountId, operation.Id, operation.TargetId,
-                operation.FriendAllowanceDay, operation.FriendAllowanceLimit);
+                operation.FriendAllowanceDay, operation.FriendAllowanceLimit,
+                DailyTaskRules.PeriodKey(DateTimeOffset.FromUnixTimeMilliseconds(operation.CreatedAt)));
         else
             await wallet.ReserveSocialPaymentAsync(
                 operation.AccountId, operation.Id, operation.Feature, operation.TargetId, operation.Price);

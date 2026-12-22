@@ -13,6 +13,7 @@ import {
   createRoom,
   deleteMyRoom,
   getCurrentAccount,
+  getDailyTasksStatus,
   getAdminControlRoom,
   getCallHistory,
   getDirectConversationSummaries,
@@ -77,6 +78,7 @@ import { canAccessAdminSection } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
+import { DailyTasks } from './DailyTasks'
 import { ProfileLikeCount } from './ProfileLikeCount'
 import { clearRoomCreation, reserveRoomCreation, type PendingRoomCreation } from '../lib/roomCreationOperation'
 
@@ -144,7 +146,7 @@ function ProfileRightDismiss() {
     onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>×</button>
 }
 
-function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
+function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'tasks' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
   const paths = {
     save: <path d="m5 12 4 4L19 6" />,
     cancel: <path d="M18 6 6 18M6 6l12 12" />,
@@ -157,6 +159,7 @@ function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | '
     wallet: <><rect x="3" y="6" width="18" height="15" rx="2" /><path d="M3 9h18M16 15h.01" /><path d="M6 6V4a1 1 0 0 1 1-1h12" /></>,
     gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
     rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
+    tasks: <><rect x="4" y="4" width="16" height="18" rx="2" /><path d="M9 4.5V3h6v1.5M8 11l1.5 1.5L12 10m2 2h3M8 17h1m3 0h5" /></>,
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
@@ -464,7 +467,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
-  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>(
+  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'tasks' | 'profile'>(
     () => localStorage.getItem(AUTH_TOKEN_KEY) ? 'rooms' : 'profile',
   )
   const [messageCategory, setMessageCategory] = useState<'direct' | 'groups'>('direct')
@@ -477,6 +480,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [account, setAccount] = useState<Account | null>(null)
+  const [taskStatus, setTaskStatus] = useState<{ accountId: string; enabled: boolean; isNew: boolean } | null>(null)
+  const [taskStatusError, setTaskStatusError] = useState<string | null>(null)
   const [roomRightsState, setRoomRightsState] = useState<{ accountId: string; rights: RoomRights | null; error: string | null } | null>(null)
   const roomRightsRequest = useRef(0)
   const roomRights = roomRightsState && roomRightsState.accountId === account?.id ? roomRightsState.rights : null
@@ -660,6 +665,28 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
+  const visibleTaskStatus = taskStatus?.accountId === accountId ? taskStatus : null
+  useEffect(() => {
+    if (!accountId || isGuestAccount) return
+    let active = true
+    let request = 0
+    const refresh = () => {
+      const currentRequest = ++request
+      void getDailyTasksStatus().then((status) => {
+        if (active && currentRequest === request) { setTaskStatus({ accountId, ...status }); setTaskStatusError(null) }
+      }).catch((failure: unknown) => {
+        if (active && currentRequest === request) setTaskStatusError(failure instanceof Error ? failure.message : 'Görev durumu alınamadı.')
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 15_000)
+    window.addEventListener('togetherly:daily-tasks-seen', refresh)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:daily-tasks-seen', refresh) }
+  }, [accountId, isGuestAccount])
+  useEffect(() => {
+    if (activeTab === 'tasks' && (!accountId || isGuestAccount || visibleTaskStatus?.enabled === false))
+      setActiveTab('rooms')
+  }, [activeTab, accountId, isGuestAccount, visibleTaskStatus?.enabled])
   const [previousBlockedRequest, setPreviousBlockedRequest] = useState({
     open: blockedDialogOpen, tab: activeTab, accountId, revision: blockedRevision,
   })
@@ -1577,7 +1604,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       <header className="lobby-topbar">
         <div className="lobby-brand"><span className="brand-mark">◒</span> MIMO</div>
         <div className="lobby-page-title" aria-live="polite">
-          {activeTab === 'rooms' ? 'Odalar' : activeTab === 'messages' ? 'Mesajlar' : 'Profil'}
+          {activeTab === 'rooms' ? 'Odalar' : activeTab === 'messages' ? 'Mesajlar' : activeTab === 'tasks' ? 'Görevler' : 'Profil'}
         </div>
         <div className="lobby-topbar-actions">
           {!account && appearanceAvailable && <button type="button" className="app-display-button"
@@ -1611,6 +1638,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </div>
       </header>
       {appearanceError && <p className="form-error" role="alert">{appearanceError}</p>}
+      {accountId && !isGuestAccount && taskStatusError && <p className="form-error" role="alert">{taskStatusError}</p>}
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
           id="rooms-tab"
@@ -1641,6 +1669,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               : unreadMessageCount}</span>
           )}
         </button>
+        {visibleTaskStatus?.enabled && <button
+          id="tasks-tab"
+          className={`lobby-tab${activeTab === 'tasks' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'tasks'}
+          aria-controls="tasks-panel"
+          aria-label={`Görevler${visibleTaskStatus.isNew ? ', yeni görevler' : ''}`}
+          title="Görevler"
+          onClick={() => setActiveTab((current) => current === 'tasks' ? 'rooms' : 'tasks')}
+        >
+          <ActionIcon name="tasks" />
+          {visibleTaskStatus.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
+        </button>}
         <button
           id="profile-tab"
           className={`lobby-tab${activeTab === 'profile' ? ' active' : ''}`}
@@ -1998,6 +2039,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 enabled={socialFeatures?.['group-messages'] === true} onUnreadCountChange={setUnreadGroupMessageCount} />}
         </div>}
       </div>
+      ) : activeTab === 'tasks' ? (
+      <div id="tasks-panel" role="tabpanel" aria-labelledby="tasks-tab"><DailyTasks /></div>
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
 

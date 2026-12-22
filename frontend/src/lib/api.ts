@@ -79,6 +79,30 @@ export const getFriendRequestLimit = () => request<{ dailyLimit: number }>('/api
 export const setFriendRequestLimit = (dailyLimit: number) =>
   request<{ dailyLimit: number }>('/api/admin/social/friend-request-limit', { method: 'PUT', body: JSON.stringify({ dailyLimit }) })
 export type DailyRoomUsageLimits = { voiceJoins: number; timeExtensions: number }
+export type DailyTaskDefinition = { type: string; target: number; reward: string; rewardAmount: number; callMinutes: number }
+export type DailyTaskProgress = {
+  completed: number; current: number; voiceJoins: number; timeExtensions: number; friendRequests: number; pairMatchRights: number
+}
+export type DailyTaskOverview = { definitions: DailyTaskDefinition[]; progress: DailyTaskProgress; resetAt: number; period: string }
+export const getDailyTasks = () => request<DailyTaskOverview>('/api/daily-tasks', { cache: 'no-store' })
+export type DailyTaskStatus = { enabled: boolean; isNew: boolean; pairMatchRights: number }
+export const getDailyTasksStatus = () => request<DailyTaskStatus>('/api/daily-tasks/status', { cache: 'no-store' })
+export const getDailyTaskStatus = getDailyTasksStatus
+export const markDailyTasksSeen = (period: string) => request<void>('/api/daily-tasks/seen',
+  { method: 'POST', body: JSON.stringify({ period }) })
+export type AdminDailyTasks = { current: DailyTaskDefinition[]; next: DailyTaskDefinition[]; nextAt: number; enabled: boolean }
+export type AdminDailyTaskProgress = {
+  users: { accountId: string; displayName: string; progress: DailyTaskProgress }[]
+  nextBefore: string | null
+}
+export const getAdminDailyTasks = () => request<AdminDailyTasks>('/api/admin/daily-tasks', { cache: 'no-store' })
+export const setAdminDailyTasks = (tasks: DailyTaskDefinition[]) =>
+  request<{ next: DailyTaskDefinition[]; nextAt: number }>('/api/admin/daily-tasks',
+    { method: 'PUT', body: JSON.stringify(tasks) })
+export const setAdminDailyTasksStatus = (enabled: boolean) => request<{ enabled: boolean }>('/api/admin/daily-tasks/status',
+  { method: 'PUT', body: JSON.stringify({ enabled }) })
+export const getAdminDailyTaskProgress = (before?: string) =>
+  request<AdminDailyTaskProgress>(`/api/admin/daily-tasks/progress${before ? `?before=${encodeURIComponent(before)}` : ''}`, { cache: 'no-store' })
 export const getDailyRoomUsageLimits = () =>
   request<DailyRoomUsageLimits>('/api/admin/social/room-usage-limits', { cache: 'no-store' })
 export const setDailyRoomUsageLimits = (limits: DailyRoomUsageLimits) =>

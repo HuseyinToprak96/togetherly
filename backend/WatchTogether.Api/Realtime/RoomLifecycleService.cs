@@ -12,7 +12,8 @@ public sealed class RoomLifecycleService(
     IHubContext<RoomHub> hub,
     ILogger<RoomLifecycleService> logger,
     YouTubeDurationPolicy youTubeDurationPolicy,
-    Okey101MatchmakingService matchmaking) : BackgroundService
+    Okey101MatchmakingService matchmaking,
+    DailyOwnerReturnScheduler? dailyOwnerScheduler = null) : BackgroundService
 {
     private readonly ConcurrentDictionary<Guid, TimeSpan> _durations = new();
     private readonly ConcurrentDictionary<Guid, byte> _unplayable = new();
@@ -322,7 +323,10 @@ public sealed class RoomLifecycleService(
                                 dailyLive.OwnerReconnectUntil = until;
                             }
                             if (deadlineChanged)
+                            {
+                                dailyOwnerScheduler?.Schedule(dailyLive, until);
                                 await hub.Clients.Group($"room:{room.Id}").SendAsync("dailyOwnerReturnChanged", until, cancellationToken);
+                            }
                         }
                         if (current?.DailyOwnerReturnUntil is { } currentUntil &&
                             current.OwnerAccountId == absentOwner && !ownerPresent)
@@ -339,7 +343,10 @@ public sealed class RoomLifecycleService(
                                 dailyLive.OwnerReconnectUntil = currentUntil;
                             }
                             if (deadlineChanged)
+                            {
+                                dailyOwnerScheduler?.Schedule(dailyLive, currentUntil);
                                 await hub.Clients.Group($"room:{room.Id}").SendAsync("dailyOwnerReturnChanged", currentUntil, cancellationToken);
+                            }
                             if (currentUntil <= now)
                                 await RoomHub.TransferExpiredDailyOwnerAsync(dailyLive, roomService, hub.Clients, now, logger);
                         }

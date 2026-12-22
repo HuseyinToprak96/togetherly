@@ -127,11 +127,14 @@ builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddSingleton<RoomThemeService>();
 builder.Services.AddScoped<TabooCardService>();
 builder.Services.AddSingleton<RoomPresence>();
+builder.Services.AddSingleton<DailyOwnerReturnScheduler>();
 builder.Services.AddSingleton<ActivityAuditService>();
 builder.Services.AddHostedService<ActivityAuditCleanupService>();
 builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
+builder.Services.AddScoped<DailyTaskService>();
+builder.Services.AddHostedService<DailyTaskActivityService>();
 builder.Services.AddScoped<SocialOperations>();
 builder.Services.AddScoped<WebPushService>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(10))
@@ -152,6 +155,7 @@ builder.Services.AddHostedService<RoomLifecycleService>();
 builder.Services.AddHostedService<ChatReplyLifecycleService>();
 builder.Services.AddHostedService<PrivateCallLifecycleService>();
 builder.Services.AddHostedService<SocialOperationsLifecycleService>();
+builder.Services.AddHostedService<MatchPaymentRecoveryService>();
 
 var oembedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
 oembedHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Togetherly/1.0");

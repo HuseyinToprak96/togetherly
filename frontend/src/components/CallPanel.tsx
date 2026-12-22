@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { displayErrorMessage } from '../lib/errorPresentation'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Avatar } from '../lib/Avatar'
 import { DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
@@ -79,7 +80,9 @@ export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kin
   return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
 }
 
-export function CameraPreviewDialog({ call, priceHint }: { call: Call; priceHint?: string }) {
+export function CameraPreviewDialog({ call, priceHint, externalError, onDismissError }: {
+  call: Call; priceHint?: string; externalError?: string | null; onDismissError?: () => void
+}) {
   const previewDialogRef = useRef<HTMLDialogElement>(null)
   useLayoutEffect(() => {
     if (call.previewOpen) previewDialogRef.current?.showModal()
@@ -94,7 +97,11 @@ export function CameraPreviewDialog({ call, priceHint }: { call: Call; priceHint
       <div className={`camera-preview-video${call.cameraFacing === 'user' ? ' mirrored' : ''}`}>
         {call.previewStream ? <MediaElement stream={call.previewStream} kind="video" muted /> : <span>Kamera bekleniyor…</span>}
       </div>
-      {call.error && <TransientError message={call.error}><p className="form-error" role="alert">{call.error}</p></TransientError>}
+      {(call.error || externalError) && <div className="camera-preview-notice">
+        <TransientError message={call.error || externalError} onDismiss={() => { call.clearError(); onDismissError?.() }}>
+          <div className="banner error" role="alert">{displayErrorMessage(call.error || externalError || '')}</div>
+        </TransientError>
+      </div>}
       <div className="camera-preview-actions">
         <button type="button" className="call-button icon-call-button" onClick={call.cancelCameraPreview}
           aria-label="Kamera önizlemesini iptal et" title="İptal et">
@@ -127,6 +134,8 @@ export function CallPanel({
   leaveSeat,
   listenerMemberIds,
   mutedPeerIds,
+  externalError,
+  onDismissError,
 }: {
   call: Call
   members: Member[]
@@ -141,6 +150,8 @@ export function CallPanel({
   leaveSeat?: { disabled: boolean; onClick: () => Promise<void | undefined> }
   listenerMemberIds?: string[]
   mutedPeerIds?: string[]
+  externalError?: string | null
+  onDismissError?: () => void
 }) {
   const [leavingSeat, setLeavingSeat] = useState(false)
   const tiles = members.filter((m) => (m.connectionId === me ? call.cam && call.localStream : m.cam && call.streams[m.connectionId]?.getVideoTracks().length))
@@ -200,11 +211,6 @@ export function CallPanel({
         </div>
         {inCall > 0 && <p className="call-hint">{inCall} kişi sesli/görüntülü sohbette</p>}
         {!allowMicrophone && <p className="call-hint">{microphoneHint ?? 'Dinleyicisin. Konuşmak için boş bir koltuğa otur.'}</p>}
-        {call.error && (
-          <TransientError message={call.error}><p className="form-error small" onClick={call.clearError}>
-            {call.error}
-          </p></TransientError>
-        )}
         {leaveSeat && (
           <button type="button" className="call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
             disabled={leaveSeat.disabled || leavingSeat} aria-label="Dinleyiciye geç" title="Dinleyiciye geç">
@@ -212,7 +218,7 @@ export function CallPanel({
           </button>
         )}
       </div>
-      <CameraPreviewDialog call={call} />
+      <CameraPreviewDialog call={call} externalError={externalError} onDismissError={onDismissError} />
       {!embedVideos && tiles.length > 0 && (
         <div className={`video-grid count-${Math.min(tiles.length, 4)}`}>
           {tiles.map((m) => {

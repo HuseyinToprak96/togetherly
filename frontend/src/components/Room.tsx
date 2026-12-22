@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { displayErrorMessage } from '../lib/errorPresentation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
 import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
@@ -1099,9 +1100,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             <button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button>
           </div>
         )}
-        {room.error && (
-          <TransientError message={room.error} onDismiss={room.clearError}><div className="banner error" role="alert" onClick={room.clearError}>
-            {room.error} <span>✕</span>
+        {!call.previewOpen && (call.error || room.error) && (
+          <TransientError message={call.error || room.error} onDismiss={() => { call.clearError(); room.clearError() }}>
+            <div className="banner error" role="alert">
+              {displayErrorMessage(call.error || room.error || '')}
           </div></TransientError>
         )}
         {!showRoomSettings && socialError && (
@@ -1658,6 +1660,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
 
       <div className="room-content">
         <CallPanel call={call} members={cameraMembers} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}
+          externalError={room.error} onDismissError={room.clearError}
           mutedPeerIds={mutedTablePeerIds}
           embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && canUseYouTube && state.cinemaMode}
           listenerMemberIds={listenerMemberIds}

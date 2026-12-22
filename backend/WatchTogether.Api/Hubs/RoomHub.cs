@@ -91,7 +91,8 @@ public sealed class RoomHub(
     AdminRoomJoinRequestService? adminRoomJoinRequests = null,
     FirebaseRealtimeDatabase? database = null,
     ILogger<RoomHub>? logger = null,
-    CardRoomTimeExtensions? cardTimeExtensions = null) : Hub
+    CardRoomTimeExtensions? cardTimeExtensions = null,
+    DailyOwnerReturnScheduler? dailyOwnerScheduler = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -291,7 +292,10 @@ public sealed class RoomHub(
                 }
             }
             if (restoredDailyReturn is { } restoredUntil)
+            {
+                dailyOwnerScheduler?.Schedule(live, restoredUntil);
                 await Clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", restoredUntil);
+            }
             if (await TransferExpiredDailyOwnerAsync(live, rooms, Clients, LiveRoom.Now(), logger))
                 room = await GetRoomForJoinAsync()
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
@@ -961,6 +965,10 @@ public sealed class RoomHub(
                         live.TeamGame = game;
                     }
                 }
+                Guid[] participants;
+                lock (live.Sync) participants = live.Members.Values.Where(member =>
+                    member.AccountId is { } id && game.ContainsPlayer(id)).Select(member => member.AccountId!.Value).Distinct().ToArray();
+                presence.RecordTaskGame(game.Game == "pisti" ? ["pisti"] : [], participants, Guid.NewGuid(), live.Id, game.Game);
                 if (live.IsPublic && live.ActiveGame == "pisti")
                     await RemoveUnavailableOkey101FlagsAsync(live);
                 await BroadcastTeamGame(live, game);
@@ -1003,6 +1011,7 @@ public sealed class RoomHub(
 
         var table = okey101Matchmaking.ConsumeOpposingTeamGamePair(live.Id, game);
         if (table is null) return;
+        if (game == "pisti") presence.RecordTaskGame(["pisti"], table.PlayerIds, table.Id);
         foreach (var pairedRoomId in table.RoomIds.Distinct())
             await Clients.Group(Group(pairedRoomId)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
         await BroadcastTeamGameTable(table);
@@ -1118,7 +1127,7 @@ public sealed class RoomHub(
         }
     }
 
-    public async Task StartOkey101(int expectedMatchFee)
+    public async Task StartOkey101(int expectedMatchFee, int expectedOwnCharge)
     {
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
@@ -1153,22 +1162,25 @@ public sealed class RoomHub(
             var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
             if (tariffs.Okey101Match != expectedMatchFee)
                 throw new HubException("Eşleşme ücreti değişti; güncel ücreti görüp tekrar başlat.");
+            if (expectedOwnCharge != 0 && expectedOwnCharge != expectedMatchFee)
+                throw new HubException("Eşleşme onayı geçersiz; güncel ücreti görüp tekrar başlat.");
             var rules = await okey101Settings.GetAsync(Context.ConnectionAborted);
             var orderedPlayers = players.OrderBy(id => id).ToArray();
             var match = new Okey101Match(orderedPlayers, RandomNumberGenerator.GetInt32(4), rules);
             var matchId = Guid.NewGuid();
-            var charged = new List<Guid>();
+            var attempted = new List<Guid>();
             LiveMember[] recipients;
             try
             {
                 foreach (var player in orderedPlayers)
                 {
                     if (tariffs.Okey101Match == 0 || moderation.IsAdmin(player)) continue;
-                    await wallet.DebitAsync(player, tariffs.Okey101Match,
-                        $"okey101-match:{live.Id:N}:{matchId:N}:{player:N}",
-                        "Eşli 101 Okey eşleşme ücreti");
-                    charged.Add(player);
+                    attempted.Add(player);
+                    await wallet.ReserveMatchPaymentAsync(player, matchId, tariffs.Okey101Match,
+                        player == accountId ? expectedOwnCharge : expectedMatchFee);
                 }
+                foreach (var player in attempted)
+                    await wallet.CaptureMatchPaymentAsync(player, matchId);
                 lock (live.Sync)
                 {
                     EnsureCurrentMember(live, me);
@@ -1178,15 +1190,15 @@ public sealed class RoomHub(
             }
             catch (Exception exception)
             {
-                foreach (var player in charged)
-                    await wallet.CreditAsync(player, tariffs.Okey101Match,
-                        $"okey101-match-refund:{live.Id:N}:{matchId:N}:{player:N}",
-                        "Başlatılamayan 101 Okey eşleşmesi iadesi");
+                foreach (var player in attempted)
+                    await wallet.RequestMatchPaymentRefundAsync(player, matchId);
+                await RefundMatchPaymentsAsync(attempted, matchId);
                 if (exception is GoldWalletInsufficientFundsException or GoldTransactionConflictException)
                     throw new HubException(exception.Message);
                 throw;
             }
 
+            presence.RecordTaskGame(["okey101"], orderedPlayers, matchId, live.Id, "okey101");
             foreach (var recipient in recipients)
                 if (recipient.AccountId is { } recipientId)
                     await Clients.Client(recipient.ConnectionId).SendAsync("okey101Changed", match.Snapshot(recipientId));
@@ -1272,7 +1284,7 @@ public sealed class RoomHub(
         await Clients.All.SendAsync("okey101FlagsChanged");
     }
 
-    public async Task SetOkey101PairConsent(bool consent)
+    public async Task SetOkey101PairConsent(bool consent, int? approvedMaximum)
     {
         var (live, me) = Current();
         if (!live.IsOneToOne)
@@ -1298,7 +1310,13 @@ public sealed class RoomHub(
                 throw new HubException("İkili oda eşleşmesi için iki oyuncu odada olmalı.");
         }
 
-        var queue = okey101Matchmaking.SetPairConsent(live.Id, players, accountId, consent);
+        if (consent)
+        {
+            var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
+            if (approvedMaximum is null || approvedMaximum != 0 && approvedMaximum != tariffs.Okey101Match)
+                throw new HubException("Eşleşme ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
+        }
+        var queue = okey101Matchmaking.SetPairConsent(live.Id, players, accountId, consent, approvedMaximum ?? 0);
         await Clients.Group(Group(live.Id)).SendAsync("okey101PairConsentChanged", queue);
         if (consent && okey101Matchmaking.HasCompleteOpposingPair(live.Id))
         {
@@ -1310,33 +1328,55 @@ public sealed class RoomHub(
                 if (opposing is not null)
                 {
                     var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
-                    var charged = new List<Guid>();
+                    var attempted = new List<Guid>();
                     try
                     {
                         foreach (var player in opposing.PlayerIds)
                         {
                             if (tariffs.Okey101Match == 0 || moderation.IsAdmin(player)) continue;
-                            await wallet.DebitAsync(player, tariffs.Okey101Match,
-                                $"okey101-pair-match:{opposing.Id:N}:{player:N}",
-                                "101 Okey çift eşleşme ücreti");
-                            charged.Add(player);
+                            if (!opposing.ApprovedMaximums.TryGetValue(player, out var maximum))
+                                throw new GoldTransactionConflictException("Eşleşme ücreti onayı bulunamadı.");
+                            attempted.Add(player);
+                            await wallet.ReserveMatchPaymentAsync(player, opposing.Id, tariffs.Okey101Match, maximum);
                         }
+                        foreach (var player in attempted)
+                            await wallet.CaptureMatchPaymentAsync(player, opposing.Id);
                         await BroadcastOkey101Table(opposing);
+                        presence.RecordTaskGame(["okey101", "pair-okey101"], opposing.PlayerIds, opposing.Id);
                     }
                     catch (Exception exception)
                     {
-                        foreach (var player in charged)
-                            await wallet.CreditAsync(player, tariffs.Okey101Match,
-                                $"okey101-pair-refund:{opposing.Id:N}:{player:N}",
-                                "Başlatılamayan 101 Okey çift eşleşmesi iadesi");
                         okey101Matchmaking.RemoveTable(opposing.Id);
+                        foreach (var player in attempted)
+                            await wallet.RequestMatchPaymentRefundAsync(player, opposing.Id);
+                        await RefundMatchPaymentsAsync(attempted, opposing.Id);
                         if (exception is GoldWalletInsufficientFundsException or GoldTransactionConflictException)
                             throw new HubException(exception.Message);
                         throw;
                     }
+
                 }
             }
         }
+    }
+
+    private async Task RefundMatchPaymentsAsync(IEnumerable<Guid> players, Guid matchId)
+    {
+        List<Exception> failures = [];
+        foreach (var player in players)
+        {
+            try
+            {
+                await wallet.RequestMatchPaymentRefundAsync(player, matchId);
+                await wallet.RefundMatchPaymentAsync(player, matchId);
+            }
+            catch (Exception exception)
+            {
+                logger?.LogError(exception, "Eşleşme {MatchId} ödeme iadesi başarısız: {AccountId}.", matchId, player);
+                failures.Add(exception);
+            }
+        }
+        if (failures.Count > 0) throw new AggregateException("Eşleşme iadeleri tamamlanamadı.", failures);
     }
 
     public Task DrawOkey101TableFromStock() => ChangeOkey101Table((match, accountId) => match.CurrentRound.DrawFromStock(accountId));
@@ -1523,6 +1563,8 @@ public sealed class RoomHub(
                     throw new HubException("Oyunu başlatmak için takım seçmelisin.");
                 if (cards.Length == 0) throw new HubException("Tabu için kullanılabilir kart bulunamadı.");
                 live.TabooGame = new TabooGame(players, now, cards: cards.Select(card => new TabooCard(card.Word, card.ForbiddenWords)), isOneToOne: live.IsOneToOne, teams: live.TabooSelections);
+                presence.RecordTaskGame(["taboo"], players.Where(player => player.AccountId is not null)
+                    .Select(player => player.AccountId!.Value), Guid.NewGuid());
             }
             await BroadcastTaboo(live);
         }
@@ -1797,6 +1839,7 @@ public sealed class RoomHub(
             throw new HubException("Eşini Bul için iki oyuncunun da odada olması gerekiyor.");
         var first = live.IsPublic ? players[0] : live.OwnerAccountId!.Value;
         live.MemoryMatch = new MemoryMatch(first, players.First(id => id != first), RandomNumberGenerator.GetInt32);
+        presence.RecordTaskGame(["memory-match"], players, Guid.NewGuid());
         return false;
     });
 
@@ -1872,7 +1915,7 @@ public sealed class RoomHub(
         SetDailyOwnerAsync(live, previousOwner, nextOwner, rooms, Clients, logger);
 
     private static async Task SetDailyOwnerAsync(LiveRoom live, Guid? previousOwner, Guid? nextOwner,
-        IRoomService rooms, IHubClients<IClientProxy> clients, ILogger? logger)
+        IRoomService rooms, IHubClients<IClientProxy> clients, ILogger? logger, bool compactSeats = false)
     {
         if (!await rooms.TransferDailyRoomOwnerAsync(live.Id, previousOwner, nextOwner))
             throw new HubException("Oda kurucusu değiştirilemedi; işlemi yeniden dene.");
@@ -1892,11 +1935,14 @@ public sealed class RoomHub(
                         : member with { IsHost = false })
                 .ToArray();
             foreach (var member in updated) live.Members[member.ConnectionId] = member;
+            if (compactSeats)
+                updated = updated.Concat(live.CompactVoiceSeats()).DistinctBy(member => member.ConnectionId)
+                    .Select(member => live.Members[member.ConnectionId]).ToArray();
         }
-        await clients.Group(Group(live.Id)).SendAsync("roomOwnerChanged", nextOwner);
-        await clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", (long?)null);
         foreach (var member in updated)
             await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
+        await clients.Group(Group(live.Id)).SendAsync("roomOwnerChanged", nextOwner);
+        await clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", (long?)null);
         logger?.LogInformation("Daily card room {RoomId} owner changed from {PreviousOwner} to {NextOwner}.",
             live.Id, previousOwner, nextOwner);
     }
@@ -1917,11 +1963,7 @@ public sealed class RoomHub(
                 .OrderBy(member => member.SeatIndex ?? int.MaxValue)
                 .Select(member => member.AccountId).FirstOrDefault();
         }
-        await SetDailyOwnerAsync(live, previous, successor, rooms, clients, logger);
-        LiveMember[] shifted;
-        lock (live.Sync) shifted = live.CompactVoiceSeats();
-        foreach (var member in shifted)
-            await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
+        await SetDailyOwnerAsync(live, previous, successor, rooms, clients, logger, compactSeats: true);
         return true;
     }
 
@@ -4039,6 +4081,7 @@ public sealed class RoomHub(
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            presence.QueueTaskRoomTime(live, removed, LiveRoom.Now());
             if (presence.ForConnection(connectionId) == live) presence.Untrack(connectionId);
             shifted = preserveDailyOwner ? [] : live.CompactVoiceSeats();
             disableAdminBackground = removed.AccountId is { } departingAccountId &&
@@ -4063,6 +4106,8 @@ public sealed class RoomHub(
                 live.Members[first.ConnectionId] = newHost;
             }
         }
+        if (dailyOwner is not null && returnUntil is { } deadline)
+            dailyOwnerScheduler?.Schedule(live, deadline);
         var table = removed.AccountId is { } departingId ? okey101Matchmaking.GetTableForAccount(departingId) : null;
         var teamGamePairQueueRemoved = okey101Matchmaking.UnregisterConnection(connectionId);
         if (table is not null) await BroadcastOkey101Table(table);

@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { AdminDailyTasks } from './AdminDailyTasks'
 import { useEffect, useState } from 'react'
 import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getRoomCardSettings, getRoomPollSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setRoomPollSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
@@ -587,6 +588,7 @@ export function AdminSocialFeatures() {
     </section>
     <FriendRequestLimitSettings />
     <DailyRoomUsageLimitSettings />
+    <AdminDailyTasks />
     <RoomPollSettings />
     <RoomCardSettings />
     <section className="admin-section">

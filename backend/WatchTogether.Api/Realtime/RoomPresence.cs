@@ -1,4 +1,5 @@
 ﻿using System.Collections.Concurrent;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using WatchTogether.Application.Contracts;
 
@@ -28,7 +29,13 @@ public sealed record LiveMember(
     bool IsMuted = false,
     bool CanUseMicrophone = false,
     bool IsHiddenFromListeners = false,
-    bool IsAdminMonitor = false);
+    bool IsAdminMonitor = false)
+{
+    [JsonIgnore]
+    public Guid TaskSessionId { get; init; } = Guid.NewGuid();
+    [JsonIgnore]
+    public long TaskJoinedAt { get; init; } = LiveRoom.Now();
+}
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record RoomGameCheckpoint(
     string ActiveGame, BackgammonSnapshot? Backgammon, MemoryMatchCheckpoint? MemoryMatch);
@@ -243,7 +250,48 @@ public sealed class RoomPresence
     private readonly ConcurrentDictionary<Guid, LiveRoom> _rooms = new();
     private readonly ConcurrentDictionary<string, Guid> _connections = new();
     private readonly ConcurrentDictionary<Guid, RoomClosure> _pendingClosures = new();
+    private readonly ConcurrentQueue<(Guid AccountId, DailyTaskEvent Event)> _dailyTaskEvents = new();
+    private readonly ConcurrentDictionary<(Guid RoomId, Guid AccountId), (string Game, long ExpiresAt)> _flagTaskJoins = new();
     public SemaphoreSlim AdminRoomChange { get; } = new(1, 1);
+
+    public void TrackTaskFlagJoin(Guid roomId, Guid accountId, string game, long expiresAt) =>
+        _flagTaskJoins[(roomId, accountId)] = (game, expiresAt);
+
+    public void PruneTaskFlagJoins(long now)
+    {
+        foreach (var item in _flagTaskJoins)
+            if (item.Value.ExpiresAt <= now)
+                _flagTaskJoins.TryRemove(item.Key, out _);
+    }
+
+    public void RecordTaskGame(IEnumerable<string> types, IEnumerable<Guid> players, Guid eventId,
+        Guid? roomId = null, string? game = null)
+    {
+        var now = LiveRoom.Now();
+        foreach (var player in players.Distinct())
+        {
+            foreach (var type in types)
+                _dailyTaskEvents.Enqueue((player, new DailyTaskEvent(type, $"game:{type}:{eventId:N}", now)));
+            if (roomId is { } id && _flagTaskJoins.TryRemove((id, player), out var flag) &&
+                flag.ExpiresAt > now && flag.Game == game)
+                _dailyTaskEvents.Enqueue((player, new DailyTaskEvent("flag-game", $"game:flag:{eventId:N}", now)));
+        }
+    }
+
+    public void QueueTaskEvent(Guid accountId, DailyTaskEvent activity) => _dailyTaskEvents.Enqueue((accountId, activity));
+    public bool TryPeekTaskEvent(out (Guid AccountId, DailyTaskEvent Event) activity) => _dailyTaskEvents.TryPeek(out activity);
+    public bool TryRemoveTaskEvent(out (Guid AccountId, DailyTaskEvent Event) activity) => _dailyTaskEvents.TryDequeue(out activity);
+
+    public void QueueTaskRoomTime(LiveRoom room, LiveMember member, long now)
+    {
+        if (room.IsAdminControlRoom || member.AccountId is not { } accountId || member.IsGuest || member.IsAdminMonitor) return;
+        var type = room.ListenerOnly ? "music-room" :
+            room.IsGroupRoom ? "group-room" : room.IsPublic ? "public-room" : null;
+        if (type is null || now <= member.TaskJoinedAt) return;
+        var elapsed = (int)Math.Min(int.MaxValue, (now - member.TaskJoinedAt + 999) / 1000);
+        QueueTaskEvent(accountId, new DailyTaskEvent(type, $"room:{member.TaskSessionId:N}", now,
+            elapsed, StartedAt: member.TaskJoinedAt, RoomSessionId: member.TaskSessionId));
+    }
 
     public LiveRoom GetOrCreate(Guid roomId, bool isPublic, bool canUseYouTube, Guid? ownerAccountId, bool isOneToOne, int microphoneSeats = 10, bool seatsRequired = true, bool isAdminControlRoom = false) =>
         _rooms.GetOrAdd(roomId, id => new LiveRoom(id, isPublic, canUseYouTube, ownerAccountId, isOneToOne, microphoneSeats, seatsRequired, isAdminControlRoom));
@@ -442,6 +490,8 @@ public sealed class RoomPresence
             if (!room.IsGroupRoom || room.OwnerAccountId != ownerAccountId) return null;
             if (_pendingClosures.TryGetValue(room.Id, out var pending)) return pending;
             if (room.IsClosed) return null;
+            var now = LiveRoom.Now();
+            foreach (var member in room.Members.Values) QueueTaskRoomTime(room, member, now);
             room.IsClosed = true;
             var connections = room.Members.Keys.ToArray();
             foreach (var connection in connections) _connections.TryRemove(connection, out _);
@@ -467,6 +517,8 @@ public sealed class RoomPresence
         lock (room.Sync)
         {
             if (room.IsClosed || _pendingClosures.ContainsKey(room.Id)) return false;
+            var now = LiveRoom.Now();
+            foreach (var member in room.Members.Values) QueueTaskRoomTime(room, member, now);
             room.IsClosed = true;
             return true;
         }

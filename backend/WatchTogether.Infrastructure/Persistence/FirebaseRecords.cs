@@ -178,14 +178,45 @@ public sealed class FirebaseDailyRoomUsageRecord
 
 public sealed record FirebaseCardTimeExtensionOperation(
     Guid Id, Guid PayerAccountId, Guid OwnerAccountId, int Price, int? ExpectedPrice, string Day,
-    bool Refunding = false, bool UseDailyAllowance = true);
+    bool Refunding = false, bool UseDailyAllowance = true, string? TaskPeriod = null);
 public sealed record FirebaseCardTimeExtensionResult(
     Guid PayerAccountId, long ExpiresAt, int UsageCount, bool Refunded, Guid OwnerAccountId = default);
 public sealed record FirebaseCardTimeExtensionPayment(
     Guid RoomId, string Day, int Amount, int UsageCount, bool Refunded,
-    Guid OwnerAccountId = default, bool UseDailyAllowance = true);
+    Guid OwnerAccountId = default, bool UseDailyAllowance = true, string? TaskPeriod = null);
 
 public sealed record FirebaseBulkRightsReceipt(string Day, int VoiceJoins, int TimeExtensions, int FriendRequests, int Gold);
+
+public sealed record FirebaseDailyTaskRoomSession(long StartedAt, long EndedAt);
+public sealed record FirebaseDailyTaskEvent(string Type, string Id, long OccurredAt, int Amount = 1,
+    Guid? PersonId = null, Guid? CallId = null, long? StartedAt = null, Guid? RoomSessionId = null);
+public sealed record FirebaseMatchPayment(
+    int Price,
+    int ApprovedMaximum,
+    int Amount,
+    string? TaskPeriod,
+    bool Refunded,
+    long ReservedAt = 0,
+    bool Captured = false,
+    bool RefundRequested = false);
+
+public sealed class FirebaseDailyTaskProgress
+{
+    public int Completed { get; set; }
+    public int Current { get; set; }
+    public int RemainderMilliseconds { get; set; }
+    public long ActiveSince { get; set; }
+    public Dictionary<string, bool> CountedPeople { get; set; } = new();
+    public Dictionary<string, bool> CountedEvents { get; set; } = new();
+    public Dictionary<string, int> CallSeconds { get; set; } = new();
+    public Dictionary<string, FirebaseDailyTaskRoomSession> RoomSessions { get; set; } = new();
+    public long RoomSessionMilliseconds { get; set; }
+    public int VoiceJoins { get; set; }
+    public int TimeExtensions { get; set; }
+    public int FriendRequests { get; set; }
+    public int PairMatchRights { get; set; }
+    public Dictionary<string, int> PairMatchUses { get; set; } = new();
+}
 
 public sealed class FirebaseWalletRecord
 {
@@ -197,6 +228,10 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseFriendRequestAllowance> FriendRequestAllowances { get; set; } = new();
     public Dictionary<string, FirebaseCardTimeExtensionPayment> CardTimeExtensionPayments { get; set; } = new();
     public Dictionary<string, FirebaseBulkRightsReceipt> BulkRightsReceipts { get; set; } = new();
+    public Dictionary<string, FirebaseDailyTaskProgress> DailyTasks { get; set; } = new();
+    public Dictionary<string, FirebaseDailyTaskEvent> DailyTaskEvents { get; set; } = new();
+    public Dictionary<string, FirebaseMatchPayment> MatchPayments { get; set; } = new();
+    public string? DailyTasksSeenPeriod { get; set; }
 }
 
 public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt)
@@ -204,4 +239,4 @@ public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, st
     public string? GiftRecipientName { get; init; }
 }
 public sealed record FirebaseSocialPaymentRecord(string Feature, Guid TargetId, int Amount, string State, long CreatedAt);
-public sealed record FirebaseFriendRequestAllowance(Guid TargetId, string Day, bool Refunded);
+public sealed record FirebaseFriendRequestAllowance(Guid TargetId, string Day, bool Refunded, string? TaskPeriod = null);

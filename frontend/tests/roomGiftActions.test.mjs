@@ -14,6 +14,11 @@ const memberCompiled = ts.transpileModule(memberSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const memberModule = `data:text/javascript;base64,${Buffer.from(memberCompiled).toString('base64')}`
+const errorSource = await readFile(new URL('../src/lib/errorPresentation.ts', import.meta.url), 'utf8')
+const errorCompiled = ts.transpileModule(errorSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const errorModule = `data:text/javascript;base64,${Buffer.from(errorCompiled).toString('base64')}`
 const { listenerAccountId } = await import(memberModule)
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -21,6 +26,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError({children}){return children}'")
+  .replace("from '../lib/errorPresentation'", `from '${errorModule}'`)
   .replace("from '../lib/Avatar'", `from '${avatarStub}'`)
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)

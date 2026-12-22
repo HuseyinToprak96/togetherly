@@ -41,7 +41,7 @@ public sealed class CardRoomTimeExtensions(
     {
         var proposed = new FirebaseCardTimeExtensionOperation(
             operationId, payerAccountId, ownerAccountId, price, expectedPrice, GoldWalletService.TurkeyDay(),
-            UseDailyAllowance: useDailyAllowance);
+            UseDailyAllowance: useDailyAllowance, TaskPeriod: DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow));
         var key = operationId.ToString("N");
         var claimed = await database.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
         {

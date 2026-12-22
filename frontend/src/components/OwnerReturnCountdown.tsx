@@ -6,7 +6,7 @@ export function OwnerReturnCountdown({ deadline, serverOffset }: { deadline: num
   const [now, setNow] = useState(() => Date.now())
   const dialogRef = useRef<HTMLDialogElement>(null)
   const seconds = ownerReturnSeconds(deadline, now + serverOffset)
-  const visible = seconds !== null
+  const visible = seconds !== null && seconds > 0
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 100)
@@ -28,6 +28,11 @@ export function OwnerReturnCountdown({ deadline, serverOffset }: { deadline: num
   }, [visible])
 
   if (seconds === null) return null
+
+  if (seconds === 0) return createPortal(
+    <div className="owner-return-pending" role="status">Kuruculuk aktarılıyor…</div>,
+    document.body,
+  )
 
   return createPortal(
     <dialog ref={dialogRef} className="owner-return-countdown" aria-label="Kurucunun dönmesi bekleniyor" onCancel={(event) => event.preventDefault()}>

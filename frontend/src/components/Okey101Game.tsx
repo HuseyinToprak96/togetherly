@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { TransientError } from './TransientError'
 import { Okey101Table } from './Okey101Table'
 import { PublicGameParticipation } from './PublicGameParticipation'
-import { getOkey101PairQueueStats, type Okey101PairQueueStats } from '../lib/api'
+import { getDailyTaskStatus, getOkey101PairQueueStats, type Okey101PairQueueStats } from '../lib/api'
 import type { Okey101MoveTile } from '../lib/okey101Rack'
 import type { Member, Okey101PairQueue, Okey101State } from '../lib/types'
 
@@ -16,9 +16,9 @@ type Props = {
   canStart: boolean
   matchFee: number | null
   pairQueue?: Okey101PairQueue | null
-  onPairConsent?: (consent: boolean) => Promise<void | undefined>
+  onPairConsent?: (consent: boolean, approvedMaximum: number | null) => Promise<void | undefined>
   connected: boolean
-  onStart: (expectedMatchFee: number) => Promise<void | undefined>
+  onStart: (expectedMatchFee: number, expectedOwnCharge: number) => Promise<void | undefined>
   onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onDraw: () => Promise<void | undefined>
   onTakeDiscard: () => Promise<void | undefined>
@@ -46,6 +46,7 @@ export function Okey101Game({
   const [busy, setBusy] = useState(false)
   const [pairQueueStats, setPairQueueStats] = useState<Okey101PairQueueStats | null>(null)
   const [pairQueueStatsError, setPairQueueStatsError] = useState<string | null>(null)
+  const [dailyPairMatchRights, setDailyPairMatchRights] = useState(0)
   const round = game?.round
   const eligible = members.filter((member) => !isPublic || member.seatIndex != null)
   const onlinePlayers = isPublic
@@ -57,6 +58,7 @@ export function Okey101Game({
   const waitingForAnotherRoom = onPairConsent && consentedPlayerIds.length === 2
   const myConsent = myAccountId ? consentedPlayerIds.includes(myAccountId) : false
   const pairGameStarted = Boolean(game)
+  const hasFreeMatchRight = dailyPairMatchRights > 0
   const canAct = connected && (!isPublic || eligible.some((member) => member.accountId === myAccountId) && publicGameParticipantAccountIds.includes(myAccountId ?? '')) &&
     (crossRoom || isPublic || onlinePlayers === 4) && playerIndex >= 0 &&
     Boolean(round && !round.finished && round.turn === myAccountId)
@@ -77,10 +79,31 @@ export function Okey101Game({
     return () => { active = false; window.clearInterval(timer) }
   }, [consentedPlayerIds.length, crossRoom, onPairConsent, pairGameStarted])
 
+  useEffect(() => {
+    if (pairGameStarted || matchFee === null) return
+    let active = true
+    const refresh = () => {
+      void getDailyTaskStatus().then((status) => {
+        if (active) setDailyPairMatchRights(status.pairMatchRights)
+      }).catch(() => {
+        if (active) setDailyPairMatchRights(0)
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 15000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [matchFee, pairGameStarted])
+
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
     setBusy(true)
-    try { await action() }
+    try {
+      await action()
+      if (!pairGameStarted) {
+        const status = await getDailyTaskStatus()
+        setDailyPairMatchRights(status.pairMatchRights)
+      }
+    }
     catch { /* The room hook displays the server error. */ }
     finally { setBusy(false) }
   }
@@ -145,22 +168,29 @@ export function Okey101Game({
               <button className={myConsent ? 'secondary-button' : 'primary-button'}
                 disabled={!connected || busy || (!myConsent && matchFee === null)}
                 onClick={() => {
-                  if (!myConsent && matchFee !== null && matchFee > 0 &&
+                  if (!myConsent && matchFee !== null && matchFee > 0 && !hasFreeMatchRight &&
                     !window.confirm(`Karşılaşmaya katılmak için ${matchFee} Altın ödenecek. Devam edilsin mi?`)) return
-                  void run(() => onPairConsent(!myConsent))
-                }}>{myConsent ? 'Eşleşmeden ayrıl' : 'Karşılaşmayı kabul et'}</button>
+                  void run(() => onPairConsent(!myConsent, myConsent ? null : hasFreeMatchRight ? 0 : matchFee))
+                }}>{myConsent ? 'Eşleşmeden ayrıl' : matchFee === 0
+                  ? 'Karşılaşmayı kabul et · Ücretsiz'
+                  : hasFreeMatchRight ? 'Karşılaşmayı kabul et · Ücretsiz hakkını kullan'
+                    : 'Karşılaşmayı kabul et'}</button>
             </>
           )}
           <p>{isPublic ? `${publicGameParticipantAccountIds.length}/4 oyuncu katıldı.` : `${onlinePlayers}/4 oyuncu odada.`} Oyun başlayınca her oyuncu yalnızca kendi taşlarını görür.</p>
           <p>{matchFee === null ? 'Karşılaşma ücreti yükleniyor…' : matchFee > 0
-            ? `Karşılaşma ücreti: ${matchFee} Altın / oyuncu`
+            ? hasFreeMatchRight
+              ? 'Bu eşleşmede senin ücretin ücretsiz hakkınla karşılanacak; diğer oyuncuların ücreti ayrı hesaplanır.'
+              : `Karşılaşma ücreti: ${matchFee} Altın / oyuncu`
             : 'Eşleşme ücretsizdir.'}</p>
           <button className="primary-button" disabled={!connected || !canStart || (isPublic ? publicGameParticipantAccountIds.length !== 4 : onlinePlayers !== 4) || busy || matchFee === null}
             onClick={() => {
               if (matchFee === null) return
-              if (matchFee > 0 && !window.confirm(`Karşılaşma ücreti oyuncu başına ${matchFee} Altın. Devam edilsin mi?`)) return
-              void run(() => onStart(matchFee))
-            }}>Karşılaşmayı başlat</button>
+              if (matchFee > 0 && !window.confirm(hasFreeMatchRight
+                ? 'Senin eşleşme hakkın ücretsiz kullanılacak. Diğer oyuncular için ücret alınabilir. Devam edilsin mi?'
+                : `Karşılaşma ücreti oyuncu başına ${matchFee} Altın. Devam edilsin mi?`)) return
+              void run(() => onStart(matchFee, hasFreeMatchRight ? 0 : matchFee))
+            }}>{hasFreeMatchRight ? 'Ücretsiz hakkınla başlat' : 'Karşılaşmayı başlat'}</button>
         </div>
       ) : round && <Okey101Table key={`${game.roundNumber}-${round.indicator.id}-${myAccountId ?? 'spectator'}`} game={game}
         members={members} myAccountId={myAccountId} canAct={canAct} connected={connected} onDraw={onDraw}

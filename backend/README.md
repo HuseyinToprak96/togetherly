@@ -17,6 +17,14 @@ Servis hesabı JSON anahtarını kaynak koda veya tarayıcıya koymayın. Hesaba
 
 ## REST
 
+### Günlük görevlerin durumu
+
+Görev ayarları ve kullanıcı ilerlemeleri Firebase'de saklanır. `GET /api/daily-tasks` kullanıcının sıralı listesini ve ilerlemesini, `GET /api/daily-tasks/status` görevlerin açık olup olmadığını, yeni görev durumunu ve kalan ücretsiz eşleştirme hakkını döndürür. Görevler ve haklar Türkiye saatiyle 12.00'de yenilenir. Yönetici `social` menüsünden `/api/admin/daily-tasks` uçlarıyla sonraki listenin on görevini, hedeflerini ve ödüllerini ayarlayıp görevleri açıp kapatabilir; ilerleme uçları kullanıcılara göre sayfalanır.
+
+Etkinlikler kullanıcı cüzdanındaki Firebase outbox'ına yazılır; işaretli kullanıcılar ve periyodik cüzdan taramasında bulunan işaretsiz kayıtlar arka plan hizmetince yeniden başlatma sonrası da işlenir. İlerleme artışı ve kuyruktan silme aynı cüzdan güncellemesinde atomiktir. Oda süresi ve canlı arama süreleri beş saniyelik örneklerle ölçülür; oyun ve mesaj etkinlikleri tekilleştirilir. Firebase'e henüz yazılmamış bellek olayları sunucu kapanırsa kaybolabilir.
+
+`pair-match` ödülü yalnızca 101, ikili 101 veya bayrakla oyuna katılma görevlerinde seçilebilir. 101 eşleştirme tarifesi sıfırsa altın veya ücretsiz hak tüketilmez. Ücretli eşleştirmede her oyuncunun hakkı ya da ücreti cüzdanda atomik olarak ayrılır; ikili eşleştirmede ayrılabilecek ücret oyuncunun onayladığı üst sınırı aşmaz. Başlatma sırasında yakalanan hatalarda ayrılan haklar ve altın iade edilmeye çalışılır. Süreç kesilmesi veya Firebase iade hatası sonrası bu ödemeler için kalıcı kurtarma henüz yoktur; ayrıca grup 101'de diğer oyuncuların ayrı ücret onayı bulunmaz. Diğer ödül türleri günlük sese çıkış, süre uzatma ve arkadaş isteği haklarına uygulanır.
+
 ### Telefon bildirimleri (Web Push)
 
 Üyeler, uygulamadaki zil menüsünden **Bildirimleri aç** seçeneğiyle yalnızca kendi cihazları için izin verir. HTTPS gerekir; iPhone/iPad'de iOS 16.4+ ve ana ekrandan açılan PWA gerekir. Apple geliştirici üyeliği veya Firebase Cloud Messaging anahtarı gerekmez.
@@ -105,7 +113,7 @@ Sosyal işlemler varsayılan olarak ücretsizdir; arama ve mesajlaşma süresi v
 
 Oda oluşturma tarifeleri herkese açık kullanıcı odaları ve iki kişilik odalar için ayrıdır. İki kişilik odalarda YouTube ve her oyun ayrı fiyatlandırılabilir; ilk ücretli açılışta onaylanan tutar işlemi başlatandan alınır ve satın alma oda için saklanır. `GetActivityPrice`, `SetYouTubeEnabledWithPrice` ve `SetActiveGameWithPrice` güncel fiyat onayıyla çalışır; yarım kalan ödemeler yeniden işlenir ve silinmiş oda için tahsil edilen tutar iade edilir. Tüm yeni tarifeler varsayılan olarak sıfırdır.
 
-`gold` özelliği varsayılan olarak açıktır ve sosyal özellik yönetiminden değiştirilebilir. Kapalıyken kullanıcıya sunulan ve yeni işlemlerde uygulanan ücretler sıfırdır; yönetici tarifeleri değiştirebilir ve kayıtlı değerler açılınca tekrar geçerli olur. Önceden başlatılmış ödeme kayıtları mutabakat için korunur; ödeme kaydı oluşmamış bekleyen arama ve davetler kapalıyken ücretsiz yanıtlanır. Geçici seçilmiş ücretli avatarlar yeniden açılışta varsayılana döner; satın alınmış avatarlar korunur.
+`gold` özelliği varsayılan olarak açıktır ve sosyal özellik yönetiminden değiştirilebilir. Kapalıyken kullanıcıya sunulan ve yeni işlemlerde uygulanan ücretler sıfırdır; özel odalar bölümündeki herkese açık çoklu kullanıcı odası açmak için oda kartı gerekliliği devam eder. Yönetici tarifeleri değiştirebilir ve kayıtlı değerler açılınca tekrar geçerli olur. Önceden başlatılmış ödeme kayıtları mutabakat için korunur; ödeme kaydı oluşmamış bekleyen arama ve davetler kapalıyken ücretsiz yanıtlanır. Geçici seçilmiş ücretli avatarlar yeniden açılışta varsayılana döner; satın alınmış avatarlar korunur.
 
 Hediyeler kapalı altın özelliğinde gönderilemez. Oda sunucusundaki `SendGift`, hediye kimliğiyle istemcideki tarifenin tutarını ve kesintisini alır; ayarlar değişmişse tahsilat yapmadan isteği reddeder. Hediye tarifeleri Firebase'de saklanır ve altın kapalıyken de yönetilebilir.
 

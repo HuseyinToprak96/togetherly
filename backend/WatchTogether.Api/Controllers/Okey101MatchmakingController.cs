@@ -142,6 +142,7 @@ public sealed class Okey101MatchmakingController(
         }
         if (matchmaking.GetFlag(flagId) is null)
             return Conflict(new { detail = "Oda kapandı veya doldu; bayrak artık kullanılamıyor." });
+        presence.TrackTaskFlagJoin(room.Id, accountId, flag.Game, flag.ExpiresAt);
         return Ok(new Okey101FlagJoinResponse(flag.Id, room.Id, room.Name, room.JoinCode));
     }
 }

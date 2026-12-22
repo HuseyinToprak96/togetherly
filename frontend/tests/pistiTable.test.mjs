@@ -54,3 +54,11 @@ test('public pişti allows a game to start with exactly two or four selected pla
     assert.equal(tree.find((node) => node.type === PublicGameParticipation).props.maxPlayers, 4)
   }
 })
+
+test('free pair matchmaking is identified before consent', () => {
+  const tree = nodes(PrivateTeamGameLobby({
+    game: 'pisti', playerCount: 2, pairMode: true, connected: true,
+    canStart: false, onStart() {}, onPairConsent: async () => {},
+  }))
+  assert.ok(tree.some((node) => node.type === 'button' && node.props.children === 'Eşleşmeye katıl · Ücretsiz'))
+})

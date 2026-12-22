@@ -29,6 +29,48 @@ using WatchTogether.Infrastructure.Persistence;
 
 var admin = Guid.NewGuid();
 var other = Guid.NewGuid();
+var taskDefinitions = new[]
+{
+    new DailyTaskDefinition("friend-call", 2, "friend", 1, 5),
+    new DailyTaskDefinition("friend-message", 2, "extension", 1),
+}.Concat(Enumerable.Repeat(new DailyTaskDefinition("public-room", 60, "voice", 3), 8)).ToArray();
+Check(DailyTaskRules.Valid(taskDefinitions) &&
+      !DailyTaskRules.Valid(taskDefinitions[..9]) &&
+      !DailyTaskRules.Valid(taskDefinitions.Select((item, index) =>
+          index == 0 ? item with { CallMinutes = 0 } : item).ToArray()),
+    "daily tasks require ten valid definitions and a minimum call duration");
+var pairMatchTasks = taskDefinitions[..9]
+    .Append(new DailyTaskDefinition("pair-okey101", 1, "pair-match", 1)).ToArray();
+var pairMatchProgress = new FirebaseDailyTaskProgress { Completed = 9, ActiveSince = 100 };
+DailyTaskRules.Apply(pairMatchProgress, pairMatchTasks,
+    new("pair-okey101", "pair-table", 110));
+Check(DailyTaskRules.Valid(pairMatchTasks) && pairMatchProgress is { Completed: 10, PairMatchRights: 1 } &&
+      !DailyTaskRules.Valid(taskDefinitions[..9].Append(new DailyTaskDefinition("public-room", 60, "pair-match", 1)).ToArray()),
+    "only matchmaking tasks can award a free match right");
+Check(DailyTaskRules.PeriodKey(DateTimeOffset.Parse("2026-12-22T08:59:59Z")) == "20261221" &&
+      DailyTaskRules.PeriodKey(DateTimeOffset.Parse("2026-12-22T09:00:00Z")) == "20261222",
+    "daily task period changes at noon in Turkey");
+var taskProgress = new FirebaseDailyTaskProgress { ActiveSince = 100 };
+var firstCall = Guid.NewGuid();
+var secondCall = Guid.NewGuid();
+var thirdCall = Guid.NewGuid();
+var personOne = Guid.NewGuid();
+var personTwo = Guid.NewGuid();
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "early-message", 110, PersonId: personOne));
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-call", "short-call", 120, 299, personOne, firstCall));
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-call", "first-call", 121, 300, personOne, firstCall));
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-call", "repeat-person", 122, 300, personOne, secondCall));
+Check(taskProgress.Current == 1 && taskProgress.Completed == 0,
+    "call tasks count distinct people only after a single call reaches the minimum");
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-call", "second-person", 123, 300, personTwo, thirdCall));
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "stale-message", 122, PersonId: personOne));
+Check(taskProgress.Completed == 1 && taskProgress.Current == 0 && taskProgress.FriendRequests == 1,
+    "completing a task grants its reward and does not count earlier activity");
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "message-one", 124, PersonId: personOne));
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "message-one", 124, PersonId: personTwo));
+DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "message-two", 125, PersonId: personTwo));
+Check(taskProgress.Completed == 2 && taskProgress.TimeExtensions == 1 && taskProgress.Current == 0,
+    "message tasks count each person and event once and award only once");
 Check(UsernameRegistry.IsValidNewUsername("Ayşe123"), "new usernames accept Unicode letters and digits");
 Check(UsernameRegistry.IsValidNewUsername("Abcdefghijk1234"), "new usernames allow exactly 15 characters");
 Check(!UsernameRegistry.IsValidNewUsername("Abcdefghijk12345"), "new usernames reject more than 15 characters");
@@ -155,6 +197,220 @@ var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var socialFeatures = new SocialFeatureSettings(database);
 var wallet = new GoldWalletService(database, socialFeatures);
+await CheckDailyTasks();
+
+async Task CheckDailyTasks()
+{
+    var isolatedHandler = new FakeFirebase();
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(isolatedHandler),
+        GoogleCredential.FromAccessToken("test"), config);
+    var isolatedFeatures = new SocialFeatureSettings(isolatedDatabase);
+    var isolatedWallet = new GoldWalletService(isolatedDatabase, isolatedFeatures);
+    var service = new DailyTaskService(isolatedDatabase, isolatedWallet);
+    var now = DateTimeOffset.UtcNow;
+    var period = DailyTaskRules.Period(now);
+    var current = DailyTaskRules.PeriodKey(now);
+    var nextTasks = taskDefinitions.ToArray();
+    await service.SetNextAsync(nextTasks, now);
+    Check((await service.DefinitionsAsync(period)).SequenceEqual(DailyTaskService.Defaults) &&
+          (await service.DefinitionsAsync(period.AddDays(1))).SequenceEqual(nextTasks) &&
+          (await service.DefinitionsAsync(period.AddDays(2))).SequenceEqual(nextTasks),
+        "task configuration starts next noon and repeats until changed");
+    var switches = new DailyTaskSettings
+    {
+        EnabledChanges = new() { ["0000000002000"] = false, ["0000000005000"] = true }
+    };
+    Check(switches.IsEnabledAt(1000) && !switches.IsEnabledAt(3000) && switches.IsEnabledAt(6000) &&
+          switches.EnabledMilliseconds(1000, 7000) == 3000,
+        "task progress excludes periods when the feature is disabled");
+    var fractional = new FirebaseDailyTaskProgress();
+    var shortTasks = Enumerable.Repeat(new DailyTaskDefinition("public-room", 60, "voice", 1), 10).ToArray();
+    DailyTaskRules.Apply(fractional, shortTasks, new("public-room", "one", 1600, 2, StartedAt: 100));
+    DailyTaskRules.Apply(fractional, shortTasks, new("public-room", "two", 2100, 1, StartedAt: 1600));
+    Check(fractional.Current == 2 && fractional.RemainderMilliseconds == 0,
+        "duration tracking preserves fractional seconds without double counting");
+
+    var account = Guid.NewGuid();
+    var person = Guid.NewGuid();
+    var outboxAccount = Guid.NewGuid();
+    var nowPeriodStart = DailyTaskService.NewProgress(period).ActiveSince;
+    var queuedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var queuedSession = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{outboxAccount:N}"] = new FirebaseAccountRecord(outboxAccount, "", "", "Outbox", "", 0)
+    });
+    var queuedEvent = new DailyTaskEvent("public-room", "queued-room-session", queuedAt, 60,
+        StartedAt: Math.Max(nowPeriodStart, queuedAt - 60_000), RoomSessionId: queuedSession);
+    await service.EnqueueAsync(outboxAccount, queuedEvent with { OccurredAt = queuedAt - 1 });
+    await service.EnqueueAsync(outboxAccount, queuedEvent);
+    Check((await service.PendingAccountsAsync()).Contains(outboxAccount),
+        "daily task activity is persisted in the wallet outbox before processing");
+    await service.ProcessPendingAsync(outboxAccount);
+    var outboxWallet = await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{outboxAccount:N}");
+    Check(outboxWallet?.DailyTasks.GetValueOrDefault(current) is { Current: 60 } &&
+          outboxWallet.DailyTaskEvents.Count == 0 &&
+          !(await service.PendingAccountsAsync()).Contains(outboxAccount),
+        "outbox processing counts the latest session sample once and removes the durable pending marker");
+    var orphanAccount = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{orphanAccount:N}"] = new FirebaseAccountRecord(orphanAccount, "", "", "Orphan", "", 0)
+    });
+    isolatedHandler.FailNextPutPath = "dailyTaskPendingAccounts";
+    try { await service.EnqueueAsync(orphanAccount, queuedEvent); throw new Exception("injected marker failure was ignored"); }
+    catch (HttpRequestException) { }
+    Check((await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{orphanAccount:N}"))?.DailyTaskEvents.Count == 1,
+        "an event remains durable when its pending-account marker write fails");
+    await service.RecoverPendingPageAsync(null);
+    var recoveredWallet = await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{orphanAccount:N}");
+    Check(recoveredWallet?.DailyTasks.GetValueOrDefault(current) is { Current: 60 } &&
+          recoveredWallet.DailyTaskEvents.Count == 0,
+        "wallet reconciliation recovers activity stranded without a pending-account marker");
+    var sessionId = Guid.NewGuid();
+    var sessionProgress = new FirebaseDailyTaskProgress();
+    var session = new DailyTaskEvent("public-room", "session", 6100, 6, StartedAt: 100, RoomSessionId: sessionId);
+    DailyTaskRules.Apply(sessionProgress, shortTasks, session);
+    DailyTaskRules.Apply(sessionProgress, shortTasks, session);
+    DailyTaskRules.Apply(sessionProgress, shortTasks, session with { OccurredAt = 4100, Amount = 4 });
+    DailyTaskRules.Apply(sessionProgress, shortTasks, session with { OccurredAt = 10600, Amount = 11 });
+    Check(sessionProgress.Current == 10 && sessionProgress.RemainderMilliseconds == 500,
+        "room sessions count elapsed time once even when samples are delayed, duplicated or reordered");
+    DailyTaskRules.Apply(sessionProgress, shortTasks, new("public-room", "second-session", 11100, 6,
+        StartedAt: 5100, RoomSessionId: Guid.NewGuid()));
+    Check(sessionProgress.Current == 11 && sessionProgress.RemainderMilliseconds == 0,
+        "overlapping room sessions do not count the same time twice");
+    var disabledProgress = new FirebaseDailyTaskProgress();
+    DailyTaskRules.Apply(disabledProgress, shortTasks,
+        session with { OccurredAt = 7100, Amount = 7 }, switches);
+    DailyTaskRules.Apply(disabledProgress, shortTasks,
+        session with { OccurredAt = 8100, Amount = 8 }, switches);
+    Check(disabledProgress.Current == 5 && disabledProgress.RemainderMilliseconds == 0,
+        "room session checkpoints exclude disabled intervals without counting them again");
+    var trackingPresence = new RoomPresence();
+    var trackedRoom = trackingPresence.GetOrCreate(Guid.NewGuid(), true, false, account, false);
+    var trackedMember = new LiveMember("tracked", "Üye", false, false, true, account)
+        { TaskJoinedAt = 100, TaskSessionId = sessionId };
+    trackedRoom.Members[trackedMember.ConnectionId] = trackedMember;
+    trackingPresence.RequestClose(trackedRoom, account);
+    Check(trackingPresence.TryRemoveTaskEvent(out var roomExit) &&
+          roomExit.AccountId == account && roomExit.Event.RoomSessionId == sessionId &&
+          roomExit.Event.StartedAt == 100 && roomExit.Event.Type == "group-room",
+        "closing a room records the departing member's full session");
+    var old = DailyTaskService.Key(period.AddDays(-1));
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{account:N}"] = new FirebaseAccountRecord(account, "", "", "Görev üyesi", "", 0),
+        [$"accounts/{person:N}"] = new FirebaseAccountRecord(person, "", "", "Arkadaş", "", 0),
+        [$"wallets/{account:N}"] = new FirebaseWalletRecord
+        {
+            Balance = 20,
+            DailyTasks = new()
+            {
+                [current] = new FirebaseDailyTaskProgress
+                    { VoiceJoins = 1, TimeExtensions = 2, FriendRequests = 1, PairMatchRights = 1 },
+                [old] = new FirebaseDailyTaskProgress { VoiceJoins = 9 }
+            }
+        }
+    });
+    await isolatedWallet.RecordDailyUsageAsync(account, 0, false, 2, 0);
+    await isolatedWallet.RecordDailyUsageAsync(account, 0, false, 2, 2);
+    var paymentId = Guid.NewGuid();
+    var roomId = Guid.NewGuid();
+    var payment = await isolatedWallet.ReserveCardTimeExtensionAsync(roomId,
+        new FirebaseCardTimeExtensionOperation(paymentId, account, account, 3, 0,
+            GoldWalletService.TurkeyDay(now), TaskPeriod: current));
+    await isolatedWallet.ReserveCardTimeExtensionAsync(roomId,
+        new FirebaseCardTimeExtensionOperation(paymentId, account, account, 3, 0,
+            GoldWalletService.TurkeyDay(now), TaskPeriod: current));
+    await isolatedWallet.RefundCardTimeExtensionAsync(account, paymentId, roomId);
+    await isolatedWallet.RefundCardTimeExtensionAsync(account, paymentId, roomId);
+    var allowanceId = Guid.NewGuid();
+    await isolatedWallet.ReserveFriendRequestAllowanceAsync(account, allowanceId, person, GoldWalletService.TurkeyDay(now), 0, current);
+    await isolatedWallet.ReserveFriendRequestAllowanceAsync(account, allowanceId, person, GoldWalletService.TurkeyDay(now), 0, current);
+    await isolatedWallet.RefundFriendRequestAllowanceAsync(account, allowanceId);
+    await isolatedWallet.RefundFriendRequestAllowanceAsync(account, allowanceId);
+    var matchOperation = Guid.NewGuid();
+    var paymentAccount = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"wallets/{paymentAccount:N}"] = new FirebaseWalletRecord { Balance = 20 }
+    });
+    try
+    {
+        await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, Guid.NewGuid(), 5, 0);
+        throw new Exception("unapproved match charge accepted");
+    }
+    catch (GoldTransactionConflictException) { }
+    Check(await isolatedWallet.GetBalanceAsync(paymentAccount) == 20,
+        "a free-only match approval cannot charge gold when the right is unavailable");
+    await isolatedDatabase.UpdateAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}", record =>
+    {
+        record.DailyTasks[current] = new FirebaseDailyTaskProgress { PairMatchRights = 1 };
+        return record;
+    });
+    var freeMatch = Guid.NewGuid();
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, freeMatch, 5, 0);
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, freeMatch, 5, 0);
+    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, freeMatch);
+    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, freeMatch);
+    var paidMatch = Guid.NewGuid();
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, paidMatch, 5, 5);
+    await isolatedWallet.CaptureMatchPaymentAsync(paymentAccount, paidMatch);
+    var paidMatch2 = Guid.NewGuid();
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, paidMatch2, 5, 5);
+    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, paidMatch2);
+    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, paidMatch2);
+    var orphanMatch = Guid.NewGuid();
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, orphanMatch, 5, 5);
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, orphanMatch, 5, 5);
+    await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
+    Check((await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!.Balance == 20 &&
+          (await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!
+              .MatchPayments[orphanMatch.ToString("N")].Refunded,
+        "an uncaptured match reservation is refunded by persistent recovery");
+    var capturedMatch = Guid.NewGuid();
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, capturedMatch, 5, 5);
+    await isolatedWallet.CaptureMatchPaymentAsync(paymentAccount, capturedMatch);
+    await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
+    Check(!(await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!
+              .MatchPayments[capturedMatch.ToString("N")].Refunded,
+        "captured match payments are not refunded by the orphan recovery scan");
+    await isolatedWallet.RequestMatchPaymentRefundAsync(paymentAccount, capturedMatch);
+    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, capturedMatch);
+    await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
+    Check((await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!
+              .MatchPayments[capturedMatch.ToString("N")].Refunded,
+        "captured match cancellations are refunded exactly once");
+    var paymentWallet = (await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!;
+    if (paymentWallet.Balance != 20 || paymentWallet.DailyTasks[current].PairMatchRights != 0)
+        throw new Exception($"match payment reserves and refunds rights or gold idempotently: balance={paymentWallet.Balance}, rights={paymentWallet.DailyTasks[current].PairMatchRights}");
+    Console.WriteLine("PASS match payment reserves and refunds rights or gold idempotently");
+    Check(await isolatedWallet.ConsumeDailyPairMatchRightAsync(account, current, matchOperation) &&
+          await isolatedWallet.ConsumeDailyPairMatchRightAsync(account, current, matchOperation),
+        "a daily free match right is consumed once and retried idempotently");
+    await isolatedWallet.RefundDailyPairMatchRightAsync(account, current, matchOperation);
+    await isolatedWallet.RefundDailyPairMatchRightAsync(account, current, matchOperation);
+    var secondMatchOperation = Guid.NewGuid();
+    Check(await isolatedWallet.ConsumeDailyPairMatchRightAsync(account, current, secondMatchOperation) &&
+          !await isolatedWallet.ConsumeDailyPairMatchRightAsync(account, current, Guid.NewGuid()),
+        "a failed match refunds its free right exactly once and rights cannot be overspent");
+    var stored = (await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{account:N}"))!;
+    Check(stored.Balance == 18 && stored.DailyTasks[current] is
+            { VoiceJoins: 0, TimeExtensions: 2, FriendRequests: 1, PairMatchRights: 0 } &&
+          stored.DailyTasks[old].VoiceJoins == 9 && payment.Amount == 0,
+        "task rights expire by period, are consumed once and refunded exactly once");
+    var flagPresence = new RoomPresence();
+    var flagRoom = Guid.NewGuid();
+    flagPresence.TrackTaskFlagJoin(flagRoom, account, "pisti", LiveRoom.Now() + 60_000);
+    flagPresence.RecordTaskGame(["pisti"], [account, person], Guid.NewGuid(), flagRoom, "pisti");
+    var events = new List<(Guid AccountId, DailyTaskEvent Event)>();
+    while (flagPresence.TryRemoveTaskEvent(out var activity)) events.Add(activity);
+    Check(events.Count(item => item.Event.Type == "flag-game") == 1 &&
+          events.Any(item => item.AccountId == account && item.Event.Type == "flag-game") &&
+          events.All(item => item.AccountId != person || item.Event.Type != "flag-game"),
+        "only a player who joined through the flag receives flag game credit");
+}
 var adminRoomJoinRequests = new AdminRoomJoinRequestService(database, presence, moderation, socialFeatures);
 Check(await moderation.CanAccessAdminMenuAsync(admin, "buttons") &&
       !await moderation.CanAccessAdminMenuAsync(other, "buttons"),
@@ -1625,6 +1881,59 @@ Check(!await RoomHub.TransferExpiredDailyOwnerAsync(cardGraceRoom, rooms, hub.Cl
       await RoomHub.TransferExpiredDailyOwnerAsync(cardGraceRoom, rooms, hub.Clients, expiredGrace) &&
       cardGraceRoom.OwnerAccountId == nextCardOwner && cardGraceRoom.Members["second"].SeatIndex == 0,
     "daily owner transfers to the second seat only after the grace period");
+var scheduledRoomId = Guid.NewGuid();
+var scheduledOwner = Guid.NewGuid();
+var scheduledSuccessor = Guid.NewGuid();
+await rooms.CreateAsync(new CreateRoomRequest("Scheduled ownership", "Owner", scheduledOwner,
+    IsPublic: true, OperationId: scheduledRoomId), RoomCardKind.Daily);
+var scheduledRecord = (await database.GetAsync<FirebaseRoomRecord>($"rooms/{scheduledRoomId:N}"))!;
+var scheduledLive = new LiveRoom(scheduledRoomId, true, false, scheduledOwner, false)
+{
+    CardKind = RoomCardKind.Daily,
+    CardRoomExpiresAt = scheduledRecord.CardRoomExpiresAt,
+    DisconnectedOwner = new LiveMember("founder", "Founder", false, false, true, scheduledOwner, IsRoomOwner: true, SeatIndex: 0)
+};
+scheduledLive.Members["successor"] = new LiveMember("successor", "Successor", false, false, false, scheduledSuccessor,
+    ExpiresAt: scheduledRecord.CardRoomExpiresAt, SeatIndex: 1);
+using (var schedulerServices = new ServiceCollection().AddSingleton<IRoomService>(rooms).BuildServiceProvider())
+{
+    var schedulerHub = new TestHubContext();
+    var scheduler = new DailyOwnerReturnScheduler(schedulerServices.GetRequiredService<IServiceScopeFactory>(),
+        schedulerHub, new TestApplicationLifetime(), NullLogger<DailyOwnerReturnScheduler>.Instance);
+    var firstDeadline = LiveRoom.Now() + 700;
+    await rooms.BeginDailyOwnerReturnAsync(scheduledRoomId, scheduledOwner, firstDeadline);
+    scheduledLive.OwnerReconnectUntil = firstDeadline;
+    scheduler.Schedule(scheduledLive, firstDeadline);
+    scheduler.Schedule(scheduledLive, firstDeadline);
+    Check(await rooms.CompleteDailyOwnerReturnAsync(scheduledRoomId, scheduledOwner, LiveRoom.Now()),
+        "a scheduled owner can return before the deadline");
+    var renewedDeadline = LiveRoom.Now() + 1500;
+    await rooms.BeginDailyOwnerReturnAsync(scheduledRoomId, scheduledOwner, renewedDeadline);
+    scheduledLive.OwnerReconnectUntil = renewedDeadline;
+    scheduler.Schedule(scheduledLive, renewedDeadline);
+    await Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0, firstDeadline + 100 - LiveRoom.Now())));
+    lock (scheduledLive.Sync)
+        Check(scheduledLive.OwnerAccountId == scheduledOwner,
+            "an old scheduled deadline cannot transfer a renewed owner grace period");
+    var waitUntil = renewedDeadline + 3000;
+    while (LiveRoom.Now() < waitUntil)
+    {
+        lock (scheduledLive.Sync)
+            if (scheduledLive.OwnerAccountId == scheduledSuccessor) break;
+        await Task.Delay(20);
+    }
+    await scheduledLive.ActivityChange.WaitAsync();
+    try
+    {
+        Check(scheduledLive.OwnerAccountId == scheduledSuccessor &&
+              (await database.GetAsync<FirebaseRoomRecord>($"rooms/{scheduledRoomId:N}"))?.OwnerAccountId == scheduledSuccessor,
+            "the independent deadline scheduler persists and publishes the successor without lifecycle polling");
+        Check(schedulerHub.Proxy.Events.IndexOf("memberUpdated") >= 0 &&
+              schedulerHub.Proxy.Events.IndexOf("memberUpdated") < schedulerHub.Proxy.Events.IndexOf("roomOwnerChanged"),
+            "the successor and seat updates arrive before the countdown is dismissed");
+    }
+    finally { scheduledLive.ActivityChange.Release(); }
+}
 Check(
       await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
       (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))?.OwnerAccountId == nextCardOwner &&
@@ -3547,6 +3856,8 @@ Check(await socialController.Set(SocialFeatureSettings.Gold, new(false), default
 Check(await socialController.SetTariff(SocialFeatureSettings.Pokes, new(1, null), default) is OkObjectResult &&
       await socialController.SetOperationTariffs(new(0, 0, 3, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0), default) is OkObjectResult,
     "administrators can change tariffs while gold is disabled");
+await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 3, RoomCreation: 4,
+    PrivateOkey101: 6, Okey101Flag: 5, Okey101Match: 7));
 As(socialController, previewOwner);
 Check(((OperationTariffs)((OkObjectResult)await socialController.GetOperationTariffs(default)).Value!).VoiceEntry == 0 &&
       ((Dictionary<string, SocialTariff>)((OkObjectResult)await socialController.GetTariffs(default)).Value!)[SocialFeatureSettings.Pokes].Price == 0 &&
@@ -3572,8 +3883,58 @@ var goldDisabledGrant = Guid.NewGuid();
 await roomCards.GrantAsync(freeRoomOwner, goldDisabledGrant, true, default);
 Check((await creationController.Create(new CreateRoomRequest("Card while disabled", "Creator", IsPublic: true, ExpectedPrice: 0,
           OperationId: Guid.NewGuid(), RoomCardDay: $"m{goldDisabledGrant:N}"))).Result is CreatedAtActionResult &&
-      await wallet.GetBalanceAsync(freeRoomOwner) == 5,
+      await wallet.GetBalanceAsync(freeRoomOwner) == 5 &&
+      !(await roomCards.AvailableAsync(freeRoomOwner)).Any(card => card.Day == $"m{goldDisabledGrant:N}"),
     "disabled gold requires a card and does not charge gold");
+var freeGamePlayers = Enumerable.Range(0, 8).Select(_ => Guid.NewGuid()).ToArray();
+var freeGamePeriod = DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow);
+foreach (var player in freeGamePlayers)
+    await database.TryCreateAsync($"wallets/{player:N}", new FirebaseWalletRecord
+    {
+        Balance = 5,
+        DailyTasks = new() { [freeGamePeriod] = new FirebaseDailyTaskProgress { PairMatchRights = 1 } }
+    });
+var freeGameMatchmaking = new Okey101MatchmakingService();
+var freeGroup = presence.GetOrCreate(Guid.NewGuid(), false, false, freeGamePlayers[0], false);
+freeGroup.ActiveGame = "okey101";
+RoomHub FreeGameHub(string connection) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, okey101Settings, freeGameMatchmaking, durationPolicy)
+{
+    Context = new TestContext(connection),
+    Clients = new TestCallerClients(hub.Proxy)
+};
+for (var index = 0; index < 4; index++)
+{
+    var connection = $"gold-disabled-group-{index}";
+    freeGroup.Members[connection] = new LiveMember(connection, connection, false, false, index == 0,
+        freeGamePlayers[index], SeatIndex: index);
+    presence.Track(connection, freeGroup.Id);
+}
+await FreeGameHub("gold-disabled-group-0").StartOkey101(0, 0);
+Check(freeGroup.Okey101 is not null, "gold-disabled group 101 starts for free despite configured tariffs");
+var freePairHubs = new RoomHub[4];
+for (var roomIndex = 0; roomIndex < 2; roomIndex++)
+{
+    var pair = presence.GetOrCreate(Guid.NewGuid(), false, false, freeGamePlayers[4 + roomIndex * 2], true);
+    for (var index = 0; index < 2; index++)
+    {
+        var playerIndex = 4 + roomIndex * 2 + index;
+        var connection = $"gold-disabled-pair-{playerIndex}";
+        pair.Members[connection] = new LiveMember(connection, connection, false, false, index == 0, freeGamePlayers[playerIndex]);
+        presence.Track(connection, pair.Id);
+        freeGameMatchmaking.RegisterConnection(freeGamePlayers[playerIndex], connection, pair.Id);
+        freePairHubs[playerIndex - 4] = FreeGameHub(connection);
+    }
+}
+foreach (var pairHub in freePairHubs) await pairHub.SetOkey101PairConsent(true, 0);
+Check(freeGameMatchmaking.GetTableForAccount(freeGamePlayers[4]) is not null,
+    "gold-disabled pair 101 starts for free despite configured tariffs");
+foreach (var player in freeGamePlayers)
+{
+    var playerWallet = (await database.GetAsync<FirebaseWalletRecord>($"wallets/{player:N}"))!;
+    Check(playerWallet.Balance == 5 && playerWallet.DailyTasks[freeGamePeriod].PairMatchRights == 1,
+        "gold-disabled 101 does not consume gold or earned free match rights");
+}
 var freeVoiceAccount = Guid.NewGuid();
 await database.TryCreateAsync($"wallets/{freeVoiceAccount:N}", new FirebaseWalletRecord { Balance = 5 });
 for (var index = 0; index < 11; index++) await usage.RecordVoiceJoinAsync(freeVoiceAccount, 0);
@@ -6575,6 +6936,13 @@ sealed class TestHubContext : IHubContext<RoomHub>, IGroupManager
         GroupsRemoved.Add(connectionId);
         return Task.CompletedTask;
     }
+}
+sealed class TestApplicationLifetime : Microsoft.Extensions.Hosting.IHostApplicationLifetime
+{
+    public CancellationToken ApplicationStarted => CancellationToken.None;
+    public CancellationToken ApplicationStopping => CancellationToken.None;
+    public CancellationToken ApplicationStopped => CancellationToken.None;
+    public void StopApplication() { }
 }
 sealed class TestPrivateCallHubContext : IHubContext<PrivateCallHub>
 {
