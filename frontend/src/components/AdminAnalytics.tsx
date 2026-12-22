@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
 import { getAdminAnalytics, type AdminAnalytics as Analytics } from '../lib/api'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useSocialFeatures } from '../lib/socialFeatures'
 
 const number = (value: number) => value.toLocaleString('tr-TR')
 

@@ -21,6 +21,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError({children}){return children}'")
+  .replace("from '../lib/Avatar'", `from '${avatarStub}'`)
   .replace("from '../lib/avatars'", `from '${avatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
@@ -40,6 +41,7 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from '../lib/Avatar'", `from '${seatAvatarStub}'`)
   .replace("from '../lib/avatars'", `from '${seatAvatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null}'")

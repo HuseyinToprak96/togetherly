@@ -18,7 +18,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
-  .replace("from '../lib/avatars'", `from '${avatarStub}'`)
+  .replace("from '../lib/Avatar'", `from '${avatarStub}'`)
   .replace("from '../lib/tabooCircleLayout'", `from '${layoutModule}'`)
 const { TabooGame } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 

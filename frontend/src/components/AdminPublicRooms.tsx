@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
 import { AdminPrivateBotRooms } from './AdminPrivateBotRooms'

@@ -37,9 +37,10 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   const [selectedFriends, setSelectedFriends] = useState<string[]>([])
   const [addFriendId, setAddFriendId] = useState('')
   const [busy, setBusy] = useState(false)
-  const [loadingMessages, setLoadingMessages] = useState(false)
+  const [loadedMessages, setLoadedMessages] = useState<{ groupId: string; revision: number } | null>(null)
   const [messageAccessClock, setMessageAccessClock] = useState(() => Date.now())
   const [revision, setRevision] = useState(0)
+  const loadingMessages = Boolean(selected && (loadedMessages?.groupId !== selected.id || loadedMessages.revision !== revision))
   const [reactionMenuId, setReactionMenuId] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<number | null>(null)
@@ -53,34 +54,38 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
     onUnreadCountChange(unreadCount)
   }, [onUnreadCountChange, unreadCount])
 
-  const refresh = useCallback(async () => {
-    try {
-      const result = await getGroupMessageSummaries()
-      setGroups(result)
-      setMessageAccessClock(Date.now())
-      setError(null)
-      if (selectedGroupIdRef.current) {
-        const current = result.find((group) => group.id === selectedGroupIdRef.current) ?? null
-        selectedGroupIdRef.current = current?.id ?? null
-        setSelected(current)
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Mesaj grupları alınamadı.')
+  const applyGroups = useCallback((result: GroupMessageSummary[]) => {
+    setGroups(result)
+    setMessageAccessClock(Date.now())
+    setError(null)
+    if (selectedGroupIdRef.current) {
+      const current = result.find((group) => group.id === selectedGroupIdRef.current) ?? null
+      selectedGroupIdRef.current = current?.id ?? null
+      setSelected(current)
     }
   }, [])
+  const groupError = useCallback((cause: unknown) =>
+    setError(cause instanceof Error ? cause.message : 'Mesaj grupları alınamadı.'), [])
+  const refresh = useCallback(async () => {
+    try { applyGroups(await getGroupMessageSummaries()) }
+    catch (cause) { groupError(cause) }
+  }, [applyGroups, groupError])
 
   useEffect(() => {
-    void refresh()
+    let active = true
+    void getGroupMessageSummaries().then((result) => { if (active) applyGroups(result) })
+      .catch((cause: unknown) => { if (active) groupError(cause) })
     const timer = window.setInterval(() => void refresh(), 10000)
     const handleChange = () => { void refresh(); setRevision((value) => value + 1) }
     window.addEventListener('togetherly:group-message', handleChange)
     window.addEventListener('togetherly:group-membership-changed', handleChange)
     return () => {
+      active = false
       window.clearInterval(timer)
       window.removeEventListener('togetherly:group-message', handleChange)
       window.removeEventListener('togetherly:group-membership-changed', handleChange)
     }
-  }, [refresh])
+  }, [refresh, applyGroups, groupError])
 
   useEffect(() => () => {
     if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current)
@@ -97,10 +102,9 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
       } catch (cause) {
         if (activeRequest) setError(cause instanceof Error ? cause.message : 'Grup mesajları alınamadı.')
       } finally {
-        if (activeRequest) setLoadingMessages(false)
+        if (activeRequest) setLoadedMessages({ groupId: selectedId, revision })
       }
     }
-    setLoadingMessages(true)
     void load()
     const timer = window.setInterval(() => void load(), 5000)
     return () => { activeRequest = false; window.clearInterval(timer) }
@@ -259,7 +263,7 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
         </section>
       </div>, document.body)}
     {selected && createPortal(
-      <div className="direct-message-backdrop" onMouseDown={(event) => {
+      <div className="direct-message-backdrop group-message-backdrop" onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeGroup()
       }}>
         <section className="direct-message-dialog group-message-dialog" role="dialog" aria-modal="true" aria-label={`${selected.name} mesaj grubu`}>

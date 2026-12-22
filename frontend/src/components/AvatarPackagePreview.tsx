@@ -1,5 +1,5 @@
 import type { Account, Friend, RoomSummary, RoomThemeCatalog } from '../lib/api'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import type { RoomIconId } from '../lib/roomIcons'
 import { roomThemeStyle } from '../lib/roomThemes'
 import { PrivateRoomCard } from './PrivateRoomCard'

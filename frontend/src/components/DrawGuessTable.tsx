@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import type { Member } from '../lib/types'
 import { GameInfo } from './GameInfo'
 import './DrawGuessTable.css'

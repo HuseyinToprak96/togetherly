@@ -12,7 +12,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
-  .replace("from '../lib/avatars'", `from '${avatar}'`)
+  .replace("from '../lib/Avatar'", `from '${avatar}'`)
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(props){globalThis.cinemaVideos?.push(props);return null}'")
 const { CinemaSeats } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 

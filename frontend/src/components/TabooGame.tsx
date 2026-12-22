@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import { tabooCircleLayout } from '../lib/tabooCircleLayout'
 import type { Member, TabooPlayer, TabooState } from '../lib/types'
 

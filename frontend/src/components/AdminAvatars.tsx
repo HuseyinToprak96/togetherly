@@ -1,7 +1,8 @@
 import { TransientError } from './TransientError'
 import { useRef, useState, type FormEvent } from 'react'
 import { removeAdminAvatar, saveAvatarGroup, setAvatarGroupOrder, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
-import { AVATAR_OPTIONS, Avatar, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
+import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
 import { useRoomThemes } from '../lib/roomThemes'
 
 function AvatarOptionsEditor({ id, name, groupId, price, themeId, themes, groups, disabled, onSave }: {

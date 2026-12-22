@@ -13,7 +13,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${react}'`)
-  .replace("from '../lib/avatars'", "from 'data:text/javascript,export function Avatar(){return null}'")
+  .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
   .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError({children}){return children}'")
   .replace("from '../lib/okey101Rack'", `from '${rack}'`)
 const { Okey101Table } = await import(moduleUrl(compiled))

@@ -1,5 +1,5 @@
 import type { CSSProperties, Ref } from 'react'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import { useMinimizedBarPosition } from '../lib/useMinimizedBarPosition'
 import { RoomActivityBadge, RoomCardCounts } from './RoomVoiceCount'
 import type { GameId } from '../lib/games'

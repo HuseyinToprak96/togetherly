@@ -18,7 +18,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${hooks}'`)
-  .replace("from '../lib/avatars'", `from '${avatar}'`)
+  .replace("from '../lib/Avatar'", `from '${avatar}'`)
   .replace("from '../lib/roomIcons'", `from '${icons}'`)
   .replace("from './RoomLockIcon'", `from '${lock}'`)
   .replace("from './RoomVoiceCount'", `from '${counts}'`)

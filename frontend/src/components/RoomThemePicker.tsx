@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { RoomThemeCatalog } from '../lib/api'
 import { roomThemeStyle } from '../lib/roomThemes'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useSocialFeatures } from '../lib/socialFeatures'
 
 type Props = {
   currentId: string | null

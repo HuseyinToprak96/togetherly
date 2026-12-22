@@ -60,13 +60,21 @@ function RoomPollSettings() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const apply = (settings: Awaited<ReturnType<typeof getRoomPollSettings>>) => {
+    setEnabled(settings.enabled); setDuration(String(settings.durationSeconds)); setLoaded(true); setError(null)
+  }
   const load = async () => {
     try {
-      const settings = await getRoomPollSettings()
-      setEnabled(settings.enabled); setDuration(String(settings.durationSeconds)); setLoaded(true); setError(null)
+      apply(await getRoomPollSettings())
     } catch (e) { setError(e instanceof Error ? e.message : 'Anket ayarları alınamadı.') }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    void getRoomPollSettings().then((settings) => {
+      if (active) apply(settings)
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Anket ayarları alınamadı.') })
+    return () => { active = false }
+  }, [])
   const save = async () => {
     const seconds = Number(duration)
     if (!duration || !Number.isInteger(seconds) || seconds < 5 || seconds > 3600) {
@@ -101,12 +109,21 @@ function FriendRequestLimitSettings() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const apply = (settings: Awaited<ReturnType<typeof getFriendRequestLimit>>) => {
+    setValue(String(settings.dailyLimit)); setLoaded(true)
+  }
   const load = async () => {
     setError(null)
-    try { setValue(String((await getFriendRequestLimit()).dailyLimit)); setLoaded(true) }
+    try { apply(await getFriendRequestLimit()) }
     catch (e) { setError(e instanceof Error ? e.message : 'Arkadaşlık hakkı ayarı alınamadı.') }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    void getFriendRequestLimit().then((settings) => {
+      if (active) apply(settings)
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Arkadaşlık hakkı ayarı alınamadı.') })
+    return () => { active = false }
+  }, [])
   const save = async () => {
     const limit = value === '' ? NaN : Number(value)
     if (!Number.isInteger(limit) || limit < 0 || limit > 10000) {
@@ -140,16 +157,24 @@ function DailyRoomUsageLimitSettings() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const apply = (limits: Awaited<ReturnType<typeof getDailyRoomUsageLimits>>) => {
+    setValues({ voiceJoins: String(limits.voiceJoins), timeExtensions: String(limits.timeExtensions) })
+    setLoaded(true)
+  }
   const load = async () => {
     setError(null)
     try {
-      const limits = await getDailyRoomUsageLimits()
-      setValues({ voiceJoins: String(limits.voiceJoins), timeExtensions: String(limits.timeExtensions) })
-      setLoaded(true)
+      apply(await getDailyRoomUsageLimits())
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Günlük oda kullanım hakları alınamadı.') }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    void getDailyRoomUsageLimits().then((limits) => {
+      if (active) apply(limits)
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Günlük oda kullanım hakları alınamadı.') })
+    return () => { active = false }
+  }, [])
   const save = async () => {
     const limits = { voiceJoins: Number(values.voiceJoins), timeExtensions: Number(values.timeExtensions) }
     if ([values.voiceJoins, values.timeExtensions].some((value) => value === '') ||
@@ -202,17 +227,25 @@ function RoomCardSettings() {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const apply = (settings: Awaited<ReturnType<typeof getRoomCardSettings>>) => {
+    setEnabled(settings.enabled)
+    setCount(String(settings.dailyCount))
+    setFreeCount(String(settings.dailyCountWithoutGold))
+    setLoaded(true)
+  }
   const load = async () => {
     setError(null)
     try {
-      const settings = await getRoomCardSettings()
-      setEnabled(settings.enabled)
-      setCount(String(settings.dailyCount))
-      setFreeCount(String(settings.dailyCountWithoutGold))
-      setLoaded(true)
+      apply(await getRoomCardSettings())
     } catch (e) { setError(e instanceof Error ? e.message : 'Oda kartı ayarları alınamadı.') }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    void getRoomCardSettings().then((settings) => {
+      if (active) apply(settings)
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Oda kartı ayarları alınamadı.') })
+    return () => { active = false }
+  }, [])
   const save = async () => {
     const dailyCount = count === '' ? NaN : Number(count)
     const dailyCountWithoutGold = freeCount === '' ? NaN : Number(freeCount)
@@ -263,15 +296,23 @@ function OperationTariffSettings() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
+  const apply = (prices: OperationTariffs) => {
+    setValues(Object.fromEntries(OPERATION_PRICES.map(({ id }) => [id, String(prices[id])])))
+    setLoaded(true)
+  }
   const load = async () => {
     setError(null)
     try {
-      const prices = await getAdminOperationTariffs()
-      setValues(Object.fromEntries(OPERATION_PRICES.map(({ id }) => [id, String(prices[id])])))
-      setLoaded(true)
+      apply(await getAdminOperationTariffs())
     } catch (e) { setError(e instanceof Error ? e.message : 'İşlem ücretleri alınamadı.') }
   }
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    void getAdminOperationTariffs().then((prices) => {
+      if (active) apply(prices)
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'İşlem ücretleri alınamadı.') })
+    return () => { active = false }
+  }, [])
   const save = async () => {
     const prices = Object.fromEntries(OPERATION_PRICES.map(({ id }) => [id, values[id] === '' || values[id] === undefined ? NaN : Number(values[id])]))
     if (OPERATION_PRICES.some(({ id }) => !Number.isInteger(prices[id]) || prices[id] < 0 || prices[id] > 1000000)) {
@@ -337,7 +378,13 @@ function WelcomePopupSettings() {
     catch (e) { setError(e instanceof Error ? e.message : 'Açılış bilgilendirmesi alınamadı.') }
   }
 
-  useEffect(() => { void load() }, [])
+  useEffect(() => {
+    let active = true
+    void getWelcomePopup().then((value) => {
+      if (active) applySettings(value)
+    }).catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Açılış bilgilendirmesi alınamadı.') })
+    return () => { active = false }
+  }, [])
 
   const save = async () => {
     const cleanTitle = title.trim()

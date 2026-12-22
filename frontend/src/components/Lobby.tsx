@@ -52,6 +52,7 @@ import {
   type GoldPackage,
   type ModerationAccess,
   type MessageAccess,
+  type RoomCreateOptions,
   type RoomInfo,
   type RoomRights,
   type RoomSummary,
@@ -59,11 +60,13 @@ import {
   type WalletOverview,
   type WalletTransaction,
 } from '../lib/api'
-import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { Avatar } from '../lib/Avatar'
+import { DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
+import { useSocialFeatures } from '../lib/socialFeatures'
 import { PrivateRoomCard } from './PrivateRoomCard'
 import { AvatarPackagePreview } from './AvatarPackagePreview'
 import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
+import { RoomCardSelection } from './RoomCardSelection'
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { publicRoomTheme } from '../lib/publicRoomThemes'
@@ -95,6 +98,18 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
+type PendingRoomCreation = { key: string; id: string; price: number; roomCardDay?: string }
+type RoomCreationDraft = {
+  accountId: string
+  hostName: string
+  cleanName: string | undefined
+  options: RoomCreateOptions
+  confirmedFrom: string
+  key: string
+  storageKey: string
+  price: number
+}
+type RoomCardChoice = RoomCreationDraft & { cards: RoomRights['cards']; goldBalance: number | null }
 const PROFILE_RIGHT_DISPLAY_MS = 3000
 const profileRightTimers = new WeakMap<HTMLDetailsElement, number>()
 
@@ -493,7 +508,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [publicSeatCount, setPublicSeatCount] = useState(10)
   const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const [roomCardChoice, setRoomCardChoice] = useState<RoomCardChoice | null>(null)
   const createDialogRef = useRef<HTMLDialogElement>(null)
+  const creationRequestRef = useRef(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
   const [ownedRooms, setOwnedRooms] = useState<RoomSummary[]>([])
@@ -503,8 +520,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [adminControlRoom, setAdminControlRoom] = useState<AdminPublicRoom | null>(null)
   const [groupRooms, setGroupRooms] = useState<RoomSummary[]>([])
   const [friends, setFriends] = useState<Friend[]>([])
-  const [unreadGroupMessageCount, setUnreadGroupMessageCount] = useState(0)
-  const [groupMessageListError, setGroupMessageListError] = useState<string | null>(null)
+  const [groupMessageState, setGroupMessageState] = useState<{ accountId: string; count: number; error: string | null } | null>(null)
   const [messageSummaries, setMessageSummaries] = useState<{ accountId: string; messages: Record<string, DirectMessage> } | null>(null)
   const [messageListError, setMessageListError] = useState<string | null>(null)
   const [messageAccesses, setMessageAccesses] = useState<{
@@ -543,25 +559,23 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
-  const refreshRoomRights = useCallback(async () => {
-    if (!account) return
-    const revision = ++roomRightsRequest.current
-    try {
-      const rights = await getRoomRights()
-      if (revision === roomRightsRequest.current) setRoomRightsState({ accountId: account.id, rights, error: null })
-    }
-    catch (error) {
+  const loadRoomRights = useCallback((accountId: string, revision: number) =>
+    getRoomRights().then((rights) => {
+      if (revision === roomRightsRequest.current) setRoomRightsState({ accountId, rights, error: null })
+    }).catch((error: unknown) => {
       if (revision === roomRightsRequest.current)
-        setRoomRightsState({ accountId: account.id, rights: null,
+        setRoomRightsState({ accountId, rights: null,
           error: error instanceof Error ? error.message : 'Günlük haklar alınamadı.' })
-    }
-  }, [account])
+    }), [])
+  const refreshRoomRights = useCallback(() => {
+    if (account) return loadRoomRights(account.id, ++roomRightsRequest.current)
+  }, [account, loadRoomRights])
   useEffect(() => {
     if (!account || activeTab !== 'profile') return
-    void refreshRoomRights()
+    void loadRoomRights(account.id, ++roomRightsRequest.current)
     const timer = window.setInterval(() => void refreshRoomRights(), 30000)
     return () => window.clearInterval(timer)
-  }, [account, activeTab, refreshRoomRights, socialFeatures?.gold])
+  }, [account, activeTab, loadRoomRights, refreshRoomRights, socialFeatures?.gold])
   const [paymentNotice] = useState<string | null>(() => {
     const paymentResult = new URLSearchParams(location.search).get('odeme')
     const notices: Record<string, string> = {
@@ -645,6 +659,38 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
+  const [previousBlockedRequest, setPreviousBlockedRequest] = useState({
+    open: blockedDialogOpen, tab: activeTab, accountId, revision: blockedRevision,
+  })
+  if (previousBlockedRequest.open !== blockedDialogOpen || previousBlockedRequest.tab !== activeTab ||
+      previousBlockedRequest.accountId !== accountId || previousBlockedRequest.revision !== blockedRevision) {
+    setPreviousBlockedRequest({ open: blockedDialogOpen, tab: activeTab, accountId, revision: blockedRevision })
+    if (blockedDialogOpen && activeTab === 'profile' && accountId) {
+      setBlockedAccounts(null)
+      setBlockedError(null)
+    }
+  }
+  const canManageAdminRoom = Boolean(account && moderationAccess?.isAdmin && canAccessAdminSection(moderationAccess, 'public-rooms'))
+  const adminRoomAccountId = canManageAdminRoom ? accountId ?? null : null
+  const [previousAdminRoomAccountId, setPreviousAdminRoomAccountId] = useState(adminRoomAccountId)
+  if (previousAdminRoomAccountId !== adminRoomAccountId) {
+    setPreviousAdminRoomAccountId(adminRoomAccountId)
+    setAdminControlRoom(null)
+  }
+  const groupAccountId = !isGuestAccount ? accountId ?? null : null
+  const [previousGroupAccountId, setPreviousGroupAccountId] = useState(groupAccountId)
+  if (previousGroupAccountId !== groupAccountId) {
+    setPreviousGroupAccountId(groupAccountId)
+    setGroupMessageState(null)
+  }
+  const activeGroupMessageState = accountId && !isGuestAccount && groupMessageState?.accountId === accountId ? groupMessageState : null
+  const unreadGroupMessageCount = activeGroupMessageState?.count ?? 0
+  const groupMessageListError = activeGroupMessageState?.error ?? null
+  const setUnreadGroupMessageCount = useCallback((count: number) => {
+    if (accountId && !isGuestAccount)
+      setGroupMessageState((current) => current?.accountId === accountId && current.count === count
+        ? current : { accountId, count, error: current?.accountId === accountId ? current.error : null })
+  }, [accountId, isGuestAccount])
   const openPrivateRooms = sortRooms([...groupRooms, ...ownedRooms.filter((room) => !room.isPublic && !room.isOneToOne)])
   const ownPairs = ownedRooms.filter((room) => room.isOneToOne)
   const oneToOneRooms = sortRooms(oneToOneRoomsForAccount(visiblePairRooms, ownPairs))
@@ -690,8 +736,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     if (!blockedDialogOpen || activeTab !== 'profile' || !accountId) return
     let cancelled = false
-    setBlockedAccounts(null)
-    setBlockedError(null)
     void getFriendRequestBlocks().then((items) => {
       if (!cancelled) setBlockedAccounts(items)
     }).catch((e: unknown) => {
@@ -752,21 +796,20 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }, [accountId])
   useEffect(() => {
-    if (!accountId || isGuestAccount) {
-      setUnreadGroupMessageCount(0)
-      setGroupMessageListError(null)
-      return
-    }
+    if (!accountId || isGuestAccount) return
     let cancelled = false
     let timer = 0
     const refresh = async () => {
       try {
         const summaries = await getGroupMessageSummaries()
         if (cancelled) return
-        setUnreadGroupMessageCount(summaries.reduce((total, group) => total + group.unreadCount, 0))
-        setGroupMessageListError(null)
+        setGroupMessageState({ accountId, count: summaries.reduce((total, group) => total + group.unreadCount, 0), error: null })
       } catch (error) {
-        if (!cancelled) setGroupMessageListError(error instanceof Error ? error.message : 'Mesaj grupları alınamadı.')
+        if (!cancelled) setGroupMessageState((current) => ({
+          accountId,
+          count: current?.accountId === accountId ? current.count : 0,
+          error: error instanceof Error ? error.message : 'Mesaj grupları alınamadı.',
+        }))
       } finally {
         if (!cancelled) timer = window.setTimeout(() => void refresh(), 10000)
       }
@@ -916,12 +959,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     let cancelled = false
     let timer = 0
-    const canManageRooms = moderationAccess?.isAdmin === true &&
-      canAccessAdminSection(moderationAccess, 'public-rooms')
-    if (!account || !canManageRooms) {
-      setAdminControlRoom(null)
-      return
-    }
+    if (!adminRoomAccountId) return
     const refresh = () => {
       getAdminControlRoom()
         .then((room) => { if (!cancelled) setAdminControlRoom(room) })
@@ -932,7 +970,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [account, moderationAccess])
+  }, [adminRoomAccountId])
 
   useEffect(() => {
     let cancelled = false
@@ -1055,9 +1093,40 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       .finally(() => setBusy(false))
   }
 
+  const runRoomCreation = (action: () => Promise<void>) => {
+    if (creationRequestRef.current) return
+    creationRequestRef.current = true
+    void run(action).finally(() => { creationRequestRef.current = false })
+  }
+
+  const finishRoomCreation = async (draft: RoomCreationDraft, roomCardDay?: string, pending?: PendingRoomCreation | null) => {
+    if (account?.id !== draft.accountId) throw new Error('Oda oluşturmak için tekrar giriş yap.')
+    let operation = pending
+    if ((draft.price > 0 || roomCardDay) && !operation) {
+      if (!globalThis.crypto?.randomUUID) throw new Error('Oda oluşturmak için HTTPS gerekli.')
+      operation = { key: draft.key, id: crypto.randomUUID(), price: draft.price, roomCardDay }
+      localStorage.setItem(draft.storageKey, JSON.stringify(operation))
+    }
+    let room
+    try {
+      room = await createRoom(draft.hostName, draft.cleanName, {
+        ...draft.options, expectedPrice: draft.price, operationId: operation?.id, roomCardDay,
+      })
+    } catch (error) {
+      if (error instanceof ApiError && [400, 403, 409].includes(error.status)) localStorage.removeItem(draft.storageKey)
+      throw error
+    }
+    localStorage.removeItem(draft.storageKey)
+    void refreshRoomRights()
+    if (goldEnabled)
+      void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
+        .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Bakiye güncellenemedi.'))
+    await onEnter(room.joinCode, draft.hostName, undefined, draft.confirmedFrom)
+  }
+
   const create = (e?: FormEvent) => {
     e?.preventDefault()
-    void run(async () => {
+    runRoomCreation(async () => {
       if (!socialFeatures) throw new Error('Oda oluşturma ayarları yüklenemedi.')
       if (!socialFeatures[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'])
         throw new Error('Bu oda türünü oluşturma yönetici tarafından kapatıldı.')
@@ -1075,40 +1144,27 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       const key = JSON.stringify({ hostName, cleanName, options })
       const storageKey = `togetherly:room-creation:${account?.id ?? 'anonymous'}`
       const saved = localStorage.getItem(storageKey)
-      const pending: { key: string; id: string; price: number; roomCardDay?: string } | null = saved ? JSON.parse(saved) : null
+      const pending: PendingRoomCreation | null = saved ? JSON.parse(saved) : null
       if (pending && pending.key !== key)
         throw new Error('Önce sonucu belirsiz önceki oda oluşturma işlemini aynı bilgilerle tekrar dene.')
       const tariffs = await getOperationTariffs()
       const price = pending?.price ?? (createType === 'oneToOne' ? tariffs.privateRoomCreation : tariffs.roomCreation)
-      let roomCardDay = pending?.roomCardDay
+      const draft: RoomCreationDraft = { accountId: account.id, hostName, cleanName, options, confirmedFrom, key, storageKey, price }
+      if (pending) {
+        await finishRoomCreation(draft, pending.roomCardDay, pending)
+        return
+      }
       const access = createType === 'open' ? moderationAccess ?? await getModerationAccess() : null
-      if (!pending && createType === 'open' && !access?.isPrimaryAdmin) {
-        const [rights, wallet] = await Promise.all([getRoomRights(), price > 0 ? getWallet() : Promise.resolve(null)])
-        const card = rights.cards[0]
-        if (card && (price === 0 || !wallet || wallet.balance < price ||
-          window.confirm(`Oda kartın var. Kart kullanmak için Tamam, ${price} altınla devam etmek için İptal seç.`)))
-          roomCardDay = card.day
-        if (price === 0 && !roomCardDay) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
+      if (createType === 'open' && !access?.isPrimaryAdmin) {
+        const [rights, wallet] = await Promise.all([getRoomRights(), goldEnabled && price > 0 ? getWallet() : Promise.resolve(null)])
+        if (rights.cards.length) {
+          setRoomCardChoice({ ...draft, cards: rights.cards, goldBalance: wallet?.balance ?? null })
+          return
+        }
+        if (price === 0) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
       }
-      if (price > 0 && !roomCardDay && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
-      let operation = pending
-      if ((price > 0 || roomCardDay) && !operation) {
-        if (!globalThis.crypto?.randomUUID) throw new Error('Oda oluşturmak için HTTPS gerekli.')
-        operation = { key, id: crypto.randomUUID(), price, roomCardDay }
-        localStorage.setItem(storageKey, JSON.stringify(operation))
-      }
-      let room
-      try {
-        room = await createRoom(hostName, cleanName, { ...options, expectedPrice: price, operationId: operation?.id, roomCardDay })
-      } catch (error) {
-        if (error instanceof ApiError && [400, 403, 409].includes(error.status)) localStorage.removeItem(storageKey)
-        throw error
-      }
-      localStorage.removeItem(storageKey)
-      void refreshRoomRights()
-      void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
-        .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Bakiye güncellenemedi.'))
-      await onEnter(room.joinCode, hostName, undefined, confirmedFrom)
+      if (price > 0 && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
+      await finishRoomCreation(draft)
     })
   }
 
@@ -1646,6 +1702,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               aria-controls="room-create-dialog"
               aria-expanded={showCreateForm}
               onClick={() => {
+                setRoomCardChoice(null)
                 setShowCreateForm(true)
                 setError(null)
               }}
@@ -1654,14 +1711,22 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             </button>
           </div>
             <dialog ref={createDialogRef} id="room-create-dialog" className="room-create-form"
-              aria-labelledby="room-create-title" onCancel={() => setShowCreateForm(false)} onClose={() => setShowCreateForm(false)}>
+              aria-labelledby="room-create-title" onCancel={() => setShowCreateForm(false)} onClose={() => { setShowCreateForm(false); setRoomCardChoice(null) }}>
                 <header className="room-create-heading">
-                  <h2 id="room-create-title">Oda oluştur</h2>
+                  <h2 id="room-create-title">{roomCardChoice ? 'Oda kartı seç' : 'Oda oluştur'}</h2>
                   <button type="button" className="ghost-button room-create-close" aria-label="Oda oluşturmayı kapat" onClick={() => setShowCreateForm(false)}>
                     <ActionIcon name="cancel" />
                   </button>
                 </header>
-                {account && !account.isGuest && account.usernameUnique ? (
+                {roomCardChoice ? (
+                  <RoomCardSelection cards={roomCardChoice.cards} price={roomCardChoice.price} goldBalance={roomCardChoice.goldBalance} goldEnabled={goldEnabled} busy={busy}
+                    onSelect={(day) => {
+                      const choice = roomCardChoice
+                      setRoomCardChoice(null)
+                      runRoomCreation(() => finishRoomCreation(choice, day))
+                    }}
+                    onBack={() => { setRoomCardChoice(null); setError(null) }} />
+                ) : account && !account.isGuest && account.usernameUnique ? (
                   <form onSubmit={create} className="room-create-fields room-create-fields-stacked">
                     <label>
                       Oda türü

@@ -34,7 +34,7 @@ import { useScreenShare } from '../lib/useScreenShare'
 import { RoomChat, type RoomChatHandle } from './RoomChat'
 import { RoomPollForm } from './RoomPoll'
 import { TabooGame } from './TabooGame'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useSocialFeatures } from '../lib/socialFeatures'
 import { YouTubeSearch } from './YouTubeSearch'
 import { hasActiveCinemaSeat, isVoiceMember, roomPresenceCounts } from '../lib/roomMembers'
 import { mergeTablePeers, mutedTableConnections } from '../lib/okey101Audio'
@@ -113,14 +113,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [mutedOpponents, setMutedOpponents] = useState<string[]>([])
   const [knownTablePeers, setKnownTablePeers] = useState<Okey101TablePeer[]>([])
   const pairTableActive = Boolean(state?.okey101Table)
-  useEffect(() => {
+  const [previousTable, setPreviousTable] = useState<{ active: boolean; peers: typeof tablePeers }>({ active: false, peers: undefined })
+  if (previousTable.active !== pairTableActive || previousTable.peers !== tablePeers) {
+    setPreviousTable({ active: pairTableActive, peers: tablePeers })
     if (!pairTableActive) {
       setMutedOpponents([])
       setKnownTablePeers([])
     } else if (tablePeers) {
       setKnownTablePeers((known) => mergeTablePeers(known, tablePeers))
     }
-  }, [pairTableActive, tablePeers])
+  }
   const call = useCall({
     me: state?.you,
     members: state?.members ?? [],
@@ -158,12 +160,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [playlistAddOpen, setPlaylistAddOpen] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const pairQueueActive = Boolean(state?.okey101PairQueue)
-  useEffect(() => {
-    if (pairTableActive) setShowPairOkey(true)
-  }, [pairTableActive])
-  useEffect(() => {
-    if (pairQueueActive) setShowPairOkey(true)
-  }, [pairQueueActive])
+  const [previousPairActivity, setPreviousPairActivity] = useState({ table: false, queue: false })
+  if (previousPairActivity.table !== pairTableActive || previousPairActivity.queue !== pairQueueActive) {
+    setPreviousPairActivity({ table: pairTableActive, queue: pairQueueActive })
+    if ((!previousPairActivity.table && pairTableActive) || (!previousPairActivity.queue && pairQueueActive))
+      setShowPairOkey(true)
+  }
   const [roomAdmin, setRoomAdmin] = useState<{ accountId: string; access: ModerationAccess } | null>(null)
   const [adminAccessError, setAdminAccessError] = useState<string | null>(null)
   const [adminAccessReload, setAdminAccessReload] = useState(0)
@@ -181,6 +183,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
   const [themeApplyBusy, setThemeApplyBusy] = useState(false)
   const [roomNameDraft, setRoomNameDraft] = useState(name)
+  const currentRoomName = state?.name ?? name
+  const [previousRoomName, setPreviousRoomName] = useState({ open: false, name: currentRoomName })
+  if (previousRoomName.open !== showRoomSettings || previousRoomName.name !== currentRoomName) {
+    setPreviousRoomName({ open: showRoomSettings, name: currentRoomName })
+    if (showRoomSettings) setRoomNameDraft(currentRoomName)
+  }
   const [roomNameBusy, setRoomNameBusy] = useState(false)
   const [blockedAccounts, setBlockedAccounts] = useState<RoomBlockedAccount[] | null>(null)
   const [blockedError, setBlockedError] = useState<string | null>(null)
@@ -301,10 +309,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }, [leaveFromRoom, onRegisterCallLeave, stopAllMedia, me?.isRoomOwner, isGroupRoom])
 
   useEffect(() => {
-    if (showRoomSettings) setRoomNameDraft(state?.name ?? name)
-  }, [showRoomSettings, state?.name, name])
-
-  useEffect(() => {
     let active = true
     const refresh = () => {
       void getOperationTariffs().then((tariffs) => { if (active) setOperationTariffs(tariffs) })
@@ -349,9 +353,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     if (showGames && privateRoom) void refreshGameVisibility()
   }, [showGames, privateRoom, refreshGameVisibility])
 
-  useEffect(() => {
+  const [previousGamesEnabled, setPreviousGamesEnabled] = useState(gamesEnabled)
+  if (previousGamesEnabled !== gamesEnabled) {
+    setPreviousGamesEnabled(gamesEnabled)
     if (!gamesEnabled) setShowGames(false)
-  }, [gamesEnabled])
+  }
 
   useEffect(() => {
     if (room.roomDeleted) onLeave()
@@ -386,6 +392,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   useEffect(() => {
     if (!socialFeatures?.gold || !state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
     let cancelled = false
+    // Starting a new wallet request clears the previous request's error.
+    // oxlint-disable-next-line react/set-state-in-effect
     setWalletError(null)
     getWallet()
       .then(({ balance }) => {

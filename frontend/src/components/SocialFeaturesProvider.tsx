@@ -1,14 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { getSocialFeatures, type SocialFeatures } from '../lib/api'
-
-const SocialFeaturesContext = createContext<{
-  features: SocialFeatures | null
-  appearanceEnabled: boolean
-  error: string | null
-  refresh: () => void
-}>({ features: null, appearanceEnabled: false, error: null, refresh: () => {} })
-
-export function useSocialFeatures() { return useContext(SocialFeaturesContext) }
+import { SocialFeaturesContext } from '../lib/socialFeatures'
 
 export function SocialFeaturesProvider({ children }: { children: ReactNode }) {
   const [features, setFeatures] = useState<SocialFeatures | null>(null)
@@ -31,12 +23,13 @@ export function SocialFeaturesProvider({ children }: { children: ReactNode }) {
     })
   }, [])
   useEffect(() => {
+    const activeRevision = revision
     refresh()
     const timer = window.setInterval(refresh, 30000)
     window.addEventListener('togetherly:social-features-changed', refresh)
     window.addEventListener('focus', refresh)
     return () => {
-      revision.current++
+      activeRevision.current++
       window.clearInterval(timer)
       window.removeEventListener('togetherly:social-features-changed', refresh)
       window.removeEventListener('focus', refresh)

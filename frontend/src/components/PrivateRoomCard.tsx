@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import type { RoomSummary } from '../lib/api'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import { ROOM_ICONS } from '../lib/roomIcons'
 import { RoomLockIcon } from './RoomLockIcon'
 import { RoomActivityBadge, RoomCardCounts } from './RoomVoiceCount'

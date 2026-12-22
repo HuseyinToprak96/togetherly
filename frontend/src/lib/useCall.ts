@@ -454,6 +454,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
 
   useEffect(() => {
     if (allowCamera) return
+    // Permission changes must close the device and its preview immediately.
+    // oxlint-disable-next-line react/set-state-in-effect
     cancelCameraPreview()
     if (!media.current.cam) return
     removeTracks('video')

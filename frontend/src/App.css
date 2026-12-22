@@ -357,6 +357,13 @@ textarea::placeholder { color: #5f5e66; }
 .room-create-info strong { display: flex; align-items: center; gap: 6px; color: var(--ink); }
 .room-create-info strong span { color: var(--lime); font-size: 15px; }
 .room-create-info ul { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--muted); }
+.room-card-selection { display: grid; gap: 14px; }
+.room-card-selection-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.room-card-selection-option { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; justify-items: center; gap: 8px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--panel); text-align: center; }
+.room-card-selection-icon { font-size: 36px; line-height: 1; }
+.room-card-selection-option strong { font-size: 13px; }
+.room-card-selection-option > span:not(.room-card-selection-icon), .room-card-selection-option small { color: var(--muted); font-size: 12px; }
+.room-card-selection-option button { grid-row: 5; width: 100%; }
 .room-create-fields-stacked .primary-button { align-self: flex-start; }
 .room-create-fields .primary-button { min-height: 42px; }
 .room-create-guidance { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -645,7 +652,10 @@ textarea::placeholder { color: #5f5e66; }
 .direct-room-card-preview small { color: var(--muted); }
 .direct-room-card-preview > div { display: flex; gap: 8px; }
 .group-messages-card { margin-top: 16px; }
-.group-message-dialog { width: min(560px, 100%); max-height: min(820px, calc(100dvh - 24px)); }
+.group-message-backdrop { bottom: var(--app-viewport-bottom-inset, 0px); grid-template-rows: minmax(0, 1fr); padding: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); }
+.group-message-dialog { width: min(560px, 100%); min-height: 0; max-height: min(820px, 100%); overflow: hidden; }
+.group-message-dialog .direct-message-heading > div { min-width: 0; }
+.group-message-dialog .direct-message-heading h2 { overflow-wrap: anywhere; }
 .group-message-settings { max-height: min(760px, calc(100dvh - 32px)); overflow-y: auto; }
 .group-message-form { display: grid; gap: 12px; margin-top: 16px; }
 .group-message-form > label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -654,6 +664,7 @@ textarea::placeholder { color: #5f5e66; }
 .group-member-picker label { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 5px 8px; border-radius: 8px; color: var(--ink); background: rgba(255,255,255,.035); }
 .group-member-picker input { width: 18px; height: 18px; accent-color: var(--lime); }
 .group-member-settings { flex: none; margin-top: 10px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; }
+.group-message-dialog .group-member-settings { flex: 0 1 auto; min-height: 32px; max-height: min(30dvh, 240px); overflow-y: auto; }
 .group-member-settings > summary { cursor: pointer; color: var(--muted); font-size: 12px; font-weight: 650; }
 .group-member-list { display: grid; gap: 7px; margin-top: 9px; }
 .group-member-list > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink); font-size: 12px; }
@@ -664,11 +675,11 @@ textarea::placeholder { color: #5f5e66; }
 .group-add-member select { flex: 1; min-width: 0; }
 .group-member-settings > .account-empty { margin: 8px 0 0; }
 .group-access-status { flex: none; padding: 8px 0 0; color: var(--muted); font-size: 11px; }
-.group-message-list { min-height: 140px; }
+.group-message-dialog .group-message-list { min-height: 0; padding: 14px clamp(8px, 3vw, 20px); }
 .group-message-dialog .direct-message-compose { display: flex; flex: none; align-items: center; gap: 8px; }
-.group-message-dialog .direct-message-compose textarea { flex: 1; min-width: 0; resize: vertical; }
+.group-message-dialog .direct-message-compose textarea { flex: 1; min-width: 0; max-height: min(25dvh, 120px); resize: vertical; }
 @media (max-width: 520px) {
-  .group-message-dialog { max-height: calc(100dvh - 16px); padding: 12px; }
+  .group-message-dialog { padding: 12px; }
   .group-member-list > div { align-items: flex-start; }
   .group-member-list > div > div { justify-content: flex-end; }
 }

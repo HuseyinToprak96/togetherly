@@ -1,5 +1,5 @@
 import { useRef, useState, type PointerEvent } from 'react'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import { TransientError } from './TransientError'
 import { makeMoves, moveRackTile, reconcileRack, sortRack, type Okey101MoveTile } from '../lib/okey101Rack'
 import type { Member, Okey101Color, Okey101State, Okey101Tile } from '../lib/types'

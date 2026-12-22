@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
-﻿import { useEffect, useRef, useState } from 'react'
-import { Avatar } from '../lib/avatars'
+import { useEffect, useRef, useState } from 'react'
+import { Avatar } from '../lib/Avatar'
 import { formatTime } from '../lib/people'
 import type { ChatMessage } from '../lib/types'
 import { useTypingSender } from '../lib/useTyping'

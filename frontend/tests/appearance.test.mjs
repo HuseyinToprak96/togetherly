@@ -115,12 +115,14 @@ test('feature refresh failures retain the last confirmed appearance availability
   `)
   const jsx = moduleUrl('export const jsx = (type, props) => ({type, props})')
   const api = moduleUrl('export const getSocialFeatures = () => globalThis.getFeatures()')
+  const context = moduleUrl(`export const SocialFeaturesContext = { Provider: 'provider' }`)
   const providerSource = await readFile(new URL('../src/components/SocialFeaturesProvider.tsx', import.meta.url), 'utf8')
   const providerCompiled = ts.transpileModule(providerSource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText.replaceAll('"react/jsx-runtime"', JSON.stringify(jsx))
     .replace("from 'react'", `from '${providerReact}'`)
     .replace("from '../lib/api'", `from '${api}'`)
+    .replace("from '../lib/socialFeatures'", `from '${context}'`)
   const { SocialFeaturesProvider } = await import(moduleUrl(providerCompiled))
   const slots = []
   let index = 0

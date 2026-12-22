@@ -31,6 +31,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${react}'`)
   .replace("from './TransientError'", `from '${transient}'`)
   .replace("from '../lib/api'", `from '${api}'`)
+  .replace("from '../lib/Avatar'", `from '${avatars}'`)
   .replace("from '../lib/avatars'", `from '${avatars}'`)
   .replace("from '../lib/roomThemes'", `from '${themes}'`)
 const { AdminAvatars } = await import(moduleUrl(compiled))

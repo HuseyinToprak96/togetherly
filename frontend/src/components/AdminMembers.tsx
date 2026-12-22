@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getAdminMembers, grantRoomCard, type AdminMember, type AdminMembersPage } from '../lib/api'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useSocialFeatures } from '../lib/socialFeatures'
 import { AdminBulkRights } from './AdminBulkRights'
 
 type MemberAction = 'gold' | 'recovery' | 'ban'

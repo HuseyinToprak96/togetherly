@@ -12,7 +12,7 @@ import { AdminButtons } from './AdminButtons'
 import { AdminActivity } from './AdminActivity'
 import { AdminNavigation } from './AdminNavigation'
 import { ADMIN_SECTIONS as sections, canAccessAdminSection, type AdminSection as Section } from '../lib/adminPermissions'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useSocialFeatures } from '../lib/socialFeatures'
 import { SEASON_LABELS, SEASONS, type Season } from '../lib/season'
 import {
   banAccount,

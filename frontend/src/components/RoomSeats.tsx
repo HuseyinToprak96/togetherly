@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
-import { Avatar, isPhotoAvatarId } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
+import { isPhotoAvatarId } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
 import type { Member, RoomLikeEffect } from '../lib/types'
 import { MediaElement } from './CallPanel'

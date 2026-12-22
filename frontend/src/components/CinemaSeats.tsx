@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import type { Member } from '../lib/types'
 import { MediaElement } from './CallPanel'
 

@@ -1,6 +1,7 @@
 import { TransientError } from './TransientError'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Avatar, DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
+import { DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import type { GiftTariff, RoomRights } from '../lib/api'

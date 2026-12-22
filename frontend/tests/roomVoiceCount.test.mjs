@@ -41,7 +41,7 @@ const barCompiled = ts.transpileModule(barSource, {
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
-  .replace("from '../lib/avatars'", `from 'data:text/javascript,export function Avatar(props){return props.name}'`)
+  .replace("from '../lib/Avatar'", `from 'data:text/javascript,export function Avatar(props){return props.name}'`)
   .replace("from '../lib/useMinimizedBarPosition'", `from 'data:text/javascript,export function useMinimizedBarPosition(){return {barRef:null,style:{},dragHandlers:{}}}'`)
   .replace("from '../lib/minimizedRoomPosition'", `from '${positionModule}'`)
   .replace("from './RoomVoiceCount'", `from '${voiceModule}'`)

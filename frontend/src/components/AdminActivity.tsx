@@ -15,7 +15,7 @@ export function AdminActivity() {
   const [filters, setFilters] = useState<ActivityAuditFilters>({ users: {}, rooms: {} })
   const [page, setPage] = useState<ActivityAuditPage | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [revision, setRevision] = useState(0)
 
   useEffect(() => {
@@ -27,8 +27,6 @@ export function AdminActivity() {
 
   useEffect(() => {
     let active = true
-    setLoading(true)
-    setError(null)
     getActivityAudit(date, accountId, roomId, errorsOnly, cursor)
       .then((value) => { if (active) setPage(value) })
       .catch((cause: unknown) => { if (active) { setPage(null); setError(cause instanceof Error ? cause.message : 'Günlük alınamadı.') } })
@@ -36,7 +34,8 @@ export function AdminActivity() {
     return () => { active = false }
   }, [date, accountId, roomId, errorsOnly, cursor, revision])
 
-  const resetPage = () => { setCursor(undefined); setPrevious([]) }
+  const startLoading = () => { setLoading(true); setError(null) }
+  const resetPage = () => { startLoading(); setCursor(undefined); setPrevious([]) }
   return <section className="admin-section">
     <h2>İşlem günlükleri</h2>
     <p className="account-empty">Son 90 gün · Tarihler UTC’dir. Mesaj ve form içerikleri kaydedilmez. Ekran hareketleri istemci bildirimidir.</p>
@@ -56,7 +55,7 @@ export function AdminActivity() {
           <option value={id} key={id}>{name} · {id.slice(0, 8)}</option>)}
       </select></label>
       <label><input type="checkbox" checked={errorsOnly} onChange={(event) => { setErrorsOnly(event.target.checked); resetPage() }} /> Yalnızca hatalar</label>
-      <button type="button" className="secondary-button" onClick={() => setRevision((value) => value + 1)}>Yenile</button>
+      <button type="button" className="secondary-button" onClick={() => { startLoading(); setRevision((value) => value + 1) }}>Yenile</button>
     </div>
     {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
     {page && page.writeFailures > 0 && <TransientError message={String(page.writeFailures)}><p className="form-error" role="alert">
@@ -76,10 +75,10 @@ export function AdminActivity() {
         </table></div>}
       <div className="admin-pagination">
         <button className="secondary-button" disabled={!previous.length} onClick={() => {
-          setCursor(previous[previous.length - 1]); setPrevious(previous.slice(0, -1))
+          startLoading(); setCursor(previous[previous.length - 1]); setPrevious(previous.slice(0, -1))
         }}>Önceki</button>
         <button className="secondary-button" disabled={!page.nextCursor} onClick={() => {
-          setPrevious([...previous, cursor]); setCursor(page.nextCursor ?? undefined)
+          startLoading(); setPrevious([...previous, cursor]); setCursor(page.nextCursor ?? undefined)
         }}>Sonraki</button>
       </div>
     </>}

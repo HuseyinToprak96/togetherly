@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getActivityAudit, getAdminControlRoom, getAdminPublicRooms, getCurrentAccount, getModerationReports, getPublicRoomReportAlerts, setAdminPublicRoomClosed, type ActivityAuditEntry, type AdminPublicRoom, type ModerationReport, type PublicRoomReportSummary } from '../lib/api'
 import { GAMES, type GameId } from '../lib/games'
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 import { publicRoomTheme } from '../lib/publicRoomThemes'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'

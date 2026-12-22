@@ -53,8 +53,8 @@ import {
 } from '../lib/api'
 import { PushNotificationSettings } from './PushNotificationSettings'
 import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
-import { Avatar } from '../lib/avatars'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { Avatar } from '../lib/Avatar'
+import { useSocialFeatures } from '../lib/socialFeatures'
 import { useTypingSender, useTypingState } from '../lib/useTyping'
 import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
@@ -425,6 +425,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     const url = new URL(location.href)
     const friendId = url.searchParams.get('messageFrom')
     const friendName = url.searchParams.get('senderName')
+    // Open a notification deep link when its authenticated session becomes available.
+    // oxlint-disable-next-line react/set-state-in-effect
     if (friendId && friendName) openConversation(friendId, friendName)
     else if (url.searchParams.get('notifications') !== '1') return
     for (const key of ['messageFrom', 'senderName', 'notifications']) url.searchParams.delete(key)

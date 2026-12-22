@@ -15,7 +15,7 @@ const compiled = ts.transpileModule(source, {
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace('from "react"', `from "${import.meta.resolve('react')}"`)
-  .replace("from '../lib/avatars'", "from 'data:text/javascript,export function Avatar(){return null}'")
+  .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
   .replace("from './GameInfo'", "from 'data:text/javascript,export function GameInfo(){return null}'")
   .replace(/import\s+['"]\.\/DrawGuessTable\.css['"];?\s*/, '')
 const { DrawGuessTable } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)

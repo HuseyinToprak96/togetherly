@@ -2,13 +2,14 @@ import { TransientError } from './TransientError'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getTargetSocialTariffs, getWallet, type Friend } from '../lib/api'
-import { Avatar, DEFAULT_AVATAR_ID } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
+import { DEFAULT_AVATAR_ID } from '../lib/avatars'
 import { useCall } from '../lib/useCall'
 import { useMinimizedBarPosition } from '../lib/useMinimizedBarPosition'
 import type { SignalHandler, SignalPayload } from '../lib/useRoom'
 import type { Member } from '../lib/types'
 import { CameraPreviewDialog, MediaElement, MemberActionIcon } from './CallPanel'
-import { useSocialFeatures } from './SocialFeaturesProvider'
+import { useSocialFeatures } from '../lib/socialFeatures'
 
 type CallMember = { id: string; name: string; avatarId?: string | null; cam: boolean; participationId: string }
 type CallState = { callId: string; expiresAt: number | null; participants: CallMember[] }
@@ -87,7 +88,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   const signalSelf = useRef<string | null>(null)
   const mediaRef = useRef<ReturnType<typeof useCall> | null>(null)
   const accountIdRef = useRef(accountId)
-  accountIdRef.current = accountId
+  useEffect(() => { accountIdRef.current = accountId }, [accountId])
 
   const updateCall = useCallback((next: Call | null) => {
     current.current = next
@@ -161,7 +162,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     allowCamera: Boolean(call && (call.phase === 'connecting' || call.phase === 'active')),
     allowMicrophone: hasSession,
   })
-  mediaRef.current = media
+  useEffect(() => { mediaRef.current = media }, [media])
 
   const reset = useCallback((notice?: string) => {
     generation.current++
@@ -453,7 +454,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   }
 
   useEffect(() => {
-    if (!call || call.phase === 'incoming' || !navigator.mediaDevices?.enumerateDevices) return
+    if (!call?.id || call.phase === 'incoming' || !navigator.mediaDevices?.enumerateDevices) return
     let cancelled = false
     navigator.mediaDevices.enumerateDevices()
       .then((devices) => { if (!cancelled) setOutputs(devices.filter((device) => device.kind === 'audiooutput')) })

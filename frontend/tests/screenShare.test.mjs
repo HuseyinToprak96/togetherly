@@ -192,6 +192,25 @@ test('a late browser capture is released after leaving the room', async () => {
   assert.equal(starts, 0)
 })
 
+test('disconnecting stops an active share and does not restore its stopped stream on reconnect', async () => {
+  const captured = new FakeStream([new FakeTrack('video'), new FakeTrack('audio')])
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+    mediaDevices: { getDisplayMedia: async () => captured },
+  } })
+  let active = null
+  const room = createHarness({
+    enabled: true, me: 'owner', share: null, members: [{ connectionId: 'owner' }],
+    getShare: () => active,
+    startShare: async () => { active = { connectionId: 'owner', shareId: 'share-1' }; return active },
+    stopShare: async () => {}, signal: async () => {}, onSignal: () => () => {},
+  })
+  await room.current.start()
+  assert.equal(room.render({ share: active }).stream, captured)
+  room.render({ enabled: false })
+  assert.equal(captured.getTracks().every((track) => track.stopped), true)
+  assert.equal(room.render({ enabled: true }).stream, null)
+})
+
 test('browser capture errors are shown without reserving the room', async () => {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
     mediaDevices: { getDisplayMedia: async () => { throw new Error('İzin verilmedi') } },

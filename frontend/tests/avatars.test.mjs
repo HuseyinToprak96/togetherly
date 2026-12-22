@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/avatars.tsx', import.meta.url), 'utf8')
+const avatarSource = await readFile(new URL('../src/lib/Avatar.tsx', import.meta.url), 'utf8')
 const featuredSource = await readFile(new URL('../src/lib/featuredAvatars.tsx', import.meta.url), 'utf8')
 const featuredCompiled = ts.transpileModule(featuredSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -15,11 +16,17 @@ const featuredModuleUrl = `data:text/javascript;base64,${Buffer.from(featuredCom
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
-  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace('from \'react\'', `from '${import.meta.resolve('react')}'`)
-  .replace('from "./featuredAvatars"', `from "${featuredModuleUrl}"`)
-  .replace('from \'./featuredAvatars\'', `from '${featuredModuleUrl}'`)
-const { AVATAR_OPTIONS, Avatar, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const catalogUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
+const avatarCompiled = ts.transpileModule(avatarSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
+  .replace("from './featuredAvatars'", `from '${featuredModuleUrl}'`)
+  .replace("from './avatars'", `from '${catalogUrl}'`)
+const { Avatar } = await import(`data:text/javascript;base64,${Buffer.from(avatarCompiled).toString('base64')}`)
+const { AVATAR_OPTIONS, AvatarSettingsContext, DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars } = await import(catalogUrl)
 
 test('avatar groups put current first, then owned by acquisition date, with free and paid options separate', () => {
   const custom = { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' }

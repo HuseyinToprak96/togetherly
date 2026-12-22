@@ -1,4 +1,4 @@
-import { Avatar } from '../lib/avatars'
+import { Avatar } from '../lib/Avatar'
 
 const previewGuests = [
   { avatarId: 'star-owl', name: 'Luna' },

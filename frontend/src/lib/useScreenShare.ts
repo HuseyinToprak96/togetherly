@@ -62,6 +62,8 @@ export function useScreenShare({ enabled, me, share, members, getShare, startSha
   useEffect(() => {
     if (enabled) return
     generation.current++
+    // Stop captured tracks and clear their displayed stream as one operation.
+    // oxlint-disable-next-line react/set-state-in-effect
     stopLocal()
   }, [enabled, stopLocal])
 
@@ -156,8 +158,12 @@ export function useScreenShare({ enabled, me, share, members, getShare, startSha
     }
     if (ownShare.current && currentShare?.shareId !== ownShare.current) {
       generation.current++
+      // The server ended this share; stop its tracks before clearing the display.
+      // oxlint-disable-next-line react/set-state-in-effect
       stopLocal()
     } else if (!currentShare) {
+      // A remotely ended share must no longer expose its received stream.
+      // oxlint-disable-next-line react/set-state-in-effect
       setMedia(null)
     }
     if (enabled && me && share && share.shareId === currentShare?.shareId && share.connectionId !== me)
