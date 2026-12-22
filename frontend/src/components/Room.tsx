@@ -13,6 +13,7 @@ import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
+import { PairGameLobby } from './PairGameLobby'
 import { Okey101Game } from './Okey101Game'
 import { BatakTable } from './BatakTable'
 import { TeamPistiTable } from './TeamPistiTable'
@@ -96,6 +97,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const canUseYouTube = Boolean(state?.canUseYouTube && youtubeEnabled)
   const isGroupRoom = Boolean(state?.isPublic && (state.ownerAccountId || state.cardKind === 0))
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
+  const pairGameLobbyActive = Boolean(state?.isOneToOne &&
+    (state.activeGame === 'backgammon' && !state.backgammon ||
+      state.activeGame === 'memory-match' && !state.memoryMatch))
   const hasCinemaSeat = Boolean(canUseYouTube && state?.cinemaMode && state.cinemaSeats[state.you] != null)
   const pairManager = Boolean(state?.isOneToOne && me?.canKick)
   const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !pairManager && !me?.canUseMicrophone)
@@ -107,11 +111,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     : undefined
   const tablePeerIds = state?.okey101TablePeerConnectionIds
   const teamGameTablePeerIds = state?.teamGameTablePeerConnectionIds
+  const pairGameTablePeerIds = state?.pairGameTablePeerConnectionIds
   const tablePeers = state?.okey101TablePeers
   const roomMembers = state?.members
-  const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds, teamGameTablePeerIds])
-  const audioOnlyPeers = useMemo(() => [...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? [])]
-    .filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, teamGameTablePeerIds, roomMembers])
+  const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? []), ...(pairGameTablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds, teamGameTablePeerIds, pairGameTablePeerIds])
+  const audioOnlyPeers = useMemo(() => [...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? []), ...(pairGameTablePeerIds ?? [])]
+    .filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, teamGameTablePeerIds, pairGameTablePeerIds, roomMembers])
   const [mutedOpponents, setMutedOpponents] = useState<string[]>([])
   const [knownTablePeers, setKnownTablePeers] = useState<Okey101TablePeer[]>([])
   const pairTableActive = Boolean(state?.okey101Table)
@@ -905,6 +910,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       setShowPairOkey(true)
       return
     }
+
     if (state.activeGame === game) return
     setActivityBusy(true)
     setSocialError(null)
@@ -1747,31 +1753,59 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onClose={() => void selectGame(null)}
           />
         )}
-        {gamesEnabled && state.activeGame === 'backgammon' && (state.isOneToOne || state.isPublic) && (
+        {gamesEnabled && pairGameLobbyActive && state.isOneToOne &&
+          (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') && (
+          <PairGameLobby
+            game={state.activeGame}
+            members={state.members}
+            myAccountId={me?.accountId ?? null}
+            participantAccountIds={state.publicGameParticipantAccountIds}
+            queue={state.pairGameQueue?.game === state.activeGame ? state.pairGameQueue : null}
+            table={state.pairGameTable?.game === state.activeGame ? state.pairGameTable : null}
+            waitingPlayers={state.pairGameWaitingPlayers ?? {}}
+            availableGames={(['backgammon', 'memory-match'] as const).filter((game) =>
+              room.gameVisibility?.[game] || state.activeGame === game)}
+            connected={status === 'online'}
+            onSelectGame={async (game) => selectGame(game)}
+            onJoinSeat={room.setPublicGameParticipation}
+            onStart={state.activeGame === 'backgammon' ? room.startBackgammon : room.startMemoryMatch}
+            onCancelQueue={() => room.cancelRoomPairGameQueue(state.activeGame as 'backgammon' | 'memory-match')}
+            onClose={() => void selectGame(null)}
+          />
+        )}
+        {gamesEnabled && !pairGameLobbyActive && state.activeGame === 'backgammon' && (state.isOneToOne || state.isPublic) && (
           <Backgammon
             game={state.backgammon}
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            pairMode={state.isOneToOne}
+            pairGameQueue={state.pairGameQueue?.game === 'backgammon' ? state.pairGameQueue : null}
+            pairGameTable={state.pairGameTable?.game === 'backgammon' ? state.pairGameTable : null}
             publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
             connected={status === 'online'}
             onStart={room.startBackgammon}
             onSetPublicGameParticipation={room.setPublicGameParticipation}
+            onCancelQueue={() => room.cancelRoomPairGameQueue('backgammon')}
             onRoll={room.rollBackgammon}
             onMove={room.moveBackgammon}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}
-        {gamesEnabled && state.activeGame === 'memory-match' && (state.isOneToOne || state.isPublic) && (
+        {gamesEnabled && !pairGameLobbyActive && state.activeGame === 'memory-match' && (state.isOneToOne || state.isPublic) && (
           <MemoryMatch
             game={state.memoryMatch}
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            pairMode={state.isOneToOne}
+            pairGameQueue={state.pairGameQueue?.game === 'memory-match' ? state.pairGameQueue : null}
+            pairGameTable={state.pairGameTable?.game === 'memory-match' ? state.pairGameTable : null}
             publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
             connected={status === 'online'}
             onStart={room.startMemoryMatch}
             onSetPublicGameParticipation={room.setPublicGameParticipation}
+            onCancelQueue={() => room.cancelRoomPairGameQueue('memory-match')}
             onFlip={room.flipMemoryCard}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />

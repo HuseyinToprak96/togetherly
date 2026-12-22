@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Member, MemoryMatchState } from '../lib/types'
+import type { Member, MemoryMatchState, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
 import { PublicGameParticipation } from './PublicGameParticipation'
 
 const symbols = [
@@ -28,26 +28,37 @@ type Props = {
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
+  pairMode?: boolean
+  pairGameQueue?: RoomPairGameQueue | null
+  pairGameTable?: RoomPairGameView | null
   publicGameParticipantAccountIds?: string[]
   connected: boolean
   onStart: () => Promise<void | undefined>
   onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
+  onCancelQueue?: () => Promise<void | undefined>
   onFlip: (index: number) => Promise<void | undefined>
   onClose?: () => void
 }
 
 export function MemoryMatch({
   game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], connected,
-  onStart, onSetPublicGameParticipation, onFlip, onClose,
+  pairMode = false, pairGameQueue = null, pairGameTable = null,
+  onStart, onSetPublicGameParticipation, onCancelQueue, onFlip, onClose,
 }: Props) {
   const [busy, setBusy] = useState(false)
   const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
-  const onlinePlayers = isPublic
+  const onlinePlayers = pairMode
+    ? pairGameTable?.players.length ?? (pairGameQueue ? 1 : 0)
+    : isPublic
     ? new Set(eligibleMembers.flatMap((member) => member.accountId && publicGameParticipantAccountIds.includes(member.accountId) ? [member.accountId] : [])).size
     : new Set(eligibleMembers.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const seated = eligibleMembers.some((member) => member.accountId === myAccountId)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
-  const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ?? 'Oyuncu') ?? []
+  const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ??
+    pairGameTable?.players.find((playerInfo) => playerInfo.accountId === id)?.displayName ?? 'Oyuncu') ?? []
+  const canJoinGame = pairMode
+    ? publicGameParticipantAccountIds.includes(myAccountId ?? '')
+    : isPublic ? publicGameParticipantAccountIds.length === 2 : onlinePlayers === 2
   const canAct = connected && (!isPublic || seated) && player >= 0 && game && !game.finished && !game.waiting && game.turn === player
 
   const run = async (action: () => Promise<void | undefined>) => {
@@ -65,20 +76,25 @@ export function MemoryMatch({
   return (
     <section className="memory-match" aria-label="Eşini Bul">
       <header className="backgammon-heading">
-        <div><p className="eyebrow">{isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Eşini Bul</h2></div>
+        <div><p className="eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME KOLTUĞU' : isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Eşini Bul</h2></div>
         {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
       </header>
       {!game ? (
         <div className="backgammon-wait">
-          {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+          {(isPublic || pairMode) && onSetPublicGameParticipation && <PublicGameParticipation
             participantAccountIds={publicGameParticipantAccountIds}
             myAccountId={myAccountId}
-            maxPlayers={2}
+            maxPlayers={pairMode ? 1 : 2}
             connected={connected}
             onChange={onSetPublicGameParticipation}
           />}
-          <p>İki oyuncu hazır olduğunda kartları eşleştirmeye başlayın.</p>
-          <button className="primary-button" disabled={!connected || (isPublic ? publicGameParticipantAccountIds.length !== 2 : onlinePlayers !== 2) || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Oyunu başlat</button>
+          <p>{pairMode
+            ? pairGameQueue ? 'Rakip aranıyor. Diğer oda üyeleri izleyici olarak kalabilir.' : 'Oyuncu koltuğuna katıl ve başka bir odadan rakip bul.'
+            : 'İki oyuncu hazır olduğunda kartları eşleştirmeye başlayın.'}</p>
+          <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
+            onClick={() => void run(onStart)}>{pairGameQueue ? 'Eşleşme aranıyor…' : pairMode ? 'Rakip ara' : 'Oyunu başlat'}</button>
+          {pairGameQueue && onCancelQueue && <button className="secondary-button" disabled={!connected || busy}
+            onClick={() => void run(onCancelQueue)}>Eşleşmeyi iptal et</button>}
         </div>
       ) : (
         <>
@@ -109,14 +125,19 @@ export function MemoryMatch({
           </div>
           {game.finished && (
             <div className="backgammon-actions">
-              {isPublic && onSetPublicGameParticipation && <PublicGameParticipation
+              {pairMode && pairGameQueue && <p role="status">Rakip aranıyor…
+                {onCancelQueue && <button className="secondary-button" disabled={!connected || busy}
+                  onClick={() => void run(onCancelQueue)}>İptal et</button>}
+              </p>}
+              {(isPublic || pairMode) && onSetPublicGameParticipation && <PublicGameParticipation
                 participantAccountIds={publicGameParticipantAccountIds}
                 myAccountId={myAccountId}
-                maxPlayers={2}
+                maxPlayers={pairMode ? 1 : 2}
                 connected={connected}
                 onChange={onSetPublicGameParticipation}
               />}
-              <button className="primary-button" disabled={!connected || (isPublic ? publicGameParticipantAccountIds.length !== 2 : onlinePlayers !== 2) || (isPublic && !seated) || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
+              <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
+                onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeniden oyna'}</button>
             </div>
           )}
         </>

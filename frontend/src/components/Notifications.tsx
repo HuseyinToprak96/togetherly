@@ -2,7 +2,7 @@ import { TransientError } from './TransientError'
 import { directMessageText } from '../lib/roomCardGift'
 import { MessageContent } from './Stickers'
 import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { createPortal } from 'react-dom'
 import {
@@ -53,7 +53,7 @@ import {
   type RoomRights,
 } from '../lib/api'
 import { PushNotificationSettings } from './PushNotificationSettings'
-import { latestNotifications, notificationTime, unreadNotificationIds } from '../lib/notificationStatus'
+import { latestNotifications, notificationTime, unreadFlagNotificationIds, unreadNotificationIds } from '../lib/notificationStatus'
 import { Avatar } from '../lib/Avatar'
 import { useSocialFeatures } from '../lib/socialFeatures'
 import { useTypingSender, useTypingState } from '../lib/useTyping'
@@ -189,6 +189,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [seenLoaded, setSeenLoaded] = useState(false)
   const [highlightedIds, setHighlightedIds] = useState<Set<string>>(() => new Set())
   const [seenError, setSeenError] = useState<string | null>(null)
+  const [flags, setFlags] = useState<Okey101Flag[]>([])
+  const [flagsOpen, setFlagsOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [actionId, setActionId] = useState<string | null>(null)
   const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
@@ -286,8 +288,13 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   }, [features])
 
   useEffect(() => {
-    if (!open || !seenLoaded || seenError || markingSeen.current) return
-    const ids = unreadNotificationIds(visibleItems, seenNotificationIds)
+    if (!seenLoaded || seenError || markingSeen.current) return
+    const ids = [
+      ...(open ? unreadNotificationIds(visibleItems, seenNotificationIds) : []),
+      ...(showFlagNotifications && flagsOpen && pageVisible
+        ? unreadFlagNotificationIds(flags, seenNotificationIds)
+        : []),
+    ].slice(0, 1000)
     if (ids.length === 0) return
     const operation = Symbol()
     markingSeen.current = operation
@@ -307,7 +314,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       if (localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken)
         setSeenError(e instanceof Error ? `Bildirimler görüldü olarak kaydedilemedi: ${e.message}` : 'Bildirimler görüldü olarak kaydedilemedi.')
     })
-  }, [open, visibleItems, seenNotificationIds, seenLoaded, seenError, sessionToken])
+  }, [open, visibleItems, flags, flagsOpen, pageVisible, showFlagNotifications, seenNotificationIds, seenLoaded, seenError, sessionToken])
 
   const openConversation = useCallback((friendId: string, friendName: string) => {
     stopTyping()
@@ -570,6 +577,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setSeenLoaded(false)
         setHighlightedIds(new Set())
         setSeenError(null)
+        setFlags([])
+        setFlagsOpen(false)
         setOpen(false)
         seenRevision.current++
         markingSeen.current = null
@@ -1146,7 +1155,10 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {seenError && <TransientError message={seenError}><p className="form-error">{seenError}</p></TransientError>}
           </section>
       </div>
-      {showFlagNotifications && <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom} />}
+      {showFlagNotifications && <FlagNotifications key={sessionToken} onEnterRoom={onEnterRoom}
+        flags={flags} setFlags={setFlags} open={flagsOpen} setOpen={setFlagsOpen}
+        seenIds={seenNotificationIds} seenLoaded={seenLoaded} seenError={seenError}
+        retrySeen={() => setSeenError(null)} />}
       {messageToast && features?.['notify-direct-messages'] !== false && createPortal(
         <div className="direct-message-toast" role="status">
           <Avatar avatarId={friendAvatars[messageToast.fromAccountId]} name={messageToast.fromDisplayName} />
@@ -1359,14 +1371,24 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   ), host)
 }
 
-function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
-  const [flags, setFlags] = useState<Okey101Flag[]>([])
-  const [open, setOpen] = useState(false)
+function FlagNotifications({ onEnterRoom, flags, setFlags, open, setOpen, seenIds, seenLoaded, seenError, retrySeen }: Pick<Props, 'onEnterRoom'> & {
+  flags: Okey101Flag[]
+  setFlags: (flags: Okey101Flag[]) => void
+  open: boolean
+  setOpen: Dispatch<SetStateAction<boolean>>
+  seenIds: ReadonlySet<string>
+  seenLoaded: boolean
+  seenError: string | null
+  retrySeen: () => void
+}) {
   const [loading, setLoading] = useState(true)
   const [hasLoaded, setHasLoaded] = useState(false)
   const [fetchError, setFetchError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [joining, setJoining] = useState<string | null>(null)
+  const unreadCount = seenLoaded
+    ? unreadFlagNotificationIds(flags, seenIds).length
+    : 0
 
   useEffect(() => {
     let active = true
@@ -1390,7 +1412,7 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
       window.clearInterval(timer)
       window.removeEventListener('togetherly:okey101-flags-changed', refresh)
     }
-  }, [])
+  }, [setFlags])
 
   const join = async (flag: Okey101Flag) => {
     if (joining) return
@@ -1416,14 +1438,14 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
 
   return (
     <div className="notification-widget flag-notification">
-      <button type="button" className={`notification-bell${flags.length > 0 ? ' has-unread' : ''}`}
-        aria-label={loading ? 'Oyun bayrakları yükleniyor' : !hasLoaded ? 'Oyun bayrakları alınamadı' : `Oyun bayrakları, ${flags.length} aktif bayrak${fetchError ? ', güncellenemedi' : ''}`} aria-expanded={open}
+      <button type="button" className={`notification-bell${unreadCount > 0 ? ' has-unread' : ''}`}
+        aria-label={loading ? 'Oyun bayrakları yükleniyor' : !hasLoaded ? 'Oyun bayrakları alınamadı' : `Oyun bayrakları, ${flags.length} aktif bayrak${seenLoaded ? `, ${unreadCount} yeni` : ''}${fetchError ? ', güncellenemedi' : ''}`} aria-expanded={open}
         aria-controls="flag-notification-panel" onClick={() => {
           if (!open) window.dispatchEvent(new Event('togetherly:okey101-flags-changed'))
           setOpen((value) => !value)
         }}>
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 22V3m0 1c5-3 9 3 14 0v11c-5 3-9-3-14 0" /></svg>
-        {flags.length > 0 && <span className="notification-count">{flags.length > 99 ? '99+' : flags.length}</span>}
+        {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
       <section className="notification-panel" id="flag-notification-panel" aria-label="Oyun bayrakları" hidden={!open}
         onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}>
@@ -1433,6 +1455,8 @@ function FlagNotifications({ onEnterRoom }: Pick<Props, 'onEnterRoom'>) {
         </header>
         {hasLoaded && <p className="account-empty" aria-live="polite">{flags.length} aktif bayrak{fetchError ? ' (son alınan)' : ''}</p>}
         {fetchError && <TransientError message={fetchError}><p className="form-error" role="alert">Bayraklar güncellenemedi: {fetchError}</p></TransientError>}
+        {seenError && <div><TransientError message={seenError}><p className="form-error" role="alert">{seenError}</p></TransientError>
+          <button type="button" className="secondary-button" onClick={retrySeen}>Tekrar dene</button></div>}
         {actionError && <TransientError message={actionError} onDismiss={() => setActionError(null)}><p className="form-error" role="alert">{actionError}</p></TransientError>}
         {loading ? <p className="account-empty">Bayraklar yükleniyor…</p> : flags.length === 0 ? (
           !fetchError && <p className="account-empty">Şu anda aktif bayrak yok.</p>

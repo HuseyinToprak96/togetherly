@@ -153,6 +153,32 @@ Check(duplicateQueueRejected, "A player cannot wait for multiple team-game match
 Check(okey101Matchmaking.UnregisterConnection("team-pair-pending") &&
       okey101Matchmaking.GetTeamGamePairQueue(pendingPairRoom, "batak") is null,
     "A pending team-game pair queue is cleared when its player disconnects.");
+var firstRoomGameRoom = Guid.NewGuid();
+var secondRoomGameRoom = Guid.NewGuid();
+var firstRoomGamePlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Tavla oyuncusu", "fox");
+var secondRoomGamePlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Rakip oyuncu", "cat");
+okey101Matchmaking.RegisterConnection(firstRoomGamePlayer.AccountId, "room-game-first", firstRoomGameRoom);
+okey101Matchmaking.RegisterConnection(secondRoomGamePlayer.AccountId, "room-game-second", secondRoomGameRoom);
+Check(okey101Matchmaking.JoinRoomPairGameQueue(firstRoomGameRoom, "backgammon", firstRoomGamePlayer) is null &&
+      okey101Matchmaking.GetRoomPairGameQueue(firstRoomGameRoom, "backgammon")?.Player == firstRoomGamePlayer,
+    "A seated one-to-one room player can wait alone for an external backgammon opponent.");
+var pairedRoomGame = okey101Matchmaking.JoinRoomPairGameQueue(secondRoomGameRoom, "backgammon", secondRoomGamePlayer);
+Check(pairedRoomGame is not null && pairedRoomGame.Backgammon?.Snapshot().Players.ToHashSet()
+          .SetEquals([firstRoomGamePlayer.AccountId, secondRoomGamePlayer.AccountId]) == true &&
+      okey101Matchmaking.GetRoomPairGameTable(firstRoomGameRoom, "backgammon") == pairedRoomGame &&
+      okey101Matchmaking.GetRoomPairGameQueue(firstRoomGameRoom, "backgammon") is null,
+    "Players from separate rooms receive one shared backgammon game after matching.");
+Check(okey101Matchmaking.GetRoomPairGameTablePeers(firstRoomGamePlayer.AccountId)
+          .Any(peer => peer.ConnectionId == "room-game-second") &&
+      okey101Matchmaking.IsRoomPairGameTablePeer(firstRoomGamePlayer.AccountId, "room-game-second"),
+    "Paired players receive signaling peers across their rooms.");
+var waitingMemoryRoom = Guid.NewGuid();
+var waitingMemoryPlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Hafıza oyuncusu", null);
+okey101Matchmaking.RegisterConnection(waitingMemoryPlayer.AccountId, "room-game-memory", waitingMemoryRoom);
+okey101Matchmaking.JoinRoomPairGameQueue(waitingMemoryRoom, "memory-match", waitingMemoryPlayer);
+Check(okey101Matchmaking.CancelRoomPairGameQueue(waitingMemoryRoom, "memory-match", waitingMemoryPlayer.AccountId) &&
+      okey101Matchmaking.GetRoomPairGameQueue(waitingMemoryRoom, "memory-match") is null,
+    "A one-to-one player can cancel an unmatched game search.");
 await CheckWebPushSubscriptions();
 
 async Task CheckWebPushSubscriptions()
@@ -352,15 +378,16 @@ async Task CheckDailyTasks()
     var freeMatch = Guid.NewGuid();
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, freeMatch, 5, 0);
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, freeMatch, 5, 0);
-    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, freeMatch);
-    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, freeMatch);
+    await isolatedWallet.RefundMatchPaymentBatchAsync(freeMatch, [paymentAccount]);
+    await isolatedWallet.RefundMatchPaymentBatchAsync(freeMatch, [paymentAccount]);
     var paidMatch = Guid.NewGuid();
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, paidMatch, 5, 5);
     await isolatedWallet.CaptureMatchPaymentAsync(paymentAccount, paidMatch);
+    await isolatedWallet.CommitMatchPaymentBatchAsync(paidMatch);
     var paidMatch2 = Guid.NewGuid();
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, paidMatch2, 5, 5);
-    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, paidMatch2);
-    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, paidMatch2);
+    await isolatedWallet.RefundMatchPaymentBatchAsync(paidMatch2, [paymentAccount]);
+    await isolatedWallet.RefundMatchPaymentBatchAsync(paidMatch2, [paymentAccount]);
     var orphanMatch = Guid.NewGuid();
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, orphanMatch, 5, 5);
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, orphanMatch, 5, 5);
@@ -372,18 +399,100 @@ async Task CheckDailyTasks()
     var capturedMatch = Guid.NewGuid();
     await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, capturedMatch, 5, 5);
     await isolatedWallet.CaptureMatchPaymentAsync(paymentAccount, capturedMatch);
+    await isolatedWallet.CommitMatchPaymentBatchAsync(capturedMatch);
     await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
     Check(!(await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!
               .MatchPayments[capturedMatch.ToString("N")].Refunded,
-        "captured match payments are not refunded by the orphan recovery scan");
-    await isolatedWallet.RequestMatchPaymentRefundAsync(paymentAccount, capturedMatch);
-    await isolatedWallet.RefundMatchPaymentAsync(paymentAccount, capturedMatch);
-    await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
+        "committed match payments are not refunded by the recovery scan");
+    try
+    {
+        await isolatedWallet.RefundMatchPaymentBatchAsync(capturedMatch);
+        throw new Exception("committed match payment was refunded");
+    }
+    catch (GoldTransactionConflictException) { }
+    var cancelledMatch = Guid.NewGuid();
+    await isolatedWallet.ReserveMatchPaymentAsync(paymentAccount, cancelledMatch, 5, 5);
+    await isolatedWallet.CaptureMatchPaymentAsync(paymentAccount, cancelledMatch);
+    await isolatedWallet.RefundMatchPaymentBatchAsync(cancelledMatch, [paymentAccount]);
+    await isolatedWallet.RefundMatchPaymentBatchAsync(cancelledMatch, [paymentAccount]);
     Check((await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!
-              .MatchPayments[capturedMatch.ToString("N")].Refunded,
-        "captured match cancellations are refunded exactly once");
+              .MatchPayments[cancelledMatch.ToString("N")].Refunded,
+        "captured match cancellation refunds are idempotent");
+
+    var interruptedPlayers = new[] { Guid.NewGuid(), Guid.NewGuid() };
+    var interruptedMatch = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(interruptedPlayers.ToDictionary(
+        player => $"wallets/{player:N}", _ => (object?)new FirebaseWalletRecord { Balance = 20 }));
+    await isolatedWallet.BeginMatchPaymentBatchAsync(interruptedMatch, interruptedPlayers);
+    foreach (var player in interruptedPlayers)
+        await isolatedWallet.ReserveMatchPaymentAsync(player, interruptedMatch, 5, 5);
+    await isolatedWallet.CaptureMatchPaymentAsync(interruptedPlayers[0], interruptedMatch);
+    await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
+    var interruptedWallets = await Task.WhenAll(interruptedPlayers.Select(player =>
+        isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{player:N}")));
+    Check(interruptedWallets.All(item => item?.Balance == 20 &&
+            item.MatchPayments[interruptedMatch.ToString("N")].Refunded) &&
+          (await isolatedDatabase.GetAsync<FirebaseMatchPaymentBatch>(
+              $"matchPaymentBatches/{interruptedMatch:N}"))?.Status == "refunded",
+        "recovery refunds every participant after a crash during partial payment capture");
+
+    var retryPlayers = new[] { Guid.NewGuid(), Guid.NewGuid() };
+    var retryMatch = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(retryPlayers.ToDictionary(
+        player => $"wallets/{player:N}", _ => (object?)new FirebaseWalletRecord { Balance = 20 }));
+    await isolatedWallet.BeginMatchPaymentBatchAsync(retryMatch, retryPlayers);
+    foreach (var player in retryPlayers)
+    {
+        await isolatedWallet.ReserveMatchPaymentAsync(player, retryMatch, 5, 5);
+        await isolatedWallet.CaptureMatchPaymentAsync(player, retryMatch);
+    }
+    isolatedHandler.FailPutPathOnAttempt = $"wallets/{retryPlayers.Order().Last():N}";
+    isolatedHandler.FailPutCountdown = 1;
+    try
+    {
+        await isolatedWallet.RefundMatchPaymentBatchAsync(retryMatch);
+        throw new Exception("injected partial match refund failure was not observed");
+    }
+    catch (HttpRequestException) { }
+    var firstRetryWallet = (await isolatedDatabase.GetAsync<FirebaseWalletRecord>(
+        $"wallets/{retryPlayers[0]:N}"))!;
+    var secondRetryWallet = (await isolatedDatabase.GetAsync<FirebaseWalletRecord>(
+        $"wallets/{retryPlayers[1]:N}"))!;
+    Check(new[] { firstRetryWallet, secondRetryWallet }.Count(item =>
+              item.MatchPayments[retryMatch.ToString("N")].Refunded) == 1 &&
+          (await isolatedDatabase.GetAsync<FirebaseMatchPaymentBatch>(
+              $"matchPaymentBatches/{retryMatch:N}"))?.Status == "refunding",
+        "a partial batch refund remains recoverable");
+    await isolatedWallet.RefundMatchPaymentBatchAsync(retryMatch);
+    var retriedWallets = await Task.WhenAll(retryPlayers.Select(player =>
+        isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{player:N}")));
+    Check(retriedWallets.All(item => item?.Balance == 20 &&
+            item.MatchPayments[retryMatch.ToString("N")].Refunded) &&
+          (await isolatedDatabase.GetAsync<FirebaseMatchPaymentBatch>(
+              $"matchPaymentBatches/{retryMatch:N}"))?.Status == "refunded",
+        "retry completes a partially failed batch refund without double-crediting");
+
+    var legacyPlayer = Guid.NewGuid();
+    var legacyMatch = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"wallets/{legacyPlayer:N}"] = new FirebaseWalletRecord
+        {
+            Balance = 15,
+            MatchPayments = new()
+            {
+                [legacyMatch.ToString("N")] = new(5, 5, 5, null, false, 1, true)
+            }
+        }
+    });
+    await isolatedWallet.RecoverPendingMatchPaymentsAsync(null, long.MaxValue);
+    var legacyWallet = (await isolatedDatabase.GetAsync<FirebaseWalletRecord>(
+        $"wallets/{legacyPlayer:N}"))!;
+    Check(legacyWallet.Balance == 15 && !legacyWallet.MatchPayments[legacyMatch.ToString("N")].Refunded,
+        "legacy captured payments without an outcome marker are not incorrectly refunded");
+
     var paymentWallet = (await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{paymentAccount:N}"))!;
-    if (paymentWallet.Balance != 20 || paymentWallet.DailyTasks[current].PairMatchRights != 0)
+    if (paymentWallet.Balance != 15 || paymentWallet.DailyTasks[current].PairMatchRights != 0)
         throw new Exception($"match payment reserves and refunds rights or gold idempotently: balance={paymentWallet.Balance}, rights={paymentWallet.DailyTasks[current].PairMatchRights}");
     Console.WriteLine("PASS match payment reserves and refunds rights or gold idempotently");
     Check(await isolatedWallet.ConsumeDailyPairMatchRightAsync(account, current, matchOperation) &&
@@ -3346,17 +3455,12 @@ catch (HttpRequestException) { }
 Check(await persistentFriendHub.GetActivityPrice("memory-match") == 0 && await wallet.GetBalanceAsync(persistentFriend) == 5,
     "interrupted activity purchase recovers without a second debit");
 await persistentFriendHub.SetActiveGameWithPrice("memory-match", 0);
+await persistentOwnerHub.SetPublicGameParticipation(true);
 await persistentOwnerHub.StartMemoryMatch();
-await persistentOwnerHub.FlipMemoryCard(0);
-var memoryBeforeRestart = presence.ForRoom(persistentRoom.Id)!.MemoryMatch!.Snapshot();
-var restartedGamePresence = new RoomPresence();
-var restartedGameHub = PrivateLeaveHub("restarted-game-owner", persistentOwner, restartedGamePresence);
-await restartedGameHub.JoinRoom(persistentRoom.JoinCode, "Owner");
-var memoryAfterRestart = restartedGamePresence.ForRoom(persistentRoom.Id)!.MemoryMatch!.Snapshot();
-Check(memoryAfterRestart.Cards[0] == memoryBeforeRestart.Cards[0] &&
-      memoryAfterRestart.Scores.SequenceEqual(memoryBeforeRestart.Scores) &&
-      restartedGamePresence.ForRoom(persistentRoom.Id)!.ActiveGame == "memory-match",
-    "an in-progress memory match resumes from its Firebase checkpoint after a server restart");
+Check(presence.ForRoom(persistentRoom.Id)!.MemoryMatch is null &&
+      okey101Matchmaking.GetRoomPairGameQueue(persistentRoom.Id, "memory-match")?.Player.AccountId == persistentOwner &&
+      presence.ForRoom(persistentRoom.Id)!.PublicGameParticipants.SequenceEqual([persistentOwner]),
+    "one selected one-to-one player queues for an external memory-match opponent while the other room member spectates");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
 Check(await persistentFriendHub.GetActivityPrice("taboo") == 0, "private activities are free while gold is disabled");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);

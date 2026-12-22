@@ -200,6 +200,8 @@ public sealed record FirebaseMatchPayment(
     bool Captured = false,
     bool RefundRequested = false);
 
+public sealed record FirebaseMatchPaymentBatch(Guid[] AccountIds, long CreatedAt, string Status);
+
 public sealed class FirebaseDailyTaskProgress
 {
     public int Completed { get; set; }

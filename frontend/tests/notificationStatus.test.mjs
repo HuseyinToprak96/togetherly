@@ -7,7 +7,17 @@ const source = await readFile(new URL('../src/lib/notificationStatus.ts', import
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { latestNotifications, notificationTime, unreadNotificationIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { latestNotifications, notificationTime, unreadFlagNotificationIds, unreadNotificationIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+test('only active unseen flags contribute to the badge, including newly posted flags', () => {
+  const seen = new Set(['flag:first', 'friend:second'])
+  const flags = [{ id: 'first' }, { id: 'second' }]
+  assert.deepEqual(unreadFlagNotificationIds(flags, seen), ['flag:second'])
+  seen.add('flag:second')
+  assert.deepEqual(unreadFlagNotificationIds(flags, seen), [])
+  assert.deepEqual(unreadFlagNotificationIds([...flags, { id: 'third' }], seen), ['flag:third'])
+  assert.deepEqual(unreadFlagNotificationIds([{ id: 'first' }], new Set(['flag:second'])), ['flag:first'])
+})
 
 test('counts only notifications not recorded as seen, including new instances from the same sender', () => {
   const items = [

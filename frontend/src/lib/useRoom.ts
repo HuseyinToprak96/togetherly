@@ -267,6 +267,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         teamGamePairQueue: r.activeGame === activity.activeGame ? r.teamGamePairQueue : null,
         teamGameTablePeerConnectionIds: r.activeGame === activity.activeGame ? r.teamGameTablePeerConnectionIds : [],
         teamGameTablePeers: r.activeGame === activity.activeGame ? r.teamGameTablePeers : [],
+        pairGameQueue: r.activeGame === activity.activeGame ? r.pairGameQueue : null,
+        pairGameTable: r.activeGame === activity.activeGame ? r.pairGameTable : null,
+        pairGameTablePeerConnectionIds: r.activeGame === activity.activeGame ? r.pairGameTablePeerConnectionIds : [],
+        pairGameTablePeers: r.activeGame === activity.activeGame ? r.pairGameTablePeers : [],
       }))
       announceSetting(activity.canUseYouTube ? 'YouTube açıldı.' : activity.activeGame ? 'Oda oyunu değiştirildi.' : 'Oda etkinliği kapatıldı.')
     })
@@ -305,6 +309,16 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       update((r) => ({ ...r, teamGame, teamGameTablePeerConnectionIds: peerConnectionIds, teamGameTablePeers: peers })))
     connection.on('teamGamePairConsentChanged', (teamGamePairQueue: TeamGamePairQueue | null) =>
       update((r) => ({ ...r, teamGamePairQueue })))
+    connection.on('pairGameQueueChanged', (pairGameQueue: RoomSnapshot['pairGameQueue']) =>
+      update((r) => ({ ...r, pairGameQueue })))
+    connection.on('pairGameTableChanged', (
+      pairGameTable: RoomSnapshot['pairGameTable'],
+      peerConnectionIds: string[] = [],
+      peers: RoomSnapshot['pairGameTablePeers'] = [],
+    ) => update((r) => ({ ...r, pairGameTable, pairGameTablePeerConnectionIds: peerConnectionIds,
+      pairGameTablePeers: peers })))
+    connection.on('pairGameWaitingPlayersChanged', (pairGameWaitingPlayers: RoomSnapshot['pairGameWaitingPlayers']) =>
+      update((r) => ({ ...r, pairGameWaitingPlayers })))
     connection.on('tabooSelectionsChanged', (tabooSelections: RoomSnapshot['tabooSelections']) => update((r) => ({ ...r, tabooSelections })))
     connection.on('tabooBlockedAccountsChanged', (tabooBlockedAccounts: string[]) => update((r) => ({ ...r, tabooBlockedAccounts })))
     connection.on('gameVisibilityChanged', () => void refreshGameVisibility())
@@ -612,6 +626,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
+      cancelRoomPairGameQueue: (game: 'backgammon' | 'memory-match') => invoke('CancelRoomPairGameQueue', game),
       likeMember: async (targetConnectionId: string) => {
         const current = roomRef.current
         if (!current || current.likedMemberConnectionIds.includes(targetConnectionId)) return

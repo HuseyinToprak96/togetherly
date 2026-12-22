@@ -83,6 +83,15 @@ export type MemoryMatchState = {
   finished: boolean
   winner: number | null
 }
+export type RoomPairGamePlayer = { accountId: string; displayName: string; avatarId: string | null }
+export type RoomPairGameQueue = {
+  roomId: string
+  game: 'backgammon' | 'memory-match'
+  player: RoomPairGamePlayer
+  createdAt: number
+  expiresAt: number
+}
+export type RoomPairGameView = { game: 'backgammon' | 'memory-match'; players: RoomPairGamePlayer[] }
 
 export type Okey101Color = 0 | 1 | 2 | 3
 export type Okey101Tile = { id: number; color: Okey101Color; number: number; isJoker: boolean; isFalseJoker: boolean }
@@ -203,6 +212,11 @@ export type RoomSnapshot = {
   cardKind?: 0 | 1 | null
   cardRoomExpiresAt?: number | null
   dailyOwnerReturnUntil?: number | null
+  pairGameTable?: RoomPairGameView | null
+  pairGameQueue?: RoomPairGameQueue | null
+  pairGameTablePeerConnectionIds?: string[]
+  pairGameTablePeers?: Okey101TablePeer[]
+  pairGameWaitingPlayers?: Record<string, number>
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean

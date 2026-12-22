@@ -15,6 +15,11 @@ public sealed class GoldGiftTransferException(string message, Exception? innerEx
 
 public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialFeatureSettings features)
 {
+    private const string MatchPaymentBatchPending = "pending";
+    private const string MatchPaymentBatchCommitted = "committed";
+    private const string MatchPaymentBatchRefunding = "refunding";
+    private const string MatchPaymentBatchRefunded = "refunded";
+
     public static IReadOnlyList<GoldPackage> Packages { get; } =
     [
         new("gold-100", 100, 200m),
@@ -132,6 +137,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
     {
         if (operationId == Guid.Empty || price < 0 || approvedMaximum < 0)
             throw new ArgumentException("Eşleşme ödeme bilgileri geçersiz.");
+        await EnsureMatchPaymentBatchParticipantAsync(operationId, accountId);
         await EnsureWalletAsync(accountId);
         var key = operationId.ToString("N");
         await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
@@ -159,10 +165,100 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                 current.Transactions[$"match:{key}"] = NewTransaction("debit", -amount, "101 Okey eşleşme ücreti");
             return current;
         });
+        var batch = await database.GetAsync<FirebaseMatchPaymentBatch>(MatchPaymentBatchPath(operationId));
+        if (batch is not null && batch.Status != MatchPaymentBatchPending)
+        {
+            await RefundMatchPaymentAsync(accountId, operationId);
+            throw new GoldTransactionConflictException("Eşleşme ödemeleri iade ediliyor veya tamamlandı.");
+        }
     }
 
-    public async Task RefundMatchPaymentAsync(Guid accountId, Guid operationId)
+    public async Task BeginMatchPaymentBatchAsync(Guid operationId, IEnumerable<Guid> accountIds)
     {
+        var participants = accountIds.Distinct().Order().ToArray();
+        if (operationId == Guid.Empty || participants.Length == 0 || participants.Any(id => id == Guid.Empty))
+            throw new ArgumentException("Eşleşme ödeme grubu geçersiz.");
+        foreach (var accountId in participants)
+            await EnsureWalletAsync(accountId);
+        var path = MatchPaymentBatchPath(operationId);
+        var batch = new FirebaseMatchPaymentBatch(
+            participants, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), MatchPaymentBatchPending);
+        if (await database.TryCreateAsync(path, batch)) return;
+        await database.UpdateAsync<FirebaseMatchPaymentBatch>(path, current =>
+        {
+            if (current.Status != MatchPaymentBatchPending ||
+                !current.AccountIds.ToHashSet().SetEquals(participants))
+                throw new GoldTransactionConflictException("Eşleşme ödeme grubu başka bir işlem için kullanılmış.");
+            return current;
+        });
+    }
+
+    public async Task CommitMatchPaymentBatchAsync(Guid operationId)
+    {
+        var path = MatchPaymentBatchPath(operationId);
+        var current = await database.GetAsync<FirebaseMatchPaymentBatch>(path)
+            ?? throw new GoldTransactionConflictException("Eşleşme ödeme grubu bulunamadı.");
+        if (current.Status == MatchPaymentBatchCommitted) return;
+        if (current.Status != MatchPaymentBatchPending)
+            throw new GoldTransactionConflictException("Eşleşme ödemeleri iade ediliyor veya tamamlandı.");
+        foreach (var accountId in current.AccountIds)
+        {
+            var wallet = await database.GetAsync<FirebaseWalletRecord>(WalletPath(accountId));
+            if (wallet?.MatchPayments.TryGetValue(operationId.ToString("N"), out var payment) != true ||
+                payment is null || !payment.Captured || payment.Refunded)
+                throw new GoldTransactionConflictException("Eşleşme ödemeleri tamamlanmadı.");
+        }
+        await database.UpdateAsync<FirebaseMatchPaymentBatch>(path, current =>
+        {
+            if (current.Status == MatchPaymentBatchCommitted) return current;
+            if (current.Status != MatchPaymentBatchPending)
+                throw new GoldTransactionConflictException("Eşleşme ödemeleri iade ediliyor veya tamamlandı.");
+            return current with { Status = MatchPaymentBatchCommitted };
+        });
+    }
+
+    public async Task RefundMatchPaymentBatchAsync(Guid operationId, IEnumerable<Guid>? fallbackAccountIds = null)
+    {
+        var path = MatchPaymentBatchPath(operationId);
+        var batch = await database.GetAsync<FirebaseMatchPaymentBatch>(path);
+        if (batch is null)
+        {
+            foreach (var accountId in fallbackAccountIds?.Distinct() ?? [])
+            {
+                await RequestMatchPaymentRefundAsync(accountId, operationId);
+                await RefundMatchPaymentAsync(accountId, operationId);
+            }
+            return;
+        }
+
+        batch = await database.UpdateAsync<FirebaseMatchPaymentBatch>(path, current =>
+        {
+            if (current.Status is MatchPaymentBatchRefunding or MatchPaymentBatchRefunded) return current;
+            if (current.Status != MatchPaymentBatchPending)
+                throw new GoldTransactionConflictException("Onaylanmış eşleşme ödemesi iade edilemez.");
+            return current with { Status = MatchPaymentBatchRefunding };
+        });
+        if (batch.Status == MatchPaymentBatchRefunded) return;
+        foreach (var accountId in batch.AccountIds)
+        {
+            await RequestMatchPaymentRefundAsync(accountId, operationId);
+            await RefundMatchPaymentAsync(accountId, operationId);
+        }
+        await database.UpdateAsync<FirebaseMatchPaymentBatch>(path, current =>
+            current.Status == MatchPaymentBatchRefunding
+                ? current with { Status = MatchPaymentBatchRefunded }
+                : current.Status == MatchPaymentBatchRefunded
+                    ? current
+                    : throw new GoldTransactionConflictException("Eşleşme iade durumu değişti."));
+    }
+
+    public async Task RefundMatchPaymentAsync(Guid accountId, Guid operationId,
+        CancellationToken cancellationToken = default)
+    {
+        var batch = await database.GetAsync<FirebaseMatchPaymentBatch>(
+            MatchPaymentBatchPath(operationId), cancellationToken);
+        if (batch is not null && batch.Status != MatchPaymentBatchRefunding)
+            throw new GoldTransactionConflictException("Eşleşme ödeme grubu iade durumunda değil.");
         var key = operationId.ToString("N");
         await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
         {
@@ -180,11 +276,14 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             }
             current.MatchPayments[key] = payment with { Refunded = true };
             return current;
-        });
+        }, cancellationToken);
     }
 
     public async Task RequestMatchPaymentRefundAsync(Guid accountId, Guid operationId)
     {
+        var batch = await database.GetAsync<FirebaseMatchPaymentBatch>(MatchPaymentBatchPath(operationId));
+        if (batch is not null && batch.Status != MatchPaymentBatchRefunding)
+            throw new GoldTransactionConflictException("Eşleşme ödeme grubu iade durumunda değil.");
         var key = operationId.ToString("N");
         await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
         {
@@ -198,6 +297,9 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
 
     public async Task CaptureMatchPaymentAsync(Guid accountId, Guid operationId)
     {
+        var batch = await database.GetAsync<FirebaseMatchPaymentBatch>(MatchPaymentBatchPath(operationId));
+        if (batch is not null && batch.Status != MatchPaymentBatchPending)
+            throw new GoldTransactionConflictException("Eşleşme ödemeleri iade ediliyor veya tamamlandı.");
         var key = operationId.ToString("N");
         await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
         {
@@ -224,11 +326,25 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             foreach (var payment in wallet.MatchPayments
                 .Where(item => !item.Value.Refunded &&
                     (item.Value.RefundRequested ||
-                     !item.Value.Captured && item.Value.ReservedAt > 0 && item.Value.ReservedAt <= cutoffMilliseconds))
+                     item.Value.ReservedAt > 0 && item.Value.ReservedAt <= cutoffMilliseconds))
                 .ToArray())
             {
                 if (Guid.TryParseExact(payment.Key, "N", out var operationId))
-                    await RefundMatchPaymentAsync(accountId, operationId);
+                {
+                    var batch = await database.GetAsync<FirebaseMatchPaymentBatch>(MatchPaymentBatchPath(operationId),
+                        cancellationToken);
+                    if (batch is null)
+                    {
+                        if (payment.Value.RefundRequested || !payment.Value.Captured)
+                            await RefundMatchPaymentAsync(accountId, operationId, cancellationToken);
+                    }
+                    else if (batch.Status == MatchPaymentBatchPending &&
+                        (payment.Value.RefundRequested || batch.CreatedAt <= cutoffMilliseconds) ||
+                        batch.Status == MatchPaymentBatchRefunding)
+                    {
+                        await RefundMatchPaymentBatchAsync(operationId);
+                    }
+                }
             }
         }
         return rows.Length == 50 ? rows[^1].Key : null;
@@ -702,6 +818,25 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
     }
 
     private static string WalletPath(Guid accountId) => $"wallets/{accountId:N}";
+
+    private async Task EnsureMatchPaymentBatchParticipantAsync(Guid operationId, Guid accountId)
+    {
+        var path = MatchPaymentBatchPath(operationId);
+        var batch = new FirebaseMatchPaymentBatch(
+            [accountId], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), MatchPaymentBatchPending);
+        if (await database.TryCreateAsync(path, batch)) return;
+        await database.UpdateAsync<FirebaseMatchPaymentBatch>(path, current =>
+        {
+            if (current.Status != MatchPaymentBatchPending)
+                throw new GoldTransactionConflictException("Eşleşme ödemeleri iade ediliyor veya tamamlandı.");
+            return current.AccountIds.Contains(accountId)
+                ? current
+                : current with { AccountIds = current.AccountIds.Append(accountId).Order().ToArray() };
+        });
+    }
+
+    private static string MatchPaymentBatchPath(Guid operationId) =>
+        $"matchPaymentBatches/{operationId:N}";
 
     private static bool IsWalletPersistenceFailure(Exception exception) =>
         exception is HttpRequestException
