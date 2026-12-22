@@ -566,6 +566,7 @@ textarea::placeholder { color: #5f5e66; }
 .notification-bell svg { width: 20px; height: 20px; fill: none; stroke: var(--lime); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .notification-bell.has-unread svg { stroke: #ff3158; }
 .notification-count { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border: 2px solid #fff; border-radius: 12px; color: #fff; background: #d7193f; box-shadow: 0 0 0 1px #98122d, 0 3px 9px rgba(0,0,0,.45); font-size: 11px; font-weight: 800; line-height: 1; }
+:root[data-app-theme="day"] .lobby-tab-count { border: 2px solid #fff; color: #fff; background: #d7193f; box-shadow: 0 0 0 1px #98122d, 0 3px 9px rgba(0,0,0,.45); font-weight: 800; line-height: 1; }
 :root[data-app-theme="night"] .notification-bell.has-unread { border-color: #ffcd56; box-shadow: 0 0 0 2px rgba(255,205,86,.16), 0 0 18px rgba(255,205,86,.35), 0 8px 26px rgba(0,0,0,.25); }
 :root[data-app-theme="night"] .notification-bell.has-unread svg { stroke: #ffcd56; }
 :root[data-app-theme="night"] .notification-count { color: #231900; background: #ffcd56; border-color: #3a2a08; box-shadow: 0 0 0 1px #ffcd56, 0 3px 9px rgba(0,0,0,.45); }
@@ -1740,7 +1741,6 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .profile-section-tabs button.active,
 :root[data-app-theme="day"] .room-create-trigger,
 :root[data-app-theme="day"] .admin-navigation button.active { color: #fff; }
-:root[data-app-theme="day"] .lobby-tab-count,
 :root[data-app-theme="day"] .account-room-heading > span,
 :root[data-app-theme="day"] .voice-avatar-preview-mic,
 :root[data-app-theme="day"] .screen-share-control.on,
