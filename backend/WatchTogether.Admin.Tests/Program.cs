@@ -2257,10 +2257,14 @@ As(likeCountController, publicPlayerOne);
 Check(await ProfileLikes() == 0, "profile count is restricted to the authenticated account");
 As(likeCountController, publicPlayerTwo);
 await spectatorHub.LikeMember("public-player-two");
-Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0 &&
-      hub.Proxy.Arguments.Last() is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 0, IsLiked: false }] },
-    "a listener can remove their like and the change is broadcast");
-Check(await ProfileLikes() == 0, "profile count reflects a removed like");
+var firstLike = await new MemberLikes(database).GetAsync(publicPlayerTwo, default);
+var eventsBeforeDuplicate = hub.Proxy.Arguments.Count;
+var duplicateLike = await spectatorHub.LikeMember("public-player-two");
+Check(firstLike is { Revision: 1 } && firstLike.Likers.Count == 1 &&
+      duplicateLike is { LikeCount: 1, IsLiked: true, Revision: 1 } &&
+      hub.Proxy.Arguments.Count == eventsBeforeDuplicate,
+    "repeated likes do not remove the like, increment the revision, or broadcast");
+Check(await ProfileLikes() == 1, "profile count remains unchanged after repeated likes");
 likeCountController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 Check(await likeCountController.Me(default) is UnauthorizedResult, "profile count rejects a missing account identity");
 try { await spectatorHub.LikeMember("public-spectator"); throw new Exception("listener self-like accepted"); }
@@ -2279,14 +2283,11 @@ catch (HubException error)
     Check(error.Message == "Kişi odada bulunamadı.", "members cannot like someone outside the room");
 }
 await publicPlayerHub.LikeMember("public-player-two");
-Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1,
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 2,
     "liking another seated player increments their visible like count");
 await publicPlayerHub.LikeMember("public-player-two");
-Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0,
-    "a member can toggle another member's like off");
-await publicPlayerHub.LikeMember("public-player-two");
-Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1,
-    "a member can like the same person again after removing their like");
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 2,
+    "a repeated like does not remove another member's like");
 var anotherLikeRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 4, true);
 anotherLikeRoom.Members["like-target-new-room"] = new LiveMember("like-target-new-room", "Two", false, false, false, publicPlayerTwo, SeatIndex: 0);
 anotherLikeRoom.Members["liker-new-room"] = new LiveMember("liker-new-room", "One", false, false, false, publicPlayerOne);
@@ -2297,32 +2298,39 @@ var newRoomLiker = new RoomHub(rooms, presence, usage, wallet, moderation, games
     Context = new TestContext("liker-new-room"),
     Clients = new TestCallerClients(hub.Proxy),
 };
-Check((await newRoomLiker.GetMemberLikeStates(null)).Single(state => state.ConnectionId == "like-target-new-room") is { LikeCount: 1, IsLiked: true },
+Check((await newRoomLiker.GetMemberLikeStates(null)).Single(state => state.ConnectionId == "like-target-new-room") is { LikeCount: 2, IsLiked: true },
     "likes and the liker state persist across rooms");
 var restartedDatabase = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
 Check((await new MemberLikes(restartedDatabase).GetAsync(publicPlayerTwo, default)).Likers.ContainsKey(publicPlayerOne.ToString("N")),
     "likes persist when the service and database client are recreated");
+eventsBeforeDuplicate = hub.Proxy.Arguments.Count;
 await newRoomLiker.LikeMember("like-target-new-room");
-Check((await publicPlayerHub.GetMemberLikeStates("public-player-two")).Single() is { LikeCount: 0, IsLiked: false },
-    "a like removed in another room is removed for the same account everywhere");
-Check(hub.Proxy.Arguments.Any(call => call is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikeCount: 0, IsLiked: false }] }),
-    "likes changed in another room are broadcast to the original connection");
+Check((await publicPlayerHub.GetMemberLikeStates("public-player-two")).Single() is { LikeCount: 2, IsLiked: true } &&
+      hub.Proxy.Arguments.Count == eventsBeforeDuplicate,
+    "a repeated like in another room remains liked and sends no event");
 handler.FailNextPutPath = $"memberLikes/{publicPlayerTwo:N}";
 try
 {
-    await newRoomLiker.LikeMember("like-target-new-room");
+    await new MemberLikes(database).AddAsync(Guid.NewGuid(), publicPlayerTwo, default);
     throw new Exception("failed like storage was reported as successful");
 }
 catch (HttpRequestException)
 {
-    Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0,
+    Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 2,
         "failed like storage does not change the saved count");
 }
 var concurrentTarget = Guid.NewGuid();
 var concurrentLikers = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
-await Task.WhenAll(concurrentLikers.Select(id => new MemberLikes(database).ToggleAsync(id, concurrentTarget, default)));
+await Task.WhenAll(concurrentLikers.Select(id => new MemberLikes(database).AddAsync(id, concurrentTarget, default)));
 Check((await new MemberLikes(database).GetAsync(concurrentTarget, default)).Likers.Count == concurrentLikers.Length,
     "concurrent likes from different accounts are preserved");
+var sameLiker = Guid.NewGuid();
+var sameTarget = Guid.NewGuid();
+var concurrentDuplicates = await Task.WhenAll(Enumerable.Range(0, 4)
+    .Select(_ => new MemberLikes(database).AddAsync(sameLiker, sameTarget, default)));
+var sameRecord = await new MemberLikes(database).GetAsync(sameTarget, default);
+Check(concurrentDuplicates.Count(result => result.Added) == 1 && sameRecord.Likers.Count == 1 && sameRecord.Revision == 1,
+    "concurrent likes from the same account are added only once");
 publicGameLive.Members["public-player-one-alt"] = new LiveMember("public-player-one-alt", "One", false, false, false, publicPlayerOne, SeatIndex: 3);
 try { await publicPlayerHub.LikeMember("public-player-one-alt"); throw new Exception("account self-like accepted through another connection"); }
 catch (HubException error)

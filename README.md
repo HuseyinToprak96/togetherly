@@ -12,7 +12,7 @@ Oda panelindeki mikrofon düğmesiyle sesi açıp kapat. Yönetimin public odala
 
 Koltuklu odalarda hangi koltuğa basılırsa basılsın ilk uygun boş koltuğa oturulur; kurucuya ayrılmış koltuk korunur. Koltuktan veya Tabu ses alanından dinleyiciye geçerken açık olan mikrofon kapanır; yeniden sese katıldığında, susturulmamışsa tekrar açılır. Daha önce kapalı olan mikrofon kapalı kalır. Özel odada kamera izni devam ettiği sürece açık kamera dinleyicide de açık kalır.
 
-Odada aldığın kalıcı beğenilerin toplamı profilinde görünür. Sayı profil açıkken düzenli olarak ve pencereye dönüldüğünde yenilenir; birisi beğenisini geri alırsa toplam azalır.
+Odada aldığın kalıcı beğenilerin toplamı profilinde görünür. Sayı profil açıkken düzenli olarak ve pencereye dönüldüğünde yenilenir. Bir hesap bir kişiyi yalnızca bir kez beğenebilir; verilen beğeni geri alınamaz.
 
 Kurucusu olan odalarda kurucu veya moderatör **Oda ayarları → Anket oluştur** ile soru ve 2–6 seçenek açabilir. Oda mesajlarında görünen ankette hesaplar süre bitene kadar oylarını değiştirebilir; isimler gösterilmez, yalnızca toplamlar görünür. Oylar sunucuda hesapla ilişkilendirilerek sayılır ve anket oda oturumu boyunca bellekte tutulur. Bir odada aynı anda bir anket açıktır; kurucusuz public odalarda anket açılamaz. Yönetim panelindeki **Sosyal özellikler → Oda anketleri** bölümünden özellik kapatılabilir ve yeni anketlerin süresi 5–3600 saniye olarak ayarlanabilir (varsayılan 30 saniye). Kapatma açık anketleri hemen bitirir.
 

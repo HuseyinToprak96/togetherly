@@ -60,6 +60,19 @@ test('room rights remain available in the profile header and rooms follow calls'
   assert.match(lobby, /sortRooms\(ownPairs\)/)
 })
 
+test('profile rights fit five compact controls with legible counters', () => {
+  const grid = rule('.profile-room-rights-grid')
+  const control = rule('.profile-room-rights-grid > details > summary')
+  const icon = rule('.profile-room-rights-grid > details > summary > svg')
+  const counter = rule('.profile-room-rights-grid > details > summary > strong')
+  assert.match(grid, /grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*30px\)\)/)
+  assert.match(grid, /max-width:\s*170px/)
+  assert.match(control, /min-height:\s*30px/)
+  assert.match(control, /font-size:\s*10px/)
+  assert.match(icon, /width:\s*10px;\s*height:\s*10px/)
+  assert.match(counter, /font-size:\s*8px/)
+})
+
 test('opening a profile right closes other open rights, including without native details grouping', () => {
   const callbacks = new Map()
   let nextTimer = 1

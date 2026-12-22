@@ -1606,7 +1606,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         roomLikes={room.roomLikes}
         likeCounts={state.memberLikeCounts}
         likedMemberConnectionIds={state.likedMemberConnectionIds}
-        onLikeMember={(connectionId) => { void room.likeMember(connectionId) }}
+        onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
         connected={status === 'online'}
       />
       {state.isPublic && state.seatsRequired && !state.listenerOnly && (
@@ -1628,7 +1628,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           likeCounts={state.memberLikeCounts}
           likedMemberConnectionIds={state.likedMemberConnectionIds}
           myAccountId={me?.accountId}
-          onLikeMember={(connectionId) => { void room.likeMember(connectionId) }}
+          onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
           connected={status === 'online'}
           cinemaSeats={canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         />

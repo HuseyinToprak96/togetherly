@@ -5,6 +5,16 @@ export type LikeState = {
   memberLikeRevisions: Record<string, number>
 }
 
+export async function sendLikeOnce<T>(pending: Set<string>, key: string, send: () => Promise<T>): Promise<T | undefined> {
+  if (pending.has(key)) return undefined
+  pending.add(key)
+  try {
+    return await send()
+  } finally {
+    pending.delete(key)
+  }
+}
+
 export function applyMemberLikeState<T extends LikeState>(room: T, state: MemberLikeState): T {
   if ((room.memberLikeRevisions[state.connectionId] ?? -1) > state.revision) return room
   const liked = room.likedMemberConnectionIds.filter((id) => id !== state.connectionId)

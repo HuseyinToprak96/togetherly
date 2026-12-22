@@ -779,7 +779,7 @@ public sealed class RoomHub(
         return live.PublicGameParticipants.Where(seatedAccounts.Contains).Take(capacity).ToArray();
     }
 
-    public async Task LikeMember(string targetConnectionId)
+    public async Task<MemberLikeState> LikeMember(string targetConnectionId)
     {
         var (live, me) = Current();
         Guid likerAccount;
@@ -800,8 +800,8 @@ public sealed class RoomHub(
         }
 
         var likes = new MemberLikes(database ?? throw new InvalidOperationException("Beğeni veritabanı yapılandırılmadı."));
-        var record = await likes.ToggleAsync(likerAccount, targetAccount, Context.ConnectionAborted);
-        foreach (var room in presence.Rooms)
+        var (record, added) = await likes.AddAsync(likerAccount, targetAccount, Context.ConnectionAborted);
+        if (added) foreach (var room in presence.Rooms)
         {
             string[] targetConnections;
             lock (room.Sync)
@@ -814,6 +814,7 @@ public sealed class RoomHub(
                 await Clients.Group(Group(room.Id)).SendAsync("roomLike", like, Context.ConnectionAborted);
             }
         }
+        return new MemberLikeState(targetConnectionId, record.Likers.Count, true, record.Revision);
     }
 
     public async Task<MemberLikeState[]> GetMemberLikeStates(string? targetConnectionId)

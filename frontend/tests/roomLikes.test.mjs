@@ -7,7 +7,22 @@ const source = await readFile(new URL('../src/lib/roomLikes.ts', import.meta.url
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { applyMemberLikeState } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { applyMemberLikeState, sendLikeOnce } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+test('duplicate pending likes are suppressed and a failed like can be retried', async () => {
+  const pending = new Set()
+  let attempts = 0
+  let reject
+  const first = sendLikeOnce(pending, 'account', () => {
+    attempts++
+    return new Promise((_, fail) => { reject = fail })
+  })
+  await sendLikeOnce(pending, 'account', async () => { attempts++ })
+  assert.equal(attempts, 1)
+  reject(new Error('offline'))
+  await assert.rejects(first, /offline/)
+  assert.equal(await sendLikeOnce(pending, 'account', async () => ++attempts), 2)
+})
 
 test('new room loads a persistent count and the current account’s like', () => {
   const room = { memberLikeCounts: {}, likedMemberConnectionIds: [], memberLikeRevisions: {} }

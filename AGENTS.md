@@ -10,7 +10,7 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Geçici uyarı ve bildirimler 3 saniye içinde kapanmalı ve her birinde erişilebilir bir `×` kapatma düğmesi bulunmalı. Metin kısa, açık ve bu sürede okunabilir olmalı. Tekrar dene gibi eylemler korunmalı.
 - Alan doğrulama hataları, devam eden bağlantı durumu ve kalıcı oyun/oda bilgileri geçici popup gibi ele alınmamalı; yalnızca gerçekten geçici bildirimler zaman aşımına uğratılmalı.
 - Çizim etkileşimi aktifken sayfanın dokunma veya sürükleme ile kaymasını engelle. Benzer tam ekran etkileşimlerde sayfa kaymasını ayrıca değerlendir.
-- Kişi beğenileri hesaplar arasında kalıcıdır; bir hesap diğerini odalardan bağımsız olarak bir kez beğenebilir ve beğenisini geri alabilir.
+- Kişi beğenileri hesaplar arasında kalıcıdır; bir hesap diğerini odalardan bağımsız olarak bir kez beğenebilir ve beğenisini geri alamaz.
 - Görsel/etkileşim değişikliklerinde mümkünse uygulama önizlemesini kontrol et; masaüstü ve dar ekran davranışını doğrula.
 
 ## Kod ve doğrulama

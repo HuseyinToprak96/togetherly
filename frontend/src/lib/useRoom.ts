@@ -5,7 +5,7 @@ import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } fr
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
-import { applyMemberLikeState, type MemberLikeState } from './roomLikes'
+import { applyMemberLikeState, sendLikeOnce, type MemberLikeState } from './roomLikes'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -46,6 +46,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const leavingRef = useRef(false)
   const timeExtensionOperation = useRef<string | null>(null)
   const memberTimeExtensionOperations = useRef(new Map<string, string>())
+  const pendingMemberLikes = useRef(new Set<string>())
   const signalHandlers = useRef(new Set<SignalHandler>())
   const screenSignalHandlers = useRef(new Set<ScreenSignalHandler>())
   const screenShareRef = useRef<ScreenShare | null>(null)
@@ -596,7 +597,21 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
-      likeMember: (targetConnectionId: string) => invoke('LikeMember', targetConnectionId),
+      likeMember: async (targetConnectionId: string) => {
+        const current = roomRef.current
+        if (!current || current.likedMemberConnectionIds.includes(targetConnectionId)) return
+        const target = current.members.find((member) => member.connectionId === targetConnectionId)
+        const key = target?.accountId?.toLowerCase() ?? targetConnectionId
+        await sendLikeOnce(pendingMemberLikes.current, key, async () => {
+          if (connectionRef.current?.state !== HubConnectionState.Connected) {
+            const message = 'Oda sunucusuyla bağlantı kurulamadı.'
+            setError(message)
+            throw new Error(message)
+          }
+          const result = await invoke<MemberLikeState>('LikeMember', targetConnectionId)
+          if (result) setRoom((room) => room?.roomId === current.roomId ? applyMemberLikeState(room, result) : room)
+        })
+      },
       startBackgammon: () => invoke('StartBackgammon'),
       rollBackgammon: () => invoke('RollBackgammon'),
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),

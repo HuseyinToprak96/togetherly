@@ -14,9 +14,9 @@ export function RoomLikeButton({
     <button
       type="button"
       className={`room-like-button${liked ? ' liked' : ''}`}
-      aria-label={unavailableReason ? `${likeCount} beğeni. ${unavailableReason}` : liked ? `${likeCount} beğeni. Beğeniyi geri almak için kalbe tıkla` : `${likeCount} beğeni. Kalbe tıklayarak beğen`}
-      title={unavailableReason ?? (liked ? 'Beğeniyi geri al' : 'Beğen')}
-      disabled={disabled}
+      aria-label={unavailableReason ? `${likeCount} beğeni. ${unavailableReason}` : liked ? `${likeCount} beğeni. Beğendin` : `${likeCount} beğeni. Kalbe tıklayarak beğen`}
+      title={unavailableReason ?? (liked ? 'Beğendin' : 'Beğen')}
+      disabled={disabled || liked}
       onClick={(event) => { event.stopPropagation(); onLike(targetConnectionId) }}
     >
       <svg aria-hidden="true" viewBox="0 0 24 24">

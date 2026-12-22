@@ -16,7 +16,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
 const { RoomLikeButton, RoomLikeCount, RoomLikeEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
-test('like control toggles on one tap, stays outside the profile card, and has a two-second rising effect', () => {
+test('like control stays outside the profile card and has a two-second rising effect', () => {
   const button = renderToStaticMarkup(createElement(RoomLikeButton, {
     targetConnectionId: 'target', likeCount: 2, disabled: false, onLike() {},
   }))
@@ -55,4 +55,13 @@ test('like control toggles on one tap, stays outside the profile card, and has a
   assert.match(roomSeats, /disabled=\{!connected \|\| !canLikeOccupant\}/)
   assert.match(callPanel, /<RoomLikeCount count=\{likeCounts\[member\.connectionId\] \?\? 0\} \/>/)
   assert.match(callPanel, /className="room-person-sheet-like-count">❤️ \{likeCounts\[selectedMember\.connectionId\] \?\? 0\} beğeni/)
+})
+
+test('a liked member cannot be liked again', () => {
+  const button = renderToStaticMarkup(createElement(RoomLikeButton, {
+    targetConnectionId: 'target', likeCount: 2, liked: true, onLike() {},
+  }))
+  assert.match(button, /disabled=""/)
+  assert.match(button, /Beğendin/)
+  assert.doesNotMatch(button, /geri al/)
 })
