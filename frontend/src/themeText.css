@@ -1,0 +1,85 @@
+:root[data-app-theme] .admin-control-room {
+  --surface: var(--panel);
+  --text-primary: var(--ink);
+  --text-secondary: var(--muted);
+  --border: var(--line);
+  --accent: var(--lime);
+  color: var(--ink);
+}
+
+.chat-message small, .chat-system, .chat-empty { color: var(--muted); }
+:root[data-app-theme] :is(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
+.teamquiz-option:disabled { opacity: 1; }
+.teamludo-home > strong { color: #17212b; }
+
+:root[data-app-theme="day"] :is(.chat-message p, .chat-message strong, .chat-sender-name, .room-invite-row strong) { color: var(--ink); }
+:root[data-app-theme="day"] .chat-message.mine strong { color: var(--lime); }
+:root[data-app-theme="day"] :is(.room-invite-row, .direct-message-toast, .room-setting-toast) { color: var(--ink); background: var(--panel); }
+:root[data-app-theme="day"] .direct-message-toast span { color: var(--ink); }
+:root[data-app-theme="day"] :is(.message-presence.is-online, .owned-room-info small.friend-online, .private-room-pair-presence.in-room) { color: #17653b; }
+:root[data-app-theme="day"] :is(.notification-connection, .room-person-actions .action-gift, .room-person-actions .action-friend.is-pending, .room-gift-option .room-gift-price) { color: #79500d; }
+:root[data-app-theme="day"] .notification-connection.online { color: #17653b; }
+:root[data-app-theme="day"] :is(.room-person-actions .action-friend, .room-person-actions .action-camera, .room-person-actions .action-time-extension) { color: #205d78; }
+:root[data-app-theme="day"] :is(.room-person-actions .action-microphone, .room-person-actions .action-listener) { color: #176544; }
+:root[data-app-theme="day"] .room-person-actions .action-moderator { color: #59458d; }
+:root[data-app-theme="day"] .room-person-actions .action-report { color: #884516; }
+:root[data-app-theme="day"] :is(.room-person-actions .action-remove, .profile-icon-button.danger, .delete-room-button, .call-button.danger, .member-action.danger, .message-action-icons button.danger, .room-call-dock .leave-seat-button, .remove-playlist) { color: #9c2d3e; }
+:root[data-app-theme="day"] .room-person-actions .action-friend.is-friend { color: var(--lime); }
+:root[data-app-theme="day"] .art-label { color: var(--muted); }
+:root[data-app-theme="day"] .youtube-search-error, :root[data-app-theme="day"] .youtube-search-empty { color: #9c2d3e; }
+:root[data-app-theme="day"] .private-room-card[data-room-theme] :is(.private-room-heading h3, .private-room-owner, .private-room-view-only, .private-room-pair-names, .room-card-counts, .private-room-member span) { color: #f7f5f0; }
+:root[data-app-theme="day"] .private-room-card[data-room-theme] .private-room-pair-presence.in-room { color: #86edaa; }
+:root[data-app-theme="day"] .playlist-scope-tabs button.active { color: var(--ink); background: var(--season-surface-hover); }
+:root[data-app-theme="day"] :is(.lobby-tab.active, .room-section-tabs button.active, .profile-section-tabs button.active):hover { background: var(--lime); }
+
+:root[data-app-theme="day"] :is(.taboo-game, .coop-game) { color: var(--ink); background: var(--panel); }
+:root[data-app-theme="day"] .taboo-circle-player.is-me { background: var(--season-surface-hover); }
+:root[data-app-theme="day"] .taboo-team-score.team-a { color: #245c8d; }
+:root[data-app-theme="day"] .taboo-team-score.team-b { color: #8b481c; }
+:root[data-app-theme="day"] .taboo-words li { color: #962e39; }
+:root[data-app-theme="day"] .coop-game-footer p { color: var(--muted); }
+
+:root[data-app-theme="day"] :is(.pisti-game, .batak-game, .teamquiz-game, .drawguess-game, .teamludo-game, .wordchain-game, .private-team-lobby) {
+  --ludo-ink: var(--ink);
+  --ludo-muted: var(--muted);
+  --wc-ink: var(--ink);
+  --wc-muted: var(--muted);
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--panel);
+}
+:root[data-app-theme="day"] :is(.pisti-score, .batak-scoreboard, .teamquiz-scores, .drawguess-scores, .teamludo-score, .wordchain-score,
+  .pisti-round-info > span, .batak-info > span, .teamquiz-player, .drawguess-player, .drawguess-turn,
+  .wordchain-player, .wordchain-prompt, .wordchain-entry, .wordchain-history, .wordchain-history li:not(.wordchain-empty),
+  .teamquiz-question, .teamquiz-option, .teamludo-token-choice, .private-team-lobby-icon) {
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--season-surface);
+}
+:root[data-app-theme="day"] :is(.pisti-heading > div:first-child > span, .batak-header p, .teamquiz-header > div:first-child > span,
+  .drawguess-header > div:first-child > span, .pisti-score small, .pisti-score b, .batak-scoreboard small, .batak-scoreboard > span,
+  .teamquiz-scores small, .teamquiz-scores b, .drawguess-scores small, .drawguess-scores b, .teamludo-score small, .teamludo-score b,
+  .wordchain-score small, .wordchain-score b, .teamquiz-player div > span, .drawguess-player div > span,
+  .drawguess-turn small, .drawguess-hint, .teamquiz-next, .pisti-hand-label small, .pisti-hand-label > span,
+  .batak-hand-heading small, .batak-hand-heading > span, .batak-actions > span,
+  .private-team-lobby > p:not(.private-team-lobby-eyebrow), .private-team-lobby > small, .private-team-lobby-seats span,
+  .wordchain-prompt > small, .wordchain-next-letter) { color: var(--muted); }
+:root[data-app-theme="day"] :is(.pisti-eyebrow, .batak-header .batak-eyebrow, .teamquiz-eyebrow, .drawguess-eyebrow,
+  .teamludo-eyebrow, .wordchain-eyebrow, .private-team-lobby-eyebrow, .teamquiz-question-meta, .drawguess-turn > span,
+  .teamquiz-option > span, .teamquiz-finished, .wordchain-timer, .wordchain-history li > b) { color: color-mix(in srgb, var(--lime), var(--ink) 35%); }
+:root[data-app-theme="day"] :is(.pisti-round-info strong, .batak-info strong) { color: var(--ink); }
+:root[data-app-theme="day"] :is(.batak-info strong.hearts, .batak-info strong.diamonds, .batak-actions .hearts, .batak-actions .diamonds, .wordchain-history li.invalid > span) { color: #a83243; }
+:root[data-app-theme="day"] .teamquiz-option:enabled:hover { background: var(--season-surface-hover); }
+:root[data-app-theme="day"] .teamquiz-option.correct { color: #165a35; background: #d3efda; border-color: #5b9e75; }
+:root[data-app-theme="day"] .teamquiz-option.incorrect { color: #882e37; background: #f7dede; border-color: #c46f76; }
+:root[data-app-theme="day"] :is(.teamquiz-option.correct > b, .teamquiz-answer-note, .teamquiz-done) { color: #17653b; }
+:root[data-app-theme="day"] :is(.wordchain-entry input, .drawguess-input input) { color: var(--ink); background: #f5f7f6; border-color: var(--line); }
+:root[data-app-theme="day"] .wordchain-next-letter b,
+:root[data-app-theme="day"] .private-team-lobby-seats span.filled { color: #1b5b3e; background: #d3efda; }
+
+:root[data-app-theme="day"] .game-info { color: var(--ink); }
+:root[data-app-theme="day"] :is(.game-info summary, .game-info-popover) { color: var(--ink); background: var(--panel); border-color: var(--line); }
+:root[data-app-theme="day"] .game-info-popover ol { color: var(--muted); }
+:root[data-app-theme="day"] :is(.game-info summary > span:first-child, .game-info-popover li::marker) { color: var(--lime); }
+
+:root[data-app-theme="day"] :is(.pisti-arena, .batak-arena) { color: #f7f3e5; }

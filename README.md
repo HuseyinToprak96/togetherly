@@ -58,6 +58,8 @@ Arayüzde YouTube video araması ve oda sırası bulunur. Aramalar YouTube Data 
 
 Site teması cihazın yerel tarihine göre otomatik değişir: ilkbahar mart–mayıs, yaz haziran–ağustos, sonbahar eylül–kasım, kış aralık–şubat. Tema, site açıkken mevsim değişirse de güncellenir.
 
+Yazı ve yüzey renkleri cihazın yerel saatine göre gündüz (07.00–19.00) açık, gece koyu görünüme uyarlanır. Oyun tahtaları ve görselli odalar gibi özel zeminlerde okunabilirliği koruyan renkler kullanılır.
+
 Kış temasında kar, sonbaharda yağmur efekti gösterilir. Cihazında hareketi azaltma tercihi açık olanlar için efektler gizlenir.
 
 Yöneticiler yönetim panelindeki **Mevsim temaları** bölümünden dört temayı kendi tarayıcılarında önizleyebilir. Önizleme diğer kullanıcıları etkilemez; otomatik temaya dönülebilir ve sayfa yenilendiğinde önizleme sıfırlanır.

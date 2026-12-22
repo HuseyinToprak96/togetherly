@@ -18,6 +18,7 @@ import { getSeason, SEASONS, SEASON_LABELS, type Season } from './lib/season'
 import { useAppearance } from './lib/useAppearance'
 import './App.css'
 import './modernAppearance.css'
+import './themeText.css'
 
 type Session = { code: string; name: string; isAdminControlRoom?: boolean }
 

@@ -247,7 +247,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
         </div>
       )}
       {isExternal && (
-        <div className="external-card" style={{ background: `radial-gradient(circle at 20% 0%, ${media.color}55, transparent 60%), #15161b` }}>
+        <div className="external-card" style={{ background: `radial-gradient(circle at 20% 0%, ${media.color}55, transparent 60%), var(--media-card-base)` }}>
           <span className="art-label">{media.service}</span>
           <h3>{item.title}</h3>
           <p className="external-text">
