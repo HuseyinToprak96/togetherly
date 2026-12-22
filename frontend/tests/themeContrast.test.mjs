@@ -80,7 +80,7 @@ test('day and night themes keep representative text readable on its actual surfa
               const b = luminance(bg);
               return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
             });
-            checks.push({ mode, appearance, season, text, ratio: Math.min(...ratios), opacity: getComputedStyle(element).opacity });
+            checks.push({ mode, appearance, season, text, ratio: Math.min(...ratios), opacity: getComputedStyle(element).opacity, background: getComputedStyle(element).backgroundColor });
           }
         }
         document.querySelector('#result').textContent = btoa(JSON.stringify(checks));
@@ -95,6 +95,12 @@ test('day and night themes keep representative text readable on its actual surfa
     const checks = JSON.parse(Buffer.from(encoded, 'base64').toString())
     const failures = checks.filter((check) => check.ratio < 4.5 || Number(check.opacity) < 1)
     assert.deepEqual(failures, [], JSON.stringify(failures, null, 2))
+    for (const selector of ['.notification-widget:not(.flag-notification) .notification-count', '.flag-notification .notification-count']) {
+      for (const appearance of ['classic', 'modern']) for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+        const colors = checks.filter((check) => check.text === selector && check.appearance === appearance && check.season === season)
+        assert.notEqual(colors.find((check) => check.mode === 'day').background, colors.find((check) => check.mode === 'night').background)
+      }
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

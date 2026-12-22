@@ -561,9 +561,13 @@ textarea::placeholder { color: #5f5e66; }
 .notification-widget { position: relative; z-index: 35; display: flex; align-items: center; }
 .flag-notification { margin-left: 8px; }
 .notification-bell { position: relative; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid rgba(var(--accent-rgb),.3); border-radius: 50%; color: var(--ink); background: var(--season-surface); box-shadow: 0 8px 26px rgba(0,0,0,.25); }
-.notification-bell.has-unread { border-color: var(--lime); box-shadow: 0 0 18px rgba(var(--accent-rgb),.22), 0 8px 26px rgba(0,0,0,.25); }
+.notification-bell.has-unread { border-color: #ff3158; box-shadow: 0 0 0 2px rgba(255,49,88,.16), 0 0 18px rgba(255,49,88,.35), 0 8px 26px rgba(0,0,0,.25); }
 .notification-bell svg { width: 20px; height: 20px; fill: none; stroke: var(--lime); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
-.notification-count { position: absolute; top: -5px; right: -5px; display: grid; place-items: center; min-width: 19px; height: 19px; padding: 0 4px; border: 2px solid #17181d; border-radius: 12px; color: #24261e; background: var(--lime); font-size: 10px; font-weight: 700; line-height: 1; }
+.notification-bell.has-unread svg { stroke: #ff3158; }
+.notification-count { position: absolute; top: -6px; right: -6px; display: grid; place-items: center; min-width: 22px; height: 22px; padding: 0 5px; border: 2px solid #fff; border-radius: 12px; color: #fff; background: #d7193f; box-shadow: 0 0 0 1px #98122d, 0 3px 9px rgba(0,0,0,.45); font-size: 11px; font-weight: 800; line-height: 1; }
+:root[data-app-theme="night"] .notification-bell.has-unread { border-color: #ffcd56; box-shadow: 0 0 0 2px rgba(255,205,86,.16), 0 0 18px rgba(255,205,86,.35), 0 8px 26px rgba(0,0,0,.25); }
+:root[data-app-theme="night"] .notification-bell.has-unread svg { stroke: #ffcd56; }
+:root[data-app-theme="night"] .notification-count { color: #231900; background: #ffcd56; border-color: #3a2a08; box-shadow: 0 0 0 1px #ffcd56, 0 3px 9px rgba(0,0,0,.45); }
 .notification-panel { position: absolute; top: calc(100% + 14px); right: 0; z-index: 40; width: min(390px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow-y: auto; padding: 18px; border: 1px solid var(--line); border-radius: 14px; background: #17181d; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
 .notification-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .notification-heading h2 { font-size: 20px; }
@@ -1737,7 +1741,6 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .lobby-tab-count,
 :root[data-app-theme="day"] .account-room-heading > span,
 :root[data-app-theme="day"] .voice-avatar-preview-mic,
-:root[data-app-theme="day"] .notification-count,
 :root[data-app-theme="day"] .screen-share-control.on,
 :root[data-app-theme="day"] .room-chat-count,
 :root[data-app-theme="day"] .empty-icon,
