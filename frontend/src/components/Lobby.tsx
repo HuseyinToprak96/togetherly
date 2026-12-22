@@ -448,7 +448,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
-  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>('rooms')
+  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'profile'>(
+    () => localStorage.getItem(AUTH_TOKEN_KEY) ? 'rooms' : 'profile',
+  )
   const [messageCategory, setMessageCategory] = useState<'direct' | 'groups'>('direct')
   const [profileSubtab, setProfileSubtab] = useState<'friends' | 'wallet' | 'calls' | 'rooms' | 'gold-history'>('friends')
   const [friendSearch, setFriendSearch] = useState('')
@@ -465,7 +467,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const roomRightsError = roomRightsState && roomRightsState.accountId === account?.id ? roomRightsState.error : null
   const [moderationAccess, setModerationAccess] = useState<ModerationAccess | null>(null)
   const [accountLoading, setAccountLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
-  const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('register')
+  const [accountMode, setAccountMode] = useState<'login' | 'register' | 'recover'>('login')
   const profileAvatarCardStyle = (() => {
     if (!account) return undefined
     const resolvedId = avatarIdForDisplay(account.avatarId, account.displayName)
@@ -599,6 +601,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               window.dispatchEvent(new Event('togetherly:session-changed'))
             }
             setAccount(null)
+            setActiveTab('profile')
+            setAccountMode('login')
             setAboutDraft('')
             setOwnedRooms([])
             setFriends([])
@@ -1288,6 +1292,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           }
         }
         setAuthDialogOpen(false)
+        if (!authDialogOpen) setActiveTab('rooms')
         try {
           setOwnedRooms(await getMyRooms())
           await refreshSocial()
@@ -1330,6 +1335,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         localStorage.removeItem(AUTH_TOKEN_KEY)
         window.dispatchEvent(new Event('togetherly:session-changed'))
         setAccount(null)
+        setAccountMode('login')
         setAboutDraft('')
         setEditingUsername(false)
         setEditingAbout(false)
