@@ -419,7 +419,7 @@ export function RoomPeopleGrid({
             : null
 
           return (
-            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}${canShowLikeButton ? '' : ' without-like-button'}`} key={member.connectionId}>
+            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}${canLikeMember ? '' : ' without-like-button'}`} key={member.connectionId}>
               <button
                 type="button"
                 className="room-person-trigger"
@@ -437,7 +437,7 @@ export function RoomPeopleGrid({
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
-                    {showMemberMicrophoneStatus && !member.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇</span>}
+                    {showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member.mic ? '🎙' : '🔇'}</span>}
                   </span>
                 ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
                 <span className="room-person-copy">
@@ -457,11 +457,23 @@ export function RoomPeopleGrid({
                   {member.cam && <i title="Kamera açık">📹</i>}
                 </span>}
               </button>
-              {canShowLikeButton && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
-                likeCount={likeCounts[member.connectionId] ?? 0}
-                liked={likedMemberConnectionIds.includes(member.connectionId)}
-                disabled={!connected || !canLikeMember} onLike={onLikeMember} />}
-              <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
+              {privateRoom ? (
+                <div className="room-seat-reactions">
+                  {canLikeMember && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
+                    likeCount={likeCounts[member.connectionId] ?? 0}
+                    liked={likedMemberConnectionIds.includes(member.connectionId)}
+                    disabled={!connected} onLike={onLikeMember} />}
+                  <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
+                </div>
+              ) : (
+                <>
+                  {canLikeMember && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
+                    likeCount={likeCounts[member.connectionId] ?? 0}
+                    liked={likedMemberConnectionIds.includes(member.connectionId)}
+                    disabled={!connected} onLike={onLikeMember} />}
+                  <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
+                </>
+              )}
               <RoomLikeEffects effects={roomLikes} targetConnectionId={member.connectionId} />
             </article>
           )
@@ -506,13 +518,13 @@ export function RoomPeopleGrid({
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
                 )}
               </div>
-              {!isListener(selectedMember.connectionId) && onLikeMember && (
+              {!isListener(selectedMember.connectionId) && !isSelectedMemberMe && !isSelectedMemberSameAccount && onLikeMember && (
                 <div className="room-person-sheet-like-actions">
                   <RoomLikeButton
                     targetConnectionId={selectedMember.connectionId}
                     likeCount={likeCounts[selectedMember.connectionId] ?? 0}
                     liked={likedMemberConnectionIds.includes(selectedMember.connectionId)}
-                    disabled={!connected || isSelectedMemberMe || isSelectedMemberSameAccount}
+                    disabled={!connected}
                     onLike={onLikeMember}
                   />
                   <RoomLikeCount count={likeCounts[selectedMember.connectionId] ?? 0} />

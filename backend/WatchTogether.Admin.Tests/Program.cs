@@ -2214,14 +2214,27 @@ Check(publicGameLive.Members["public-player-one"].SeatIndex == 0 &&
     "players and other voice members keep their seats when a public game starts");
 Check(!publicGameLive.IsInVoice(publicGameLive.Members["public-spectator"], LiveRoom.Now()),
     "spectator sending likes is not in voice");
+var likeCountController = new MemberLikesController(database);
+As(likeCountController, publicPlayerTwo);
+async Task<int> ProfileLikes() =>
+    ((MemberLikeCount)((OkObjectResult)await likeCountController.Me(default)).Value!).Count;
+Check(await ProfileLikes() == 0 && likeCountController.Response.Headers.CacheControl == "no-store",
+    "profile starts at zero likes and prevents caching");
 await spectatorHub.LikeMember("public-player-two");
 Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1 &&
       hub.Proxy.Arguments.Last() is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 1, IsLiked: true }] },
     "a listener can like a person in voice and the change is broadcast");
+Check(await ProfileLikes() == 1, "profile count reflects a new like");
+As(likeCountController, publicPlayerOne);
+Check(await ProfileLikes() == 0, "profile count is restricted to the authenticated account");
+As(likeCountController, publicPlayerTwo);
 await spectatorHub.LikeMember("public-player-two");
 Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0 &&
       hub.Proxy.Arguments.Last() is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 0, IsLiked: false }] },
     "a listener can remove their like and the change is broadcast");
+Check(await ProfileLikes() == 0, "profile count reflects a removed like");
+likeCountController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+Check(await likeCountController.Me(default) is UnauthorizedResult, "profile count rejects a missing account identity");
 try { await spectatorHub.LikeMember("public-spectator"); throw new Exception("listener self-like accepted"); }
 catch (HubException error)
 {

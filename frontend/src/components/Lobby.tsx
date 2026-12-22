@@ -73,6 +73,7 @@ import { canAccessAdminSection } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
+import { ProfileLikeCount } from './ProfileLikeCount'
 
 type Props = {
   initialCode: string | null
@@ -1871,9 +1872,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <div className="friend-list">
               {[...friends].sort((a, b) => (latestMessages[b.id]?.createdAt ?? 0) - (latestMessages[a.id]?.createdAt ?? 0)).map((friend) => (
                 <article className={`owned-room${unreadMessageSenders.includes(friend.id) ? ' message-unread' : ''}`} key={friend.id}>
-                  <Avatar avatarId={friend.avatarId} name={friend.displayName} />
+                  <div className="friend-avatar">
+                    <Avatar avatarId={friend.avatarId} name={friend.displayName} />
+                    <span className={`friend-presence-dot${friend.isOnline ? ' is-online' : ''}`} aria-hidden="true" />
+                  </div>
                   <div className="owned-room-info">
                     <strong>{friend.displayName}{unreadMessageSenders.includes(friend.id) ? ' · Yeni mesaj' : ''}</strong>
+                    <small className={`message-presence${friend.isOnline ? ' is-online' : ' is-offline'}`}>
+                      <span className="message-presence-dot" aria-hidden="true" />
+                      {friend.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}
+                    </small>
                     <small className="message-list-preview">{latestMessages[friend.id]
                       ? `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${latestMessages[friend.id].text}`
                       : 'Henüz mesaj yok'}</small>
@@ -1975,6 +1983,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       </>
                     )}
                   </div>
+                  <ProfileLikeCount accountId={account.id} />
                   <form className="account-about-form profile-hero-about-form" onSubmit={saveAbout}>
                     {editingAbout ? <>
                       <textarea id="account-about" aria-label="Hakkında" value={aboutDraft} maxLength={100} rows={2}

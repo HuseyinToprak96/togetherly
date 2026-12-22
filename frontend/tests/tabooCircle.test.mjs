@@ -51,6 +51,20 @@ test('a founder-blocked listener cannot select a team', () => {
   assert.match(markup, /<button[^>]*disabled[^>]*>Takım B/)
 })
 
+test('team selection and start controls appear before the circle and require balanced players', () => {
+  const players = [
+    { connectionId: 'me', displayName: 'Ben', team: 0 },
+    { connectionId: 'p2', displayName: 'İki', team: 1 },
+    { connectionId: 'p3', displayName: 'Üç', team: 0 },
+    { connectionId: 'p4', displayName: 'Dört', team: 1 },
+  ]
+  const ready = render({ selections: players })
+  assert.match(ready, /taboo-team-select[^]*Takım A[^]*Takım B[^]*<button class="primary-button">Oyunu başlat<\/button>[^]*taboo-circle-scroll/)
+  assert.match(render({ selections: players.slice(0, 3) }), /<button class="primary-button" disabled="">Oyunu başlat<\/button>/)
+  assert.match(render({ selections: players, me: 'spectator' }), /<button class="primary-button" disabled="">Oyunu başlat<\/button>/)
+  assert.match(render({ selections: players, connected: false }), /<button class="primary-button" disabled="">Oyunu başlat<\/button>/)
+})
+
 test('only the current player is highlighted during a turn and its transition', () => {
   const players = [
     { connectionId: 'me', displayName: 'Ben', team: 0 },
@@ -62,6 +76,7 @@ test('only the current player is highlighted during a turn and its transition', 
     finished: false, waitingForPlayers: false, forbiddenWords: [],
   }
   const active = render({ state })
+  assert.match(active, /taboo-card[^]*taboo-circle-scroll/)
   assert.match(active, /class="taboo-circle-player team-b clue-giver"[^>]*>[\s\S]*?Diğer[\s\S]*?aria-label="Sırası gelen oyuncu">Sıra onda/)
   assert.equal((active.match(/clue-giver/g) ?? []).length, 1)
 

@@ -34,3 +34,12 @@ test('game layout gives the table area full available room width and height', ()
   assert.match(cssSource, /height: 100%;/)
   assert.match(cssSource, /\.room-game-active \.room-content > \.private-team-game-room/)
 })
+
+test('Taboo game content remains vertically scrollable inside the fixed game layout', () => {
+  assert.match(cssSource, /\.room-game-active \.room-content > \.taboo-game \{ overflow-y: auto; overscroll-behavior: contain;/)
+})
+
+test('all active games expose the fullscreen control without extra public-room bottom padding', () => {
+  assert.match(roomSource, /<GameFullscreenButton active=\{Boolean\(gamesEnabled && \(state\.activeGame \|\| pairTableActive\)\)\}/)
+  assert.match(cssSource, /\.public-seat-room:not\(\.room-game-active\) \.room-content:has/)
+})

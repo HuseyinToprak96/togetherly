@@ -190,6 +190,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [messageToast, setMessageToast] = useState<DirectMessage | null>(null)
   const [conversation, setConversation] = useState<Conversation | null>(null)
   const [friendAvatars, setFriendAvatars] = useState<Record<string, string | null | undefined>>({})
+  const [friendPresence, setFriendPresence] = useState<Record<string, boolean>>({})
+  const [friendPresenceLoaded, setFriendPresenceLoaded] = useState(false)
   const [messageDraft, setMessageDraft] = useState('')
   const [directMessageMenuId, setDirectMessageMenuId] = useState<string | null>(null)
   const [editingDirectMessageId, setEditingDirectMessageId] = useState<string | null>(null)
@@ -566,6 +568,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setMessageToast(null)
         setConversation(null)
         conversationRef.current = null
+        setFriendAvatars({})
+        setFriendPresence({})
+        setFriendPresenceLoaded(false)
         setUnreadSenders(new Set())
         setUnreadError(null)
         unreadRevision.current++
@@ -654,6 +659,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         setRoomArrivals(nextArrivals)
         setFriendRooms(nextFriendRooms)
         setFriendAvatars(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.avatarId])))
+        setFriendPresence(Object.fromEntries(overview.friends.map((friend) => [friend.id, friend.isOnline])))
+        setFriendPresenceLoaded(true)
         setItems(nextItems)
         setAdminRoomRequests(nextAdminRoomRequests)
         setError(null)
@@ -1124,6 +1131,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               <div>
                 <p className="eyebrow">ÖZEL MESAJ</p>
                 <h2>{conversation.friendName}</h2>
+                <small className={`message-presence${friendPresence[conversation.friendId] === true ? ' is-online' : friendPresence[conversation.friendId] === false ? ' is-offline' : ''}`}>
+                  <span className="message-presence-dot" aria-hidden="true" />
+                  {!friendPresenceLoaded ? 'Çevrim içi durumu yükleniyor…'
+                    : friendPresence[conversation.friendId] === true ? 'Çevrim içi'
+                      : friendPresence[conversation.friendId] === false ? 'Çevrim dışı' : 'Durum bilinmiyor'}
+                </small>
               </div>
               {roomRights?.cards.length ? <button type="button" className="direct-room-card-gift-button"
                 aria-expanded={roomCardGiftOpen} onClick={() => {

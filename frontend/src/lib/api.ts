@@ -428,6 +428,8 @@ export const uploadAdminAvatar = (name: string, image: File) => {
   return request<{ id: `upload-${string}`; name: string }>('/api/admin/avatars', { method: 'POST', body: form })
 }
 export const getCurrentAccount = (signal?: AbortSignal) => request<Account>('/api/auth/me', { signal })
+export const getMyLikeCount = (signal?: AbortSignal) =>
+  request<{ count: number }>('/api/member-likes/me', { signal, cache: 'no-store' })
 export const getUpdateNotesSeen = (version: string) =>
   request<{ seen: boolean }>(`/api/auth/update-notes/seen?version=${encodeURIComponent(version)}`, { cache: 'no-store' })
 export const markUpdateNotesSeen = (version: string) =>

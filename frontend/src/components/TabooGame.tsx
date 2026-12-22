@@ -71,6 +71,58 @@ export function TabooGame({
         </div>
       </header>
 
+      {(!state || state.finished || !myPlayer) && (
+        <div className="taboo-team-select">
+          <p>{blocked ? 'Kurucu izin verene kadar oyuna katılamazsın.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
+          {[0, 1].map((team) => (
+            <button key={team} className="secondary-button" disabled={!connected || blocked || busy || mySelection?.team === team}
+              onClick={() => void run(() => onSelectTeam(team))}>Takım {team === 0 ? 'A' : 'B'} · {counts[team]} kişi</button>
+          ))}
+        </div>
+      )}
+      {!state && (
+        <div className="taboo-lobby">
+          <p>
+            {isOneToOne
+              ? 'İki oyuncu farklı takımları seçerek başlayabilir. Yasaklı kelime yok.'
+              : `En az ${minimumPlayers} oyuncu eşit takımları seçince oyun başlayabilir.`}
+          </p>
+          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy}
+            onClick={() => void run(onStart)}>Oyunu başlat</button>
+        </div>
+      )}
+
+      {state && (state.finished ? (
+        <div className="taboo-result" role="status">
+          <h3>{state.result}</h3>
+          <p>{isOneToOne ? state.players.find((player) => player.team === 0)?.displayName ?? 'Oyuncu A' : 'Takım A'} {state.scores[0]} · {state.scores[1]} {isOneToOne ? state.players.find((player) => player.team === 1)?.displayName ?? 'Oyuncu B' : 'Takım B'}</p>
+          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
+        </div>
+      ) : (
+        <>
+          <div className="taboo-card">
+            <p className="eyebrow">{!isOneToOne && `TAKIM ${state.currentTeam === 0 ? 'A' : 'B'} · `}{state.currentClueGiverName} {state.transitionEndsAt != null ? 'SIRADAKİ OYUNCU' : 'İPUCU VERİYOR'}</p>
+            {state.waitingForPlayers ? <p>İki takımda da oyuncu olduğunda oyun devam edecek.</p> : state.pausedAt != null ? <p>Süre yönetici tarafından durduruldu.</p> : state.transitionEndsAt != null ? <p>Sonraki tur {remaining} saniye içinde başlayacak.</p> : state.word ? (
+              <>
+                <h3>{state.word}</h3>
+                <p>{isOneToOne ? 'Hedef kelimeyi söylemeden arkadaşına anlat.' : state.isClueGiver ? 'Bu kelimeyi takımına anlat. Aşağıdaki kelimeleri kullanma.' : 'Rakip takımın ipuçlarını takip et; yasaklı kelime söylenirse zile bas.'}</p>
+                {!isOneToOne && <ul className="taboo-words">{state.forbiddenWords.map((word) => <li key={word}>{word}</li>)}</ul>}
+              </>
+            ) : (
+              <p>{myPlayer ? `${isOneToOne ? 'Arkadaşın' : 'Takım arkadaşın'} anlatıyor. Kelimeyi bulunca ipucu veren oyuncu doğru cevabı işaretlesin.` : `Oyun sürüyor. ${isOneToOne ? 'Oyuncuları' : 'Takımları'} ve tur süresini izleyebilirsin.`}</p>
+            )}
+          </div>
+          <div className="taboo-actions">
+            {state.isClueGiver && <>
+              <button className="primary-button" disabled={!connected || busy} onClick={() => void run(onCorrect)}>Doğru bildi ✓</button>
+              <button className="secondary-button" disabled={!connected || busy} onClick={() => void run(onSkip)}>Pas geç</button>
+              <button className="secondary-button" disabled={!connected || busy} onClick={() => void run(onEndTurn)}>Turu bitir</button>
+            </>}
+            {state.canBuzz && <button className="taboo-buzz-button" disabled={!connected || busy} onClick={() => void run(onBuzz)}>🚨 Yasaklı kelime!</button>}
+          </div>
+        </>
+      ))}
+
       <div className="taboo-circle-scroll" role="region" aria-label="Oyuncu çemberi, gerekirse yatay kaydırılabilir" tabIndex={0}>
       <div className={`taboo-circle${state ? ' playing' : ''}`}
         style={{ '--circle-size': `${layout.size}px`, '--circle-padding': `${layout.padding}px`, '--card-width': `${layout.cardWidth}px`, '--card-height': `${layout.cardHeight}px` } as CSSProperties}
@@ -109,55 +161,6 @@ export function TabooGame({
       </div>
       </div>
 
-      {(!state || state.finished || !myPlayer) && (
-        <div className="taboo-team-select">
-          <p>{blocked ? 'Kurucu izin verene kadar oyuna katılamazsın.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
-          {[0, 1].map((team) => (
-            <button key={team} className="secondary-button" disabled={!connected || blocked || busy || mySelection?.team === team}
-              onClick={() => void run(() => onSelectTeam(team))}>Takım {team === 0 ? 'A' : 'B'} · {counts[team]} kişi</button>
-          ))}
-        </div>
-      )}
-      {!state ? (
-        <div className="taboo-lobby">
-          <p>
-            {isOneToOne
-              ? 'İki oyuncu farklı takımları seçerek başlayabilir. Yasaklı kelime yok.'
-              : `En az ${minimumPlayers} oyuncu eşit takımları seçince oyun başlayabilir.`}
-          </p>
-          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy}
-            onClick={() => void run(onStart)}>Oyunu başlat</button>
-        </div>
-      ) : state.finished ? (
-        <div className="taboo-result" role="status">
-          <h3>{state.result}</h3>
-          <p>{isOneToOne ? state.players.find((player) => player.team === 0)?.displayName ?? 'Oyuncu A' : 'Takım A'} {state.scores[0]} · {state.scores[1]} {isOneToOne ? state.players.find((player) => player.team === 1)?.displayName ?? 'Oyuncu B' : 'Takım B'}</p>
-          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy} onClick={() => void run(onStart)}>Yeniden oyna</button>
-        </div>
-      ) : (
-        <>
-          <div className="taboo-card">
-            <p className="eyebrow">{!isOneToOne && `TAKIM ${state.currentTeam === 0 ? 'A' : 'B'} · `}{state.currentClueGiverName} {state.transitionEndsAt != null ? 'SIRADAKİ OYUNCU' : 'İPUCU VERİYOR'}</p>
-            {state.waitingForPlayers ? <p>İki takımda da oyuncu olduğunda oyun devam edecek.</p> : state.pausedAt != null ? <p>Süre yönetici tarafından durduruldu.</p> : state.transitionEndsAt != null ? <p>Sonraki tur {remaining} saniye içinde başlayacak.</p> : state.word ? (
-              <>
-                <h3>{state.word}</h3>
-                <p>{isOneToOne ? 'Hedef kelimeyi söylemeden arkadaşına anlat.' : state.isClueGiver ? 'Bu kelimeyi takımına anlat. Aşağıdaki kelimeleri kullanma.' : 'Rakip takımın ipuçlarını takip et; yasaklı kelime söylenirse zile bas.'}</p>
-                {!isOneToOne && <ul className="taboo-words">{state.forbiddenWords.map((word) => <li key={word}>{word}</li>)}</ul>}
-              </>
-            ) : (
-              <p>{myPlayer ? `${isOneToOne ? 'Arkadaşın' : 'Takım arkadaşın'} anlatıyor. Kelimeyi bulunca ipucu veren oyuncu doğru cevabı işaretlesin.` : `Oyun sürüyor. ${isOneToOne ? 'Oyuncuları' : 'Takımları'} ve tur süresini izleyebilirsin.`}</p>
-            )}
-          </div>
-          <div className="taboo-actions">
-            {state.isClueGiver && <>
-              <button className="primary-button" disabled={!connected || busy} onClick={() => void run(onCorrect)}>Doğru bildi ✓</button>
-              <button className="secondary-button" disabled={!connected || busy} onClick={() => void run(onSkip)}>Pas geç</button>
-              <button className="secondary-button" disabled={!connected || busy} onClick={() => void run(onEndTurn)}>Turu bitir</button>
-            </>}
-            {state.canBuzz && <button className="taboo-buzz-button" disabled={!connected || busy} onClick={() => void run(onBuzz)}>🚨 Yasaklı kelime!</button>}
-          </div>
-        </>
-      )}
       <p className="taboo-rules">{isOneToOne
         ? 'Sırayla hedef kelimeyi söylemeden arkadaşına anlat; yasaklı kelime yok. Her doğru cevap anlatana 1 puan kazandırır, pas puan kazandırmaz. Turlar 60 saniyedir.'
         : 'İpucu veren, hedef kelimeyi ve yasaklı kelimeleri söylemeden takımına anlatsın. Her doğru cevap 1 puan; pas geçmek puan kazandırmaz. Rakip takım yasaklı kelime duyarsa zile basar. Turlar 60 saniyedir.'}</p>

@@ -130,6 +130,9 @@ textarea::placeholder { color: #5f5e66; }
 .profile-hero-info { flex: 1; min-width: 0; }
 .profile-hero-identity { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .profile-hero-identity h2 { min-width: 0; overflow-wrap: anywhere; color: var(--profile-text); font-size: 23px; letter-spacing: -.025em; }
+.profile-like-count { display: block; margin-top: 5px; color: var(--profile-muted); font-size: 12px; }
+.profile-like-count > span { color: #e85b74; }
+.profile-like-count .link-button { margin: 0; color: inherit; }
 .profile-hero-identity .profile-username-form { flex-wrap: wrap; }
 .profile-hero-identity .profile-username-form input { flex: 1 1 140px; }
 .profile-hero .profile-hero-about-form { margin: 4px 0 0; padding: 0; border: 0; background: transparent; backdrop-filter: none; }
@@ -538,6 +541,12 @@ textarea::placeholder { color: #5f5e66; }
 .message-category-tabs button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; min-width: 0; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 650; }
 .message-category-tabs button[aria-selected="true"] { border-color: rgba(var(--accent-rgb),.35); color: var(--ink); background: rgba(var(--accent-rgb),.12); }
 .message-category-count { display: inline-grid; min-width: 20px; height: 20px; place-items: center; padding: 0 5px; border-radius: 10px; color: #24261e; background: var(--lime); font-size: 11px; font-weight: 750; }
+.message-presence { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.message-presence.is-online { color: #4ade80; }
+.message-presence.is-offline { color: var(--muted); }
+.message-presence-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #777780; }
+.message-presence.is-online .message-presence-dot { background: #4ade80; box-shadow: 0 0 0 2px rgba(74,222,128,.18); }
+.direct-message-heading .message-presence { margin-top: 4px; }
 .friend-list > .owned-room:not(.message-unread) { margin: 0; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
 .account-list-label { margin: 0; }
 .social-message { margin: 12px 0 0; color: var(--lime); font-size: 13px; }
@@ -988,9 +997,14 @@ select:focus { outline: 1px solid #6f7450; }
 .private-room-people .room-person-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
 .private-room-people .room-person-video { width: 100%; height: 100%; border-radius: 0; }
 .private-room-people .room-person-video video { display: block; object-fit: cover; }
-.private-room-people .room-person-copy { position: absolute; bottom: 8px; left: 8px; max-width: calc(100% - 52px); padding: 5px 8px; border-radius: 6px; background: rgba(0,0,0,.7); }
-.private-room-people .room-person-copy strong { color: #fff; }
+.private-room-people .room-person-copy { position: absolute; right: 8px; bottom: 8px; left: 8px; justify-content: center; max-width: none; height: 34px; padding: 4px 42px 4px 10px; border-radius: 20px; background: rgba(0,0,0,.68); text-align: center; }
+.private-room-people .room-person-copy strong { color: #fff; font-size: clamp(11px, 2.4vw, 16px); font-weight: 500; text-align: center; }
+.private-room-people .room-seat-reactions { right: 8px; bottom: 46px; max-width: calc(100% - 16px); gap: 5px; }
+.private-room-people .room-seat-reactions .room-like-button { width: 32px; height: 32px; }
+.private-room-people .room-seat-reactions .room-like-button svg { width: 18px; height: 18px; }
+.private-room-people .room-seat-reactions .room-like-count { font-size: 12px; }
 .private-room-people .room-seat-mic-indicator { right: 8px; bottom: 8px; }
+.private-room-people .room-seat-mic-indicator.is-open { color: #caffd8; background: #245c39; }
 .room-person-video { display: block; flex: none; width: 96px; height: 76px; overflow: hidden; border-radius: 10px; background: #000; }
 .room-person-video video { width: 100%; height: 100%; object-fit: contain; }
 .room-person-video.self video { transform: scaleX(-1); }
@@ -1081,7 +1095,8 @@ select:focus { outline: 1px solid #6f7450; }
 .room-game-active .room-content > .memory-match,
 .room-game-active .room-content > .okey101-game,
 .room-game-active .room-content > .taboo-game { width: 100%; min-height: 0; flex: 1; margin: 12px 0 0; }
-.room-game-active .room-content > .okey101-game { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.room-game-active .room-content > .okey101-game,
+.room-game-active .room-content > .taboo-game { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .public-game-participation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; }
 .public-game-participation p { margin: 0; color: var(--muted, #777); font-size: 13px; text-align: center; }
 .room-game-active .private-team-game-room { display: flex; flex-direction: column; }
@@ -1623,7 +1638,7 @@ select:focus { outline: 1px solid #6f7450; }
 .public-seat-room .room-seat-details { top: 3px; left: 3px; padding: 2px 4px; }
 .public-seat-room .room-seat-details small { font-size: 9px; }
 .public-seat-room .room-content { flex: none; margin-top: 0; }
-.public-seat-room .room-content:has(> .coop-game, > .backgammon, > .memory-match, > .taboo-game, > .room-activity, > .screen-share-panel) { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+.public-seat-room:not(.room-game-active) .room-content:has(> .coop-game, > .backgammon, > .memory-match, > .taboo-game, > .room-activity, > .screen-share-panel) { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .public-seat-room .room-call-dock .call-hint { display: none; }
 .public-seat-room .room-call-dock .call-buttons { flex: 0 1 auto; overflow-x: auto; }
 @media (max-width: 640px), (max-height: 500px) {

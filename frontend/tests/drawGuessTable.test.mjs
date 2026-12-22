@@ -61,8 +61,10 @@ test('opponents can watch without a guessing input or access to the secret', () 
 
 test('active drawing game prevents page scrolling and keeps the canvas touch-action-free for drawing', async () => {
   assert.match(styles, /\.drawguess-canvas svg\s*\{[^}]*touch-action:\s*none/)
+  assert.match(styles, /\.drawguess-canvas svg\s*\{[^}]*width: min\(100cqw, calc\(100cqh \* 16 \/ 9\)\)[^}]*aspect-ratio: 16 \/ 9/)
   assert.match(styles, /\.room-drawguess-active \.drawguess-workspace\s*\{[^}]*flex:\s*1; min-height:\s*0/)
   assert.match(styles, /\.room-drawguess-active \.drawguess-canvas\s*\{[^}]*min-height:\s*0/)
+  assert.match(styles, /\.drawguess-workspace\s*\{ grid-template-columns: minmax\(0,1fr\); grid-template-rows: auto minmax\(0,1fr\)/)
   assert.match(appStyles, /\.room-game-active \.private-team-game-room > \.drawguess-game\s*\{[^}]*overflow:\s*hidden/)
   assert.match(rootStyles, /:root\[data-drawguess-active\]\s+#root\s*\{\s*overflow:\s*hidden;\s*touch-action:\s*none;/)
   const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')

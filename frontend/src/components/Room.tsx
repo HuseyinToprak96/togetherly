@@ -7,6 +7,7 @@ import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } from '../lib/games'
 import { GameIcon } from './GameIcon'
+import { GameFullscreenButton } from './GameFullscreenButton'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
@@ -1083,6 +1084,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           <span className="room-header-name" title={state.name}>{state.name}</span>
         </div>
         <div className="top-actions">
+          <GameFullscreenButton active={Boolean(gamesEnabled && (state.activeGame || pairTableActive))} onError={setSocialError} />
           {socialFeatures?.gold && room.walletBalance !== null && (
             <div className="room-wallet-balance" role="status" aria-label={`${room.walletBalance} altın bakiyesi`}>
               <span aria-hidden="true">🪙</span>
