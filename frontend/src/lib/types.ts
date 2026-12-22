@@ -179,6 +179,9 @@ export type TeamGameState =
       recentWords: { word: string; accountId: string; valid: boolean }[]; phase: 'playing' | 'finished'
     } }
 
+export type RoomPoll = { id: string; question: string; options: string[]; counts: number[]; endsAt: number; revision: number }
+export type RoomPollPersonal = { poll: RoomPoll | null; myVote: number | null }
+
 export type RoomSnapshot = {
   roomId: string
   isAdminControlRoom: boolean

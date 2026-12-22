@@ -85,6 +85,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     private int _nextGreetingBot;
     public Dictionary<string, long> GameStateSentAt { get; } = new();
     public List<ChatMessage> Chat { get; } = new();
+    public RoomPoll? Poll { get; set; }
     public List<PendingRoomReply> PendingReplies { get; } = [];
     public Dictionary<Guid, long> SeatCooldowns { get; } = new();
     public PlaybackState Playback { get; set; } = new(null, false, 0, Now());

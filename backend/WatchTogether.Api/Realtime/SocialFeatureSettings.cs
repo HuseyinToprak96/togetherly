@@ -41,6 +41,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
 {
     private const string Path = "settings/socialFeatures";
     private const string DailyRoomUsageLimitsPath = "settings/dailyRoomUsageLimits";
+    private const string RoomPollSettingsPath = "settings/roomPoll";
     public const string Calls = "private-calls";
     public const string Pokes = "pokes";
     public const string Messages = "direct-messages";
@@ -88,6 +89,19 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     ];
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
+    public async Task<RoomPollSettings> GetRoomPollSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = await database.GetAsync<RoomPollSettings>(RoomPollSettingsPath, cancellationToken) ?? new();
+        if (settings.DurationSeconds is < 5 or > 3600)
+            throw new InvalidOperationException("Anket süresi geçersiz.");
+        return settings;
+    }
+
+    public Task SetRoomPollSettingsAsync(RoomPollSettings settings, CancellationToken cancellationToken = default)
+    {
+        if (settings.DurationSeconds is < 5 or > 3600) throw new ArgumentOutOfRangeException(nameof(settings));
+        return database.PatchRootAsync(new Dictionary<string, object?> { [RoomPollSettingsPath] = settings }, cancellationToken);
+    }
     public async Task<int> GetDailyFriendRequestLimitAsync(CancellationToken cancellationToken = default)
     {
         var limit = await database.GetAsync<int?>("settings/dailyFriendRequestLimit", cancellationToken) ?? 0;

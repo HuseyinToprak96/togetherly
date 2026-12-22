@@ -783,6 +783,20 @@ textarea::placeholder { color: #5f5e66; }
 .room-settings-name-form > div { display: flex; gap: 8px; }
 .room-settings-name-form input { flex: 1; min-width: 0; }
 .room-settings-name-form button { flex: none; }
+.room-poll-creator { margin-top: 16px; }
+.room-poll-form { display: grid; gap: 10px; margin-top: 12px; }
+.room-poll-form label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; }
+.room-poll-form input { width: 100%; min-width: 0; }
+.room-poll-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.room-poll-card { flex: 0 1 auto; min-height: 0; max-height: 50%; overflow-y: auto; margin: 0 16px 8px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--panel); overflow-wrap: anywhere; }
+.room-poll-card header { display: flex; justify-content: space-between; gap: 8px; }
+.room-poll-card header span, .room-poll-card small { color: var(--muted); font-size: 12px; }
+.room-poll-card p { margin: 8px 0 4px; font-weight: 600; }
+.room-poll-options { display: grid; gap: 6px; margin: 10px 0; }
+.room-poll-options button { display: flex; justify-content: space-between; gap: 10px; min-width: 0; padding: 8px; text-align: left; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px; }
+.room-poll-options button span { min-width: 0; overflow-wrap: anywhere; }
+.room-poll-options button b { flex: none; }
+.room-poll-options button[aria-pressed="true"] { border-color: var(--lime); }
 .room-settings-choice { display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: #1d1e24; text-align: left; }
 .room-settings-choice:hover:not(:disabled) { border-color: var(--lime); background: var(--season-surface); }
 .room-settings-choice > span:last-child { display: grid; gap: 5px; }

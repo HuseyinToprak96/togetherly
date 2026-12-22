@@ -69,6 +69,7 @@ public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, Playba
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
 public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId, bool IsLiked, long Revision);
+public sealed record RoomPollPersonalView(RoomPollView? Poll, int? MyVote);
 
 public sealed class RoomHub(
     IRoomService rooms,
@@ -2269,6 +2270,75 @@ public sealed class RoomHub(
                 await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
         }
         finally { live.ActivityChange.Release(); }
+    }
+
+    public RoomPollPersonalView GetRoomPoll()
+    {
+        var (live, me) = Current();
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                throw new HubException("Önce odaya katılmalısın.");
+            return new(live.Poll?.View(), me.AccountId is { } id ? live.Poll?.VoteFor(id) : null);
+        }
+    }
+
+    public async Task CreateRoomPoll(string question, string[] options)
+    {
+        var (live, me) = Current();
+        question = (question ?? "").Trim();
+        options = options?.Select(option => (option ?? "").Trim()).ToArray() ?? [];
+        if (question.Length is < 1 or > 120 || options.Length is < 2 or > 6 ||
+            options.Any(option => option.Length is < 1 or > 80) ||
+            options.Distinct(StringComparer.OrdinalIgnoreCase).Count() != options.Length)
+            throw new HubException("Soru ve birbirinden farklı 2-6 seçenek gir.");
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var settings = await socialFeatures.GetRoomPollSettingsAsync(Context.ConnectionAborted);
+            if (!settings.Enabled) throw new HubException("Anketler kapalı.");
+            RoomPollView view;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var actor))
+                    throw new HubException("Önce odaya katılmalısın.");
+                if (live.OwnerAccountId is null || actor.AccountId is null ||
+                    (!actor.IsRoomOwner && !actor.CanInvite && !actor.CanKick))
+                    throw new HubException("Anketi yalnızca oda kurucusu veya moderatör başlatabilir.");
+                if (live.Poll is { } current && current.EndsAt > LiveRoom.Now())
+                    throw new HubException("Odada zaten açık bir anket var.");
+                live.Poll = new RoomPoll(question, options, LiveRoom.Now() + settings.DurationSeconds * 1000L);
+                view = live.Poll.View();
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("roomPollChanged", view);
+        }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    public async Task VoteRoomPoll(Guid pollId, int option)
+    {
+        var (live, me) = Current();
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var settings = await socialFeatures.GetRoomPollSettingsAsync(Context.ConnectionAborted);
+            if (!settings.Enabled) throw new HubException("Anketler kapalı.");
+            RoomPollView view;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var actor) || actor.AccountId is not { } accountId)
+                    throw new HubException("Oy vermek için odaya üye hesabınla katılmalısın.");
+                if (live.Poll is not { } poll || poll.Id != pollId)
+                    throw new HubException("Anket bulunamadı.");
+                if (option < 0 || option >= poll.Options.Length) throw new HubException("Geçersiz seçenek.");
+                var now = LiveRoom.Now();
+                if (now >= poll.EndsAt) throw new HubException("Anket sona erdi.");
+                poll.Vote(accountId, option, now);
+                view = poll.View();
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("roomPollChanged", view);
+        }
+        finally { socialFeatures.ChangeGate.Release(); }
     }
 
     public async Task SendChat(string text, string? replyToMessageId = null)

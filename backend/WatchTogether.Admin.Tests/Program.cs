@@ -4477,6 +4477,50 @@ Check(await creationController.SetPermissions(controlRoom.Id, new(controlModerat
       await creationController.SetPermissions(controlRoom.Id, new(controlOtherModerator, true, true)) is NoContentResult,
     "founder grants moderation to present participants and updates live roles");
 var controlLive = presence.ForRoom(controlRoom.Id)!;
+Check(await socialFeatures.GetRoomPollSettingsAsync() == new RoomPollSettings(), "poll defaults are enabled for thirty seconds");
+controlLive.OwnerAccountId = null;
+try { await controlOwnerHub.CreateRoomPoll("Question", ["Yes", "No"]); throw new Exception("ownerless room created poll"); }
+catch (HubException) { }
+controlLive.OwnerAccountId = controlOwner;
+try { await controlMemberHub.CreateRoomPoll("Question", ["Yes", "No"]); throw new Exception("member created poll"); }
+catch (HubException) { }
+try { await controlOwnerHub.CreateRoomPoll("Question", ["Same", "same"]); throw new Exception("duplicate options accepted"); }
+catch (HubException) { }
+await controlModHub.CreateRoomPoll("Question", ["Yes", "No"]);
+var activePoll = controlOwnerHub.GetRoomPoll().Poll!;
+Check(activePoll.Counts.SequenceEqual([0, 0]), "moderators can create a poll with empty counts");
+try { await controlOwnerHub.CreateRoomPoll("Another", ["Yes", "No"]); throw new Exception("second active poll accepted"); }
+catch (HubException) { }
+await controlMemberHub.VoteRoomPoll(activePoll.Id, 0);
+await controlMemberHub.VoteRoomPoll(activePoll.Id, 1);
+await controlOwnerHub.VoteRoomPoll(activePoll.Id, 0);
+var memberPoll = controlMemberHub.GetRoomPoll();
+Check(memberPoll.MyVote == 1 && memberPoll.Poll!.Counts.SequenceEqual([1, 1]) &&
+      controlModHub.GetRoomPoll().MyVote is null, "one vote per account is replaceable and personal choice is private");
+var pollMessage = hub.Proxy.Arguments.Last(item => item.Method == "roomPollChanged").Args.Single();
+Check(pollMessage is RoomPollView && !JsonSerializer.Serialize(pollMessage).Contains(controlMember.ToString()),
+    "broadcast poll contains totals but no voter identities");
+try { await controlMemberHub.VoteRoomPoll(activePoll.Id, 2); throw new Exception("invalid option accepted"); }
+catch (HubException) { }
+As(socialController, other);
+Check(await socialController.SetRoomPoll(new(false, 30), default) is ForbidResult, "non-admin cannot disable polls");
+As(socialController, admin);
+Check(await socialController.SetRoomPoll(new(false, 30), default) is OkObjectResult &&
+      controlOwnerHub.GetRoomPoll().Poll!.EndsAt <= LiveRoom.Now(), "disabling polls closes the active poll immediately");
+try { await controlMemberHub.VoteRoomPoll(activePoll.Id, 0); throw new Exception("disabled poll accepted vote"); }
+catch (HubException) { }
+Check(await socialController.SetRoomPoll(new(true, 4), default) is BadRequestObjectResult, "invalid poll duration rejected");
+Check(await socialController.SetRoomPoll(new(true, 30), default) is OkObjectResult, "polls can be re-enabled");
+async Task<bool> TryCreatePoll(RoomHub participant)
+{
+    try { await participant.CreateRoomPoll("Next", ["One", "Two"]); return true; }
+    catch (HubException) { return false; }
+}
+Check((await Task.WhenAll(TryCreatePoll(controlOwnerHub), TryCreatePoll(controlModHub))).Count(created => created) == 1,
+    "concurrent creators cannot start two polls");
+lock (controlLive.Sync) controlLive.Poll!.Close(LiveRoom.Now());
+try { await controlMemberHub.VoteRoomPoll(controlLive.Poll!.Id, 0); throw new Exception("expired poll accepted vote"); }
+catch (HubException) { }
 async Task<ScreenShareState?> TryStartScreen(RoomHub participant)
 {
     try { return await participant.StartScreenShare(); }

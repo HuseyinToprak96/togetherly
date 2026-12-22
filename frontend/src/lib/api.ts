@@ -87,6 +87,10 @@ export const grantRoomCard = (accountId: string, operationId: string, unlimited:
 export type BulkRightsAmounts = {
   dailyCards: number; unlimitedCards: number; voiceJoins: number; timeExtensions: number; friendRequests: number; gold: number
 }
+export type RoomPollSettings = { enabled: boolean; durationSeconds: number }
+export const getRoomPollSettings = () => request<RoomPollSettings>('/api/social/room-poll', { cache: 'no-store' })
+export const setRoomPollSettings = (settings: RoomPollSettings) =>
+  request<RoomPollSettings>('/api/admin/social/room-poll', { method: 'PUT', body: JSON.stringify(settings) })
 export type BulkRightsProgress = {
   operationId: string; amounts: BulkRightsAmounts; day: string; total: number; completed: number; dailyRightsExpired: boolean
 }

@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getRoomCardSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getRoomCardSettings, getRoomPollSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setRoomPollSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -52,6 +52,48 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'okey101Flag', name: 'Takım oyunu eşleşme bayrağı gönderme' },
   { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
+
+function RoomPollSettings() {
+  const [enabled, setEnabled] = useState(true)
+  const [duration, setDuration] = useState('30')
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const load = async () => {
+    try {
+      const settings = await getRoomPollSettings()
+      setEnabled(settings.enabled); setDuration(String(settings.durationSeconds)); setLoaded(true); setError(null)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Anket ayarları alınamadı.') }
+  }
+  useEffect(() => { void load() }, [])
+  const save = async () => {
+    const seconds = Number(duration)
+    if (!duration || !Number.isInteger(seconds) || seconds < 5 || seconds > 3600) {
+      setError('Anket süresi 5 ile 3600 saniye arasında bir tam sayı olmalı.')
+      return
+    }
+    setBusy(true); setError(null); setSaved(false)
+    try {
+      const settings = await setRoomPollSettings({ enabled, durationSeconds: seconds })
+      setEnabled(settings.enabled); setDuration(String(settings.durationSeconds)); setSaved(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Anket ayarları kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>Oda anketleri</h2>
+    <p className="account-empty">Kapatıldığında devam eden anketler de sona erer. Yeni süre sonraki anketlerde uygulanır.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!loaded ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      <label><input type="checkbox" checked={enabled} disabled={busy} onChange={(event) => { setEnabled(event.target.checked); setSaved(false) }} /> Anketler açık</label>
+      <div className="admin-social-tariff"><label htmlFor="room-poll-duration">Anket süresi (saniye)</label>
+        <input id="room-poll-duration" type="number" min="5" max="3600" step="1" value={duration} disabled={busy} onChange={(event) => { setDuration(event.target.value); setSaved(false) }} />
+      </div>
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+      {saved && <p role="status">Anket ayarları kaydedildi.</p>}
+    </>}
+  </section>
+}
 
 function FriendRequestLimitSettings() {
   const [value, setValue] = useState('')
@@ -498,6 +540,7 @@ export function AdminSocialFeatures() {
     </section>
     <FriendRequestLimitSettings />
     <DailyRoomUsageLimitSettings />
+    <RoomPollSettings />
     <RoomCardSettings />
     <section className="admin-section">
       <h2>Oda oluşturma</h2>

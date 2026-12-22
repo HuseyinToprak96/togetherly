@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomRights } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
@@ -32,6 +32,7 @@ import { RoomLockIcon } from './RoomLockIcon'
 import { ScreenShareControl, ScreenSharePanel } from './ScreenShare'
 import { useScreenShare } from '../lib/useScreenShare'
 import { RoomChat, type RoomChatHandle } from './RoomChat'
+import { RoomPollForm } from './RoomPoll'
 import { TabooGame } from './TabooGame'
 import { useSocialFeatures } from './SocialFeaturesProvider'
 import { YouTubeSearch } from './YouTubeSearch'
@@ -64,6 +65,24 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
+  const [pollSettings, setPollSettings] = useState<RoomPollSettings | null>(null)
+  const [pollSettingsError, setPollSettingsError] = useState<string | null>(null)
+  const [pollSettingsReload, setPollSettingsReload] = useState(0)
+  useEffect(() => {
+    let active = true
+    let request = 0
+    const refresh = () => {
+      const current = ++request
+      void getRoomPollSettings().then((settings) => {
+        if (active && current === request) { setPollSettings(settings); setPollSettingsError(null) }
+      }).catch((error: unknown) => {
+        if (active && current === request) { setPollSettings(null); setPollSettingsError(error instanceof Error ? error.message : 'Anket ayarları alınamadı.') }
+      })
+    }
+    refresh()
+    window.addEventListener('togetherly:room-poll-settings-changed', refresh)
+    return () => { active = false; window.removeEventListener('togetherly:room-poll-settings-changed', refresh) }
+  }, [pollSettingsReload])
   const auditRoomId = state?.roomId
   useEffect(() => {
     if (auditRoomId && !backgrounded) recordUiActivity('room', 'screen', auditRoomId)
@@ -1212,6 +1231,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           </header>
           {screen.error && <TransientError message={screen.error} onDismiss={screen.clearError}><p className="form-error" role="alert" onClick={screen.clearError}>{screen.error}</p></TransientError>}
           {socialError && <TransientError message={socialError} onDismiss={() => setSocialError(null)}><p className="form-error" role="alert" onClick={() => setSocialError(null)}>{socialError}</p></TransientError>}
+          {state.ownerAccountId && canModerate && <>
+            {pollSettingsError && <div><p className="form-error" role="alert">Anket ayarları alınamadı: {pollSettingsError}</p>
+              <button type="button" className="secondary-button" onClick={() => setPollSettingsReload((value) => value + 1)}>Tekrar dene</button></div>}
+            {pollSettings?.enabled && <RoomPollForm connected={status === 'online'} onCreate={async (question, options) => {
+              await room.createRoomPoll(question, options)
+              setShowRoomSettings(false)
+              roomChatRef.current?.openForPoll()
+            }} />}
+          </>}
           {adminAccess?.isAdmin && (
             <button type="button" className="room-settings-choice" disabled={adminVisibilityBusy || status !== 'online'}
               aria-pressed={adminAccess.isInvisible === true}
@@ -1624,7 +1652,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </svg>
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} /> : undefined} />
         {state.isAdminControlRoom && (adminAccess
           ? canAccessAdminSection(adminAccess, 'public-rooms')
             ? <AdminControlRoom isPrimaryAdmin={adminAccess.isPrimaryAdmin}

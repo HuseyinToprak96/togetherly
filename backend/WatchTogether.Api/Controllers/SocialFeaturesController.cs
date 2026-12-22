@@ -64,6 +64,46 @@ public sealed class SocialFeaturesController(
         return Ok(await features.GetAsync(cancellationToken));
     }
 
+    [HttpGet("api/social/room-poll")]
+    public async Task<IActionResult> GetRoomPoll(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetRoomPollSettingsAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/social/room-poll")]
+    public async Task<IActionResult> SetRoomPoll(RoomPollSettingsRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        if (request.Enabled is null || request.DurationSeconds is null or < 5 or > 3600)
+            return BadRequest(new { detail = "Anket süresi 5 ile 3600 saniye arasında olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            var settings = new RoomPollSettings(request.Enabled.Value, request.DurationSeconds.Value);
+            await features.SetRoomPollSettingsAsync(settings, cancellationToken);
+            if (!settings.Enabled)
+            {
+                var closed = new List<(Guid Id, RoomPollView View)>();
+                foreach (var room in presence.Rooms)
+                {
+                    lock (room.Sync)
+                    {
+                        room.Poll?.Close(LiveRoom.Now());
+                        if (room.Poll is { } poll) closed.Add((room.Id, poll.View()));
+                    }
+                }
+                foreach (var (id, view) in closed)
+                    await roomHub.Clients.Group($"room:{id}").SendAsync("roomPollChanged", view);
+            }
+            await roomHub.Clients.All.SendAsync("roomPollSettingsChanged");
+            return Ok(settings);
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
     [HttpGet("api/social/call-duration")]
     public async Task<IActionResult> GetCallDuration(CancellationToken cancellationToken)
     {
@@ -454,6 +494,7 @@ public sealed class SocialFeaturesController(
 }
 
 public sealed record SocialFeatureRequest(bool? Enabled);
+public sealed record RoomPollSettingsRequest(bool? Enabled, int? DurationSeconds);
 public sealed record FriendRequestLimitRequest(int? DailyLimit);
 public sealed record RoomUsageLimitsRequest(int? VoiceJoins, int? TimeExtensions);
 public sealed record CallDurationRequest(int? DurationMinutes);

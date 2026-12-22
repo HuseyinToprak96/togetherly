@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 import { applyMemberLikeState, type MemberLikeState } from './roomLikes'
@@ -20,6 +20,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const [room, setRoom] = useState<RoomState | null>(null)
   const [roomLikes, setRoomLikes] = useState<RoomLikeEffect[]>([])
+  const [roomPoll, setRoomPoll] = useState<RoomPollPersonal | null>(null)
   const [hiddenPeerConnectionIds, setHiddenPeerConnectionIds] = useState<string[]>([])
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [gameVisibility, setGameVisibility] = useState<GameVisibility | null>(null)
@@ -86,6 +87,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let cinemaModeDuringJoin: boolean | null = null
     let microphoneLockDuringJoin: boolean | null = null
     let cameraLockDuringJoin: boolean | null = null
+    let pollVersion = 0
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
@@ -95,6 +97,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connectionRef.current = connection
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
+    connection.on('roomPollChanged', (poll: RoomPoll) => {
+      pollVersion++
+      setRoomPoll((current) => ({ poll, myVote: current?.poll?.id === poll.id ? current.myVote : null }))
+    })
+    connection.on('roomPollSettingsChanged', () => window.dispatchEvent(new Event('togetherly:room-poll-settings-changed')))
     const refreshLikes = async (targetConnectionId: string | null = null) => {
       try {
         const states = await connection.invoke<MemberLikeState[]>('GetMemberLikeStates', targetConnectionId)
@@ -311,6 +318,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
       joining = true
+      setRoomPoll(null)
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
       hasJoined = true
@@ -338,6 +346,19 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
       joining = false
+      window.dispatchEvent(new Event('togetherly:room-poll-settings-changed'))
+      const loadPoll = async () => {
+        const version = pollVersion
+        try {
+          const poll = await connection.invoke<RoomPollPersonal>('GetRoomPoll')
+          if (!canReconnect()) return
+          if (version !== pollVersion) { void loadPoll(); return }
+          setRoomPoll(poll)
+        } catch (e) {
+          if (canReconnect()) setError(errorMessage(e))
+        }
+      }
+      void loadPoll()
       void refreshLikes()
     }
 
@@ -482,6 +503,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const actions = useMemo(
     () => ({
       sendChat: (text: string, replyToMessageId?: string) => invoke('SendChat', text, replyToMessageId ?? null).catch(() => undefined),
+      createRoomPoll: (question: string, options: string[]) => invokeCinema('CreateRoomPoll', question, options),
+      voteRoomPoll: async (id: string, option: number) => {
+        if (connectionRef.current?.state !== HubConnectionState.Connected) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await invoke('VoteRoomPoll', id, option)
+        setRoomPoll((current) => current?.poll?.id === id ? { ...current, myVote: option } : current)
+      },
       editChat: (messageId: string, text: string) => invoke('EditChat', messageId, text).catch(() => undefined),
       deleteChat: (messageId: string) => invoke('DeleteChat', messageId).catch(() => undefined),
       setChatTyping: async (typing: boolean) => {
@@ -717,7 +744,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, roomLikes, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, roomLikes, roomPoll, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>
