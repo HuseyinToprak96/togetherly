@@ -104,25 +104,55 @@ public sealed class RoomCardService(FirebaseRealtimeDatabase database, SocialFea
     {
         var now = DateTimeOffset.UtcNow;
         var available = new List<AvailableRoomCard>();
+        AvailableRoomCard? latestDaily = null;
         foreach (var day in new[] { Day(now.AddDays(-1)), Day(now) }.Distinct())
         {
             var distribution = await database.GetAsync<RoomCardDistribution>(Path(day), cancellationToken);
             if (distribution?.Grants.TryGetValue(accountId.ToString("N"), out var card) == true &&
                 card.OperationId is null && (card.ExpiresAt is null || card.ExpiresAt > now.ToUnixTimeMilliseconds()))
-                available.Add(new AvailableRoomCard(day, card.ExpiresAt));
+            {
+                var candidate = new AvailableRoomCard(day, card.ExpiresAt);
+                if (candidate.ExpiresAt is not null &&
+                    (latestDaily is null || candidate.ExpiresAt > latestDaily.ExpiresAt))
+                    latestDaily = candidate;
+                else if (candidate.ExpiresAt is null)
+                    available.Add(candidate);
+            }
         }
         var manual = await database.GetAsync<Dictionary<string, RoomCardGrant>>($"manualRoomCards/{accountId:N}", cancellationToken);
         foreach (var (id, card) in manual ?? [])
             if (card.AccountId == accountId && card.OperationId is null &&
                 (card.ExpiresAt is null || card.ExpiresAt > now.ToUnixTimeMilliseconds()))
-                available.Add(new AvailableRoomCard($"m{id}", card.ExpiresAt));
-        return available.OrderBy(card => card.ExpiresAt ?? long.MaxValue).ToArray();
+            {
+                var candidate = new AvailableRoomCard($"m{id}", card.ExpiresAt);
+                if (candidate.ExpiresAt is not null &&
+                    (latestDaily is null || candidate.ExpiresAt > latestDaily.ExpiresAt))
+                    latestDaily = candidate;
+                else if (candidate.ExpiresAt is null)
+                    available.Add(candidate);
+            }
+        if (latestDaily is not null) available.Add(latestDaily);
+        return available
+            .DistinctBy(card => card.ExpiresAt is null ? card.Day : $"daily:{card.ExpiresAt}")
+            .OrderBy(card => card.ExpiresAt ?? long.MaxValue)
+            .ToArray();
     }
 
     public async Task GrantAsync(Guid accountId, Guid operationId, bool unlimited, CancellationToken cancellationToken)
     {
-        var card = new RoomCardGrant(accountId, unlimited ? null : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + DayMilliseconds);
         var path = $"manualRoomCards/{accountId:N}/{operationId:N}";
+        if (!unlimited)
+        {
+            var existing = await database.GetAsync<RoomCardGrant>(path, cancellationToken);
+            if (existing is null)
+            {
+                var manual = await database.GetAsync<Dictionary<string, RoomCardGrant>>($"manualRoomCards/{accountId:N}", cancellationToken);
+                if (manual?.Values.Any(card => card.AccountId == accountId && card.ExpiresAt is not null &&
+                    card.OperationId is null && card.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) == true)
+                    throw new GoldTransactionConflictException("Hesapta zaten bir günlük oda kartı bulunuyor.");
+            }
+        }
+        var card = new RoomCardGrant(accountId, unlimited ? null : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + DayMilliseconds);
         if (!await database.TryCreateAsync(path, card, cancellationToken))
         {
             var existing = await database.GetAsync<RoomCardGrant>(path, cancellationToken);

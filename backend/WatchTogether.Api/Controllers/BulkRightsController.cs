@@ -89,7 +89,7 @@ public sealed class BulkRightsController(
             var amounts = job.Amounts;
             if (amounts.VoiceJoins > 0 || amounts.TimeExtensions > 0 || amounts.FriendRequests > 0 || amounts.Gold > 0)
                 await wallet.GrantBulkRightsAsync(accountId, id, new(job.Day, amounts.VoiceJoins, amounts.TimeExtensions, amounts.FriendRequests, amounts.Gold));
-            var grants = Enumerable.Range(0, amounts.DailyCards).Select(index => (Unlimited: false, Index: index))
+            var grants = Enumerable.Range(0, Math.Min(1, amounts.DailyCards)).Select(index => (Unlimited: false, Index: index))
                 .Concat(Enumerable.Range(0, amounts.UnlimitedCards).Select(index => (Unlimited: true, Index: index)));
             foreach (var group in grants.Chunk(5))
                 await Task.WhenAll(group.Select(grant => cards.GrantAsync(accountId,

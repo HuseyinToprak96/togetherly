@@ -276,15 +276,15 @@ async Task CheckBulkRights()
     var status = JsonSerializer.SerializeToElement(((OkObjectResult)await controller.Status(id, default)).Value);
     Check(status.GetProperty("total").GetInt32() == 2 && status.GetProperty("completed").GetInt32() == 2,
         "interrupted and concurrent bulk retries complete the original snapshot");
-    Check((await cardService.AvailableAsync(member)).Length == 4 && (await cardService.AvailableAsync(second)).Length == 4 &&
+    Check((await cardService.AvailableAsync(member)).Length == 3 && (await cardService.AvailableAsync(second)).Length == 3 &&
           (await cardService.AvailableAsync(guest)).Length == 0 && (await cardService.AvailableAsync(bot)).Length == 0 &&
           (await cardService.AvailableAsync(late)).Length == 0 && await bank.GetBalanceAsync(member) == 60 &&
           await bank.GetBalanceAsync(second) == 10,
         "bulk retries grant each selected card and gold once and exclude guests, bots and later members");
     var grantedCards = await cardService.AvailableAsync(member);
     Check(grantedCards.Count(card => card.ExpiresAt is null) == 2 &&
-          grantedCards.Count(card => card.ExpiresAt > DateTimeOffset.UtcNow.AddHours(23).ToUnixTimeMilliseconds()) == 2,
-        "bulk cards have the requested unlimited and 24-hour lifetimes");
+          grantedCards.Count(card => card.ExpiresAt > DateTimeOffset.UtcNow.AddHours(23).ToUnixTimeMilliseconds()) == 1,
+        "bulk cards provide at most one 24-hour card plus the requested unlimited cards");
     var rightsController = new RoomCardsController(cardService, roomUsage, settings, mod, db);
     As(rightsController, member);
     var rights = JsonSerializer.SerializeToElement(((OkObjectResult)await rightsController.Rights(default)).Value);
@@ -1452,11 +1452,14 @@ Check(await cardController.Grant(new(cardOwner, timedGrant, false), default) is 
       cardTimedExpiry >= grantStartedAt + 86_400_000 &&
       cardTimedExpiry <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 86_400_000,
     "admin can grant a separate 24-hour card");
+Check(await cardController.Grant(new(cardOwner, Guid.NewGuid(), false), default) is ConflictObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Count(card => card.ExpiresAt is not null) == 1,
+    "a member can have at most one timed room card");
 var cardRecipient = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{cardRecipient:N}", new FirebaseAccountRecord(cardRecipient, "", "", "Card recipient", "", 0));
-var giftGrant = Guid.NewGuid();
-Check(await cardController.Grant(new(cardOwner, giftGrant, false), default) is OkObjectResult,
-    "admin can grant a separate card for gifting");
+var giftGrant = timedGrant;
+Check((await roomCards.AvailableAsync(cardOwner)).Count(card => card.ExpiresAt is not null) == 1,
+    "admin cannot add a second timed card for gifting");
 var cardGiftOperation = Guid.NewGuid();
 As(cardController, cardOwner);
 Check(await cardController.Gift(new(cardRecipient, $"m{giftGrant:N}", cardGiftOperation), default) is OkObjectResult &&
@@ -1464,7 +1467,14 @@ Check(await cardController.Gift(new(cardRecipient, $"m{giftGrant:N}", cardGiftOp
       !(await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{giftGrant:N}") &&
       (await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null),
     "registered members can receive one room card and retry the gift safely");
+var returnGiftOperation = Guid.NewGuid();
+As(cardController, cardRecipient);
+Check(await cardController.Gift(new(cardOwner, $"m{cardGiftOperation:N}", returnGiftOperation), default) is OkObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Count(card => card.ExpiresAt is not null) == 1 &&
+      !(await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null),
+    "a timed room card can be returned while preserving the one-card limit");
 var selfGiftOperation = Guid.NewGuid();
+As(cardController, cardOwner);
 Check(await cardController.Gift(new(cardOwner, $"m{unlimitedGrant:N}", selfGiftOperation), default) is BadRequestObjectResult,
     "members cannot send room cards to themselves");
 Check(await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PublicRoomCreation) &&
@@ -1477,9 +1487,10 @@ As(socialController, admin);
 Check(await socialController.Set(SocialFeatureSettings.PublicRoomCreation, new(false), default) is OkObjectResult,
     "admins can disable public room creation");
 CreationAs(cardOwner);
+var availableCardDay = (await roomCards.AvailableAsync(cardOwner)).Single(card => card.ExpiresAt is not null).Day;
 Check((await creationController.Create(new CreateRoomRequest("Disabled", "Owner", IsPublic: true,
-        OperationId: Guid.NewGuid(), ExpectedPrice: 0, RoomCardDay: $"m{timedGrant:N}"))).Result is ConflictObjectResult &&
-      (await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{timedGrant:N}") &&
+        OperationId: Guid.NewGuid(), ExpectedPrice: 0, RoomCardDay: availableCardDay))).Result is ConflictObjectResult &&
+      (await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == availableCardDay) &&
       await socialFeatures.IsEnabledAsync(SocialFeatureSettings.PairRoomCreation),
     "disabled public room creation rejects requests without consuming cards and leaves pair rooms enabled");
 await socialController.Set(SocialFeatureSettings.PublicRoomCreation, new(true), default);
@@ -1497,7 +1508,7 @@ Check((await creationController.Create(new CreateRoomRequest("No card", "Owner",
 var cardOperationId = Guid.NewGuid();
 var cardRoomStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 var cardRequest = new CreateRoomRequest("Card room", "Owner", IsPublic: true,
-    ExpectedPrice: 0, OperationId: cardOperationId, RoomCardDay: $"m{timedGrant:N}");
+    ExpectedPrice: 0, OperationId: cardOperationId, RoomCardDay: availableCardDay);
 Check((await creationController.Create(cardRequest)).Result is CreatedAtActionResult &&
       (await creationController.Create(cardRequest)).Result is CreatedAtActionResult &&
       (await roomCards.AvailableAsync(cardOwner)).Length == 1,

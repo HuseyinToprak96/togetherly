@@ -124,7 +124,7 @@ test('private seats show the timer inside the occupied card and no leave button'
 })
 
 test('public seat layouts omit the heading and use the requested column and row counts at every capacity', () => {
-  for (const [seatCount, columns, rows] of [[2, 1, 2], [4, 2, 2], [6, 2, 3], [8, 2, 4], [10, 4, 3], [12, 4, 3], [16, 4, 4], [20, 4, 5]]) {
+  for (const [seatCount, columns, rows] of [[2, 1, 2], [4, 2, 2], [6, 2, 3], [8, 2, 4], [10, 2, 5], [12, 4, 3], [16, 4, 4], [20, 4, 5]]) {
     const markup = renderToStaticMarkup(createElement(RoomSeats, { seatCount, members: [], onTakeSeat: noop }))
     assert.doesNotMatch(markup, /<h2|Koltuklar <span>/)
     assert.match(markup, new RegExp(`--seat-columns:${columns};--seat-rows:${rows}`))
@@ -161,7 +161,7 @@ test('public and private seats render DJ avatars in the same card frame', () => 
 })
 
 test('open group room seats use the same responsive grid as public seats', () => {
-  for (const [seatCount, columns, rows] of [[2, 1, 2], [4, 2, 2], [6, 2, 3], [8, 2, 4], [10, 4, 3], [20, 4, 5]]) {
+  for (const [seatCount, columns, rows] of [[2, 1, 2], [4, 2, 2], [6, 2, 3], [8, 2, 4], [10, 2, 5], [20, 4, 5]]) {
     const markup = renderToStaticMarkup(createElement(RoomSeats, {
       seatCount, members: [], privateRoom: true,
     }))

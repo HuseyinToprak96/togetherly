@@ -2035,11 +2035,14 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                           <ProfileRightDismiss />
                         </div></details>
                       {roomRights.cards.some((card) => card.expiresAt !== null) && <details name="profile-room-rights" onToggle={closeOtherRights}>
-                        <summary aria-label={`Süreli oda kartı: ${roomRights.cards.filter((card) => card.expiresAt !== null).length}`} title="Süreli oda kartı">
-                          <span aria-hidden="true">🎟️</span><strong aria-hidden="true">{roomRights.cards.filter((card) => card.expiresAt !== null).length}</strong></summary>
+                        <summary aria-label="Süreli oda kartı: 1" title="Süreli oda kartı">
+                          <span aria-hidden="true">🎟️</span><strong aria-hidden="true">1</strong></summary>
                         <div>Herkese açık grup odası açarken kartını kullanabilirsin. Bir kart bir oda için geçerlidir.
-                          {roomRights.cards.map((card) => card.expiresAt === null ? null :
-                            <p key={card.day}>Son kullanım: {new Date(card.expiresAt).toLocaleString('tr-TR')}</p>)}
+                          {[...roomRights.cards
+                            .filter((card) => card.expiresAt !== null)
+                            .sort((a, b) => (b.expiresAt ?? 0) - (a.expiresAt ?? 0))]
+                            .slice(0, 1)
+                            .map((card) => <p key={card.day}>Son kullanım: {new Date(card.expiresAt!).toLocaleString('tr-TR')}</p>)}
                           <ProfileRightDismiss />
                         </div>
                       </details>}

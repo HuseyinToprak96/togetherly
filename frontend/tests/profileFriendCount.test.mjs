@@ -55,6 +55,8 @@ test('room rights remain available in the profile header and rooms follow calls'
   assert.match(lobby, /function ProfileRightDismiss\(\)[\s\S]*aria-label="Bilgiyi kapat"[\s\S]*removeAttribute\('open'\)/)
   assert.match(hero, /Süreli oda kartı/)
   assert.match(hero, /Süresiz oda kartı/)
+  assert.match(hero, /Süreli oda kartı: 1/)
+  assert.match(hero, /\.slice\(0, 1\)/)
   assert.ok(lobby.indexOf('id="account-rooms-tab"') > lobby.indexOf('id="account-calls-tab"'))
   assert.match(lobby, /id="account-rooms-panel" role="tabpanel" aria-labelledby="account-rooms-tab"/)
   assert.match(lobby, /sortRooms\(ownPairs\)/)

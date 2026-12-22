@@ -30,7 +30,7 @@ type Props = {
 
 export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId }: Props) {
   const [busy, setBusy] = useState(false)
-  const columns = seatCount <= 2 ? 1 : seatCount < 10 ? 2 : 4
+  const columns = seatCount <= 2 ? 1 : seatCount === 10 ? 2 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
     '--seat-columns': columns, '--seat-rows': Math.ceil(seatCount / columns),
     '--seat-gap': seatCount < 10 ? '8px' : '4px',
