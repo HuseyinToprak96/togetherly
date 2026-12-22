@@ -66,10 +66,10 @@ export function AdminRoomThemes() {
       {(error || catalogError) && <div><TransientError message={error ?? catalogError}><p className="form-error" role="alert">{error ?? catalogError}</p></TransientError><button type="button" onClick={refresh}>Tekrar dene</button></div>}
       {message && <p role="status">{message}</p>}
       {!catalog ? <p>Temalar yükleniyor…</p> : <div className="admin-room-themes">
-        {catalog.themes.map((theme) => <ThemeEditor key={`${theme.id}:${theme.price}:${theme.order}`} theme={theme} catalog={catalog} busy={busy}
-          onRemove={() => void remove(theme.id, theme.name)} onSave={async (price, order) => {
+        {catalog.themes.map((theme) => <ThemeEditor key={`${theme.id}:${theme.price}:${theme.order}:${theme.isDark}`} theme={theme} catalog={catalog} busy={busy}
+          onRemove={() => void remove(theme.id, theme.name)} onSave={async (price, order, isDark) => {
             setBusy(true); setError(null); setMessage(null)
-            try { await setRoomThemeOptions(theme.id, price, order); setMessage('Tema ayarları kaydedildi.'); changed() }
+            try { await setRoomThemeOptions(theme.id, price, order, isDark); setMessage('Tema ayarları kaydedildi.'); changed() }
             catch (e) { setError(e instanceof Error ? e.message : 'Tema ayarları kaydedilemedi.') }
             finally { setBusy(false) }
           }} />)}
@@ -79,17 +79,23 @@ export function AdminRoomThemes() {
 }
 
 function ThemeEditor({ theme, catalog, busy, onRemove, onSave }: {
-  theme: RoomTheme; catalog: RoomThemeCatalog; busy: boolean; onRemove: () => void; onSave: (price: number, order: number) => Promise<void>
+  theme: RoomTheme; catalog: RoomThemeCatalog; busy: boolean; onRemove: () => void; onSave: (price: number, order: number, isDark: boolean) => Promise<void>
 }) {
   const [price, setPrice] = useState(String(theme.price))
   const [order, setOrder] = useState(String(theme.order))
+  const [isDark, setIsDark] = useState(theme.isDark)
   const valid = /^\d+$/.test(price) && /^\d+$/.test(order) && Number(price) <= 1000000 && Number(order) <= 1000000
   return <article className="admin-room-theme">
     <div className="room-theme-swatch" style={roomThemeStyle(theme.id, catalog)} />
     <strong>{theme.name}</strong>
+    <label>Tema tonu<select value={isDark ? 'dark' : 'light'} onChange={(event) => setIsDark(event.target.value === 'dark')}>
+      <option value="dark">Koyu</option>
+      <option value="light">Açık</option>
+    </select></label>
+    <small>Yazı rengi kartta bu seçime göre ayarlanır.</small>
     <label>Fiyat (altın)<input type="number" min="0" max="1000000" step="1" value={price} onChange={(event) => setPrice(event.target.value)} /></label>
     <label>Görünüm sırası<input type="number" min="0" max="1000000" step="1" value={order} onChange={(event) => setOrder(event.target.value)} /></label>
-    <button type="button" className="secondary-button" disabled={busy || !valid || (Number(price) === theme.price && Number(order) === theme.order)} onClick={() => void onSave(Number(price), Number(order))}>Kaydet</button>
+    <button type="button" className="secondary-button" disabled={busy || !valid || (Number(price) === theme.price && Number(order) === theme.order && isDark === theme.isDark)} onClick={() => void onSave(Number(price), Number(order), isDark)}>Kaydet</button>
     <button type="button" className="secondary-button" disabled={busy} onClick={onRemove}>Kaldır</button>
   </article>
 }

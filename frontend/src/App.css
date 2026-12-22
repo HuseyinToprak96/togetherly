@@ -308,6 +308,7 @@ textarea::placeholder { color: #5f5e66; }
 .one-to-one .private-room-body { position: absolute; top: 5px; right: 5px; margin: 0; }
 .one-to-one .private-room-actions:empty { display: none; }
 .private-room-owner { overflow: hidden; margin: 6px 0 0; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.private-room-card-expiry { width: fit-content; margin: 7px 0 0; padding: 4px 7px; border: 1px solid rgba(255,255,255,.24); border-radius: 99px; color: #fff; background: rgba(16,17,20,.72); box-shadow: 0 4px 12px rgba(0,0,0,.18); font-size: 11px; font-weight: 800; line-height: 1; letter-spacing: .02em; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
 .private-room-body { display: flex; min-width: 0; align-items: flex-end; gap: 8px; margin-top: auto; }
 .private-room-members-wrap { position: relative; flex: 1; min-width: 0; pointer-events: auto; }
 .private-room-members { display: flex; align-items: flex-start; flex-wrap: nowrap; gap: 8px; min-width: 0; padding: 2px 0 4px; cursor: grab; touch-action: pan-x; user-select: none; }

@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/PrivateRoomCard.tsx', import.meta.url), 'utf8')
+const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const themeStyles = await readFile(new URL('../src/themeText.css', import.meta.url), 'utf8')
 const avatar = 'data:text/javascript,export function Avatar(props){globalThis.cardAvatar=props;globalThis.cardAvatars?.push(props);return null}'
 const lock = 'data:text/javascript,export function RoomLockIcon(){return null}'
 const counts = 'data:text/javascript,export function RoomActivityBadge(){return null};export function RoomCardCounts(){return null}'
@@ -69,6 +71,39 @@ test('a room without a present founder does not display a fabricated profile', (
   }))
   assert.doesNotMatch(markup, /Deniz|private-room-owner/)
   assert.match(markup, /private-room-portrait"><svg/)
+})
+
+test('daily card rooms show only a readable countdown without the card-room label', () => {
+  const markup = renderToStaticMarkup(createElement(PrivateRoomCard, {
+    room: {
+      ...room,
+      cardKind: 0,
+      cardRoomExpiresAt: Date.now() + 90_610_000,
+    },
+    canJoin: true,
+    roomAction: null,
+    onJoin() {},
+    onUnlock() {},
+    onRemove() {},
+  }))
+  assert.match(markup, /class="private-room-card-expiry" role="timer"/)
+  assert.doesNotMatch(markup, /Günlük kart odası|kaldı/)
+  assert.match(markup, /aria-label="Kalan süre [0-9]+:[0-9]{2}:[0-9]{2}"/)
+})
+
+test('themed room cards keep countdown and primary text readable on dark backgrounds', () => {
+  assert.match(styles, /\.private-room-card-expiry \{[^}]*color: #fff;[^}]*background: rgba\(16,17,20,\.[0-9]+\)/)
+  assert.match(themeStyles, /\.private-room-card\[data-room-theme-tone="dark"\] :is\([^)]+\) \{[^}]*color: #f7f5f0;[^}]*text-shadow:/)
+  assert.match(themeStyles, /\.private-room-card\[data-room-theme-tone="light"\] :is\([^)]+\) \{[^}]*color: #243247;[^}]*text-shadow:/)
+})
+
+test('theme tone is rendered from the administrator-selected light or dark classification', () => {
+  const props = {
+    room: { ...room, themeId: 'aurora' }, canJoin: false, roomAction: null,
+    onJoin() {}, onUnlock() {}, onRemove() {},
+  }
+  assert.match(renderToStaticMarkup(createElement(PrivateRoomCard, props)), /data-room-theme-tone="dark"/)
+  assert.match(renderToStaticMarkup(createElement(PrivateRoomCard, { ...props, themeIsDark: false })), /data-room-theme-tone="light"/)
 })
 
 test('one-to-one cards place the two present participants on opposite sides', () => {

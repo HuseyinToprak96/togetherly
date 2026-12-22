@@ -1832,9 +1832,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     const participants = room.participants ?? []
                     const others = participants.filter((member) => !member.isOwner)
                     const canJoin = room.canEnter !== false && !room.isLocked && (!account || account.usernameUnique) && roomAction === null && !accountLoading && !busy
+                    const themeIsDark = roomThemes?.themes.find((theme) => theme.id === room.themeId)?.isDark ?? true
                     const join = () => requestRoomJoin(room)
                     return <PrivateRoomCard key={room.id} room={room} canJoin={canJoin} roomAction={roomAction}
-                      style={roomThemeStyle(room.themeId, roomThemes)} onJoin={join}
+                      style={roomThemeStyle(room.themeId, roomThemes)} themeIsDark={themeIsDark} onJoin={join}
                       onUnlock={() => void unlockRoom(room)} onRemove={(beforeRemove) => void removeRoom(room, beforeRemove)}>
                       {!room.isOneToOne && others.length > 0 && <RoomMembersCarousel members={others} onJoin={canJoin ? join : undefined} />}
                     </PrivateRoomCard>
@@ -2232,8 +2233,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   {sortRooms(ownPairs).map((room) => {
                     const canJoin = room.canEnter !== false && !room.isLocked && account.usernameUnique &&
                       roomAction === null && !accountLoading && !busy
+                    const themeIsDark = roomThemes?.themes.find((theme) => theme.id === room.themeId)?.isDark ?? true
                     return <PrivateRoomCard key={room.id} room={room} canJoin={canJoin} roomAction={roomAction}
-                      style={roomThemeStyle(room.themeId, roomThemes)}
+                      style={roomThemeStyle(room.themeId, roomThemes)} themeIsDark={themeIsDark}
                       onJoin={() => requestRoomJoin(room)} onUnlock={() => void unlockRoom(room)}
                       onRemove={(beforeRemove) => void removeRoom(room, beforeRemove)} />
                   })}

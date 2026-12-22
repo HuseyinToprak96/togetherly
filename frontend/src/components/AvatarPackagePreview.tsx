@@ -29,7 +29,7 @@ export function AvatarPackagePreview({ account, friend, name, isOneToOne, roomIc
       <span>{account.displayName}</span>
     </div>
     <strong>Oda kartı</strong>
-    <PrivateRoomCard room={room} canJoin={false} roomAction={null} style={style}
+    <PrivateRoomCard room={room} canJoin={false} roomAction={null} style={style} themeIsDark={theme.isDark}
       onJoin={() => {}} onUnlock={() => {}} onRemove={() => {}} />
   </section>
 }

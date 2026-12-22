@@ -3126,7 +3126,7 @@ Check(defaultThemes.Enabled && defaultThemes.Themes.Count == 21 &&
       defaultThemes.Themes.Any(theme => theme.Id == "night-lounge" && theme.Name == "Gece Salonu") &&
       new[] { "cloud-dawn", "moonlit-lake", "ocean-depths", "lakeside-patio", "moonlit-retreat" }
           .All(id => defaultThemes.Themes.Any(theme => theme.Id == id)) &&
-      defaultThemes.Themes.All(theme => theme.Price == 0),
+      defaultThemes.Themes.All(theme => theme.Price == 0 && theme.IsDark),
     "twenty-one room themes including the new photo backgrounds are selectable and free by default");
 As(themeController, persistentFriend);
 Check(await themeController.Select(persistentRoom.Id, new("aurora", 0), default) is OkObjectResult,
@@ -3136,10 +3136,11 @@ Check(await themeController.SetOptions("aurora", new(4, 9), default) is ForbidRe
       await themeController.Select(themedRoom.Id, new("aurora", 0), default) is ForbidResult,
     "non-admins cannot change theme prices and non-managers cannot select themes");
 As(themeController, admin);
-Check(await themeController.SetOptions("aurora", new(4, 9), default) is OkObjectResult &&
-      await themeController.SetOptions("ocean", new(5, 0), default) is OkObjectResult &&
-      (await roomThemes.GetAsync()).Themes.First().Id == "ocean",
-    "admins can set individual theme prices and display order");
+Check(await themeController.SetOptions("aurora", new(4, 9, false), default) is OkObjectResult &&
+      await themeController.SetOptions("ocean", new(5, 0, true), default) is OkObjectResult &&
+      (await roomThemes.GetAsync()).Themes.First().Id == "ocean" &&
+      (await roomThemes.GetAsync()).Themes.Single(theme => theme.Id == "aurora").IsDark == false,
+    "admins can set individual theme prices, display order, and light/dark tone");
 As(themeController, themeOwner);
 Check(await themeController.Select(themedRoom.Id, new("aurora", 0), default) is ConflictObjectResult &&
       await wallet.GetBalanceAsync(themeOwner) == 10,

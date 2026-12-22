@@ -10,13 +10,14 @@ type Props = {
   canJoin: boolean
   roomAction: string | null
   style?: CSSProperties
+  themeIsDark?: boolean
   onJoin: () => void
   onUnlock: () => void
   onRemove: (beforeRemove?: () => Promise<void>) => void
   children?: ReactNode
 }
 
-export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUnlock, onRemove, children }: Props) {
+export function PrivateRoomCard({ room, canJoin, roomAction, style, themeIsDark = true, onJoin, onUnlock, onRemove, children }: Props) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (room.cardKind !== 0 || room.cardRoomExpiresAt == null) return
@@ -30,7 +31,8 @@ export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUn
   const roomIcon = ROOM_ICONS.find((icon) => icon.id === room.roomIcon)
   const adminBackgroundEnabled = room.adminBackgroundEnabled === true
   const card = (
-    <article className={`private-room-card${room.isOneToOne ? ' one-to-one' : ''}`} data-room-theme={room.themeId ?? undefined} style={style}>
+    <article className={`private-room-card${room.isOneToOne ? ' one-to-one' : ''}`} data-room-theme={room.themeId ?? undefined}
+      data-room-theme-tone={room.themeId ? (themeIsDark ? 'dark' : 'light') : undefined} style={style}>
       {adminBackgroundEnabled && <span className="admin-room-card-background" aria-hidden="true" />}
       <button type="button" className="private-room-entry"
         aria-label={room.canEnter === false ? `${room.name}: yalnızca görüntülenebilir` : `${room.name} odasına gir`}
@@ -83,7 +85,12 @@ export function PrivateRoomCard({ room, canJoin, roomAction, style, onJoin, onUn
               <RoomCardCounts voiceCount={room.voiceCount} voiceCapacity={room.voiceCapacity} listenerCount={room.listenerCount} activity={room.activity ? <RoomActivityBadge activity={room.activity} /> : null} />
             </div>
             {owner && <p className="private-room-owner" title={owner.displayName}>{owner.displayName} · Kurucu</p>}
-            {remaining !== null && <small>Günlük kart odası · {Math.floor(remaining / 3600)}:{String(Math.floor(remaining % 3600 / 60)).padStart(2, '0')}:{String(remaining % 60).padStart(2, '0')} kaldı</small>}
+            {remaining !== null && (
+              <small className="private-room-card-expiry" role="timer"
+                aria-label={`Kalan süre ${Math.floor(remaining / 3600)}:${String(Math.floor(remaining % 3600 / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`}>
+                {Math.floor(remaining / 3600)}:{String(Math.floor(remaining % 3600 / 60)).padStart(2, '0')}:{String(remaining % 60).padStart(2, '0')}
+              </small>
+            )}
           </>
         )}
         <div className="private-room-body">

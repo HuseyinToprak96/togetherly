@@ -21,7 +21,7 @@ export type RoomInfo = {
   cardKind?: 0 | 1 | null
   cardRoomExpiresAt?: number | null
 }
-export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number }
+export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number; isDark: boolean }
 export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }
 export type PlaylistTrack = { id: string; url: string; title: string; author: string | null; provider: string; addedBy: string; addedAt: number }
 export type Playlist = { id: string; name: string; isRoomPlaylist: boolean; createdBy: string; tracks: PlaylistTrack[]; createdAt: number; updatedAt: number }
@@ -408,8 +408,8 @@ export const setRoomThemesEnabled = (enabled: boolean) =>
   request<RoomThemeCatalog>('/api/admin/room-themes/enabled', { method: 'PUT', body: JSON.stringify({ enabled }) })
 export const removeRoomTheme = (id: string) =>
   request<void>(`/api/admin/room-themes/${encodeURIComponent(id)}`, { method: 'DELETE' })
-export const setRoomThemeOptions = (id: string, price: number, order: number) =>
-  request<RoomThemeCatalog>(`/api/admin/room-themes/${encodeURIComponent(id)}/settings`, { method: 'PUT', body: JSON.stringify({ price, order }) })
+export const setRoomThemeOptions = (id: string, price: number, order: number, isDark: boolean) =>
+  request<RoomThemeCatalog>(`/api/admin/room-themes/${encodeURIComponent(id)}/settings`, { method: 'PUT', body: JSON.stringify({ price, order, isDark }) })
 export const uploadRoomTheme = (name: string, image: File) => {
   const form = new FormData()
   form.append('name', name)

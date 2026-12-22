@@ -27,8 +27,16 @@
 :root[data-app-theme="day"] .room-person-actions .action-friend.is-friend { color: var(--lime); }
 :root[data-app-theme="day"] .art-label { color: var(--muted); }
 :root[data-app-theme="day"] .youtube-search-error, :root[data-app-theme="day"] .youtube-search-empty { color: #9c2d3e; }
-:root[data-app-theme="day"] .private-room-card[data-room-theme] :is(.private-room-heading h3, .private-room-owner, .private-room-view-only, .private-room-pair-names, .room-card-counts, .private-room-member span) { color: #f7f5f0; }
-:root[data-app-theme="day"] .private-room-card[data-room-theme] .private-room-pair-presence.in-room { color: #86edaa; }
+:root .private-room-card[data-room-theme-tone="dark"] :is(.private-room-heading h3, .private-room-owner, .private-room-view-only, .private-room-pair-names, .room-card-counts, .private-room-member span) {
+  color: #f7f5f0;
+  text-shadow: 0 1px 3px rgba(0,0,0,.78);
+}
+:root .private-room-card[data-room-theme-tone="light"] :is(.private-room-heading h3, .private-room-owner, .private-room-view-only, .private-room-pair-names, .room-card-counts, .private-room-member span) {
+  color: #243247;
+  text-shadow: 0 1px 2px rgba(255,255,255,.62);
+}
+:root .private-room-card[data-room-theme-tone="dark"] .private-room-pair-presence.in-room { color: #86edaa; }
+:root .private-room-card[data-room-theme-tone="light"] .private-room-pair-presence.in-room { color: #17653b; }
 :root[data-app-theme="day"] :is(.room-community-toggle .room-chat-count, .room-chat-toggle > .room-chat-count) {
   border: 1px solid var(--line);
   color: var(--ink);

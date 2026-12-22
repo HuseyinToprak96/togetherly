@@ -2,8 +2,8 @@ using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
 
-public sealed record RoomTheme(string Id, string Name, bool Uploaded = false, string? ContentType = null, int Price = 0, int Order = 0);
-public sealed record RoomThemeSettings(int Price, int Order);
+public sealed record RoomTheme(string Id, string Name, bool Uploaded = false, string? ContentType = null, int Price = 0, int Order = 0, bool IsDark = true);
+public sealed record RoomThemeSettings(int Price, int Order, bool? IsDark = null);
 public sealed record RoomThemeCatalog(bool Enabled, IReadOnlyList<RoomTheme> Themes);
 
 public sealed class RoomThemeService(FirebaseRealtimeDatabase database)
@@ -40,7 +40,7 @@ public sealed class RoomThemeService(FirebaseRealtimeDatabase database)
                 var options = settings.GetValueOrDefault(theme.Id);
                 if (options is not null && (options.Price is < 0 or > 1000000 || options.Order is < 0 or > 1000000))
                     throw new InvalidOperationException("Oda tema ayarları geçersiz.");
-                return theme with { Price = options?.Price ?? 0, Order = options?.Order ?? index };
+                return theme with { Price = options?.Price ?? 0, Order = options?.Order ?? index, IsDark = options?.IsDark ?? true };
             }).OrderBy(theme => theme.Order).ThenBy(theme => theme.Name).ToArray();
         return new RoomThemeCatalog(enabled, available);
     }
