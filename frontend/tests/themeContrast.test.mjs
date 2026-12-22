@@ -21,6 +21,8 @@ test('day and night themes keep representative text readable on its actual surfa
       .map((file) => `<link rel="stylesheet" href="${new URL(`../src/${file}`, import.meta.url)}">`).join('')
     const html = `<!doctype html><meta charset="UTF-8">${styles}
       <div class="conversation-room-panel"><div class="chat-message"><div><button class="chat-sender-name">Name</button><p>Message</p></div></div></div>
+      <button class="call-button room-community-toggle"><span class="room-chat-count">0</span></button>
+      <button class="call-button room-chat-toggle"><span class="room-chat-count">1</span></button>
       <div class="teamquiz-game"><h2>Quiz</h2><div class="teamquiz-question"><div class="teamquiz-question-meta">Category</div><h3>Question</h3><button class="teamquiz-option correct" disabled>Answer</button></div></div>
       <div class="drawguess-game"><h2>Draw</h2><div class="drawguess-turn"><strong>Player</strong></div></div>
       <div class="pisti-game"><h2>Pisti</h2><div class="pisti-arena"><div class="pisti-player"><strong>Player</strong></div></div></div>
@@ -30,6 +32,8 @@ test('day and night themes keep representative text readable on its actual surfa
       <pre id="result"></pre><script>
         const samples = [
           ['.chat-message p', '.conversation-room-panel'], ['.chat-sender-name', '.conversation-room-panel'],
+          ['.room-community-toggle .room-chat-count', '.room-community-toggle .room-chat-count'],
+          ['.room-chat-toggle > .room-chat-count', '.room-chat-toggle > .room-chat-count'],
           ['.teamquiz-game h2', '.teamquiz-game'], ['.teamquiz-question h3', '.teamquiz-question'], ['.teamquiz-question-meta', '.teamquiz-question'],
           ['.teamquiz-option', '.teamquiz-option'], ['.drawguess-game h2', '.drawguess-game'],
           ['.drawguess-turn strong', '.drawguess-turn'], ['.pisti-game h2', '.pisti-game'],
