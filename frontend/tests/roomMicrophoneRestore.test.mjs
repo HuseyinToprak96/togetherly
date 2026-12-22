@@ -5,12 +5,14 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/useCall.ts', import.meta.url), 'utf8')
 const react = 'data:text/javascript,export const useState=(...a)=>globalThis.hooks.useState(...a),useRef=(...a)=>globalThis.hooks.useRef(...a),useEffect=(...a)=>globalThis.hooks.useEffect(...a),useCallback=(...a)=>globalThis.hooks.useCallback(...a),useMemo=(...a)=>globalThis.hooks.useMemo(...a)'
+const capacitor = 'data:text/javascript,export const Capacitor={getPlatform:()=>globalThis.capacitorPlatform??globalThis.defaultCapacitorPlatform};export const registerPlugin=()=>({setActive:options=>globalThis.nativeBackgroundMicrophone.setActive(options)})'
 const api = 'data:text/javascript,export const getIceServers=async()=>[]'
 const camera = 'data:text/javascript,export class CameraPreview { close(){} }'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
   .replace("from 'react'", `from '${react}'`)
+  .replace("from '@capacitor/core'", `from '${capacitor}'`)
   .replace("from './api'", `from '${api}'`)
   .replace("from './cameraPreview'", `from '${camera}'`)
 const { useCall } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
@@ -29,11 +31,20 @@ class FakePeer {
   signalingState = 'stable'
   closed = false
   senders = []
+  remoteDescription = null
+  candidates = []
   addTrack(track) {
     const sender = { track, getParameters: () => ({ encodings: [] }), setParameters: async () => {} }
     this.senders.push(sender)
     return sender
   }
+  async setRemoteDescription(description) { this.remoteDescription = description }
+  async setLocalDescription() {
+    const description = { type: this.remoteDescription?.type === 'offer' ? 'answer' : 'offer', sdp: 'test' }
+    this.localDescription = { ...description, toJSON: () => description }
+  }
+  async addIceCandidate(candidate) { this.candidates.push(candidate) }
+  setConfiguration() {}
   getTransceivers() { return [] }
   removeTrack(sender) { this.senders = this.senders.filter((item) => item !== sender) }
   close() { this.closed = true; this.signalingState = 'closed' }
@@ -49,6 +60,8 @@ function harness(initial = {}) {
   const requests = []
   const mediaUpdates = []
   const peerConnections = []
+  const signals = []
+  let signalHandler
   globalThis.RTCPeerConnection = class extends FakePeer {
     constructor() { super(); peerConnections.push(this) }
   }
@@ -97,7 +110,8 @@ function harness(initial = {}) {
     } },
   } })
   const options = {
-    me: 'me', members: [], signal() {}, onSignal: () => () => {},
+    me: 'me', members: [], signal: async (to, payload) => { signals.push({ to, payload }) },
+    onSignal: (handler) => { signalHandler = handler; return () => { signalHandler = undefined } },
     setMedia: async (mic, cam) => { mediaUpdates.push({ mic, cam }) },
     allowCamera: false, allowMicrophone: true, voicePosition: true, microphoneMuted: false,
     signalingReady: true,
@@ -115,17 +129,26 @@ function harness(initial = {}) {
     return call
   }
   const settle = async () => {
-    for (let i = 0; i < 8; i++) await Promise.resolve()
+    for (let i = 0; i < 24; i++) await Promise.resolve()
     return render()
   }
   render()
-  return { render, settle, requests, mediaUpdates, peerConnections, get call() { return call } }
+  return {
+    render, settle, requests, mediaUpdates, peerConnections, signals,
+    emitSignal: (from, payload) => signalHandler?.(from, payload),
+    get call() { return call },
+  }
 }
 
 afterEach(() => {
   delete globalThis.window
   delete globalThis.document
+  delete globalThis.capacitorPlatform
+  delete globalThis.nativeBackgroundMicrophone
+  globalThis.defaultCapacitorPlatform = 'web'
 })
+
+globalThis.defaultCapacitorPlatform = 'web'
 
 function installPage() {
   globalThis.window = new EventTarget()
@@ -159,6 +182,21 @@ test('backgrounding retains live capture; a system-ended microphone is reacquire
   room.requests[1].track.dispatchEvent(new Event('ended'))
   assert.equal((await room.settle()).mic, true)
   assert.equal(room.requests.length, 3, 'a delayed system termination after visibility also recovers once')
+})
+
+test('native Android keeps the foreground microphone service active until the user mutes', async () => {
+  const activeChanges = []
+  globalThis.capacitorPlatform = 'android'
+  globalThis.nativeBackgroundMicrophone = { setActive: async ({ active }) => activeChanges.push(active) }
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  assert.deepEqual(activeChanges, [true])
+  visibility('hidden')
+  assert.deepEqual(activeChanges, [true])
+  await room.call.toggleMic()
+  assert.deepEqual(activeChanges, [true, false])
 })
 
 test('returning to the page never overrides a manually disabled microphone or a moderation restriction', async () => {
@@ -376,4 +414,47 @@ test('a late registration failure cannot stop a microphone the user has since re
   assert.equal(room.requests[0].track.stopped, true)
   assert.equal(room.requests[1].track.stopped, false)
   assert.equal(call.error, null)
+})
+
+test('a stale queued ICE candidate does not discard later candidates or the answer', async () => {
+  const room = harness()
+  room.emitSignal('other', { candidate: { candidate: 'stale' } })
+  room.emitSignal('other', { candidate: { candidate: 'valid' } })
+  room.emitSignal('other', { description: { type: 'offer', sdp: 'offer' } })
+  const peer = room.peerConnections[0]
+  const warn = console.warn
+  console.warn = () => {}
+  peer.addIceCandidate = async (candidate) => {
+    if (candidate.candidate === 'stale') throw new Error('Candidate belongs to an old ICE generation')
+    peer.candidates.push(candidate)
+  }
+
+  try {
+    await room.settle()
+  } finally {
+    console.warn = warn
+  }
+
+  assert.deepEqual(peer.candidates, [{ candidate: 'valid' }])
+  assert.equal(peer.localDescription?.type, 'answer')
+  assert.deepEqual(room.signals.map(({ payload }) => payload.description?.type), ['answer'])
+})
+
+test('failed outbound offer signaling is surfaced instead of silently dropped', async () => {
+  const room = harness({
+    members: [{ connectionId: 'other' }],
+    signal: async () => { throw new Error('Signaling unavailable') },
+  })
+  await room.call.toggleMic()
+  room.render()
+  const warn = console.warn
+  console.warn = () => {}
+  let call
+  try {
+    room.peerConnections[0].onnegotiationneeded()
+    call = await room.settle()
+  } finally {
+    console.warn = warn
+  }
+  assert.equal(call.error, 'Signaling unavailable')
 })

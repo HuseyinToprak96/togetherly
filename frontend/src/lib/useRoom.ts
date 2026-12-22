@@ -734,7 +734,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           gift.fee,
         ),
       updateWalletBalance: (balance: number) => setWalletBalance(balance),
-      signal: (to: string, payload: SignalPayload) => void connectionRef.current?.invoke('Signal', to, payload).catch(() => undefined),
+      signal: async (to: string, payload: SignalPayload) => {
+        const connection = connectionRef.current
+        if (!connection || connection.state !== HubConnectionState.Connected)
+          throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await invoke('Signal', to, payload)
+      },
       sendGamePlayer: (player: GamePlayerUpdate) => invoke('SendGamePlayer', player),
       onGamePlayer: (handler: GamePlayerHandler) => {
         gamePlayerHandlers.current.add(handler)

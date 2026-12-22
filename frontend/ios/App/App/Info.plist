@@ -24,6 +24,10 @@
 	<string>Oda içindeki görüntülü görüşmeler için kamera erişimi gerekir.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Oda içindeki sesli ve görüntülü görüşmeler için mikrofon erişimi gerekir.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

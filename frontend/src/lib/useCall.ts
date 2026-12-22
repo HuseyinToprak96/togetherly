@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getIceServers } from './api'
 import { CameraPreview, type CameraFacing } from './cameraPreview'
 import type { Member } from './types'
 import type { SignalHandler, SignalPayload } from './useRoom'
+
+const backgroundMicrophone = registerPlugin<{ setActive(options: { active: boolean }): Promise<void> }>('BackgroundMicrophone')
+
+const setBackgroundMicrophoneActive = async (active: boolean) => {
+  if (Capacitor.getPlatform() === 'android') await backgroundMicrophone.setActive({ active })
+}
 
 type Peer = {
   pc: RTCPeerConnection
@@ -21,7 +28,7 @@ type CallOptions = {
   members: Member[]
   signalPeerIds?: string[]
   audioOnlyPeerIds?: string[]
-  signal: (to: string, payload: SignalPayload) => void
+  signal: (to: string, payload: SignalPayload) => Promise<void>
   onSignal: (handler: SignalHandler) => () => void
   setMedia: (mic: boolean, cam: boolean) => Promise<void>
   allowCamera: boolean
@@ -151,7 +158,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
           if (pc.signalingState !== 'stable') return
           peer.makingOffer = true
           await pc.setLocalDescription()
-          signal(id, { description: pc.localDescription!.toJSON() })
+          if (peers.current.get(id) !== peer || !pc.localDescription) return
+          await signal(id, { description: pc.localDescription.toJSON() })
         } catch (e) {
           console.warn('WebRTC offer failed', e)
           setError(e instanceof Error ? e.message : 'Görüntülü bağlantı kurulamadı.')
@@ -159,7 +167,13 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
           peer.makingOffer = false
         }
       }
-      pc.onicecandidate = ({ candidate }) => candidate && signal(id, { candidate: candidate.toJSON() })
+      pc.onicecandidate = ({ candidate }) => {
+        if (!candidate || peers.current.get(id) !== peer) return
+        void signal(id, { candidate: candidate.toJSON() }).catch((e: unknown) => {
+          console.warn('WebRTC ICE candidate signaling failed', e)
+          setError(e instanceof Error ? e.message : 'Oda bağlantısı kurulamadı.')
+        })
+      }
       pc.ontrack = ({ track, streams: [stream] }) => {
         if (track.kind === 'audio')
           track.enabled = !membersRef.current.find((member) => member.connectionId === id)?.isMuted
@@ -232,10 +246,17 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
             peer.ignoreOffer = !peer.polite && collision
             if (peer.ignoreOffer) return
             await pc.setRemoteDescription(payload.description)
-            for (const candidate of peer.pendingCandidates.splice(0)) await pc.addIceCandidate(candidate)
+            for (const candidate of peer.pendingCandidates.splice(0)) {
+              try {
+                await pc.addIceCandidate(candidate)
+              } catch (e) {
+                console.warn('Ignoring stale WebRTC ICE candidate', e)
+              }
+            }
             if (payload.description.type === 'offer') {
               await pc.setLocalDescription()
-              signal(from, { description: pc.localDescription!.toJSON() })
+              if (peers.current.get(from) === peer && pc.localDescription)
+                await signal(from, { description: pc.localDescription.toJSON() })
             }
           } else if (payload.candidate) {
             try {
@@ -338,6 +359,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       mediaGeneration.current.video++
       preview.close()
       local.current.getTracks().forEach((t) => t.stop())
+      void setBackgroundMicrophoneActive(false)
     },
     [preview],
   )
@@ -390,6 +412,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     removeTracks('audio')
     media.current = { mic: false, cam: false }
     setMic(false)
+    void setBackgroundMicrophoneActive(false).catch((e: unknown) =>
+      setError(e instanceof Error ? e.message : 'Arka plan mikrofonu durdurulamadı.'))
   }, [stopCamera, removeTracks])
   const resetCall = useCallback(() => {
     stopAllMedia()
@@ -407,6 +431,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     removeTracks('audio')
     media.current = { ...media.current, mic: false }
     setMic(false)
+    void setBackgroundMicrophoneActive(false).catch((e: unknown) =>
+      setError(e instanceof Error ? e.message : 'Arka plan mikrofonu durdurulamadı.'))
     setError('Ses süren doldu. Tekrar sese çıkabilirsin.')
   }, [removeTracks])
 
@@ -452,6 +478,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
         return false
       },
     )
+    void microphoneStop.current.then(() => setBackgroundMicrophoneActive(false)).catch((e: unknown) =>
+      setError(e instanceof Error ? e.message : 'Arka plan mikrofonu durdurulamadı.'))
   }, [allowMicrophone, removeTracks, setMedia])
 
   useEffect(() => {
@@ -484,6 +512,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
         setMic(media.current.mic)
         setCam(media.current.cam)
         await setMedia(media.current.mic, media.current.cam)
+        if (isMic) await setBackgroundMicrophoneActive(false)
         return true
       } else {
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -507,10 +536,12 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
           setError(mediaGeneration.current[kind] !== generation ? 'Medya açma işlemi kesildi.' : isMic ? 'Mikrofon açmak için bir koltuğa oturmalısın.' : 'Kamera izni kaldırıldı.')
           return false
         }
+        if (isMic) await setBackgroundMicrophoneActive(true)
         await setMedia(isMic ? true : media.current.mic, isMic ? media.current.cam : true)
         if (mediaGeneration.current[kind] !== generation || (isMic ? !microphoneAllowed.current : !cameraAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop())
           await setMedia(isMic ? false : media.current.mic, isMic ? media.current.cam : false)
+          if (isMic) await setBackgroundMicrophoneActive(false)
           return false
         }
         stream.getTracks().forEach(addTrack)
@@ -523,9 +554,17 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       return true
     } catch (e) {
       pendingStream?.getTracks().forEach((track) => track.stop())
-      setError(e instanceof DOMException
+      let cleanupError: unknown = null
+      if (isMic) {
+        try { await setBackgroundMicrophoneActive(false) }
+        catch (reason) { cleanupError = reason }
+      }
+      const message = e instanceof DOMException
         ? isMic ? 'Mikrofon izni verilmedi veya mikrofon kullanılamıyor.' : 'Kamera izni verilmedi veya kamera kullanılamıyor.'
-        : e instanceof Error ? e.message : isMic ? 'Mikrofon açılamadı.' : 'Kamera açılamadı.')
+        : e instanceof Error ? e.message : isMic ? 'Mikrofon açılamadı.' : 'Kamera açılamadı.'
+      setError(cleanupError instanceof Error
+        ? `${message} Arka plan mikrofonu durdurulamadı: ${cleanupError.message}`
+        : message)
       return false
     } finally {
       toggling.current[kind] = false

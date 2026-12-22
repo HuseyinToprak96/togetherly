@@ -95,13 +95,19 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     setCall(next)
   }, [onCallStatusChange])
   const showError = useCallback((detail: string) => setMessage(detail), [])
-  const signal = useCallback((targetId: string, payload: SignalPayload) => {
+  const signal = useCallback(async (targetId: string, payload: SignalPayload) => {
     const active = current.current
     const hub = connection.current
-    if (!active || !hub || hub.state !== HubConnectionState.Connected) return
+    if (!active || !hub || hub.state !== HubConnectionState.Connected)
+      throw new Error('Arama bağlantısı kurulamadı.')
     const target = active.participants.find((member) => member.participationId === targetId)
-    if (!target) return
-    void hub.invoke('SignalTo', active.id, target.id, payload).catch((e: unknown) => showError(errorMessage(e)))
+    if (!target) throw new Error('Katılımcı arama odasından ayrıldı.')
+    try {
+      await hub.invoke('SignalTo', active.id, target.id, payload)
+    } catch (e) {
+      showError(errorMessage(e))
+      throw e
+    }
   }, [showError])
   const flushSignals = useCallback(() => {
     const active = current.current

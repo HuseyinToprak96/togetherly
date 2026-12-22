@@ -196,7 +196,9 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 - Tarayıcı oturumları alan adına bağlıdır. `onrender.com` adresinden `gathermates.com` adresine geçildiğinde üyelerin yeniden giriş yapması gerekir.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.
 
-### TURN sunucusu ekleme (isteğe bağlı)
+### TURN sunucusu (güvenilir ses bağlantısı için önerilir)
+
+STUN tek başına bazı NAT ve güvenlik duvarı yapılandırmalarında doğrudan medya bağlantısı kuramaz. Bu durumlarda sesin tek yönde kalmasını önlemek için TURN sunucusu yapılandırın.
 
 Ortam değişkenleriyle (ya da `appsettings.json` → `Ice:Servers`):
 
