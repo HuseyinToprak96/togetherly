@@ -109,7 +109,7 @@
   background: var(--modern-header);
 }
 
-:root[data-appearance="modern"][data-app-theme="day"] :is(.room-create-trigger, .lobby-tab-count, .room-chat-count, .notification-count) {
+:root[data-appearance="modern"][data-app-theme="day"] :is(.room-create-trigger, .lobby-tab-count, .room-chat-count) {
   color: #fff;
 }
 

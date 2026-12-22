@@ -624,7 +624,9 @@ textarea::placeholder { color: #5f5e66; }
 .direct-message-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .direct-message-heading h2 { font-size: 20px; }
 .direct-message-heading > div { flex: 1; }
-.direct-room-card-gift-button { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #202127; font-size: 11px; }
+.direct-room-card-gift-button { display: inline-flex; flex: none; min-height: 40px; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid rgba(var(--accent-rgb),.55); border-radius: 10px; color: #17212b; background: var(--lime); font-size: 12px; font-weight: 750; box-shadow: 0 3px 12px rgba(var(--accent-rgb),.2); }
+.direct-room-card-gift-button:hover { filter: brightness(1.08); }
+.direct-room-card-gift-button:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 .direct-room-card-gift-panel { position: relative; flex: none; display: grid; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .direct-room-card-gift-panel > header { display: flex; align-items: center; justify-content: space-between; }
 .direct-room-card-gift-panel .social-message { margin: 0; color: var(--lime); font-size: 12px; }
@@ -1875,6 +1877,7 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .room-theme-preview-banner small { color: #596c7c; }
 :root[data-app-theme="day"] .room-theme-accordion > summary { color: var(--ink); }
 :root[data-app-theme="day"] .direct-message:not(.own) { border-color: rgba(var(--accent-rgb),.3); background: linear-gradient(135deg, rgba(var(--accent-rgb),.2), rgba(140,153,196,.24)); }
+:root[data-app-theme="day"] .direct-room-card-gift-button { color: #fff; }
 :root[data-app-theme="day"] .room-settings-choice:hover:not(:disabled),
 :root[data-app-theme="day"] .profile-icon-button,
 :root[data-app-theme="day"] .gold-package,
