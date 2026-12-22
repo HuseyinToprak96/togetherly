@@ -447,6 +447,8 @@ textarea::placeholder { color: #5f5e66; }
 .private-call-actions .call-button > svg { width: 22px; height: 22px; }
 .private-call-message { position: fixed; z-index: 1201; top: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--season-surface); color: var(--ink); }
 .private-call-message button { border: 0; background: transparent; color: inherit; font-size: 20px; cursor: pointer; }
+.private-call-retry { position: fixed; z-index: 1201; top: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; width: min(520px, calc(100vw - 24px)); padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--season-surface); color: var(--ink); }
+.private-call-retry > button:last-child { min-width: 32px; min-height: 32px; padding: 2px 6px; font-size: 20px; }
 @media (max-width: 480px) {
   .profile-section-tabs { gap: 4px; }
   .profile-section-tabs button { flex: 0 0 auto; min-width: 36px; padding: 0 8px; font-size: 11px; }

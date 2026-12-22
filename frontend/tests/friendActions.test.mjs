@@ -98,6 +98,50 @@ test('a recipient going offline after the UI check rejects the attempt without c
   }
 })
 
+const retryPreviousCall = find(callTree, (node) => ts.isVariableDeclaration(node) &&
+  node.name.getText(callTree) === 'retryPreviousCall')
+assert.ok(retryPreviousCall?.initializer, 'manual retry handler is present')
+const retryCode = compile(`const retryPreviousCall = ${retryPreviousCall.initializer.getText(callTree)};return retryPreviousCall;`)
+function retryHarness({ ready = true, friends = [friend] } = {}) {
+  const messages = []
+  const dispatched = []
+  const retryState = { current: { id: friend.id } }
+  const window = { dispatchEvent: (event) => dispatched.push(event.detail) }
+  class CustomEvent {
+    constructor(type, options) { this.type = type; this.detail = options.detail }
+  }
+  const retry = new Function('retryCall', 'callConnectionReady', 'getFriends', 'setMessage', 'setRetryCall',
+    'window', 'CustomEvent', 'errorMessage', retryCode)(
+    retryState.current, ready, async () => ({ friends }), (message) => messages.push(message),
+    (value) => { retryState.current = value }, window, CustomEvent, (error) => error.message)
+  return { retry, messages, dispatched, retryState }
+}
+
+test('a disconnected call is retried only by explicit user action after confirming the friend is online', async () => {
+  const notReady = retryHarness({ ready: false })
+  await notReady.retry()
+  assert.deepEqual(notReady.dispatched, [])
+  assert.deepEqual(notReady.messages, [])
+  assert.ok(notReady.retryState.current)
+
+  const offline = retryHarness({ friends: [{ ...friend, isOnline: false }] })
+  await offline.retry()
+  assert.deepEqual(offline.dispatched, [])
+  assert.match(offline.messages.at(-1), /çevrim dışı/i)
+  assert.ok(offline.retryState.current)
+
+  const removed = retryHarness({ friends: [] })
+  await removed.retry()
+  assert.deepEqual(removed.dispatched, [])
+  assert.match(removed.messages.at(-1), /arkadaş listende değil/i)
+  assert.ok(removed.retryState.current)
+
+  const online = retryHarness()
+  await online.retry()
+  assert.deepEqual(online.dispatched, [friend])
+  assert.equal(online.retryState.current, null)
+})
+
 const grid = find(callTree, (node) => ts.isJsxElement(node) &&
   node.openingElement.attributes.properties.some((attribute) =>
     ts.isJsxAttribute(attribute) && attribute.name.text === 'className' &&

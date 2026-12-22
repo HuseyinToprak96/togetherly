@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Infrastructure.Persistence;
 using WatchTogether.Domain.Entities;
 
 namespace WatchTogether.Api.Controllers;
@@ -17,7 +18,8 @@ public sealed class SocialFeaturesController(
     IHubContext<RoomHub> roomHub,
     IHubContext<PrivateCallHub> callHub,
     AvatarVisibilityService avatars,
-    RoomPresence presence) : ControllerBase
+    RoomPresence presence,
+    FirebaseRealtimeDatabase? database = null) : ControllerBase
 {
     [HttpGet("api/welcome-popup")]
     public async Task<IActionResult> GetWelcomePopup(CancellationToken cancellationToken)
@@ -86,17 +88,18 @@ public sealed class SocialFeaturesController(
             await features.SetRoomPollSettingsAsync(settings, cancellationToken);
             if (!settings.Enabled)
             {
-                var closed = new List<(Guid Id, RoomPollView View)>();
+                var closed = new List<Guid>();
                 foreach (var room in presence.Rooms)
                 {
                     lock (room.Sync)
                     {
-                        room.Poll?.Close(LiveRoom.Now());
-                        if (room.Poll is { } poll) closed.Add((room.Id, poll.View()));
+                        if (room.Poll is null) continue;
+                        room.Poll = null;
+                        closed.Add(room.Id);
                     }
                 }
-                foreach (var (id, view) in closed)
-                    await roomHub.Clients.Group($"room:{id}").SendAsync("roomPollChanged", view);
+                foreach (var id in closed)
+                    await roomHub.Clients.Group($"room:{id}").SendAsync("roomPollChanged", (RoomPollView?)null);
             }
             await roomHub.Clients.All.SendAsync("roomPollSettingsChanged");
             return Ok(settings);
@@ -466,6 +469,8 @@ public sealed class SocialFeaturesController(
                 }
                 foreach (var member in restoredMembers)
                     await roomHub.Clients.Group($"room:{live.Id}").SendAsync("memberUpdated", member, cancellationToken);
+                if (activity is not null && database is not null)
+                    await database.DeleteAsync($"roomGameCheckpoints/{live.Id:N}", cancellationToken);
                 if (activity is not null)
                 {
                     await roomHub.Clients.Group($"room:{live.Id}").SendAsync("roomActivityChanged", activity, cancellationToken);

@@ -62,3 +62,19 @@ test('poll card displays totals and disables voting after expiry or disconnectio
   buttons = nodes(render()).filter((node) => node.type === 'button')
   assert.ok(buttons.every((button) => button.props.disabled))
 })
+
+test('only moderators can close a poll after it ends', async () => {
+  const state = { poll: { id: 'expired', question: 'Soru', options: ['Evet', 'Hayır'], counts: [1, 2], endsAt: Date.now() - 1000 }, myVote: null }
+  let closed = null
+  const props = { state, serverOffset: 0, connected: true, canVote: true, canClose: true,
+    onVote: async () => {}, onClose: async (id) => { closed = id } }
+  const render = harness(RoomPollCard, props)
+  let buttons = nodes(render()).filter((node) => node.type === 'button')
+  assert.ok(buttons.slice(0, 2).every((button) => button.props.disabled))
+  const closeButton = buttons.find((button) => button.props.children === 'Anketi kapat')
+  assert.ok(closeButton)
+  await closeButton.props.onClick()
+  assert.equal(closed, 'expired')
+  props.canClose = false
+  assert.equal(nodes(render()).filter((node) => node.type === 'button').some((button) => button.props.children === 'Anketi kapat'), false)
+})

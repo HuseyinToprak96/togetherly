@@ -46,16 +46,19 @@ export function RoomPollForm({ connected, onCreate }: {
   </section>
 }
 
-export function RoomPollCard({ state, serverOffset, connected, canVote, onVote }: {
+export function RoomPollCard({ state, serverOffset, connected, canVote, onVote, canClose = false, onClose }: {
   state: RoomPollPersonal | null
   serverOffset: number
   connected: boolean
   canVote: boolean
   onVote: (id: string, option: number) => Promise<unknown>
+  canClose?: boolean
+  onClose?: (id: string) => Promise<unknown>
 }) {
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [closing, setClosing] = useState(false)
   const poll = state?.poll
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -70,6 +73,13 @@ export function RoomPollCard({ state, serverOffset, connected, canVote, onVote }
     catch (e) { setError(e instanceof Error ? e.message : 'Oy kaydedilemedi.') }
     finally { setBusy(false) }
   }
+  const close = async () => {
+    if (!onClose) return
+    setClosing(true); setError(null)
+    try { await onClose(poll.id) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Anket kapatılamadı.') }
+    finally { setClosing(false) }
+  }
   return <section className="room-poll-card" aria-label="Oda anketi">
     <header><strong>Anket</strong><span>{seconds > 0 ? `${seconds} saniye` : 'Anket sona erdi'}</span></header>
     <p>{poll.question}</p><small>Anonim oylama · Oyunu değiştirebilirsin</small>
@@ -81,6 +91,8 @@ export function RoomPollCard({ state, serverOffset, connected, canVote, onVote }
       </button>)}
     </div>
     <small>{total} oy · Yalnızca toplamlar görünür</small>
+    {seconds === 0 && canClose && <button type="button" className="secondary-button" disabled={!connected || closing}
+      onClick={() => void close()}>{closing ? 'Kapatılıyor…' : 'Anketi kapat'}</button>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </section>
 }

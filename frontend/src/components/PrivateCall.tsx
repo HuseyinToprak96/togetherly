@@ -61,6 +61,8 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   const [accountId, setAccountId] = useState<string | null>(null)
   const [call, setCall] = useState<Call | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [retryCall, setRetryCall] = useState<Pick<Friend, 'id' | 'displayName' | 'avatarId'> | null>(null)
+  const [callConnectionReady, setCallConnectionReady] = useState(false)
   const [friends, setFriends] = useState<Friend[] | null>(null)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviting, setInviting] = useState<string | null>(null)
@@ -164,7 +166,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   })
   useEffect(() => { mediaRef.current = media }, [media])
 
-  const reset = useCallback((notice?: string) => {
+  const reset = useCallback((notice?: string, keepRetry = false) => {
     generation.current++
     mediaRef.current?.resetCall()
     serverCamera.current = false
@@ -186,6 +188,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     previousOutputId.current = 'default'
     setMinimized(false)
     updateCall(null)
+    if (!keepRetry) setRetryCall(null)
     if (notice) setMessage(notice)
   }, [updateCall])
 
@@ -218,6 +221,8 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     if (!hasSession) return
     let disposed = false
     let retry = 0
+    // oxlint-disable-next-line react/set-state-in-effect -- Reset connection readiness before opening a new hub.
+    setCallConnectionReady(false)
     const hub = new HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/private-call`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000])
@@ -303,15 +308,28 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       pendingSignals.current.push({ callId: id, from, payload })
       flushSignals()
     })
-    const lostConnection = () => { if (current.current) reset('Arama bağlantısı kesildi.') }
+    const lostConnection = () => {
+      const active = current.current
+      setCallConnectionReady(false)
+      if (!active) return
+      if (active.phase !== 'incoming')
+        setRetryCall({ id: active.friendId, displayName: active.friendName, avatarId: active.avatarId })
+      reset('Arama bağlantısı kesildi.', active.phase !== 'incoming')
+    }
     hub.onreconnecting(lostConnection)
+    hub.onreconnected(() => setCallConnectionReady(true))
     hub.onclose(() => {
       lostConnection()
       if (!disposed) retry = window.setTimeout(startConnection, 5000)
     })
     function startConnection() {
       if (disposed || hub.state !== HubConnectionState.Disconnected) return
-      void hub.start().catch(() => { if (!disposed) retry = window.setTimeout(startConnection, 5000) })
+      void hub.start().then(() => {
+        if (!disposed) setCallConnectionReady(true)
+      }).catch(() => {
+        setCallConnectionReady(false)
+        if (!disposed) retry = window.setTimeout(startConnection, 5000)
+      })
     }
     startConnection()
     return () => {
@@ -322,6 +340,19 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       void hub.stop()
     }
   }, [hasSession, flushSignals, reset, updateCall])
+
+  const retryPreviousCall = async () => {
+    if (!retryCall || !callConnectionReady) return
+    try {
+      const friend = (await getFriends()).friends.find((item) => item.id === retryCall.id)
+      if (!friend) throw new Error('Arkadaşın artık arkadaş listende değil.')
+      if (!friend.isOnline) { setMessage('Arkadaşın şu anda çevrim dışı. Yeniden aramak için çevrim içi olmasını bekle.'); return }
+      setRetryCall(null)
+      window.dispatchEvent(new CustomEvent('togetherly:start-private-call', { detail: friend }))
+    } catch (e) {
+      setMessage(errorMessage(e))
+    }
+  }
 
   useEffect(() => {
     const start = (event: Event) => {
@@ -486,6 +517,13 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
   return (
     <>
       {Object.entries(media.streams).map(([id, stream]) => <RemoteAudio key={id} stream={stream} outputId={outputId} onError={showError} />)}
+      {retryCall && <div className="private-call-retry" role="status" aria-live="polite">
+        <span>{retryCall.displayName} ile arama kesildi.</span>
+        <button type="button" className="secondary-button" disabled={!callConnectionReady} onClick={() => void retryPreviousCall()}>
+          {callConnectionReady ? 'Yeniden ara' : 'Bağlantı bekleniyor…'}
+        </button>
+        <button type="button" className="ghost-button" onClick={() => setRetryCall(null)} aria-label="Yeniden arama bildirimini kapat">×</button>
+      </div>}
       {message && <TransientError message={message} onDismiss={() => setMessage(null)} showDismissButton={false}><div className="private-call-message" role="status">{message}<button onClick={() => setMessage(null)} aria-label="Bildirimi kapat">×</button></div></TransientError>}
       {call && (
         <div ref={minimizedPosition.barRef} style={minimizedPosition.style} className={`private-call-backdrop${minimized ? ' is-minimized' : ''}`}>

@@ -64,6 +64,19 @@ async Task CheckDurationPolicy()
 }
 var handler = new FakeFirebase();
 var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
+var checkpointBackgammon = new Backgammon(admin, other, new Queue<int>([6, 2]).Dequeue);
+var restoredBackgammon = Backgammon.Restore(checkpointBackgammon.Snapshot()).Snapshot();
+Check(restoredBackgammon.Players.SequenceEqual(checkpointBackgammon.Snapshot().Players) &&
+      restoredBackgammon.Board.SequenceEqual(checkpointBackgammon.Snapshot().Board) &&
+      restoredBackgammon.Dice.SequenceEqual(checkpointBackgammon.Snapshot().Dice),
+    "backgammon checkpoints restore the exact board and turn");
+var checkpointMemory = new MemoryMatch(admin, other, _ => 0);
+checkpointMemory.Flip(admin, 0);
+var restoredMemory = MemoryMatch.Restore(checkpointMemory.Checkpoint()).Snapshot();
+Check(restoredMemory.Players.SequenceEqual(checkpointMemory.Snapshot().Players) &&
+      restoredMemory.Cards[0] == checkpointMemory.Snapshot().Cards[0] &&
+      restoredMemory.Scores.SequenceEqual(checkpointMemory.Snapshot().Scores),
+    "memory-match checkpoints restore hidden card order and revealed cards");
 var okey101Settings = new Okey101SettingsService(database);
 var okey101Matchmaking = new Okey101MatchmakingService();
 var firstPairRoom = Guid.NewGuid();
@@ -2827,7 +2840,9 @@ Check(pendingPairMembers.Length == 2 &&
 Check(await creationController.SetPairVisibility(persistentRoom.Id, new(false)) is NoContentResult,
     "founder can hide the empty pair room again");
 Check(await rooms.AcceptInvitationAsync(persistentRoom.Id, persistentFriend), "private room invitation accepted");
-RoomHub PrivateLeaveHub(string connectionId, Guid accountId) => new(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+RoomHub PrivateLeaveHub(string connectionId, Guid accountId, RoomPresence? roomPresence = null) =>
+    new(rooms, roomPresence ?? presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures,
+        activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
 {
     Context = new TestContext(connectionId, new ClaimsPrincipal(new ClaimsIdentity([
         new Claim(ClaimTypes.NameIdentifier, accountId.ToString()),
@@ -2963,6 +2978,17 @@ catch (HttpRequestException) { }
 Check(await persistentFriendHub.GetActivityPrice("memory-match") == 0 && await wallet.GetBalanceAsync(persistentFriend) == 5,
     "interrupted activity purchase recovers without a second debit");
 await persistentFriendHub.SetActiveGameWithPrice("memory-match", 0);
+await persistentOwnerHub.StartMemoryMatch();
+await persistentOwnerHub.FlipMemoryCard(0);
+var memoryBeforeRestart = presence.ForRoom(persistentRoom.Id)!.MemoryMatch!.Snapshot();
+var restartedGamePresence = new RoomPresence();
+var restartedGameHub = PrivateLeaveHub("restarted-game-owner", persistentOwner, restartedGamePresence);
+await restartedGameHub.JoinRoom(persistentRoom.JoinCode, "Owner");
+var memoryAfterRestart = restartedGamePresence.ForRoom(persistentRoom.Id)!.MemoryMatch!.Snapshot();
+Check(memoryAfterRestart.Cards[0] == memoryBeforeRestart.Cards[0] &&
+      memoryAfterRestart.Scores.SequenceEqual(memoryBeforeRestart.Scores) &&
+      restartedGamePresence.ForRoom(persistentRoom.Id)!.ActiveGame == "memory-match",
+    "an in-progress memory match resumes from its Firebase checkpoint after a server restart");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
 Check(await persistentFriendHub.GetActivityPrice("taboo") == 0, "private activities are free while gold is disabled");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
@@ -4583,7 +4609,7 @@ As(socialController, other);
 Check(await socialController.SetRoomPoll(new(false, 30), default) is ForbidResult, "non-admin cannot disable polls");
 As(socialController, admin);
 Check(await socialController.SetRoomPoll(new(false, 30), default) is OkObjectResult &&
-      controlOwnerHub.GetRoomPoll().Poll!.EndsAt <= LiveRoom.Now(), "disabling polls closes the active poll immediately");
+      controlOwnerHub.GetRoomPoll().Poll is null, "disabling polls closes and removes the active poll immediately");
 try { await controlMemberHub.VoteRoomPoll(activePoll.Id, 0); throw new Exception("disabled poll accepted vote"); }
 catch (HubException) { }
 Check(await socialController.SetRoomPoll(new(true, 4), default) is BadRequestObjectResult, "invalid poll duration rejected");
@@ -4596,8 +4622,25 @@ async Task<bool> TryCreatePoll(RoomHub participant)
 Check((await Task.WhenAll(TryCreatePoll(controlOwnerHub), TryCreatePoll(controlModHub))).Count(created => created) == 1,
     "concurrent creators cannot start two polls");
 lock (controlLive.Sync) controlLive.Poll!.Close(LiveRoom.Now());
+try { await controlOwnerHub.CreateRoomPoll("Too early", ["One", "Two"]); throw new Exception("poll replaced during close grace period"); }
+catch (HubException) { }
 try { await controlMemberHub.VoteRoomPoll(controlLive.Poll!.Id, 0); throw new Exception("expired poll accepted vote"); }
 catch (HubException) { }
+try { await controlMemberHub.CloseRoomPoll(controlLive.Poll!.Id); throw new Exception("ordinary member closed poll"); }
+catch (HubException) { }
+var endedPollId = controlLive.Poll!.Id;
+await controlModHub.CloseRoomPoll(endedPollId);
+Check(controlOwnerHub.GetRoomPoll().Poll is null &&
+      hub.Proxy.Arguments.Last(item => item.Method == "roomPollChanged").Args.Single() is null,
+    "moderators can close an ended poll and all room members receive its removal");
+await controlOwnerHub.CreateRoomPoll("Auto close", ["One", "Two"]);
+lock (controlLive.Sync) controlLive.Poll!.Close(LiveRoom.Now() - 15_001);
+var pollLifecycle = new RoomLifecycleService(presence, adminRoomServices.GetRequiredService<IServiceScopeFactory>(),
+    hub, NullLogger<RoomLifecycleService>.Instance, durationPolicy, okey101Matchmaking);
+await pollLifecycle.ProcessExpiredPollsAsync(default);
+Check(controlOwnerHub.GetRoomPoll().Poll is null &&
+      hub.Proxy.Arguments.Last(item => item.Method == "roomPollChanged").Args.Single() is null,
+    "polls not manually closed are removed fifteen seconds after ending");
 async Task<ScreenShareState?> TryStartScreen(RoomHub participant)
 {
     try { return await participant.StartScreenShare(); }

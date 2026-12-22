@@ -29,6 +29,7 @@ public sealed class RoomLifecycleService(
                 await ProcessExpiredCardRoomsAsync(stoppingToken);
                 await ProcessDailyOwnerGracePeriodsAsync(stoppingToken);
                 await ProcessExpiredMembersAsync(stoppingToken);
+                await ProcessExpiredPollsAsync(stoppingToken);
                 await ProcessEmptyMusicRoomsAsync(stoppingToken);
                 await ProcessClosuresAsync(stoppingToken);
                 var flagsRemoved = false;
@@ -45,6 +46,25 @@ public sealed class RoomLifecycleService(
                 logger.LogError(exception, "Room lifecycle processing failed.");
             }
             await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
+        }
+    }
+
+    public async Task ProcessExpiredPollsAsync(CancellationToken cancellationToken)
+    {
+        foreach (var room in presence.Rooms)
+        {
+            var closed = false;
+            lock (room.Sync)
+            {
+                if (room.Poll is { } poll && LiveRoom.Now() >= poll.EndsAt + 15_000L)
+                {
+                    room.Poll = null;
+                    closed = true;
+                }
+            }
+            if (closed)
+                await hub.Clients.Group($"room:{room.Id}")
+                    .SendAsync("roomPollChanged", (RoomPollView?)null, cancellationToken);
         }
     }
 

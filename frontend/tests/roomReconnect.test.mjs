@@ -12,6 +12,7 @@ const react = moduleUrl(`
 const signalr = moduleUrl(`
   export const HubConnectionState={Connected:'Connected',Disconnected:'Disconnected',Reconnecting:'Reconnecting'}
   export const LogLevel={Warning:3}
+  export class HttpError extends Error {constructor(message,statusCode){super(message);this.statusCode=statusCode}}
   export class HubConnectionBuilder {
     withUrl(){return this}
     withAutomaticReconnect(policy){globalThis.hub.policy=policy;return this}
@@ -19,6 +20,7 @@ const signalr = moduleUrl(`
     build(){return globalThis.hub}
   }
 `)
+const { HttpError } = await import(signalr)
 const api = moduleUrl(`
   export const API_BASE='',AUTH_TOKEN_KEY='token',errorMessage=e=>e.message,
     getCurrentAccount=()=>globalThis.authProbe(),
@@ -44,7 +46,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './roomLikes'", `from '${likes}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
-function harness() {
+function harness({ failStart = false } = {}) {
   const slots = []
   let index = 0
   let effects = []
@@ -64,14 +66,17 @@ function harness() {
   globalThis.typing = { names: [], update() {}, clear() {} }
   const callbacks = new Map()
   const hub = {
-    state: 'Disconnected', starts: 0, stops: 0, joins: [], invocations: [], activityPrice: 0, failStart: false, failJoin: false,
+    state: 'Disconnected', starts: 0, stops: 0, joins: [], invocations: [], activityPrice: 0, failStart, failJoin: false,
     on(name, callback) { callbacks.set(name, callback) },
     onreconnecting(callback) { this.reconnecting = callback },
     onreconnected(callback) { this.reconnected = callback },
     onclose(callback) { this.closed = callback },
     async start() {
       this.starts++
-      if (this.failStart) { this.state = 'Disconnected'; throw new Error('Network unavailable') }
+      if (this.failStart) {
+        this.state = 'Disconnected'
+        throw this.failStart instanceof Error ? this.failStart : new Error('Network unavailable')
+      }
       this.state = 'Connected'
     },
     async stop() {
@@ -243,6 +248,46 @@ test('room retries do not expire after a short background interruption and retai
   const restored = await h.settle()
   assert.equal(restored.status, 'online')
   assert.equal(restored.room.you, 'me-2')
+  h.dispose()
+})
+
+test('initial transport failures retry without leaving the room screen', async () => {
+  const h = harness({ failStart: true })
+  const pending = await h.settle()
+  assert.equal(pending.status, 'reconnecting')
+  assert.equal(pending.room, null)
+  assert.equal(h.timers.size, 1)
+  h.hub.failStart = false
+  window.dispatchEvent(new Event('online'))
+  const restored = await h.settle()
+  assert.equal(restored.status, 'online')
+  assert.equal(restored.room.you, 'me-1')
+  assert.equal(h.hub.starts, 2)
+  assert.equal(h.timers.size, 0)
+  h.dispose()
+})
+
+test('initial transport retry stops if the session has expired', async () => {
+  const h = harness({ failStart: true })
+  await h.settle()
+  globalThis.authProbe = async () => { throw new ApiError('Session expired', 401) }
+  window.dispatchEvent(new Event('online'))
+  const result = await h.settle()
+  assert.equal(result.status, 'offline')
+  assert.equal(result.error, 'Session expired')
+  assert.equal(h.hub.starts, 1)
+  assert.equal(h.timers.size, 0)
+  h.dispose()
+})
+
+test('a forbidden SignalR connection is not retried', async () => {
+  const h = harness({ failStart: new HttpError('Forbidden', 403) })
+  const result = await h.settle()
+  assert.equal(result.status, 'offline')
+  assert.equal(result.error, 'Forbidden')
+  assert.equal(h.timers.size, 0)
+  window.dispatchEvent(new Event('online'))
+  assert.equal(h.hub.starts, 1)
   h.dispose()
 })
 

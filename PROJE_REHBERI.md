@@ -107,6 +107,8 @@ Bir oda katılım akışı:
 5. Sonraki sohbet, koltuk, oynatma ve oyun olayları SignalR üzerinden yayınlanır.
 6. Ses, görüntü ve ekran akışı WebRTC ile kullanıcılar arasında kurulur.
 
+İlk bağlantı veya sonraki bağlantı kopması geçici olarak başarısız olursa oda ekranı yeniden dener; kullanıcı beklerken ana sayfaya dönebilir. Oturum reddedildiğinde veya odaya erişim sona erdiğinde otomatik yeniden giriş yapılmaz.
+
 ### İşlem günlüğü
 
 Ana yönetici, yönetim panelindeki **İşlem günlükleri** bölümünde UTC tarihini, kullanıcıyı, odayı ve yalnızca hataları birlikte filtreleyebilir. Kayıtlar Firebase'de tutulur; bugünün dahil olduğu 90 UTC günü sorgulanabilir ve eski günler arka plan göreviyle silinir. Mesaj, form, istek gövdesi, belirteç, sorgu parametresi ve hata açıklaması kaydedilmez.

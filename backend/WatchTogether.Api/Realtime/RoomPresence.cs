@@ -30,6 +30,8 @@ public sealed record LiveMember(
     bool IsHiddenFromListeners = false,
     bool IsAdminMonitor = false);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
+public sealed record RoomGameCheckpoint(
+    string ActiveGame, BackgammonSnapshot? Backgammon, MemoryMatchCheckpoint? MemoryMatch);
 public sealed record ChatMessage(
     string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null,
     string? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false,

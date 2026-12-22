@@ -95,6 +95,7 @@ public sealed class RoomHub(
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
     private const long RoomChatHistoryMilliseconds = 15 * 60 * 1000L;
+    private static string GameCheckpointPath(Guid roomId) => $"roomGameCheckpoints/{roomId:N}";
 
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
@@ -104,6 +105,28 @@ public sealed class RoomHub(
         if (Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             await Groups.AddToGroupAsync(Context.ConnectionId, AccountGroup(accountId));
         await base.OnConnectedAsync();
+    }
+
+    private async Task SaveGameCheckpointAsync(LiveRoom live, CancellationToken cancellationToken)
+    {
+        if (database is null) return;
+        RoomGameCheckpoint? checkpoint;
+        lock (live.Sync)
+        {
+            checkpoint = live.ActiveGame switch
+            {
+                "backgammon" when live.Backgammon is not null =>
+                    new RoomGameCheckpoint("backgammon", live.Backgammon.Snapshot(), null),
+                "memory-match" when live.MemoryMatch is not null =>
+                    new RoomGameCheckpoint("memory-match", null, live.MemoryMatch.Checkpoint()),
+                _ => null
+            };
+        }
+        var path = GameCheckpointPath(live.Id);
+        if (checkpoint is null)
+            await database.DeleteAsync(path, cancellationToken);
+        else
+            await database.PatchRootAsync(new Dictionary<string, object?> { [path] = checkpoint }, cancellationToken);
     }
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName, int? expectedVoicePrice = null, bool forceVisibleAdmin = false)
@@ -231,6 +254,11 @@ public sealed class RoomHub(
                 if (restoredActivity is not null)
                     await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", restoredActivity);
             }
+            RoomGameCheckpoint? savedGame = null;
+            if (roomAllowsGames && database is not null)
+                savedGame = await database.GetAsync<RoomGameCheckpoint>(GameCheckpointPath(live.Id), Context.ConnectionAborted);
+            var restoredGame = false;
+            var invalidSavedGame = false;
             room = await GetRoomForJoinAsync()
                 ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             bool missingPersistedOwner;
@@ -334,8 +362,31 @@ public sealed class RoomHub(
                     throw new HubException("Kurucu 30 saniye içinde dönmediği için oda kapatıldı.");
                 }
                 live.ActiveGame ??= roomAllowsGames ? room.ActiveGame : null;
+                var savedGameMatchesRoom = savedGame is not null &&
+                    (savedGame.ActiveGame is "backgammon" or "memory-match") &&
+                    (live.ActiveGame is null || savedGame.ActiveGame == live.ActiveGame);
+                if (savedGameMatchesRoom && live.Backgammon is null && live.MemoryMatch is null)
+                {
+                    try
+                    {
+                        live.ActiveGame ??= savedGame!.ActiveGame;
+                        live.Backgammon = savedGame!.Backgammon is null ? null : Backgammon.Restore(savedGame.Backgammon);
+                        live.MemoryMatch = savedGame.MemoryMatch is null ? null : MemoryMatch.Restore(savedGame.MemoryMatch);
+                        restoredGame = live.Backgammon is not null || live.MemoryMatch is not null;
+                    }
+                    catch (InvalidDataException exception)
+                    {
+                        logger?.LogError(exception, "Discarding invalid saved game state for room {RoomId}.", live.Id);
+                        invalidSavedGame = true;
+                    }
+                }
+                else if (savedGame is not null && !savedGameMatchesRoom)
+                    invalidSavedGame = true;
                 EnsurePairRoomCapacity(live, accountId, hasAdminRoomAccess());
             }
+            if (restoredGame) await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
+            else if (invalidSavedGame && database is not null)
+                await database.DeleteAsync(GameCheckpointPath(live.Id), Context.ConnectionAborted);
             var otherParticipantId = room.IsOneToOne && accountId is { } joiningAccountId
                 ? await rooms.GetOtherPrivateParticipantAsync(room.Id, joiningAccountId)
                 : null;
@@ -588,6 +639,7 @@ public sealed class RoomHub(
                     }
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
+                await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
@@ -684,6 +736,8 @@ public sealed class RoomHub(
                     live.ActiveGame = game;
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
+                if (previousActiveGame != game)
+                    await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
                 if (live.IsOneToOne && previousActiveGame is { } previousPairGame &&
                     PrivateTeamGame.IsKnown(previousPairGame) && previousPairGame != game)
                 {
@@ -1404,6 +1458,7 @@ public sealed class RoomHub(
                 if (snapshot.Winner is { } winner)
                     seatChanges = presence.ApplyPublicGameLoss(live, snapshot.Players, winner, LiveRoom.Now());
             }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
             await Clients.Group(Group(live.Id)).SendAsync("backgammonChanged", snapshot);
             await BroadcastSeatChanges(live, seatChanges);
         }
@@ -1752,6 +1807,7 @@ public sealed class RoomHub(
                 if (snapshot.Finished && snapshot.Winner is { } winner)
                     seatChanges = presence.ApplyPublicGameLoss(live, snapshot.Players, winner, LiveRoom.Now());
             }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
             if (!mismatch)
             {
                 await Clients.Group(Group(live.Id)).SendAsync("memoryMatchChanged", snapshot);
@@ -1773,6 +1829,7 @@ public sealed class RoomHub(
                 stillActive = !live.IsClosed && live.ActiveGame == "memory-match" && ReferenceEquals(live.MemoryMatch, game);
                 snapshot = game.Snapshot();
             }
+            if (stillActive) await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
             if (stillActive) await Clients.Group(Group(live.Id)).SendAsync("memoryMatchChanged", snapshot);
             await BroadcastSeatChanges(live, seatChanges);
         }
@@ -2306,8 +2363,10 @@ public sealed class RoomHub(
                 if (live.OwnerAccountId is null || actor.AccountId is null ||
                     (!actor.IsRoomOwner && !actor.CanInvite && !actor.CanKick))
                     throw new HubException("Anketi yalnızca oda kurucusu veya moderatör başlatabilir.");
-                if (live.Poll is { } current && current.EndsAt > LiveRoom.Now())
-                    throw new HubException("Odada zaten açık bir anket var.");
+                if (live.Poll is { } current && current.EndsAt + 15_000L > LiveRoom.Now())
+                    throw new HubException(current.EndsAt > LiveRoom.Now()
+                        ? "Odada zaten açık bir anket var."
+                        : "Biten anketi kapatmayı veya otomatik kapanmasını bekle.");
                 live.Poll = new RoomPoll(question, options, LiveRoom.Now() + settings.DurationSeconds * 1000L);
                 view = live.Poll.View();
             }
@@ -2340,6 +2399,25 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("roomPollChanged", view);
         }
         finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    public async Task CloseRoomPoll(Guid pollId)
+    {
+        var (live, me) = Current();
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var actor))
+                throw new HubException("Önce odaya katılmalısın.");
+            if (live.OwnerAccountId is null || actor.AccountId is null ||
+                (!actor.IsRoomOwner && !actor.CanInvite && !actor.CanKick))
+                throw new HubException("Anketi yalnızca oda kurucusu veya moderatör kapatabilir.");
+            if (live.Poll is not { } poll || poll.Id != pollId)
+                throw new HubException("Anket bulunamadı.");
+            if (LiveRoom.Now() < poll.EndsAt)
+                throw new HubException("Anket bitmeden kapatılamaz.");
+            live.Poll = null;
+        }
+        await Clients.Group(Group(live.Id)).SendAsync("roomPollChanged", (RoomPollView?)null);
     }
 
     public async Task SendChat(string text, string? replyToMessageId = null)

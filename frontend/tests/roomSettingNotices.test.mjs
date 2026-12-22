@@ -15,6 +15,7 @@ const react = moduleUrl(`
 const signalr = moduleUrl(`
   export const HubConnectionState = { Connected: 'connected' }
   export const LogLevel = { Warning: 1 }
+  export class HttpError extends Error {}
   export class HubConnectionBuilder {
     withUrl() { return this }
     withAutomaticReconnect() { return this }

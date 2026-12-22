@@ -31,6 +31,32 @@ public sealed class Backgammon
         _message = "Açılış zarları atıldı.";
     }
 
+    private Backgammon(BackgammonSnapshot snapshot)
+    {
+        if (snapshot is null || snapshot.Players is null || snapshot.Board is null ||
+            snapshot.Bar is null || snapshot.Off is null || snapshot.Dice is null ||
+            snapshot.LastRoll is null || snapshot.Message is null ||
+            snapshot.Players.Length != 2 || snapshot.Players[0] == Guid.Empty ||
+            snapshot.Players[1] == Guid.Empty || snapshot.Players[0] == snapshot.Players[1] ||
+            snapshot.Board.Length != 24 || snapshot.Bar.Length != 2 || snapshot.Off.Length != 2 ||
+            snapshot.Turn is < 0 or > 1 || snapshot.Dice.Any(die => die is < 1 or > 6) ||
+            snapshot.LastRoll.Length is not (0 or 2) ||
+            snapshot.LastRoll.Any(die => die is < 1 or > 6) ||
+            snapshot.Winner is < 0 or > 1)
+            throw new InvalidDataException("Kaydedilmiş tavla oyunu geçersiz.");
+        _players = (Guid[])snapshot.Players.Clone();
+        _board = (int[])snapshot.Board.Clone();
+        _bar = (int[])snapshot.Bar.Clone();
+        _off = (int[])snapshot.Off.Clone();
+        _turn = snapshot.Turn;
+        _dice.AddRange(snapshot.Dice);
+        _lastRoll = (int[])snapshot.LastRoll.Clone();
+        _winner = snapshot.Winner;
+        _message = snapshot.Message;
+    }
+
+    public static Backgammon Restore(BackgammonSnapshot snapshot) => new(snapshot);
+
     public BackgammonSnapshot Snapshot() => new(
         (Guid[])_players.Clone(), (int[])_board.Clone(), (int[])_bar.Clone(),
         (int[])_off.Clone(), _turn, _dice.ToArray(), (int[])_lastRoll.Clone(),

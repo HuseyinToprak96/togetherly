@@ -4,6 +4,8 @@ public sealed record MemoryCard(int? Value, bool Matched);
 public sealed record MemoryMatchSnapshot(
     Guid[] Players, MemoryCard[] Cards, int[] Scores, int Turn,
     bool Waiting, bool Finished, int? Winner);
+public sealed record MemoryMatchCheckpoint(
+    Guid[] Players, int[] Cards, bool[] Matched, int[] Scores, int[] Revealed, int Turn);
 
 public sealed class MemoryMatch
 {
@@ -25,6 +27,38 @@ public sealed class MemoryMatch
             (_cards[i], _cards[j]) = (_cards[j], _cards[i]);
         }
     }
+
+    private MemoryMatch(MemoryMatchCheckpoint checkpoint)
+    {
+        if (checkpoint is null || checkpoint.Players is null || checkpoint.Cards is null ||
+            checkpoint.Matched is null || checkpoint.Scores is null || checkpoint.Revealed is null ||
+            checkpoint.Players.Length != 2 || checkpoint.Players[0] == Guid.Empty ||
+            checkpoint.Players[1] == Guid.Empty || checkpoint.Players[0] == checkpoint.Players[1] ||
+            checkpoint.Cards.Length != PairCount * 2 || checkpoint.Matched.Length != PairCount * 2 ||
+            checkpoint.Scores.Length != 2 || checkpoint.Scores.Any(score => score < 0) ||
+            checkpoint.Scores.Sum() > PairCount || checkpoint.Turn is < 0 or > 1 ||
+            checkpoint.Revealed.Length > 2 || checkpoint.Revealed.Distinct().Count() != checkpoint.Revealed.Length ||
+            checkpoint.Revealed.Any(index => index < 0 || index >= PairCount * 2) ||
+            checkpoint.Cards.Any(card => card < 0 || card >= PairCount) ||
+            Enumerable.Range(0, PairCount).Any(value => checkpoint.Cards.Count(card => card == value) != 2) ||
+            checkpoint.Revealed.Any(index => checkpoint.Matched[index]) ||
+            checkpoint.Matched.Count(matched => matched) != checkpoint.Scores.Sum() * 2)
+            throw new InvalidDataException("Kaydedilmiş Eşini Bul oyunu geçersiz.");
+        _players = (Guid[])checkpoint.Players.Clone();
+        _cards = (int[])checkpoint.Cards.Clone();
+        Array.Copy(checkpoint.Matched, _matched, _matched.Length);
+        Array.Copy(checkpoint.Scores, _scores, _scores.Length);
+        _revealed.AddRange(checkpoint.Revealed);
+        _turn = checkpoint.Turn;
+        if (_revealed.Count == 2 && _cards[_revealed[0]] != _cards[_revealed[1]])
+            HideMismatch();
+    }
+
+    public static MemoryMatch Restore(MemoryMatchCheckpoint checkpoint) => new(checkpoint);
+
+    public MemoryMatchCheckpoint Checkpoint() => new(
+        (Guid[])_players.Clone(), (int[])_cards.Clone(), (bool[])_matched.Clone(),
+        (int[])_scores.Clone(), _revealed.ToArray(), _turn);
 
     public MemoryMatchSnapshot Snapshot()
     {

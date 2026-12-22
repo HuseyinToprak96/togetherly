@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
+import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
@@ -98,9 +98,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connectionRef.current = connection
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
-    connection.on('roomPollChanged', (poll: RoomPoll) => {
+    connection.on('roomPollChanged', (poll: RoomPoll | null) => {
       pollVersion++
-      setRoomPoll((current) => ({ poll, myVote: current?.poll?.id === poll.id ? current.myVote : null }))
+      setRoomPoll((current) => poll
+        ? { poll, myVote: current?.poll?.id === poll.id ? current.myVote : null }
+        : null)
     })
     connection.on('roomPollSettingsChanged', () => window.dispatchEvent(new Event('togetherly:room-poll-settings-changed')))
     const refreshLikes = async (targetConnectionId: string | null = null) => {
@@ -369,13 +371,14 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
 
     const scheduleRestart = () => {
       window.clearTimeout(restartTimer)
-      if (hasJoined && canReconnect()) restartTimer = window.setTimeout(restart, 5000)
+      if (canReconnect()) restartTimer = window.setTimeout(restart, 5000)
     }
     const connectionFailed = (reason: unknown) => {
       if (cancelled || terminal) return
       setError(errorMessage(reason))
-      const sessionRejected = reason instanceof ApiError && (reason.status === 401 || reason.status === 403)
-      if (hasJoined && canReconnect() && !sessionRejected && connection.state !== HubConnectionState.Connected) {
+      const sessionRejected = reason instanceof ApiError && (reason.status === 401 || reason.status === 403) ||
+        reason instanceof HttpError && (reason.statusCode === 401 || reason.statusCode === 403)
+      if (canReconnect() && !sessionRejected && connection.state !== HubConnectionState.Connected) {
         setStatus('reconnecting')
         scheduleRestart()
       } else {
@@ -386,7 +389,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       }
     }
     function restart() {
-      if (!hasJoined || restarting || !canReconnect() || connection.state !== HubConnectionState.Disconnected) return
+      if (restarting || !canReconnect() || connection.state !== HubConnectionState.Disconnected) return
       window.clearTimeout(restartTimer)
       restarting = true
       setStatus('reconnecting')
@@ -417,7 +420,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connection.onclose(() => {
       screenShareRef.current = null
       if (cancelled) return
-      if (hasJoined && canReconnect()) {
+      if (canReconnect()) {
         setStatus('reconnecting')
         scheduleRestart()
       } else setStatus('offline')
@@ -509,6 +512,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     () => ({
       sendChat: (text: string, replyToMessageId?: string) => invoke('SendChat', text, replyToMessageId ?? null).catch(() => undefined),
       createRoomPoll: (question: string, options: string[]) => invokeCinema('CreateRoomPoll', question, options),
+      closeRoomPoll: (id: string) => invokeCinema('CloseRoomPoll', id),
       voteRoomPoll: async (id: string, option: number) => {
         if (connectionRef.current?.state !== HubConnectionState.Connected) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
         await invoke('VoteRoomPoll', id, option)
