@@ -17,7 +17,7 @@ import {
 import { SocialActionCancelled } from '../lib/api'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { TransientError } from './TransientError'
-import { MessageContent, StickerPicker } from './Stickers'
+import { MessageContent } from './Stickers'
 import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
 
 export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange }: {
@@ -322,7 +322,6 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
             </article>)}
           </div>
           <form className="direct-message-compose" onSubmit={(event) => { void send(event) }}>
-            <StickerPicker disabled={busy || !enabled} onSelect={(value) => { void sendText(value, false) }} />
             <textarea aria-label="Grup mesajı" maxLength={2000} value={draft} disabled={busy || !enabled}
               placeholder={enabled ? 'Mesaj yaz…' : 'Grup mesajlaşma kapalı'} onChange={(event) => setDraft(event.target.value)} />
             <button type="submit" className="primary-button" disabled={busy || !enabled || !draft.trim()}>

@@ -7,7 +7,7 @@ import { useTypingSender } from '../lib/useTyping'
 import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
 import { DeletedMessageMarker } from './DeletedMessageMarker'
-import { MessageContent, StickerPicker } from './Stickers'
+import { MessageContent } from './Stickers'
 import { MessageReactions } from './MessageReactions'
 
 export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, onSelectMember, visible = true }: {
@@ -129,11 +129,6 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
         <button type="button" aria-label="Düzenlemeyi iptal et" onClick={() => { setEditingMessageId(null); setText('') }}>×</button>
       </div>}
       <div className="chat-input">
-        <StickerPicker disabled={Boolean(editingMessageId)} onSelect={(value) => {
-          onSend(value, replyTarget?.id)
-          setReplyTarget(null)
-          stopTyping()
-        }} />
         <input value={text} maxLength={500} onChange={(e) => { setText(e.target.value); changeTyping(Boolean(e.target.value.trim())) }} onBlur={stopTyping} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Mesaj yaz…" />
         <button onClick={send} aria-label="Gönder">
           ↑

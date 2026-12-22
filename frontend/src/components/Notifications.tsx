@@ -1,5 +1,5 @@
 import { TransientError } from './TransientError'
-import { MessageContent, StickerPicker } from './Stickers'
+import { MessageContent } from './Stickers'
 import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
@@ -1311,8 +1311,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {editingDirectMessageId && <div className="message-reply-composer"><span>Mesaj düzenleniyor</span>
                 <button type="button" aria-label="Düzenlemeyi iptal et" onClick={() => { setEditingDirectMessageId(null); setMessageDraft('') }}>×</button>
               </div>}
-              <StickerPicker disabled={features?.['direct-messages'] === false || Boolean(editingDirectMessageId)}
-                onSelect={(value) => { setMessageError(null); queueMessage(value, false) }} />
               <input
                 value={messageDraft}
                 maxLength={2000}
