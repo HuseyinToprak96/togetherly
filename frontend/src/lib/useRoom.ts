@@ -199,6 +199,9 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           ? { ...item, replyToText: 'Mesaj silindi' }
           : item) }))
     })
+    connection.on('chatReactions', (messageId: string, reactions: Record<string, string> | null) => {
+      update((r) => ({ ...r, chat: r.chat.map((item) => item.id === messageId ? { ...item, reactions } : item) }))
+    })
     connection.on('roomTyping', (id: string, name: string, active: boolean) => updateTyping(id, name, active))
     connection.on('walletBalanceChanged', (balance: number) => setWalletBalance(balance))
     connection.on('countdown', (c: Countdown) => setCountdown(c))
@@ -511,6 +514,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       },
       editChat: (messageId: string, text: string) => invoke('EditChat', messageId, text).catch(() => undefined),
       deleteChat: (messageId: string) => invoke('DeleteChat', messageId).catch(() => undefined),
+      reactToChat: (messageId: string, emoji: string) => invokeCinema('ReactToChat', messageId, emoji),
       setChatTyping: async (typing: boolean) => {
         const connection = connectionRef.current
         if (!connection || connection.state !== HubConnectionState.Connected) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')

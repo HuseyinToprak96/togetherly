@@ -2400,9 +2400,38 @@ public sealed class RoomHub(
                 edited = live.Chat[index] with { Text = text };
                 live.Chat[index] = edited;
             }
+
             if (edited is null) throw new InvalidOperationException("Düzenlenen mesaj bulunamadı.");
             await UpdateRoomChatMessageAsync(live.Id, edited, Context.ConnectionAborted);
             await Clients.Group(Group(live.Id)).SendAsync("chatEdited", edited);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task ReactToChat(string messageId, string emoji)
+    {
+        if (!MessageReactions.IsAllowed(emoji)) throw new HubException("Geçersiz tepki.");
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            ChatMessage changed;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
+                    throw new HubException("Önce odaya katılmalısın.");
+                var message = live.Chat.FirstOrDefault(item => item.Id == messageId && !item.System && !item.IsDeleted)
+                    ?? throw new HubException("Mesaj bulunamadı.");
+                var actor = me.AccountId?.ToString("N") ?? me.ConnectionId;
+                changed = message with { Reactions = MessageReactions.Toggle(message.Reactions, actor, emoji) };
+            }
+            await UpdateRoomChatMessageAsync(live.Id, changed, Context.ConnectionAborted);
+            lock (live.Sync)
+            {
+                var index = live.Chat.FindIndex(item => item.Id == messageId);
+                if (index >= 0) live.Chat[index] = changed;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("chatReactions", messageId, changed.Reactions);
         }
         finally { live.ActivityChange.Release(); }
     }
@@ -2511,12 +2540,12 @@ public sealed class RoomHub(
     private static ChatMessage ToChatMessage(FirebaseRoomChatMessageRecord message) => new(
         message.Id, message.ConnectionId, message.DisplayName, message.Text, message.SentAt,
         message.System, message.AvatarId, message.ReplyToMessageId, message.ReplyToDisplayName,
-        message.ReplyToText, message.IsDeleted);
+        message.ReplyToText, message.IsDeleted, message.Reactions);
 
     private static FirebaseRoomChatMessageRecord ToStoredChatMessage(ChatMessage message) => new(
         message.Id, message.ConnectionId, message.DisplayName, message.Text, message.SentAt,
         message.System, message.AvatarId, message.ReplyToMessageId, message.ReplyToDisplayName,
-        message.ReplyToText, message.IsDeleted);
+        message.ReplyToText, message.IsDeleted, message.Reactions);
 
     public async Task SetChatTyping(bool typing)
     {

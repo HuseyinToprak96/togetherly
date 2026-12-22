@@ -1,4 +1,6 @@
 import { TransientError } from './TransientError'
+import { MessageContent, StickerPicker } from './Stickers'
+import { MessageReactions } from './MessageReactions'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { createPortal } from 'react-dom'
@@ -33,6 +35,7 @@ import {
   markNotificationsSeen,
   editDirectMessage,
   deleteDirectMessage,
+  reactToDirectMessage,
   setDirectTyping,
   giftRoomCard,
   type DirectMessage,
@@ -235,6 +238,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   )
   const messageToastTimer = useRef<number | null>(null)
   const directMessageLongPressTimer = useRef<number | null>(null)
+  const directReactionBusy = useRef(false)
   const messageListRef = useRef<HTMLDivElement>(null)
   const scrollPositionAfterPrepend = useRef<{ friendId: string; scrollHeight: number; scrollTop: number } | null>(null)
   const lastMessageId = useRef<string | null>(null)
@@ -761,6 +765,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             : item),
       }))
     })
+    connection.on('directMessageReactions', (messageId: string, reactions: Record<string, string> | null) => {
+      setMessageHistory((current) => ({
+        ...current,
+        messages: current.messages.map((item) => item.id === messageId ? { ...item, reactions } : item),
+      }))
+    })
     connection.on('directMessageDeleted', (detail: { messageId: string }) => {
       setMessageHistory((current) => ({
         ...current,
@@ -969,6 +979,35 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
   }
 
+  const queueMessage = (draft: string, clearDraft: boolean) => {
+    if (!conversation) return
+    try {
+      outbox.enqueue(conversation.friendId, conversation.friendName, draft.trim(), directReplyTarget?.id)
+      if (clearDraft) setMessageDraft('')
+      setDirectReplyTarget(null)
+      stopTyping()
+    } catch (e) {
+      setMessageError(e instanceof Error ? `Mesaj kaydedilemedi: ${e.message}` : 'Mesaj kaydedilemedi.')
+    }
+
+  }
+
+  const reactToMessage = async (messageId: string, emoji: string) => {
+    if (!conversation || directReactionBusy.current) return
+    directReactionBusy.current = true
+    setDirectMessageMenuId(null)
+    setMessageError(null)
+    try {
+      const reactions = await reactToDirectMessage(conversation.friendId, messageId, emoji)
+      if (conversationRef.current?.friendId === conversation.friendId)
+        setMessageHistory((current) => ({ ...current, messages: current.messages.map((message) =>
+          message.id === messageId ? { ...message, reactions } : message) }))
+    } catch (e) {
+      if (conversationRef.current?.friendId === conversation.friendId)
+        setMessageError(e instanceof Error ? e.message : 'Tepki gönderilemedi.')
+    } finally { directReactionBusy.current = false }
+  }
+
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!conversation) return
@@ -980,13 +1019,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     stopTyping()
     setMessageError(null)
     if (!editingDirectMessageId) {
-      try {
-        outbox.enqueue(conversation.friendId, conversation.friendName, messageDraft.trim(), directReplyTarget?.id)
-        setMessageDraft('')
-        setDirectReplyTarget(null)
-      } catch (e) {
-        setMessageError(e instanceof Error ? `Mesaj kaydedilemedi: ${e.message}` : 'Mesaj kaydedilemedi.')
-      }
+      queueMessage(messageDraft, true)
       return
     }
     if (messageBusy) {
@@ -1209,15 +1242,19 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                       if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
                       directMessageLongPressTimer.current = null
                     }}
-                    onContextMenu={(event) => event.preventDefault()}>
+                    tabIndex={message.isDeleted || pending ? undefined : 0}
+                    onKeyDown={(event) => { if (event.target === event.currentTarget && !message.isDeleted && !pending && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setDirectMessageMenuId(message.id) } }}
+                    onContextMenu={(event) => { event.preventDefault(); if (!message.isDeleted && !pending) setDirectMessageMenuId(message.id) }}>
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
                     {message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
                       <MessageReplyQuote author={message.replyToDisplayName} text={message.replyToText} />
                     )}
                     {message.isDeleted ? message.text
-                      ? <p>{message.text}<DeletedMessageMarker /></p>
+                      ? <p><MessageContent text={message.text} /><DeletedMessageMarker /></p>
                       : <p className="message-deleted-placeholder">Mesaj silindi</p>
-                      : <p>{message.text}</p>}
+                      : <p><MessageContent text={message.text} /></p>}
+                    {!pending && !message.isDeleted && <MessageReactions reactions={message.reactions}
+                      open={directMessageMenuId === message.id} onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />}
                     <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
                     {pending ? <small className="direct-message-seen">{pending.error ?? 'Bekliyor'}</small>
                       : ownMessage && message.seenAt != null && <small className="direct-message-seen">Görüldü</small>}
@@ -1239,7 +1276,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {pendingMessages.filter((pending) => !messages.some((message) => message.id === (pending.terms?.operationId ?? pending.id))).map((pending) => (
                 <article className="direct-message own" key={pending.id}>
                   <strong className="direct-message-sender">Sen</strong>
-                  <p>{pending.text}</p>
+                  <p><MessageContent text={pending.text} /></p>
                   <time>{new Date(pending.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
                   <small className="direct-message-seen">{pending.error ?? 'Bekliyor'}</small>
                   {pending.blocked && <button type="button" className="secondary-button" onClick={() => outbox.retry(pending)}>Tekrar dene</button>}
@@ -1266,6 +1303,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {editingDirectMessageId && <div className="message-reply-composer"><span>Mesaj düzenleniyor</span>
                 <button type="button" aria-label="Düzenlemeyi iptal et" onClick={() => { setEditingDirectMessageId(null); setMessageDraft('') }}>×</button>
               </div>}
+              <StickerPicker disabled={features?.['direct-messages'] === false || Boolean(editingDirectMessageId)}
+                onSelect={(value) => { setMessageError(null); queueMessage(value, false) }} />
               <input
                 value={messageDraft}
                 maxLength={2000}

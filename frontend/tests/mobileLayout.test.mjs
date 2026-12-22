@@ -78,7 +78,13 @@ test('empty submissions show an error and repeated sends are queued while anothe
   }
   const handler = find(tree)
   assert.ok(handler)
-  const code = ts.transpileModule(`return (${handler.getText(tree)})`, {
+  function findQueue(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(tree) === 'queueMessage') return node.initializer
+    return ts.forEachChild(node, findQueue)
+  }
+  const queue = findQueue(tree)
+  assert.ok(queue)
+  const code = ts.transpileModule(`const queueMessage = ${queue.getText(tree)}; return (${handler.getText(tree)})`, {
     compilerOptions: { target: ts.ScriptTarget.ES2022 },
   }).outputText
   const messages = []

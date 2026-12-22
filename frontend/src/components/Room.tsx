@@ -1652,7 +1652,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </svg>
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onReact={room.reactToChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} /> : undefined} />
         {state.isAdminControlRoom && (adminAccess
           ? canAccessAdminSection(adminAccess, 'public-rooms')
             ? <AdminControlRoom isPrimaryAdmin={adminAccess.isPrimaryAdmin}

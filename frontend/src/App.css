@@ -653,7 +653,8 @@ textarea::placeholder { color: #5f5e66; }
 .group-member-settings > .account-empty { margin: 8px 0 0; }
 .group-access-status { flex: none; padding: 8px 0 0; color: var(--muted); font-size: 11px; }
 .group-message-list { min-height: 140px; }
-.group-message-dialog .direct-message-compose { flex: none; }
+.group-message-dialog .direct-message-compose { display: flex; flex: none; align-items: center; gap: 8px; }
+.group-message-dialog .direct-message-compose textarea { flex: 1; min-width: 0; resize: vertical; }
 @media (max-width: 520px) {
   .group-message-dialog { max-height: calc(100dvh - 16px); padding: 12px; }
   .group-member-list > div { align-items: flex-start; }
@@ -1357,6 +1358,23 @@ select:focus { outline: 1px solid #6f7450; }
 .chat-input input { flex: 1; padding: 12px; font-size: 14px; }
 .chat-input button { width: 44px; border: 0; border-radius: 9px; color: #292b20; background: var(--lime); font-size: 16px; font-weight: 700; }
 .chat-input input { min-width: 0; }
+.sticker-picker { position: relative; flex: none; align-self: center; }
+.sticker-picker summary { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: var(--panel); cursor: pointer; font-size: 24px; list-style: none; }
+.sticker-picker summary::-webkit-details-marker { display: none; }
+.sticker-picker summary[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.sticker-picker-panel { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; display: flex; width: 238px; max-height: min(360px, 55dvh, var(--sticker-picker-available, 360px)); flex-direction: column; gap: 6px; overflow-y: auto; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 24px #0005; }
+.sticker-picker-panel input, .chat-input .sticker-picker-panel input, .sticker-picker-panel select { width: 100%; min-width: 0; flex: none; padding: 7px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 7px; font-size: 13px; }
+.sticker-picker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.sticker-picker-grid button, .chat-input .sticker-picker-grid button { display: grid; width: 100%; height: 48px; place-items: center; padding: 2px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.sticker-picker-grid button:hover, .sticker-picker-grid button:focus-visible { background: var(--line); }
+.sticker-picker-panel img { width: 44px; height: 44px; object-fit: contain; }
+.sticker-picker-empty { margin: 4px; color: var(--muted); font-size: 13px; }
+.sticker-picker-panel .sticker-picker-more, .chat-input .sticker-picker-panel .sticker-picker-more { width: 100%; height: auto; padding: 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--panel); font-size: 13px; cursor: pointer; }
+.message-sticker { display: block; width: 112px; max-width: 100%; height: auto; }
+.message-reaction-picker, .message-reaction-counts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.message-reaction-picker button, .message-reaction-counts button { min-width: 32px; min-height: 30px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); cursor: pointer; }
+.message-reaction-picker button { font-size: 19px; }
+.message-reaction-counts button { font-size: 12px; }
 
 @media (max-width: 960px) {
   .chat-list { max-height: 380px; }
@@ -1716,6 +1734,10 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .chat-input button,
 :root[data-app-theme="day"] .secondary-button { border-color: rgba(48,63,88,.18); color: var(--ink); background: #dce4ec; }
 :root[data-app-theme="day"] .secondary-button:hover { background: #d0dce7; }
+:root[data-app-theme="day"] .chat-input .sticker-picker-grid button { background: transparent; }
+:root[data-app-theme="day"] .chat-input .sticker-picker-grid button:hover,
+:root[data-app-theme="day"] .chat-input .sticker-picker-grid button:focus-visible { background: var(--line); }
+:root[data-app-theme="day"] .chat-input .sticker-picker-panel .sticker-picker-more { background: var(--panel); }
 :root[data-app-theme="day"] .ghost-button { color: #536474; }
 :root[data-app-theme="day"] .ghost-button:hover { color: #24313d; border-color: #9aabb8; }
 :root[data-app-theme="day"] input,

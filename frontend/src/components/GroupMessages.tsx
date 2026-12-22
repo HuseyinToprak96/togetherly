@@ -8,6 +8,7 @@ import {
   leaveMessageGroup,
   removeMessageGroupMember,
   sendGroupMessage,
+  reactToGroupMessage,
   transferMessageGroupOwner,
   type Friend,
   type GroupMessage,
@@ -16,6 +17,8 @@ import {
 import { SocialActionCancelled } from '../lib/api'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { TransientError } from './TransientError'
+import { MessageContent, StickerPicker } from './Stickers'
+import { MessageReactions } from './MessageReactions'
 
 export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange }: {
   accountId: string
@@ -37,7 +40,10 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   const [loadingMessages, setLoadingMessages] = useState(false)
   const [messageAccessClock, setMessageAccessClock] = useState(() => Date.now())
   const [revision, setRevision] = useState(0)
+  const [reactionMenuId, setReactionMenuId] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
+  const longPressTimer = useRef<number | null>(null)
+  const reactionBusy = useRef(false)
   const selectedGroupIdRef = useRef<string | null>(null)
   const createDialogOpenRef = useRef(false)
   const friendById = useMemo(() => new Map(friends.map((friend) => [friend.id, friend])), [friends])
@@ -66,7 +72,7 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   useEffect(() => {
     void refresh()
     const timer = window.setInterval(() => void refresh(), 10000)
-    const handleChange = () => { void refresh() }
+    const handleChange = () => { void refresh(); setRevision((value) => value + 1) }
     window.addEventListener('togetherly:group-message', handleChange)
     window.addEventListener('togetherly:group-membership-changed', handleChange)
     return () => {
@@ -75,6 +81,10 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
       window.removeEventListener('togetherly:group-membership-changed', handleChange)
     }
   }, [refresh])
+
+  useEffect(() => () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current)
+  }, [])
 
   useEffect(() => {
     const selectedId = selected?.id
@@ -125,20 +135,41 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
     } finally { setBusy(false) }
   }
 
-  const send = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!selected || !draft.trim() || busy) return
+  const sendText = async (text: string, clearDraft: boolean) => {
+    if (!selected || !text.trim() || busy) return
     setBusy(true)
     setError(null)
     try {
-      await sendGroupMessage(selected.id, draft)
-      setDraft('')
+      await sendGroupMessage(selected.id, text)
+      if (clearDraft) setDraft('')
       setRevision((value) => value + 1)
       void refresh()
     } catch (cause) {
       if (!(cause instanceof SocialActionCancelled))
         setError(cause instanceof Error ? cause.message : 'Mesaj gönderilemedi.')
     } finally { setBusy(false) }
+  }
+  const send = (event: FormEvent) => {
+    event.preventDefault()
+    void sendText(draft, true)
+  }
+  const reactToMessage = async (messageId: string, emoji: string) => {
+    if (!selected || reactionBusy.current) return
+    reactionBusy.current = true
+    setReactionMenuId(null)
+    setError(null)
+    try {
+      const reactions = await reactToGroupMessage(selected.id, messageId, emoji)
+      if (selectedGroupIdRef.current === selected.id)
+        setMessages((current) => current.map((message) => message.id === messageId ? { ...message, reactions } : message))
+    } catch (cause) {
+      if (selectedGroupIdRef.current === selected.id)
+        setError(cause instanceof Error ? cause.message : 'Tepki gönderilemedi.')
+    } finally { reactionBusy.current = false }
+  }
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current)
+    longPressTimer.current = null
   }
 
   const manage = async (action: () => Promise<unknown>) => {
@@ -274,13 +305,21 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
           <div className="direct-message-list group-message-list" ref={listRef} aria-live="polite">
             {loadingMessages && messages.length === 0 && <p className="account-empty">Mesajlar yükleniyor…</p>}
             {!loadingMessages && messages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
-            {messages.map((message) => <article className={`direct-message${message.fromAccountId === accountId ? ' own' : ''}`} key={message.id}>
+            {messages.map((message) => <article className={`direct-message${message.fromAccountId === accountId ? ' own' : ''}`} key={message.id}
+              tabIndex={0}
+              onPointerDown={() => { cancelLongPress(); setReactionMenuId(null); longPressTimer.current = window.setTimeout(() => setReactionMenuId(message.id), 500) }}
+              onPointerUp={cancelLongPress} onPointerLeave={cancelLongPress} onPointerCancel={cancelLongPress}
+              onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setReactionMenuId(message.id) } }}
+              onContextMenu={(event) => { event.preventDefault(); setReactionMenuId(message.id) }}>
               {message.fromAccountId !== accountId && <strong className="direct-message-sender">{message.fromDisplayName}</strong>}
-              <p>{message.text}</p>
+              <p><MessageContent text={message.text} /></p>
+              <MessageReactions reactions={message.reactions} open={reactionMenuId === message.id}
+                onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />
               <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
             </article>)}
           </div>
           <form className="direct-message-compose" onSubmit={(event) => { void send(event) }}>
+            <StickerPicker disabled={busy || !enabled} onSelect={(value) => { void sendText(value, false) }} />
             <textarea aria-label="Grup mesajı" maxLength={2000} value={draft} disabled={busy || !enabled}
               placeholder={enabled ? 'Mesaj yaz…' : 'Grup mesajlaşma kapalı'} onChange={(event) => setDraft(event.target.value)} />
             <button type="submit" className="primary-button" disabled={busy || !enabled || !draft.trim()}>

@@ -132,6 +132,35 @@ public sealed class GroupMessagesController(
             group.SocialAccessExpiresAt, tariff.Price, tariff.DurationMinutes));
     }
 
+    [HttpPut("{groupId:guid}/messages/{messageId:guid}/reaction")]
+    public async Task<IActionResult> React(Guid groupId, Guid messageId, SetMessageReactionRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!MessageReactions.IsAllowed(request.Emoji)) return BadRequest(new { detail = "Geçersiz tepki." });
+        Dictionary<string, string>? reactions = null;
+        FirebaseGroupMessageRecord updated;
+        try
+        {
+            updated = await database.UpdateAsync<FirebaseGroupMessageRecord>(GroupPath(groupId), current =>
+            {
+                if (!current.Members.TryGetValue(accountId.ToString("N"), out var joinedAt))
+                    throw new GroupMemberChangedException();
+                var index = current.Messages.FindIndex(item => item.Id == messageId && item.CreatedAt >= joinedAt);
+                if (index < 0) throw new KeyNotFoundException();
+                var message = current.Messages[index];
+                reactions = MessageReactions.Toggle(message.Reactions, accountId.ToString("N"), request.Emoji!);
+                current.Messages[index] = message with { Reactions = reactions };
+                return current;
+            }, cancellationToken);
+        }
+        catch (GroupMemberChangedException) { return Forbid(); }
+        catch (KeyNotFoundException) { return NotFound(new { detail = "Mesaj bulunamadı." }); }
+        await Task.WhenAll(updated.Members.Keys.Select(id =>
+            hub.Clients.Group(RoomHub.AccountGroup(Guid.ParseExact(id, "N"))).SendAsync("groupMessage", groupId, cancellationToken)));
+        return Ok(reactions);
+    }
+
     [HttpPost("{groupId:guid}/messages")]
     public async Task<IActionResult> Send(Guid groupId, SendGroupMessageRequest request, CancellationToken cancellationToken)
     {

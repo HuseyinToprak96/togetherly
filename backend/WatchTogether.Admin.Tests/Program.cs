@@ -357,7 +357,16 @@ async Task CheckGroupMessages()
           await controller.Send(groupId, confirmed, default) is OkObjectResult &&
           await groupWallet.GetBalanceAsync(owner) == 15,
         "the group starter pays once and retries do not duplicate the debit or message");
+    Check(await controller.React(groupId, firstOperation, new("♥️"), default) is OkObjectResult &&
+          await controller.React(groupId, firstOperation, new("not an emoji"), default) is BadRequestObjectResult,
+        "group members can react using only the allowed emoji");
     As(controller, member);
+    Check(await controller.React(groupId, firstOperation, new("😄"), default) is OkObjectResult,
+        "another group member can add a reaction");
+    var groupReactions = ((GroupMessagePage)((OkObjectResult)await controller.GetMessages(groupId, null, default)).Value!)
+        .Messages.Single().Reactions!;
+    Check(groupReactions[owner.ToString("N")] == "♥️" && groupReactions[member.ToString("N")] == "😄",
+        "group reactions persist for each participant");
     var memberAccess = JsonSerializer.SerializeToElement(((OkObjectResult)await controller.Access(groupId, default)).Value);
     Check(memberAccess.GetProperty(nameof(GroupMessageAccess.Active)).GetBoolean(),
         "one payer's active session gives the whole group message access");
@@ -366,7 +375,9 @@ async Task CheckGroupMessages()
         "only the group owner can add a registered friend");
     As(controller, laterMember);
     var lateHistory = (GroupMessagePage)((OkObjectResult)await controller.GetMessages(groupId, null, default)).Value!;
-    Check(lateHistory.Messages.Count == 0, "members added later cannot see messages from before joining");
+    Check(lateHistory.Messages.Count == 0 &&
+          await controller.React(groupId, firstOperation, new("♥️"), default) is NotFoundObjectResult,
+        "members added later cannot see or react to messages from before joining");
     As(controller, member);
     var secondOperation = Guid.NewGuid();
     Check(await controller.Send(groupId, new("shared session", secondOperation, 5, 60), default) is OkObjectResult &&
@@ -1991,6 +2002,23 @@ var adminDuringChatHub = new RoomHub(rooms, presence, usage, wallet, moderation,
     Groups = hub.Groups,
 };
 await adminDuringChatHub.JoinRoom(openMicRoom.JoinCode, "Admin", 0);
+await nonAdminRoomChatHub.ReactToChat(memberRoomMessage.Id, "♥️");
+await adminDuringChatHub.ReactToChat(memberRoomMessage.Id, "😄");
+var storedRoomReactions = (await database.GetAsync<FirebaseRoomChatRecord>($"roomChats/{openMicRoom.Id:N}"))!
+    .Messages.Single(message => message.Id == memberRoomMessage.Id).Reactions!;
+Check(storedRoomReactions[roomChatMemberId.ToString("N")] == "♥️" &&
+      storedRoomReactions[admin.ToString("N")] == "😄" &&
+      chatJoinClients.GroupEvents.Any(item => item.Method == "chatReactions"),
+    "room reactions are persisted and broadcast to room members");
+await nonAdminRoomChatHub.ReactToChat(memberRoomMessage.Id, "♥️");
+Check(!presence.ForRoom(openMicRoom.Id)!.Chat.Single(message => message.Id == memberRoomMessage.Id)
+    .Reactions!.ContainsKey(roomChatMemberId.ToString("N")), "selecting the same reaction removes it");
+try
+{
+    await nonAdminRoomChatHub.ReactToChat(memberRoomMessage.Id, "invalid");
+    throw new Exception("invalid room reaction was accepted");
+}
+catch (HubException) { }
 try
 {
     await adminDuringChatHub.DeleteChat(memberRoomMessage.Id);
@@ -5261,6 +5289,18 @@ await database.PatchRootAsync(new Dictionary<string, object?>
 var messagesController = new MessagesController(database, hub, socialFeatures,
     new SocialOperations(database, wallet, hub, socialFeatures), moderation);
 As(messagesController, admin);
+Check(await messagesController.React(other, olderMessage.Id, new("😮")) is OkObjectResult &&
+      await messagesController.React(other, olderMessage.Id, new("invalid")) is BadRequestObjectResult &&
+      await messagesController.React(oneWayFriend, olderMessage.Id, new("😮")) is ForbidResult,
+    "direct reactions validate emoji and friendship");
+As(messagesController, other);
+Check(await messagesController.React(admin, olderMessage.Id, new("🥲")) is OkObjectResult,
+    "both participants can react to a direct message");
+As(messagesController, admin);
+var directReactions = ((DirectMessagesPage)((OkObjectResult)(await messagesController.Get(other)).Result!).Value!)
+    .Messages.Single(message => message.Id == olderMessage.Id).Reactions!;
+Check(directReactions[admin.ToString("N")] == "😮" && directReactions[other.ToString("N")] == "🥲",
+    "direct reactions persist for both participants");
 await socialFeatures.SetAsync(SocialFeatureSettings.Messages, false);
 Check((await messagesController.Send(other, new("blocked"))).Result is ConflictObjectResult &&
       (await messagesController.Get(other)).Result is OkObjectResult &&

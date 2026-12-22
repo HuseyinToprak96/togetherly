@@ -123,7 +123,8 @@ public record RoomInviteDto(
     RoomVoicePreviewDto? VoicePreview = null);
 public record DirectMessageDto(
     Guid Id, Guid FromAccountId, Guid ToAccountId, string FromDisplayName, string Text, long CreatedAt, long? SeenAt = null,
-    Guid? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false);
+    Guid? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false,
+    Dictionary<string, string>? Reactions = null);
 public record SendDirectMessageRequest(string Text, Guid? OperationId = null, int? ExpectedPrice = null,
     int? ExpectedDurationMinutes = null, bool ConfirmStart = false, Guid? ReplyToMessageId = null);
 public record InviteFriendRequest(Guid AccountId);

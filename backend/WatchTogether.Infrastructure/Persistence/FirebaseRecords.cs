@@ -116,7 +116,8 @@ public sealed record FirebaseRoomChatMessageRecord(
     string? ReplyToMessageId = null,
     string? ReplyToDisplayName = null,
     string? ReplyToText = null,
-    bool IsDeleted = false);
+    bool IsDeleted = false,
+    Dictionary<string, string>? Reactions = null);
 
 public sealed class FirebasePlaylistRecord
 {
@@ -159,7 +160,8 @@ public sealed class FirebaseGroupMessageRecord
 }
 
 public sealed record FirebaseGroupMessageItem(
-    Guid Id, Guid FromAccountId, string FromDisplayName, string Text, long CreatedAt);
+    Guid Id, Guid FromAccountId, string FromDisplayName, string Text, long CreatedAt,
+    Dictionary<string, string>? Reactions = null);
 public sealed record FirebasePendingGroupMessage(
     Guid Id, Guid FromAccountId, string FromDisplayName, string Text, long CreatedAt,
     int Price, int? DurationMinutes, bool AllowNewSession);

@@ -116,6 +116,7 @@ public sealed class MessagesController(
                 return conversation;
             });
         }
+
         catch (KeyNotFoundException)
         {
             return NotFound(new { detail = "Mesaj bulunamadı veya düzenleme yetkin yok." });
@@ -124,6 +125,32 @@ public sealed class MessagesController(
             hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageEdited", edited),
             hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageEdited", edited));
         return Ok(edited);
+    }
+
+    [HttpPut("{friendId:guid}/{messageId:guid}/reaction")]
+    public async Task<IActionResult> React(Guid friendId, Guid messageId, SetMessageReactionRequest request)
+    {
+        if (!TryGetAccountId(out var accountId)) return Unauthorized();
+        if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
+        if (!MessageReactions.IsAllowed(request.Emoji)) return BadRequest(new { detail = "Geçersiz tepki." });
+        Dictionary<string, string>? reactions = null;
+        try
+        {
+            await db.UpdateAsync<FirebaseDirectConversationRecord>(ConversationPath(accountId, friendId), conversation =>
+            {
+                var index = conversation.Messages.FindIndex(message => message.Id == messageId && !message.IsDeleted);
+                if (index < 0) throw new KeyNotFoundException();
+                var message = conversation.Messages[index];
+                reactions = MessageReactions.Toggle(message.Reactions, accountId.ToString("N"), request.Emoji!);
+                conversation.Messages[index] = message with { Reactions = reactions };
+                return conversation;
+            });
+        }
+        catch (KeyNotFoundException) { return NotFound(new { detail = "Mesaj bulunamadı." }); }
+        await Task.WhenAll(
+            hub.Clients.Group(RoomHub.AccountGroup(accountId)).SendAsync("directMessageReactions", messageId, reactions),
+            hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("directMessageReactions", messageId, reactions));
+        return Ok(reactions);
     }
 
     [HttpDelete("{friendId:guid}/{messageId:guid}")]

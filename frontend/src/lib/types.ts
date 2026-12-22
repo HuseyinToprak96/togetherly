@@ -45,6 +45,7 @@ export type Playback = { itemId: string | null; playing: boolean; position: numb
 export type ChatMessage = {
   id: string; connectionId: string; displayName: string; text: string; sentAt: number; system: boolean; avatarId?: string | null
   replyToMessageId?: string | null; replyToDisplayName?: string | null; replyToText?: string | null; isDeleted?: boolean
+  reactions?: Record<string, string> | null
 }
 export type ScreenShare = { connectionId: string; shareId: string }
 export type RoomLikeEffect = {

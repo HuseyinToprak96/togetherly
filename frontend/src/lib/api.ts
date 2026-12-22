@@ -232,10 +232,11 @@ export type DirectMessage = {
   replyToDisplayName?: string | null
   replyToText?: string | null
   isDeleted?: boolean
+  reactions?: Record<string, string> | null
 }
 export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }
-export type GroupMessage = { id: string; fromAccountId: string; fromDisplayName: string; text: string; createdAt: number }
+export type GroupMessage = { id: string; fromAccountId: string; fromDisplayName: string; text: string; createdAt: number; reactions?: Record<string, string> | null }
 export type GroupMessageSummary = {
   id: string
   name: string
@@ -701,6 +702,14 @@ export const editDirectMessage = (friendId: string, messageId: string, text: str
   request<DirectMessage>(`/api/messages/${encodeURIComponent(friendId)}/${encodeURIComponent(messageId)}`, {
     method: 'PUT',
     body: JSON.stringify({ text }),
+  })
+export const reactToDirectMessage = (friendId: string, messageId: string, emoji: string) =>
+  request<Record<string, string>>(`/api/messages/${encodeURIComponent(friendId)}/${encodeURIComponent(messageId)}/reaction`, {
+    method: 'PUT', body: JSON.stringify({ emoji }),
+  })
+export const reactToGroupMessage = (groupId: string, messageId: string, emoji: string) =>
+  request<Record<string, string>>(`/api/group-messages/${encodeURIComponent(groupId)}/messages/${encodeURIComponent(messageId)}/reaction`, {
+    method: 'PUT', body: JSON.stringify({ emoji }),
   })
 export const deleteDirectMessage = (friendId: string, messageId: string) =>
   request<void>(`/api/messages/${encodeURIComponent(friendId)}/${encodeURIComponent(messageId)}`, {

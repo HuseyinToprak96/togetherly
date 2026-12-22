@@ -7,11 +7,14 @@ import { useTypingSender } from '../lib/useTyping'
 import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
 import { DeletedMessageMarker } from './DeletedMessageMarker'
+import { MessageContent, StickerPicker } from './Stickers'
+import { MessageReactions } from './MessageReactions'
 
-export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingNames, onSelectMember, visible = true }: {
+export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, onSelectMember, visible = true }: {
   messages: ChatMessage[]; me: string; onSend: (text: string, replyToMessageId?: string) => void;
   onEdit?: (messageId: string, text: string) => Promise<unknown> | void;
   onDelete?: (messageId: string) => Promise<unknown> | void;
+  onReact: (messageId: string, emoji: string) => Promise<unknown>;
   onTyping: (active: boolean) => Promise<unknown>; typingNames: string[];
   onSelectMember?: (connectionId: string) => void; visible?: boolean
 }) {
@@ -20,6 +23,8 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
   const [replyTarget, setReplyTarget] = useState<ChatMessage | null>(null)
   const [typingError, setTypingError] = useState<string | null>(null)
+  const [reactionError, setReactionError] = useState<string | null>(null)
+  const reactionBusy = useRef(false)
   const { change: changeTyping, stop: stopTyping } = useTypingSender(onTyping, (error) => setTypingError(error instanceof Error ? error.message : 'Yazma durumu gönderilemedi.'))
   const listRef = useRef<HTMLDivElement>(null)
   const longPressTimer = useRef<number | null>(null)
@@ -70,7 +75,9 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
               onPointerUp={cancelLongPress}
               onPointerLeave={cancelLongPress}
               onPointerCancel={cancelLongPress}
-              onContextMenu={(event) => event.preventDefault()}>
+              tabIndex={m.isDeleted ? undefined : 0}
+              onKeyDown={(event) => { if (event.target === event.currentTarget && !m.isDeleted && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setMenuMessageId(m.id) } }}
+              onContextMenu={(event) => { event.preventDefault(); if (!m.isDeleted) setMenuMessageId(m.id) }}>
               {onSelectMember ? <button type="button" className="chat-sender-avatar"
                 aria-label={`${m.displayName} profilini aç`}
                 onPointerDown={(event) => event.stopPropagation()}
@@ -88,9 +95,18 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
                   <MessageReplyQuote author={m.replyToDisplayName} text={m.replyToText} />
                 )}
                 {m.isDeleted ? m.text
-                  ? <p>{m.text}<DeletedMessageMarker /></p>
+                  ? <p><MessageContent text={m.text} /><DeletedMessageMarker /></p>
                   : <p className="message-deleted-placeholder">Mesaj silindi</p>
-                  : <p>{m.text}</p>}
+                  : <p><MessageContent text={m.text} /></p>}
+                {!m.isDeleted && <MessageReactions reactions={m.reactions} open={menuMessageId === m.id}
+                  onReact={(emoji) => {
+                    if (reactionBusy.current) return
+                    reactionBusy.current = true
+                    setMenuMessageId(null)
+                    void onReact(m.id, emoji).catch((error: unknown) =>
+                      setReactionError(error instanceof Error ? error.message : 'Tepki gönderilemedi.'))
+                      .finally(() => { reactionBusy.current = false })
+                  }} />}
                 {!m.isDeleted && menuMessageId === m.id && (
                   <MessageActionIcons own={m.connectionId === me}
                     onReply={() => { setEditingMessageId(null); setReplyTarget(m); setMenuMessageId(null) }}
@@ -104,6 +120,7 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
       </div>
       {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
       {typingError && <TransientError message={typingError} onDismiss={() => setTypingError(null)}><p className="form-error small">{typingError}</p></TransientError>}
+      {reactionError && <TransientError message={reactionError} onDismiss={() => setReactionError(null)}><p className="form-error small" role="alert">{reactionError}</p></TransientError>}
       {replyTarget && <div className="message-reply-composer">
         <MessageReplyQuote author={replyTarget.displayName} text={replyTarget.text} />
         <button type="button" aria-label="Yanıtı iptal et" onClick={() => setReplyTarget(null)}>×</button>
@@ -112,6 +129,11 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onTyping, typingN
         <button type="button" aria-label="Düzenlemeyi iptal et" onClick={() => { setEditingMessageId(null); setText('') }}>×</button>
       </div>}
       <div className="chat-input">
+        <StickerPicker disabled={Boolean(editingMessageId)} onSelect={(value) => {
+          onSend(value, replyTarget?.id)
+          setReplyTarget(null)
+          stopTyping()
+        }} />
         <input value={text} maxLength={500} onChange={(e) => { setText(e.target.value); changeTyping(Boolean(e.target.value.trim())) }} onBlur={stopTyping} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Mesaj yaz…" />
         <button onClick={send} aria-label="Gönder">
           ↑
