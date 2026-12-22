@@ -77,6 +77,7 @@ import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
 import { ProfileLikeCount } from './ProfileLikeCount'
+import { clearRoomCreation, reserveRoomCreation, type PendingRoomCreation } from '../lib/roomCreationOperation'
 
 type Props = {
   initialCode: string | null
@@ -98,7 +99,6 @@ type Props = {
 }
 
 const NAME_KEY = 'togetherly:name'
-type PendingRoomCreation = { key: string; id: string; price: number; roomCardDay?: string }
 type RoomCreationDraft = {
   accountId: string
   hostName: string
@@ -109,7 +109,7 @@ type RoomCreationDraft = {
   storageKey: string
   price: number
 }
-type RoomCardChoice = RoomCreationDraft & { cards: RoomRights['cards']; goldBalance: number | null }
+type RoomCardChoice = RoomCreationDraft & { cards: RoomRights['cards']; goldBalance: number | null; freeCreation: boolean }
 const PROFILE_RIGHT_DISPLAY_MS = 3000
 const profileRightTimers = new WeakMap<HTMLDetailsElement, number>()
 
@@ -1101,22 +1101,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const finishRoomCreation = async (draft: RoomCreationDraft, roomCardDay?: string, pending?: PendingRoomCreation | null) => {
     if (account?.id !== draft.accountId) throw new Error('Oda oluşturmak için tekrar giriş yap.')
-    let operation = pending
-    if ((draft.price > 0 || roomCardDay) && !operation) {
-      if (!globalThis.crypto?.randomUUID) throw new Error('Oda oluşturmak için HTTPS gerekli.')
-      operation = { key: draft.key, id: crypto.randomUUID(), price: draft.price, roomCardDay }
-      localStorage.setItem(draft.storageKey, JSON.stringify(operation))
-    }
+    const operation = await reserveRoomCreation(draft.storageKey, draft.key, draft.price, roomCardDay, pending)
     let room
     try {
       room = await createRoom(draft.hostName, draft.cleanName, {
         ...draft.options, expectedPrice: draft.price, operationId: operation?.id, roomCardDay,
       })
     } catch (error) {
-      if (error instanceof ApiError && [400, 403, 409].includes(error.status)) localStorage.removeItem(draft.storageKey)
+      if (operation && error instanceof ApiError && [400, 403, 409].includes(error.status))
+        await clearRoomCreation(draft.storageKey, operation.id)
       throw error
     }
-    localStorage.removeItem(draft.storageKey)
+    if (operation) await clearRoomCreation(draft.storageKey, operation.id)
     void refreshRoomRights()
     if (goldEnabled)
       void getWallet().then(({ balance }) => window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
@@ -1147,21 +1143,24 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       const pending: PendingRoomCreation | null = saved ? JSON.parse(saved) : null
       if (pending && pending.key !== key)
         throw new Error('Önce sonucu belirsiz önceki oda oluşturma işlemini aynı bilgilerle tekrar dene.')
+      if (!pending && createType === 'open' && (await getMyRooms()).some((room) => room.isPublic && room.isOwner))
+        throw new Error('Aynı anda yalnızca bir herkese açık oda oluşturabilirsin.')
       const tariffs = await getOperationTariffs()
-      const price = pending?.price ?? (createType === 'oneToOne' ? tariffs.privateRoomCreation : tariffs.roomCreation)
+      const access = pending ? null : moderationAccess ?? await getModerationAccess()
+      const price = pending?.price ?? (access?.isPrimaryAdmin ? 0 :
+        createType === 'oneToOne' ? tariffs.privateRoomCreation : tariffs.roomCreation)
       const draft: RoomCreationDraft = { accountId: account.id, hostName, cleanName, options, confirmedFrom, key, storageKey, price }
       if (pending) {
         await finishRoomCreation(draft, pending.roomCardDay, pending)
         return
       }
-      const access = createType === 'open' ? moderationAccess ?? await getModerationAccess() : null
-      if (createType === 'open' && !access?.isPrimaryAdmin) {
-        const [rights, wallet] = await Promise.all([getRoomRights(), goldEnabled && price > 0 ? getWallet() : Promise.resolve(null)])
+      if (createType === 'open') {
+        const [rights, wallet] = await Promise.all([getRoomRights(), !access?.isPrimaryAdmin && goldEnabled && price > 0 ? getWallet() : Promise.resolve(null)])
         if (rights.cards.length) {
-          setRoomCardChoice({ ...draft, cards: rights.cards, goldBalance: wallet?.balance ?? null })
+          setRoomCardChoice({ ...draft, cards: rights.cards, goldBalance: wallet?.balance ?? null, freeCreation: access?.isPrimaryAdmin === true })
           return
         }
-        if (price === 0) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
+        if (price === 0 && !access?.isPrimaryAdmin) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
       }
       if (price > 0 && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
       await finishRoomCreation(draft)
@@ -1719,7 +1718,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </button>
                 </header>
                 {roomCardChoice ? (
-                  <RoomCardSelection cards={roomCardChoice.cards} price={roomCardChoice.price} goldBalance={roomCardChoice.goldBalance} goldEnabled={goldEnabled} busy={busy}
+                  <RoomCardSelection cards={roomCardChoice.cards} price={roomCardChoice.price} goldBalance={roomCardChoice.goldBalance} goldEnabled={goldEnabled} freeCreation={roomCardChoice.freeCreation} busy={busy}
                     onSelect={(day) => {
                       const choice = roomCardChoice
                       setRoomCardChoice(null)

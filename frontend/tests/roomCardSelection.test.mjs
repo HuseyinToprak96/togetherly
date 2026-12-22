@@ -57,3 +57,16 @@ test('cards remain selectable without showing gold when the feature is disabled'
   elements(RoomCardSelection(props), 'button')[0].props.onClick()
   assert.deepEqual(selected, ['daily'])
 })
+
+test('primary admin can select either card or create a free room without gold', () => {
+  const selected = []
+  const props = { cards, price: 0, goldBalance: null, goldEnabled: false, freeCreation: true, busy: false, onSelect: (day) => selected.push(day), onBack() {} }
+  const html = renderToStaticMarkup(createElement(RoomCardSelection, props))
+  assert.match(html, /Kartsız ücretsiz oluştur/)
+  assert.doesNotMatch(html, /altın/)
+  const buttons = elements(RoomCardSelection(props), 'button')
+  buttons[0].props.onClick()
+  buttons[1].props.onClick()
+  buttons[2].props.onClick()
+  assert.deepEqual(selected, ['daily', 'permanent-1', undefined])
+})
