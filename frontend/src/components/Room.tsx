@@ -22,6 +22,7 @@ import { WordChainTable } from './WordChainTable'
 import { PrivateTeamGameLobby } from './PrivateTeamGameLobby'
 import './PrivateTeamGameRoom.css'
 import { CountdownOverlay } from './CountdownOverlay'
+import { OwnerReturnCountdown } from './OwnerReturnCountdown'
 import { Player } from './Player'
 import { Queue } from './Queue'
 import { RoomThemePicker } from './RoomThemePicker'
@@ -1087,6 +1088,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
       data-room-one-to-one={state.isOneToOne ? '' : undefined} data-audit-room-id={state.roomId}>
+      {status === 'online' && state.cardKind === 0 && state.dailyOwnerReturnUntil != null &&
+        <OwnerReturnCountdown key={state.dailyOwnerReturnUntil} deadline={state.dailyOwnerReturnUntil} serverOffset={state.serverOffset} />}
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       <div className="room-toast-stack" aria-live="polite">
         {!showRoomSettings && !showGames && actionNotice}

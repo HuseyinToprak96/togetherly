@@ -183,18 +183,23 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
         (IsDailyCardRoom || CardKind == RoomCardKind.Unlimited && member.IsRoomOwner) && CardRoomExpiresAt is { } deadline ? deadline :
         now + (IsPublic && member.IsRoomOwner ? CardKind == RoomCardKind.Unlimited ? 2_000_000L : 4_000_000L : VoiceDurationMilliseconds);
 
-    public LiveMember[] CompactDailySeats()
+    public LiveMember[] CompactVoiceSeats()
     {
-        if (!IsDailyCardRoom) return [];
+        if (!UsesVoiceSeats) return [];
         var changed = new List<LiveMember>();
         var seated = Members.Values.Where(member => member.SeatIndex is not null)
             .OrderBy(member => member.SeatIndex).ToArray();
-        var reserved = DisconnectedOwner is not null && OwnerReconnectUntil > Now()
-            ? DisconnectedOwner.SeatIndex : null;
+        var reserved = new HashSet<int>();
+        if (OwnerInitialSeatPending && OwnerAccountId is not null &&
+            !Members.Values.Any(member => member.AccountId == OwnerAccountId && member.SeatIndex is not null))
+            reserved.Add(0);
+        if (DisconnectedOwner is { SeatIndex: { } disconnectedSeat } &&
+            OwnerReconnectUntil > Now())
+            reserved.Add(disconnectedSeat);
         var index = 0;
         foreach (var member in seated)
         {
-            if (index == reserved) index++;
+            while (reserved.Contains(index)) index++;
             if (member.SeatIndex != index)
             {
                 var updated = member with { SeatIndex = index };
@@ -425,7 +430,7 @@ public sealed class RoomPresence
                 room.Members[member.ConnectionId] = updated;
                 changed.Add(updated);
             }
-            changed.AddRange(room.CompactDailySeats());
+            changed.AddRange(room.CompactVoiceSeats());
             return changed;
         }
     }
@@ -530,7 +535,7 @@ public sealed class RoomPresence
         }
     }
 
-    public IReadOnlyList<LiveMember> ExpireDueMembers(LiveRoom room, long now)
+    public IReadOnlyList<LiveMember> ExpireDueMembers(LiveRoom room, long now, List<LiveMember>? shiftedMembers = null)
     {
         var expiredMembers = new List<LiveMember>();
         Guid? expiredOwner = null;
@@ -571,6 +576,8 @@ public sealed class RoomPresence
                 room.RemoveTabooPlayer(member.ConnectionId, now);
                 expiredMembers.Add(updated);
             }
+            var shifted = room.CompactVoiceSeats();
+            shiftedMembers?.AddRange(shifted);
         }
         if (expiredOwner is { } ownerId) RequestClose(room, ownerId);
         return expiredMembers;

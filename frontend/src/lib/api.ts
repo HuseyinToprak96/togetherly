@@ -239,11 +239,13 @@ export type DirectMessage = {
 export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }
 export type GroupMessage = { id: string; fromAccountId: string; fromDisplayName: string; text: string; createdAt: number; reactions?: Record<string, string> | null }
+export type GroupMemberProfile = { id: string; displayName: string; avatarId: string | null; about: string | null }
 export type GroupMessageSummary = {
   id: string
   name: string
   ownerAccountId: string
   memberIds: string[]
+  members: GroupMemberProfile[]
   lastMessage: GroupMessage | null
   unreadCount: number
   access: MessageAccess
@@ -501,9 +503,9 @@ export const setWelcomePopup = (settings: Omit<WelcomePopupSettings, 'revision'>
     body: JSON.stringify(settings),
   })
 export const getSocialTariffs = () => request<SocialTariffs>('/api/social/tariffs', { cache: 'no-store' })
-export const getTargetSocialTariffs = (targetId: string, roomId?: string) =>
+export const getTargetSocialTariffs = (targetId: string, roomId?: string, groupId?: string) =>
   request<{ friendRequests: SocialTariff; pokes: SocialTariff; calls: SocialTariff; callInvitation: number }>(
-    `/api/friends/${encodeURIComponent(targetId)}/tariffs${roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''}`, { cache: 'no-store' })
+    `/api/friends/${encodeURIComponent(targetId)}/tariffs${roomId ? `?roomId=${encodeURIComponent(roomId)}` : groupId ? `?groupId=${encodeURIComponent(groupId)}` : ''}`, { cache: 'no-store' })
 export const getAdminSocialTariffs = () => request<SocialTariffs>('/api/admin/social/tariffs', { cache: 'no-store' })
 export const getOperationTariffs = () => request<OperationTariffs>('/api/operation-tariffs', { cache: 'no-store' })
 export const getGifts = () => request<GiftTariff[]>('/api/gifts', { cache: 'no-store' })
@@ -617,6 +619,14 @@ export async function sendFriendRequest(roomId: string, targetAccountId: string)
     (terms) => request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
       method: 'POST',
       body: JSON.stringify({ roomId, targetAccountId, ...terms }),
+    }))
+}
+export async function sendGroupMemberFriendRequest(groupId: string, targetAccountId: string) {
+  const tariff = (await getTargetSocialTariffs(targetAccountId, undefined, groupId)).friendRequests
+  return socialAction('friend-requests', targetAccountId, targetAccountId, tariff, tariff.price > 0,
+    (terms) => request<{ accepted?: boolean; detail?: string }>('/api/friends/requests', {
+      method: 'POST',
+      body: JSON.stringify({ groupId, targetAccountId, ...terms }),
     }))
 }
 export const acceptFriendRequest = (accountId: string) =>

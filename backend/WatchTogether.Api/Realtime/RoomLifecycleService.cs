@@ -233,12 +233,15 @@ public sealed class RoomLifecycleService(
                         .Select(member => member.ConnectionId)
                         .ToArray();
                 }
-                var expiredMembers = room.IsDailyCardRoom ? [] : presence.ExpireDueMembers(room, now);
+                var shiftedMembers = new List<LiveMember>();
+                var expiredMembers = room.IsDailyCardRoom ? [] : presence.ExpireDueMembers(room, now, shiftedMembers);
                 foreach (var expired in expiredMembers)
                 {
                     await hub.Clients.Group($"room:{room.Id}").SendAsync("memberUpdated", expired, cancellationToken);
                     await hub.Clients.Client(expired.ConnectionId).SendAsync("voiceExpired", cancellationToken);
                 }
+                foreach (var shifted in shiftedMembers)
+                    await hub.Clients.Group($"room:{room.Id}").SendAsync("memberUpdated", shifted, cancellationToken);
                 if (expiredCinemaSeatMembers.Length > 0)
                 {
                     IReadOnlyDictionary<string, int> cinemaSeats;
@@ -307,8 +310,10 @@ public sealed class RoomLifecycleService(
                             var until = await roomService.BeginDailyOwnerReturnAsync(room.Id, absentOwner, requestedUntil);
                             logger.LogInformation("Recovered daily room {RoomId} owner return window until {ReturnUntil}.", room.Id, until);
                             current = await roomService.GetAsync(room.Id);
+                            bool deadlineChanged;
                             lock (dailyLive.Sync)
                             {
+                                deadlineChanged = dailyLive.OwnerReconnectUntil != until;
                                 dailyLive.CardKind = RoomCardKind.Daily;
                                 dailyLive.CardRoomExpiresAt = current?.CardRoomExpiresAt;
                                 dailyLive.OwnerAccountId = absentOwner;
@@ -316,12 +321,16 @@ public sealed class RoomLifecycleService(
                                     IsRoomOwner: true, ExpiresAt: current?.CardRoomExpiresAt, SeatIndex: 0);
                                 dailyLive.OwnerReconnectUntil = until;
                             }
+                            if (deadlineChanged)
+                                await hub.Clients.Group($"room:{room.Id}").SendAsync("dailyOwnerReturnChanged", until, cancellationToken);
                         }
                         if (current?.DailyOwnerReturnUntil is { } currentUntil &&
                             current.OwnerAccountId == absentOwner && !ownerPresent)
                         {
+                            bool deadlineChanged;
                             lock (dailyLive.Sync)
                             {
+                                deadlineChanged = dailyLive.OwnerReconnectUntil != currentUntil;
                                 dailyLive.CardKind = RoomCardKind.Daily;
                                 dailyLive.CardRoomExpiresAt = current.CardRoomExpiresAt;
                                 dailyLive.OwnerAccountId = absentOwner;
@@ -329,6 +338,8 @@ public sealed class RoomLifecycleService(
                                     IsRoomOwner: true, ExpiresAt: current.CardRoomExpiresAt, SeatIndex: 0);
                                 dailyLive.OwnerReconnectUntil = currentUntil;
                             }
+                            if (deadlineChanged)
+                                await hub.Clients.Group($"room:{room.Id}").SendAsync("dailyOwnerReturnChanged", currentUntil, cancellationToken);
                             if (currentUntil <= now)
                                 await RoomHub.TransferExpiredDailyOwnerAsync(dailyLive, roomService, hub.Clients, now, logger);
                         }

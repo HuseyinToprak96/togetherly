@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { directMessageText } from '../lib/roomCardGift'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback, type SyntheticEvent } from 'react'
 import {
   AUTH_TOKEN_KEY,
@@ -1962,7 +1963,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       {friend.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}
                     </small>
                     <small className="message-list-preview">{latestMessages[friend.id]
-                      ? `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${latestMessages[friend.id].text}`
+                      ? `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${directMessageText(latestMessages[friend.id], latestMessages[friend.id].fromAccountId === accountId)}`
                       : 'Henüz mesaj yok'}</small>
                     {goldEnabled && (() => {
                       const entry = messageAccessEntries[friend.id]
@@ -1992,7 +1993,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           hidden={messageCategory !== 'groups'}>
           {account.isGuest
             ? <p className="account-empty">Grup sohbetleri için üye hesabı gerekli.</p>
-            : <GroupMessages accountId={account.id} friends={friends}
+            : <GroupMessages accountId={account.id} friends={friends} outgoingRequests={outgoingRequests}
+                friendRequestsEnabled={socialFeatures?.['friend-requests'] === true} onFriendsChange={refreshSocial}
                 enabled={socialFeatures?.['group-messages'] === true} onUnreadCountChange={setUnreadGroupMessageCount} />}
         </div>}
       </div>

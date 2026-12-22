@@ -88,6 +88,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let cinemaModeDuringJoin: boolean | null = null
     let microphoneLockDuringJoin: boolean | null = null
     let cameraLockDuringJoin: boolean | null = null
+    let ownerReturnDuringJoin: number | null | undefined
     let pollVersion = 0
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
@@ -138,7 +139,14 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       announceSetting(isPairVisible ? 'İkili oda herkesin görmesine açıldı.' : 'İkili oda herkesin görmesine kapatıldı.')
     })
     connection.on('roomThemeCatalogChanged', () => window.dispatchEvent(new Event('togetherly:room-themes-changed')))
-    connection.on('roomOwnerChanged', (ownerAccountId: string | null) => update((r) => ({ ...r, ownerAccountId })))
+    connection.on('roomOwnerChanged', (ownerAccountId: string | null) => {
+      if (joining) ownerReturnDuringJoin = null
+      update((r) => ({ ...r, ownerAccountId, dailyOwnerReturnUntil: null }))
+    })
+    connection.on('dailyOwnerReturnChanged', (dailyOwnerReturnUntil: number | null) => {
+      if (joining) ownerReturnDuringJoin = dailyOwnerReturnUntil
+      update((r) => ({ ...r, dailyOwnerReturnUntil }))
+    })
     connection.on('cardRoomExpiryChanged', (cardRoomExpiresAt: number) => update((r) => ({ ...r, cardRoomExpiresAt })))
     connection.on('memberUpdated', (m: Member) => update((r) => ({
       ...r,
@@ -324,6 +332,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       cinemaModeDuringJoin = null
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
+      ownerReturnDuringJoin = undefined
       joining = true
       setRoomPoll(null)
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
@@ -348,6 +357,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         cinemaMode: cinemaModeDuringJoin ?? snapshot.cinemaMode,
         microphoneLocked: microphoneLockDuringJoin ?? snapshot.microphoneLocked,
         cameraLocked: cameraLockDuringJoin ?? snapshot.cameraLocked,
+        dailyOwnerReturnUntil: ownerReturnDuringJoin !== undefined ? ownerReturnDuringJoin : snapshot.dailyOwnerReturnUntil ?? null,
         serverOffset: serverTime - Date.now(),
       })
       setStatus('online')

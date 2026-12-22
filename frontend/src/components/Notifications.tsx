@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { directMessageText } from '../lib/roomCardGift'
 import { MessageContent } from './Stickers'
 import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -1150,7 +1151,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         <div className="direct-message-toast" role="status">
           <Avatar avatarId={friendAvatars[messageToast.fromAccountId]} name={messageToast.fromDisplayName} />
           <strong>Yeni mesaj · {messageToast.fromDisplayName}</strong>
-          <span>{messageToast.text}</span>
+          <span>{directMessageText(messageToast)}</span>
           <button
             type="button"
             className="direct-message-toast-open"
@@ -1274,8 +1275,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                       : <p className="message-deleted-placeholder">Mesaj silindi</p>
                       : message.type === 'room-card-gift' ? <div className="direct-message-card-gift">
                       <span aria-hidden="true">🎟️</span>
-                      <strong>{ownMessage ? 'Oda kartı gönderdin' : 'Sana oda kartı gönderdi'}</strong>
-                      <span>{message.text}</span>
+                      <strong>{directMessageText(message, ownMessage)}</strong>
                     </div>
                       : <p><MessageContent text={message.text} /></p>}
                     {canInteract && <MessageReactionPicker

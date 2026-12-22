@@ -302,6 +302,11 @@ public sealed class PrivateRoomBots(
             await database.PatchRootAsync(new Dictionary<string, object?> { [SettingsPath] = settings, [StatePath] = next }, cancellationToken);
             _settings = settings;
             _state = next;
+            if (!settings.Enabled)
+            {
+                foreach (var room in _state.Rooms.ToArray())
+                    await CloseCoreAsync(room, cancellationToken);
+            }
         }
         finally { _gate.Release(); }
     }

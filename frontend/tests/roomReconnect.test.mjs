@@ -88,6 +88,7 @@ function harness({ failStart = false } = {}) {
       if (method === 'JoinRoom') {
         this.joins.push(args)
         if (this.failJoin) throw new Error('Room access revoked')
+        this.joinEvent?.()
         return { you: `me-${this.joins.length}`, members: [], ownerAccountId: 'owner', isPublic: false, isOneToOne: false, serverTime: Date.now(), chat: [], ...this.snapshot }
       }
       if (method === 'GetActivityPrice') return this.activityPrice
@@ -154,6 +155,32 @@ function harness({ failStart = false } = {}) {
     changeSession() { token = 'different-session' },
   }
 }
+
+test('daily founder deadline follows events, join races and reconnect snapshots', async () => {
+  const h = harness()
+  h.hub.snapshot = { dailyOwnerReturnUntil: 10000 }
+  assert.equal((await h.settle()).room.dailyOwnerReturnUntil, 10000)
+  h.hub.event('dailyOwnerReturnChanged', 20000)
+  assert.equal(h.render().room.dailyOwnerReturnUntil, 20000)
+  h.hub.event('dailyOwnerReturnChanged', null)
+  assert.equal(h.render().room.dailyOwnerReturnUntil, null)
+
+  h.hub.joinEvent = () => h.hub.event('dailyOwnerReturnChanged', null)
+  h.hub.state = 'Reconnecting'
+  h.hub.reconnecting()
+  h.hub.state = 'Connected'
+  h.hub.reconnected()
+  assert.equal((await h.settle()).room.dailyOwnerReturnUntil, null)
+
+  h.hub.joinEvent = () => h.hub.event('dailyOwnerReturnChanged', 30000)
+  h.hub.snapshot = { dailyOwnerReturnUntil: null }
+  h.hub.reconnecting()
+  h.hub.reconnected()
+  assert.equal((await h.settle()).room.dailyOwnerReturnUntil, 30000)
+  h.hub.event('roomOwnerChanged', 'successor')
+  assert.equal(h.render().room.dailyOwnerReturnUntil, null)
+  h.dispose()
+})
 
 test('public room chat displays messages received after joining', async () => {
   const h = harness()

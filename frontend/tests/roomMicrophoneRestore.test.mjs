@@ -29,12 +29,16 @@ globalThis.MediaStream = FakeStream
 
 class FakePeer {
   signalingState = 'stable'
+  connectionState = 'connected'
   closed = false
   senders = []
   remoteDescription = null
   candidates = []
+  restartIceCalls = 0
   addTrack(track) {
-    const sender = { track, getParameters: () => ({ encodings: [] }), setParameters: async () => {} }
+    const sender = { track, parameters: null }
+    sender.getParameters = function () { return this.parameters ?? { encodings: [] } }
+    sender.setParameters = async function (parameters) { this.parameters = parameters }
     this.senders.push(sender)
     return sender
   }
@@ -46,6 +50,8 @@ class FakePeer {
   async addIceCandidate(candidate) { this.candidates.push(candidate) }
   setConfiguration() {}
   getTransceivers() { return [] }
+  restartIce() { this.restartIceCalls++ }
+  async getStats() { return new Map() }
   removeTrack(sender) { this.senders = this.senders.filter((item) => item !== sender) }
   close() { this.closed = true; this.signalingState = 'closed' }
 }
@@ -135,6 +141,7 @@ function harness(initial = {}) {
   render()
   return {
     render, settle, requests, mediaUpdates, peerConnections, signals,
+    peerRecord: (id) => slots.map((slot) => slot?.current).find((value) => value instanceof Map && value.get(id)?.pc)?.get(id),
     emitSignal: (from, payload) => signalHandler?.(from, payload),
     get call() { return call },
   }
@@ -152,6 +159,8 @@ globalThis.defaultCapacitorPlatform = 'web'
 
 function installPage() {
   globalThis.window = new EventTarget()
+  window.setTimeout = globalThis.setTimeout
+  window.clearTimeout = globalThis.clearTimeout
   globalThis.document = Object.assign(new EventTarget(), { visibilityState: 'visible' })
   return (visibility) => {
     document.visibilityState = visibility
@@ -182,6 +191,33 @@ test('backgrounding retains live capture; a system-ended microphone is reacquire
   room.requests[1].track.dispatchEvent(new Event('ended'))
   assert.equal((await room.settle()).mic, true)
   assert.equal(room.requests.length, 3, 'a delayed system termination after visibility also recovers once')
+})
+
+test('a briefly muted microphone is preserved, but a persistently muted track is reacquired', async () => {
+  installPage()
+  const timers = new Map()
+  let nextTimer = 0
+  window.setTimeout = (callback) => { timers.set(++nextTimer, callback); return nextTimer }
+  window.clearTimeout = (id) => timers.delete(id)
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  const original = room.requests[0].track
+  original.muted = true
+  original.dispatchEvent(new Event('mute'))
+  assert.equal(room.requests.length, 1)
+  original.muted = false
+  original.dispatchEvent(new Event('unmute'))
+  assert.equal(timers.size, 0)
+  original.muted = true
+  original.dispatchEvent(new Event('mute'))
+  const timer = [...timers.values()][0]
+  timers.clear()
+  timer()
+  assert.equal((await room.settle()).mic, true)
+  assert.equal(room.requests.length, 2)
+  assert.equal(original.stopped, true)
+  assert.equal(room.requests[1].track.readyState, 'live')
 })
 
 test('native Android keeps the foreground microphone service active until the user mutes', async () => {
@@ -414,6 +450,78 @@ test('a late registration failure cannot stop a microphone the user has since re
   assert.equal(room.requests[0].track.stopped, true)
   assert.equal(room.requests[1].track.stopped, false)
   assert.equal(call.error, null)
+})
+
+test('degraded audio statistics lower the bitrate before restarting ICE', async () => {
+  installPage()
+  const timers = []
+  window.setInterval = (callback) => { timers.push(callback); return timers.length }
+  const cleared = []
+  window.clearInterval = (id) => { cleared.push(id) }
+  const room = harness({ members: [{ connectionId: 'other' }] })
+  await room.call.toggleMic()
+  room.render()
+  const peer = room.peerConnections[0]
+  const videoSender = peer.addTrack({ id: 'camera', kind: 'video' })
+  room.peerRecord('other').senders.set('camera', videoSender)
+  let packetsLost = 10
+  peer.getStats = async () => new Map([
+    ['inbound', { type: 'inbound-rtp', kind: 'audio', packetsLost, packetsReceived: 100 }],
+  ])
+
+  timers[0]()
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+  packetsLost = 18
+  timers[0]()
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+  packetsLost = 26
+  timers[0]()
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+  assert.equal(peer.senders[0].parameters?.encodings?.[0]?.maxBitrate, 64_000)
+  assert.equal(videoSender.parameters, null, 'audio recovery does not change the video sender')
+
+  packetsLost = 34
+  const realDateNow = Date.now
+  Date.now = () => realDateNow() + 16_000
+  try {
+    timers[0]()
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    assert.equal(peer.restartIceCalls, 1)
+  } finally {
+    Date.now = realDateNow
+  }
+  peer.connectionState = 'failed'
+  peer.onconnectionstatechange()
+  assert.ok(cleared.includes(1), 'closing a failed peer stops its statistics timer')
+  assert.equal(room.peerConnections.length, 2)
+})
+
+test('a listener can recover a degraded audio connection without sending a microphone track', async () => {
+  installPage()
+  const timers = []
+  window.setInterval = (callback) => { timers.push(callback); return timers.length }
+  window.clearInterval = () => {}
+  const room = harness({ members: [{ connectionId: 'other' }] })
+  room.emitSignal('other', { candidate: { candidate: 'incoming' } })
+  const peer = room.peerConnections[0]
+  let packetsLost = 10
+  peer.getStats = async () => new Map([
+    ['inbound', { type: 'inbound-rtp', kind: 'audio', packetsLost, packetsReceived: 100 }],
+  ])
+  for (const value of [10, 18, 26]) {
+    packetsLost = value
+    timers[0]()
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+  }
+  const realDateNow = Date.now
+  Date.now = () => realDateNow() + 16_000
+  try {
+    packetsLost = 34
+    timers[0]()
+    for (let i = 0; i < 8; i++) await Promise.resolve()
+    assert.equal(peer.restartIceCalls, 1)
+    assert.equal(room.requests.length, 0)
+  } finally { Date.now = realDateNow }
 })
 
 test('a stale queued ICE candidate does not discard later candidates or the answer', async () => {

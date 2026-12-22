@@ -56,7 +56,7 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
             var sender = await database.GetAsync<FirebaseAccountRecord>($"accounts/{senderId:N}", cancellationToken)
                 ?? throw new InvalidOperationException("Kartı gönderen hesap bulunamadı.");
             var message = new DirectMessageDto(request.OperationId, senderId, request.RecipientAccountId,
-                sender.DisplayName, gifted.ExpiresAt is null ? "Kalıcı oda açma kartı gönderildi." : "24 saatlik oda açma kartı gönderildi.",
+                sender.DisplayName, gifted.ExpiresAt is null ? "Kalıcı kart gönderildi." : "24 saatlik oda açma kartı gönderildi.",
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Type: "room-card-gift");
             var conversationPath = SocialOperations.ConversationPath(senderId, request.RecipientAccountId);
             await database.TryCreateAsync(conversationPath, new FirebaseDirectConversationRecord(), cancellationToken);

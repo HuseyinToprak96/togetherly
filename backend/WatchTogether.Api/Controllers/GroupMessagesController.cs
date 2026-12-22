@@ -15,8 +15,9 @@ public sealed record SendGroupMessageRequest(string? Text, Guid? OperationId, in
     int? ExpectedDurationMinutes, bool ConfirmStart = false);
 public sealed record GroupMessageAccess(bool Active, long? ExpiresAt, int Price, int? DurationMinutes);
 public sealed record GroupMessagePage(IReadOnlyList<FirebaseGroupMessageItem> Messages, bool HasMore);
+public sealed record GroupMemberProfile(Guid Id, string DisplayName, string? AvatarId, string? About);
 public sealed record GroupMessageSummary(Guid Id, string Name, Guid OwnerAccountId, Guid[] MemberIds,
-    FirebaseGroupMessageItem? LastMessage, int UnreadCount, GroupMessageAccess Access);
+    FirebaseGroupMessageItem? LastMessage, int UnreadCount, GroupMessageAccess Access, GroupMemberProfile[] Members);
 
 [ApiController]
 [Authorize]
@@ -49,6 +50,7 @@ public sealed class GroupMessagesController(
             if (group is null || !group.Members.ContainsKey(accountId.ToString("N"))) return null;
             await RecoverPendingAsync(group.Id, group, cancellationToken);
             group = await database.GetAsync<FirebaseGroupMessageRecord>(GroupPath(id), cancellationToken) ?? group;
+            if (!group.Members.ContainsKey(accountId.ToString("N"))) return null;
             return await SummaryAsync(accountId, group, cancellationToken);
         }));
         return Ok(groups.OfType<GroupMessageSummary>().OrderByDescending(item => item.LastMessage?.CreatedAt ?? 0)
@@ -87,6 +89,7 @@ public sealed class GroupMessagesController(
             return Conflict(new { detail = "Grup işlem kimliği başka bir işlem için kullanılmış." });
         foreach (var memberId in stored.Members.Keys)
             await database.TryCreateAsync(IndexPath(Guid.ParseExact(memberId, "N"), request.Id), true, cancellationToken);
+        await NotifyMembersAsync(stored.Id, stored.Members.Keys, cancellationToken);
         return Ok(await SummaryAsync(accountId, stored, cancellationToken));
     }
 
@@ -99,6 +102,7 @@ public sealed class GroupMessagesController(
         if (group is null) return NotFound(new { detail = "Grup bulunamadı." });
         await RecoverPendingAsync(groupId, group, cancellationToken);
         group = await database.GetAsync<FirebaseGroupMessageRecord>(GroupPath(groupId), cancellationToken) ?? group;
+        if (!group.Members.ContainsKey(accountId.ToString("N"))) return NotFound(new { detail = "Grup bulunamadı." });
         var joinedAt = group.Members[accountId.ToString("N")];
         var messages = group.Messages.Where(item => item.CreatedAt >= joinedAt).OrderBy(item => item.CreatedAt).ToArray();
         var end = messages.Length;
@@ -282,7 +286,7 @@ public sealed class GroupMessagesController(
         catch (GroupMemberChangedException) { return Forbid(); }
         catch (GroupFullException) { return Conflict(new { detail = "Bir mesaj grubunda en fazla 10 kişi olabilir." }); }
         await database.TryCreateAsync(IndexPath(targetId, groupId), true, cancellationToken);
-        await hub.Clients.Group(RoomHub.AccountGroup(targetId)).SendAsync("groupMembershipChanged", groupId, cancellationToken);
+        await NotifyMembersAsync(groupId, group.Members.Keys, cancellationToken);
         return Ok(await SummaryAsync(actor, group, cancellationToken));
     }
 
@@ -315,9 +319,10 @@ public sealed class GroupMessagesController(
             return NotFound(new { detail = "Grup bulunamadı." });
         if (request.AccountId is not Guid target || target == Guid.Empty || target == accountId)
             return BadRequest(new { detail = "Sahipliği devretmek için başka bir grup üyesi seç." });
+        FirebaseGroupMessageRecord group;
         try
         {
-            await database.UpdateAsync<FirebaseGroupMessageRecord>(GroupPath(groupId), current =>
+            group = await database.UpdateAsync<FirebaseGroupMessageRecord>(GroupPath(groupId), current =>
             {
                 if (current.OwnerAccountId != accountId) throw new GroupMemberChangedException();
                 if (!current.Members.ContainsKey(target.ToString("N"))) throw new KeyNotFoundException();
@@ -327,7 +332,7 @@ public sealed class GroupMessagesController(
         }
         catch (GroupMemberChangedException) { return Forbid(); }
         catch (KeyNotFoundException) { return BadRequest(new { detail = "Yeni sahip grupta bulunmuyor." }); }
-        await hub.Clients.Group(RoomHub.AccountGroup(target)).SendAsync("groupMembershipChanged", groupId, cancellationToken);
+        await NotifyMembersAsync(groupId, group.Members.Keys, cancellationToken);
         return NoContent();
     }
 
@@ -337,7 +342,7 @@ public sealed class GroupMessagesController(
         if (!group.Members.ContainsKey(targetId.ToString("N"))) return NotFound(new { detail = "Üye grupta bulunmuyor." });
         try
         {
-            await database.UpdateAsync<FirebaseGroupMessageRecord>(GroupPath(groupId), current =>
+            group = await database.UpdateAsync<FirebaseGroupMessageRecord>(GroupPath(groupId), current =>
             {
                 if (current.OwnerAccountId != actorId && actorId != targetId) throw new GroupMemberChangedException();
                 if (current.PendingMessage?.FromAccountId == targetId) throw new GroupOperationPendingException();
@@ -349,7 +354,7 @@ public sealed class GroupMessagesController(
         catch (GroupMemberChangedException) { return Forbid(); }
         catch (GroupOperationPendingException) { return Conflict(new { detail = "Üyenin bekleyen mesajı tamamlandıktan sonra işlem yap." }); }
         await database.DeleteAsync(IndexPath(targetId, groupId), cancellationToken);
-        await hub.Clients.Group(RoomHub.AccountGroup(targetId)).SendAsync("groupMembershipChanged", groupId, cancellationToken);
+        await NotifyMembersAsync(groupId, group.Members.Keys.Append(targetId.ToString("N")), cancellationToken);
         return NoContent();
     }
 
@@ -362,12 +367,22 @@ public sealed class GroupMessagesController(
         var readAt = group.ReadAt.GetValueOrDefault(key);
         var unread = messages.Count(message => message.FromAccountId != accountId && message.CreatedAt > readAt);
         var tariff = await features.GetEffectiveTariffAsync(SocialFeatureSettings.GroupMessages, cancellationToken);
+        var memberIds = group.Members.Keys.Select(member => Guid.ParseExact(member, "N")).ToArray();
+        var members = await Task.WhenAll(memberIds.Select(async id =>
+        {
+            var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}", cancellationToken);
+            return new GroupMemberProfile(id, account?.DisplayName ?? "Silinmiş hesap", account?.AvatarId, account?.About);
+        }));
         return new(group.Id, group.Name, group.OwnerAccountId,
-            group.Members.Keys.Select(member => Guid.ParseExact(member, "N")).ToArray(),
+            memberIds,
             messages.LastOrDefault(), unread,
             new GroupMessageAccess(Active(group, tariff, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
-                group.SocialAccessExpiresAt, tariff.Price, tariff.DurationMinutes));
+                group.SocialAccessExpiresAt, tariff.Price, tariff.DurationMinutes), members);
     }
+
+    private Task NotifyMembersAsync(Guid groupId, IEnumerable<string> memberKeys, CancellationToken cancellationToken) =>
+        Task.WhenAll(memberKeys.Distinct().Select(key => hub.Clients
+            .Group(RoomHub.AccountGroup(Guid.ParseExact(key, "N"))).SendAsync("groupMembershipChanged", groupId, cancellationToken)));
 
     private async Task<FirebaseGroupMessageRecord?> GetMemberGroupAsync(Guid groupId, Guid accountId,
         CancellationToken cancellationToken)

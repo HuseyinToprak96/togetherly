@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import {
   addMessageGroupMember,
@@ -8,21 +8,27 @@ import {
   leaveMessageGroup,
   removeMessageGroupMember,
   sendGroupMessage,
+  sendGroupMemberFriendRequest,
   reactToGroupMessage,
   transferMessageGroupOwner,
   type Friend,
+  type FriendRequest,
   type GroupMessage,
   type GroupMessageSummary,
 } from '../lib/api'
 import { SocialActionCancelled } from '../lib/api'
 import { messageAccessStatus } from '../lib/messageAccess'
+import { Avatar } from '../lib/Avatar'
 import { TransientError } from './TransientError'
 import { MessageContent } from './Stickers'
 import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
 
-export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange }: {
+export function GroupMessages({ accountId, friends, outgoingRequests, friendRequestsEnabled, onFriendsChange, enabled, onUnreadCountChange }: {
   accountId: string
   friends: Friend[]
+  outgoingRequests: FriendRequest[]
+  friendRequestsEnabled: boolean
+  onFriendsChange: () => Promise<void>
   enabled: boolean
   onUnreadCountChange: (count: number) => void
 }) {
@@ -35,7 +41,9 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   const [groupName, setGroupName] = useState('')
   const [createOperationId, setCreateOperationId] = useState<string | null>(null)
   const [selectedFriends, setSelectedFriends] = useState<string[]>([])
-  const [addFriendId, setAddFriendId] = useState('')
+  const [membersView, setMembersView] = useState<'members' | 'add' | null>(null)
+  const [profileId, setProfileId] = useState<string | null>(null)
+  const [localFriendResults, setLocalFriendResults] = useState<{ id: string; accepted: boolean; accountId: string; friends: Friend[]; outgoingRequests: FriendRequest[] }[]>([])
   const [busy, setBusy] = useState(false)
   const [loadedMessages, setLoadedMessages] = useState<{ groupId: string; revision: number } | null>(null)
   const [messageAccessClock, setMessageAccessClock] = useState(() => Date.now())
@@ -47,7 +55,12 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   const reactionBusy = useRef(false)
   const selectedGroupIdRef = useRef<string | null>(null)
   const createDialogOpenRef = useRef(false)
-  const friendById = useMemo(() => new Map(friends.map((friend) => [friend.id, friend])), [friends])
+  const memberPanelRef = useRef<HTMLElement>(null)
+  const currentFriendResults = localFriendResults.filter((item) =>
+    item.accountId === accountId && item.friends === friends && item.outgoingRequests === outgoingRequests)
+  const friendIds = new Set(friends.map((friend) => friend.id))
+  for (const result of currentFriendResults) if (result.accepted) friendIds.add(result.id)
+  const pendingFriendIds = new Set([...outgoingRequests.map((request) => request.accountId), ...currentFriendResults.filter((item) => !item.accepted).map((item) => item.id)])
   const unreadCount = groups.reduce((total, group) => total + group.unreadCount, 0)
 
   useEffect(() => {
@@ -90,6 +103,19 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   useEffect(() => () => {
     if (longPressTimer.current !== null) window.clearTimeout(longPressTimer.current)
   }, [])
+
+  useEffect(() => {
+    if (!membersView) return
+    if (!profileId) memberPanelRef.current?.focus()
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.stopPropagation()
+      if (profileId) setProfileId(null)
+      else setMembersView(null)
+    }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [membersView, profileId])
 
   useEffect(() => {
     const selectedId = selected?.id
@@ -177,20 +203,39 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   }
 
   const manage = async (action: () => Promise<unknown>) => {
-    if (busy) return
+    if (busy) return false
     setBusy(true)
     setError(null)
     try {
       await action()
       await refresh()
       setRevision((value) => value + 1)
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Grup güncellenemedi.') }
+      return true
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Grup güncellenemedi.'); return false }
     finally { setBusy(false) }
+  }
+
+  const addFriend = async (targetId: string) => {
+    if (!selected || busy) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await sendGroupMemberFriendRequest(selected.id, targetId)
+      setLocalFriendResults((items) => [...items.filter((item) => item.id !== targetId),
+        { id: targetId, accepted: Boolean(result.accepted), accountId, friends, outgoingRequests }])
+      try { await onFriendsChange() }
+      catch (cause) { setError(cause instanceof Error ? `İstek işlendi ancak arkadaş listesi yenilenemedi: ${cause.message}` : 'İstek işlendi ancak arkadaş listesi yenilenemedi.') }
+    } catch (cause) {
+      if (!(cause instanceof SocialActionCancelled))
+        setError(cause instanceof Error ? cause.message : 'Arkadaşlık isteği gönderilemedi.')
+    } finally { setBusy(false) }
   }
 
   const closeGroup = () => {
     selectedGroupIdRef.current = null
     setSelected(null)
+    setMembersView(null)
+    setProfileId(null)
     setMessages([])
     setError(null)
   }
@@ -202,6 +247,17 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
   const selectedGroupOwner = selected?.ownerAccountId === accountId
   const remainingFriends = friends.filter((friend) => !selectedMemberIds.includes(friend.id))
   const accessStatus = selected ? messageAccessStatus(selected.access, messageAccessClock) : null
+  const profile = selected?.members.find((member) => member.id === profileId)
+  const friendControl = (id: string, name: string) => {
+    if (id === accountId) return null
+    const isFriend = friendIds.has(id)
+    const pending = pendingFriendIds.has(id)
+    const label = isFriend ? `${name} ile arkadaşsın` : pending ? `${name} için istek gönderildi` : `${name} arkadaş ekle`
+    return <button type="button" className="group-member-action" aria-label={label} title={!friendRequestsEnabled && !isFriend && !pending ? 'Arkadaşlık istekleri şu anda kapalı.' : label}
+      disabled={busy || isFriend || pending || !friendRequestsEnabled} onClick={() => void addFriend(id)}>
+      <GroupActionIcon name={isFriend ? 'friend' : pending ? 'pending' : 'add'} />
+    </button>
+  }
 
   return <>
     <section className="account-card group-messages-card">
@@ -227,6 +283,7 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
             </div>
             <button type="button" className="secondary-button" onClick={() => {
               selectedGroupIdRef.current = group.id
+              setMembersView(null); setProfileId(null)
               setSelected(group); setMessages([]); setDraft(''); setError(null); setRevision((value) => value + 1)
             }}>Grubu aç</button>
           </article>
@@ -268,36 +325,63 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
       }}>
         <section className="direct-message-dialog group-message-dialog" role="dialog" aria-modal="true" aria-label={`${selected.name} mesaj grubu`}>
           <header className="direct-message-heading">
-            <div><p className="eyebrow">MESAJ GRUBU · {selected.memberIds.length}/10 ÜYE</p><h2>{selected.name}</h2></div>
+            <div className="group-message-title"><p className="eyebrow">MESAJ GRUBU</p><h2>{selected.name}</h2></div>
+            <div className="group-message-heading-actions">
+              <button type="button" className="group-members-trigger" aria-label={`Grup üyeleri, ${selected.memberIds.length} kişi`}
+                aria-expanded={membersView === 'members'} title="Grup üyeleri" onClick={() => { setError(null); setProfileId(null); setMembersView('members') }}>
+                <GroupActionIcon name="members" /><span>{selected.memberIds.length}/10</span>
+              </button>
+              {selectedGroupOwner && <button type="button" className="group-member-action" aria-label="Gruba arkadaş ekle"
+                title={selected.memberIds.length >= 10 ? 'Grup dolu' : 'Gruba arkadaş ekle'}
+                disabled={!enabled || selected.memberIds.length >= 10 || busy}
+                onClick={() => { setError(null); setProfileId(null); setMembersView('add') }}>
+                <GroupActionIcon name="add" />
+              </button>}
             <button type="button" className="notification-dismiss" aria-label="Grubu kapat" onClick={closeGroup}>×</button>
-          </header>
-          <details className="group-member-settings">
-            <summary>Üyeler ve grup yönetimi</summary>
-            <div className="group-member-list">
-              {selected.memberIds.map((id) => {
-                const member = friendById.get(id)
-                return <div key={id}><span>{id === selected.ownerAccountId ? '★ ' : ''}{id === accountId ? 'Sen' : member?.displayName ?? 'Üye'}</span>
-                  {selectedGroupOwner && id !== accountId && <div>
-                    <button type="button" className="secondary-button" disabled={busy}
-                      onClick={() => void manage(() => transferMessageGroupOwner(selected.id, id))}>Sahipliği devret</button>
-                    <button type="button" className="ghost-button" disabled={busy}
-                      onClick={() => void manage(() => removeMessageGroupMember(selected.id, id))}>Çıkar</button>
-                  </div>}
-                </div>
-              })}
             </div>
-            {selectedGroupOwner && enabled && selected.memberIds.length < 10 && remainingFriends.length > 0 && <form className="group-add-member"
-              onSubmit={(event) => { event.preventDefault(); if (addFriendId) void manage(() => addMessageGroupMember(selected.id, addFriendId)).then(() => setAddFriendId('')) }}>
-              <select aria-label="Eklenecek arkadaş" value={addFriendId} onChange={(event) => setAddFriendId(event.target.value)}>
-                <option value="">Arkadaş seç</option>
-                {remainingFriends.map((friend) => <option key={friend.id} value={friend.id}>{friend.displayName}</option>)}
-              </select>
-              <button type="submit" className="secondary-button" disabled={busy || !addFriendId}>Ekle</button>
-            </form>}
-            {!selectedGroupOwner && <button type="button" className="ghost-button" disabled={busy}
-              onClick={() => void manage(() => leaveMessageGroup(selected.id)).then(() => closeGroup())}>Gruptan ayrıl</button>}
-            {selectedGroupOwner && <p className="account-empty">Ayrılmadan önce sahipliği başka bir üyeye devret.</p>}
-          </details>
+          </header>
+          {membersView && !profile && <section ref={memberPanelRef} tabIndex={-1} className="group-members-panel"
+            role="dialog" aria-modal="true" aria-label={membersView === 'members' ? 'Grup üyeleri' : 'Gruba arkadaş ekle'}>
+            <header><h3>{membersView === 'members' ? `Grup üyeleri · ${selected.memberIds.length}/10` : 'Arkadaş ekle'}</h3>
+              <button type="button" className="notification-dismiss" aria-label="Üye listesini kapat" onClick={() => setMembersView(null)}>×</button></header>
+            {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+            <div className="group-member-list">
+              {membersView === 'members' ? selected.members.map((member) => <div className="group-member-row" key={member.id}>
+                <button type="button" className="group-member-profile" aria-label={`${member.displayName} profilini aç`}
+                  onClick={() => { setError(null); setProfileId(member.id) }}>
+                  <Avatar avatarId={member.avatarId} name={member.displayName} className="group-member-avatar" />
+                  <span><strong>{member.id === accountId ? `${member.displayName} (sen)` : member.displayName}</strong>
+                    <small>{member.id === selected.ownerAccountId ? 'Kurucu' : 'Üye'}</small></span>
+                </button>
+                <div className="group-member-actions">
+                  {friendControl(member.id, member.displayName)}
+                  {selectedGroupOwner && member.id !== accountId && <>
+                    <button type="button" className="group-member-action" disabled={busy} aria-label={`${member.displayName} kişisine sahipliği devret`} title="Sahipliği devret"
+                      onClick={() => { if (window.confirm(`Grup sahipliği ${member.displayName} kişisine devredilsin mi?`)) void manage(() => transferMessageGroupOwner(selected.id, member.id)) }}>
+                      <GroupActionIcon name="transfer" />
+                    </button>
+                    <button type="button" className="group-member-action is-remove" disabled={busy} aria-label={`${member.displayName} kişisini gruptan çıkar`} title="Gruptan çıkar"
+                      onClick={() => { if (window.confirm(`${member.displayName} gruptan çıkarılsın mı?`)) void manage(() => removeMessageGroupMember(selected.id, member.id)) }}>
+                      <GroupActionIcon name="remove" />
+                    </button>
+                  </>}
+                </div>
+              </div>) : remainingFriends.map((friend) => <div className="group-member-row" key={friend.id}>
+                <div className="group-member-profile">
+                  <Avatar avatarId={friend.avatarId} name={friend.displayName} className="group-member-avatar" />
+                  <span><strong>{friend.displayName}</strong></span>
+                </div>
+                <button type="button" className="group-member-action" disabled={busy || selected.memberIds.length >= 10}
+                  aria-label={`${friend.displayName} kişisini gruba ekle`} title="Gruba ekle"
+                  onClick={() => void manage(() => addMessageGroupMember(selected.id, friend.id))}>
+                  <GroupActionIcon name="add" />
+                </button>
+              </div>)}
+              {membersView === 'add' && remainingFriends.length === 0 && <p className="account-empty">Gruba ekleyebileceğin başka arkadaşın yok.</p>}
+            </div>
+            {membersView === 'members' && !selectedGroupOwner && <button type="button" className="ghost-button group-leave-button" disabled={busy}
+              onClick={() => { if (window.confirm('Gruptan ayrılmak istiyor musun?')) void manage(() => leaveMessageGroup(selected.id)).then((success) => { if (success) closeGroup() }) }}>Gruptan ayrıl</button>}
+          </section>}
           <div className="group-access-status">
             {selected.access.active
               ? accessStatus?.remaining ? `Mesajlaşma aktif · ${accessStatus.remaining}` : 'Mesajlaşma aktif'
@@ -305,7 +389,7 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
                 ? `Yeni mesajlaşma dönemi ${selected.access.price} altın · ${selected.access.durationMinutes ?? 'sınırsız'} dakika`
                 : 'Mesajlaşma ücretsiz'}
           </div>
-          {error && <TransientError message={error}><p className="form-error small" role="alert">{error}</p></TransientError>}
+          {error && !membersView && <TransientError message={error}><p className="form-error small" role="alert">{error}</p></TransientError>}
           <div className="direct-message-list group-message-list" ref={listRef} aria-live="polite">
             {loadingMessages && messages.length === 0 && <p className="account-empty">Mesajlar yükleniyor…</p>}
             {!loadingMessages && messages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
@@ -333,6 +417,37 @@ export function GroupMessages({ accountId, friends, enabled, onUnreadCountChange
             </button>
           </form>
         </section>
+        {profile && <div className="room-person-sheet-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setProfileId(null) }}>
+          <section className="room-person-sheet group-person-sheet" role="dialog" aria-modal="true" aria-label={`${profile.displayName} profili`}>
+            <div className="room-person-sheet-handle" aria-hidden="true" />
+            <header className="room-person-sheet-header">
+              <Avatar avatarId={profile.avatarId} name={profile.displayName} className="room-person-sheet-avatar" />
+              <div className="room-person-sheet-identity">
+                <p className="eyebrow">KULLANICI PROFİLİ</p>
+                <h2>{profile.displayName}{profile.id === accountId ? ' (sen)' : ''}</h2>
+                <small>{profile.id === selected.ownerAccountId ? 'Grup kurucusu' : 'Grup üyesi'}</small>
+              </div>
+              <button type="button" className="ghost-button room-person-sheet-close" aria-label="Profili kapat" onClick={() => setProfileId(null)}>×</button>
+            </header>
+            <div className="room-person-sheet-content">
+              <section className="room-person-about"><h3>Hakkında</h3><p>{profile.about?.trim() || 'Bu kişi henüz hakkında bilgisi eklemedi.'}</p></section>
+              {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+              <div className="room-person-actions">{friendControl(profile.id, profile.displayName)}</div>
+            </div>
+          </section>
+        </div>}
       </div>, document.body)}
   </>
+}
+
+function GroupActionIcon({ name }: { name: 'members' | 'add' | 'friend' | 'pending' | 'remove' | 'transfer' }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    {name === 'remove' ? <><circle cx="9" cy="8" r="3" /><path d="M3 19v-1a6 6 0 0 1 11-3.3M16 16l5 5m0-5-5 5" /></> :
+      name === 'transfer' ? <><path d="M4 19h16l-1-10-4 4-3-7-3 7-4-4zM5 22h14" /></> :
+        <><circle cx="9" cy="8" r="3" /><path d="M3 19v-1a6 6 0 0 1 11-3.3" />
+          {name === 'members' ? <><path d="M16 5a3 3 0 0 1 0 6M16 14a5 5 0 0 1 5 5" /></> :
+            name === 'friend' ? <path d="m16 18 2 2 4-5" /> :
+              name === 'pending' ? <><circle cx="18" cy="18" r="3.5" /><path d="M18 16v2l1.2.8" /></> :
+                <path d="M18 14v7M14.5 17.5h7" />}</>}
+  </svg>
 }

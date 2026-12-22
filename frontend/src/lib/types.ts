@@ -202,6 +202,7 @@ export type RoomSnapshot = {
   ownerAccountId: string | null
   cardKind?: 0 | 1 | null
   cardRoomExpiresAt?: number | null
+  dailyOwnerReturnUntil?: number | null
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean

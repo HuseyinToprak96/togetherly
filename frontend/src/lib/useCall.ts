@@ -21,6 +21,11 @@ type Peer = {
   queue: Promise<void>
   pendingCandidates: RTCIceCandidateInit[]
   recoveryTimer: number | null
+  statsTimer: number | null
+  audioStats: { packetsLost: number; packetsReceived: number } | null
+  badAudioStreak: number
+  audioRecoveryLevel: number
+  lastAudioRecoveryAt: number
 }
 
 type CallOptions = {
@@ -93,7 +98,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     })
   }, [])
 
-  const configureAudioSender = useCallback((pc: RTCPeerConnection, sender: RTCRtpSender) => {
+  const configureAudioSender = useCallback((pc: RTCPeerConnection, sender: RTCRtpSender, maxBitrate = 128_000) => {
     const transceiver = pc.getTransceivers().find((item) => item.sender === sender)
     const audioCapabilities = typeof RTCRtpSender.getCapabilities === 'function'
       ? RTCRtpSender.getCapabilities('audio')
@@ -106,7 +111,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       const parameters = sender.getParameters()
       if (!parameters.encodings?.length) parameters.encodings = [{}]
       for (const encoding of parameters.encodings) {
-        encoding.maxBitrate = 128_000
+        encoding.maxBitrate = maxBitrate
         encoding.priority = 'high'
         encoding.networkPriority = 'high'
       }
@@ -131,9 +136,12 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
   const closePeer = useCallback(
     (id: string) => {
       const peer = peers.current.get(id)
-      if (peer?.recoveryTimer != null) window.clearTimeout(peer.recoveryTimer)
-      peer?.pc.close()
+      if (!peer) return
       peers.current.delete(id)
+      if (peer.recoveryTimer != null) window.clearTimeout(peer.recoveryTimer)
+      if (peer.statsTimer != null && typeof window !== 'undefined' && typeof window.clearInterval === 'function')
+        window.clearInterval(peer.statsTimer)
+      peer.pc.close()
       setPeerStates((current) => {
         if (!(id in current)) return current
         const next = { ...current }
@@ -150,7 +158,22 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       const existing = peers.current.get(id)
       if (existing) return existing
       const pc = new RTCPeerConnection({ iceServers: iceServers.current })
-      const peer: Peer = { pc, polite: (me ?? '') < id, makingOffer: false, ignoreOffer: false, senders: new Map(), stream: null, queue: Promise.resolve(), pendingCandidates: [], recoveryTimer: null }
+      const peer: Peer = {
+        pc,
+        polite: (me ?? '') < id,
+        makingOffer: false,
+        ignoreOffer: false,
+        senders: new Map(),
+        stream: null,
+        queue: Promise.resolve(),
+        pendingCandidates: [],
+        recoveryTimer: null,
+        statsTimer: null,
+        audioStats: null,
+        badAudioStreak: 0,
+        audioRecoveryLevel: 0,
+        lastAudioRecoveryAt: 0,
+      }
       peers.current.set(id, peer)
 
       pc.onnegotiationneeded = async () => {
@@ -188,6 +211,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
         refreshStreams()
       }
       pc.onconnectionstatechange = () => {
+        if (peers.current.get(id) !== peer) return
         setPeerStates((current) => ({ ...current, [id]: pc.connectionState }))
         if (peer.recoveryTimer !== null) {
           window.clearTimeout(peer.recoveryTimer)
@@ -198,22 +222,15 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
           peer.recoveryTimer = window.setTimeout(() => {
             if (peers.current.get(id)?.pc !== pc) return
             if (pc.connectionState === 'connected') return
-            pc.close()
-            peers.current.delete(id)
-            peer.stream = null
-            refreshStreams()
+            closePeer(id)
             if (peerIdsRef.current.includes(id) && id !== me) getPeerRef.current(id)
           }, 5000)
         } else if (pc.connectionState === 'failed') {
-          pc.close()
-          peers.current.delete(id)
-          peer.stream = null
-          refreshStreams()
+          closePeer(id)
           if (peerIdsRef.current.includes(id) && id !== me) getPeerRef.current(id)
         } else if (pc.connectionState === 'closed') {
           if (peers.current.get(id)?.pc === pc) {
-            peers.current.delete(id)
-            refreshStreams()
+            closePeer(id)
           }
         }
       }
@@ -224,9 +241,91 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
         peer.senders.set(track.id, sender)
         if (track.kind === 'audio') configureAudioSender(pc, sender)
       }
+      if (typeof window !== 'undefined' && typeof window.setInterval === 'function' &&
+          typeof pc.getStats === 'function') {
+        peer.statsTimer = window.setInterval(() => {
+          if (peers.current.get(id) !== peer || pc.connectionState !== 'connected')
+            return
+          void pc.getStats().then((stats) => {
+            if (peers.current.get(id) !== peer || pc.connectionState !== 'connected') return
+            let packetsLost = 0
+            let packetsReceived = 0
+            let jitterMs = 0
+            let roundTripTimeMs = 0
+            let hasAudioReport = false
+            stats.forEach((report) => {
+              if (report.type === 'inbound-rtp' &&
+                  ((report as RTCInboundRtpStreamStats & { kind?: string; mediaType?: string }).kind === 'audio' ||
+                   (report as RTCInboundRtpStreamStats & { kind?: string; mediaType?: string }).mediaType === 'audio')) {
+                hasAudioReport = true
+                packetsLost += (report as RTCInboundRtpStreamStats).packetsLost ?? 0
+                packetsReceived += (report as RTCInboundRtpStreamStats).packetsReceived ?? 0
+                jitterMs = Math.max(jitterMs, ((report as RTCInboundRtpStreamStats).jitter ?? 0) * 1000)
+              }
+              if (report.type === 'remote-inbound-rtp' &&
+                  ((report as RTCInboundRtpStreamStats & { kind?: string; mediaType?: string }).kind === 'audio' ||
+                   (report as RTCInboundRtpStreamStats & { kind?: string; mediaType?: string }).mediaType === 'audio')) {
+                hasAudioReport = true
+                const rtt = (report as RTCInboundRtpStreamStats & { roundTripTime?: number }).roundTripTime
+                if (typeof rtt === 'number') roundTripTimeMs = Math.max(roundTripTimeMs, rtt * 1000)
+              }
+              if (report.type === 'candidate-pair' &&
+                  (report as RTCIceCandidatePairStats).nominated &&
+                  typeof (report as RTCIceCandidatePairStats).currentRoundTripTime === 'number') {
+                roundTripTimeMs = Math.max(
+                  roundTripTimeMs,
+                  ((report as RTCIceCandidatePairStats).currentRoundTripTime ?? 0) * 1000,
+                )
+              }
+            })
+
+            if (!hasAudioReport) return
+            const previous = peer.audioStats
+            peer.audioStats = { packetsLost, packetsReceived }
+            if (!previous) return
+
+            const lostDelta = Math.max(0, packetsLost - previous.packetsLost)
+            const receivedDelta = Math.max(0, packetsReceived - previous.packetsReceived)
+            const lossRatio = receivedDelta + lostDelta > 0 ? lostDelta / (receivedDelta + lostDelta) : 0
+            const severe = lossRatio >= 0.12 || roundTripTimeMs >= 400 || jitterMs >= 100
+            const degraded = severe || lossRatio >= 0.06 || roundTripTimeMs >= 250 || jitterMs >= 50
+
+            if (degraded) {
+              peer.badAudioStreak++
+              if (peer.badAudioStreak < 2) return
+              const now = Date.now()
+              if (now - peer.lastAudioRecoveryAt < 15_000) return
+              peer.lastAudioRecoveryAt = now
+
+              if (peer.audioRecoveryLevel === 0) {
+                peer.audioRecoveryLevel = 1
+                peer.senders.forEach((sender) => { if (sender.track?.kind === 'audio') configureAudioSender(pc, sender, 64_000) })
+              } else if (peer.audioRecoveryLevel === 1) {
+                peer.audioRecoveryLevel = 2
+                try { pc.restartIce() } catch (reason) {
+                  console.warn('Automatic WebRTC ICE recovery could not be started.', reason)
+                }
+              } else {
+                closePeer(id)
+                if (peerIdsRef.current.includes(id) && id !== me) getPeerRef.current(id)
+              }
+              return
+            }
+
+            if (peer.badAudioStreak > 0) peer.badAudioStreak = Math.max(0, peer.badAudioStreak - 1)
+            if (peer.badAudioStreak === 0 && peer.audioRecoveryLevel > 0) {
+              peer.audioRecoveryLevel = 0
+              peer.senders.forEach((sender) => { if (sender.track?.kind === 'audio') configureAudioSender(pc, sender, 128_000) })
+            }
+          }).catch((reason: unknown) => {
+            if (peers.current.get(id) === peer)
+              console.warn('WebRTC audio health statistics could not be read.', reason)
+          })
+        }, 5000)
+      }
       return peer
     },
-    [me, signal, refreshStreams, configureAudioSender],
+    [me, signal, refreshStreams, configureAudioSender, closePeer],
   )
 
   useEffect(() => {
@@ -348,6 +447,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     return () => {
       current.forEach((p) => {
         if (p.recoveryTimer != null) window.clearTimeout(p.recoveryTimer)
+        if (p.statsTimer != null && typeof window.clearInterval === 'function') window.clearInterval(p.statsTimer)
         p.pc.close()
       })
       current.clear()
@@ -419,6 +519,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     stopAllMedia()
     peers.current.forEach((peer) => {
       if (peer.recoveryTimer != null) window.clearTimeout(peer.recoveryTimer)
+      if (peer.statsTimer != null && typeof window.clearInterval === 'function') window.clearInterval(peer.statsTimer)
       peer.pc.close()
     })
     peers.current.clear()
@@ -578,23 +679,48 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return
-    const recoverMicrophone = () => {
+    let mutedTimer: number | null = null
+    const clearMutedTimer = () => {
+      if (mutedTimer !== null) window.clearTimeout(mutedTimer)
+      mutedTimer = null
+    }
+    const recoverMicrophoneNow = () => {
       if (document.visibilityState !== 'visible' || !signalingReady || !microphoneAllowed.current || microphoneMuted ||
           !media.current.mic || toggling.current.audio) return
-      if (local.current.getAudioTracks().some((track) => track.readyState === 'live')) return
+      if (local.current.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)) return
       removeTracks('audio')
       media.current = { ...media.current, mic: false }
       setMic(false)
       void resumeMicrophone.current()
     }
+    const recoverMicrophone = () => {
+      if (document.visibilityState !== 'visible' || !signalingReady || !microphoneAllowed.current || microphoneMuted ||
+          !media.current.mic || toggling.current.audio) return
+      const liveTracks = local.current.getAudioTracks().filter((track) => track.readyState === 'live')
+      if (liveTracks.some((track) => !track.muted)) { clearMutedTimer(); return }
+      if (liveTracks.length === 0) { clearMutedTimer(); recoverMicrophoneNow(); return }
+      if (mutedTimer === null) mutedTimer = window.setTimeout(() => {
+        mutedTimer = null
+        recoverMicrophoneNow()
+      }, 3000)
+    }
     const tracks = local.current.getAudioTracks()
-    tracks.forEach((track) => track.addEventListener('ended', recoverMicrophone))
+    tracks.forEach((track) => {
+      track.addEventListener('ended', recoverMicrophone)
+      track.addEventListener('mute', recoverMicrophone)
+      track.addEventListener('unmute', clearMutedTimer)
+    })
     document.addEventListener('visibilitychange', recoverMicrophone)
     window.addEventListener('pageshow', recoverMicrophone)
     window.addEventListener('focus', recoverMicrophone)
     recoverMicrophone()
     return () => {
-      tracks.forEach((track) => track.removeEventListener('ended', recoverMicrophone))
+      tracks.forEach((track) => {
+        track.removeEventListener('ended', recoverMicrophone)
+        track.removeEventListener('mute', recoverMicrophone)
+        track.removeEventListener('unmute', clearMutedTimer)
+      })
+      clearMutedTimer()
       document.removeEventListener('visibilitychange', recoverMicrophone)
       window.removeEventListener('pageshow', recoverMicrophone)
       window.removeEventListener('focus', recoverMicrophone)

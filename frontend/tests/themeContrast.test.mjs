@@ -27,6 +27,7 @@ test('day and night themes keep representative text readable on its actual surfa
       <div class="notification-widget flag-notification"><button class="notification-bell has-unread"><span class="notification-count">9</span></button></div>
       <nav class="lobby-tabs"><button class="lobby-tab"><span class="lobby-tab-count">2</span></button><button class="lobby-tab active"><span class="lobby-tab-count">1 oda · 2 kişi</span></button></nav>
       <div class="direct-message-dialog"><header class="direct-message-heading"><button class="direct-room-card-gift-button"><span>🎟️</span><span>Oda kartı</span></button></header></div>
+      <div class="message-action-icons"><button aria-label="Cevapla">↩</button><button aria-label="Düzenle">✎</button><button class="danger" aria-label="Herkesten sil">×</button></div>
       <div class="direct-room-card-options"><button>🎟️ 24 saatlik kartı gönder</button></div>
       <div class="room-card-gift-options"><button>🎟️ Kalıcı kartı gönder</button></div>
       <div class="teamquiz-game"><h2>Quiz</h2><div class="teamquiz-question"><div class="teamquiz-question-meta">Category</div><h3>Question</h3><button class="teamquiz-option correct" disabled>Answer</button></div></div>
@@ -45,6 +46,9 @@ test('day and night themes keep representative text readable on its actual surfa
           ['.lobby-tab:not(.active) .lobby-tab-count', '.lobby-tab:not(.active) .lobby-tab-count'],
           ['.lobby-tab.active .lobby-tab-count', '.lobby-tab.active .lobby-tab-count'],
           ['.direct-room-card-gift-button', '.direct-room-card-gift-button'],
+          ['.message-action-icons button[aria-label="Cevapla"]', '.message-action-icons'],
+          ['.message-action-icons button[aria-label="Düzenle"]', '.message-action-icons'],
+          ['.message-action-icons button.danger', '.message-action-icons'],
           ['.direct-room-card-options button', '.direct-room-card-options button'],
           ['.room-card-gift-options button', '.room-card-gift-options button'],
           ['.teamquiz-game h2', '.teamquiz-game'], ['.teamquiz-question h3', '.teamquiz-question'], ['.teamquiz-question-meta', '.teamquiz-question'],

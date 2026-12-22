@@ -64,7 +64,8 @@ public sealed record RoomSnapshot(
     long? CardRoomExpiresAt = null,
     Guid[]? PublicGameParticipantAccountIds = null,
     IReadOnlyDictionary<string, int>? MemberLikeCounts = null,
-    string[]? LikedMemberConnectionIds = null);
+    string[]? LikedMemberConnectionIds = null,
+    long? DailyOwnerReturnUntil = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -275,6 +276,7 @@ public sealed class RoomHub(
                 room = await GetRoomForJoinAsync()
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
+            long? restoredDailyReturn = null;
             lock (live.Sync)
             {
                 live.OwnerAccountId = room.OwnerAccountId;
@@ -285,8 +287,11 @@ public sealed class RoomHub(
                     live.DisconnectedOwner = new LiveMember("", "", false, false, false, absentOwner,
                         IsRoomOwner: true, ExpiresAt: room.CardRoomExpiresAt, SeatIndex: 0);
                     live.OwnerReconnectUntil = until;
+                    restoredDailyReturn = until;
                 }
             }
+            if (restoredDailyReturn is { } restoredUntil)
+                await Clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", restoredUntil);
             if (await TransferExpiredDailyOwnerAsync(live, rooms, Clients, LiveRoom.Now(), logger))
                 room = await GetRoomForJoinAsync()
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
@@ -514,6 +519,8 @@ public sealed class RoomHub(
             }
             else
                 await Clients.OthersInGroup(Group(room.Id)).SendAsync("signalPeerJoined", member.ConnectionId);
+            if (live.IsDailyCardRoom && reconnectingOwner is not null)
+                await Clients.Group(Group(room.Id)).SendAsync("dailyOwnerReturnChanged", (long?)null);
             if (!isHiddenFromListeners && !otherParticipantPresent && otherParticipantId is { } recipientAccountId &&
                 await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyRoomArrivals, Context.ConnectionAborted))
             {
@@ -569,7 +576,8 @@ public sealed class RoomHub(
                     teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
                     teamGameTablePeersForSnapshot,
                     room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
-                    live.PublicGameParticipants.ToArray());
+                    live.PublicGameParticipants.ToArray(),
+                    DailyOwnerReturnUntil: live.IsDailyCardRoom ? live.OwnerReconnectUntil : null);
             }
         }
         finally
@@ -1886,6 +1894,7 @@ public sealed class RoomHub(
             foreach (var member in updated) live.Members[member.ConnectionId] = member;
         }
         await clients.Group(Group(live.Id)).SendAsync("roomOwnerChanged", nextOwner);
+        await clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", (long?)null);
         foreach (var member in updated)
             await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
         logger?.LogInformation("Daily card room {RoomId} owner changed from {PreviousOwner} to {NextOwner}.",
@@ -1910,7 +1919,7 @@ public sealed class RoomHub(
         }
         await SetDailyOwnerAsync(live, previous, successor, rooms, clients, logger);
         LiveMember[] shifted;
-        lock (live.Sync) shifted = live.CompactDailySeats();
+        lock (live.Sync) shifted = live.CompactVoiceSeats();
         foreach (var member in shifted)
             await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
         return true;
@@ -3209,6 +3218,7 @@ public sealed class RoomHub(
                 Guid? voiceAccountId = null;
                 var needsVoiceEntry = false;
                 var tabooChanged = false;
+                LiveMember[] voiceSeatChanges = [];
                 lock (live.Sync)
                 {
                     if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
@@ -3265,6 +3275,7 @@ public sealed class RoomHub(
                                 };
                                 live.Members[me.ConnectionId] = updatedMember;
                                 tabooChanged = live.RemoveTabooPlayer(me.ConnectionId, LiveRoom.Now());
+                                voiceSeatChanges = live.CompactVoiceSeats();
                             }
                         }
                     }
@@ -3313,6 +3324,7 @@ public sealed class RoomHub(
 
                 if (updatedMember is not null)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updatedMember);
+                await BroadcastSeatChanges(live, voiceSeatChanges);
                 if (needsVoiceEntry)
                     await Clients.Group(AccountGroup(voiceAccountId!.Value)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(voiceAccountId.Value));
                 await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
@@ -3383,6 +3395,7 @@ public sealed class RoomHub(
             Dictionary<string, int> seats;
             LiveMember? removedMember = null;
             var tabooChanged = false;
+            LiveMember[] voiceSeatChanges = [];
             int count;
             lock (live.Sync)
             {
@@ -3428,6 +3441,7 @@ public sealed class RoomHub(
                                 };
                                 live.Members[connectionId] = removedMember;
                                 tabooChanged |= live.RemoveTabooPlayer(connectionId, LiveRoom.Now());
+                                voiceSeatChanges = live.CompactVoiceSeats();
                             }
                         }
                         else if (seat > removedSeat)
@@ -3453,6 +3467,7 @@ public sealed class RoomHub(
 
             if (removedMember is not null)
                 await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", removedMember);
+            await BroadcastSeatChanges(live, voiceSeatChanges);
             await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", seats);
             await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatCountChanged", count);
             if (tabooChanged) await BroadcastTaboo(live);
@@ -3553,7 +3568,7 @@ public sealed class RoomHub(
                 if (current.SeatIndex is null) throw new HubException("Bir koltukta değilsin.");
                 updated = current with { SeatIndex = null, Mic = false, ExpiresAt = null };
                 live.Members[me.ConnectionId] = updated;
-                shifted = live.CompactDailySeats();
+                shifted = live.CompactVoiceSeats();
             }
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
             await BroadcastSeatChanges(live, shifted);
@@ -3632,6 +3647,7 @@ public sealed class RoomHub(
         {
             LiveMember updated;
             bool tabooChanged;
+            LiveMember[] shifted;
             lock (live.Sync)
             {
                 if (live.IsClosed || !live.UsesVoiceSeats || me.AccountId is null ||
@@ -3644,8 +3660,10 @@ public sealed class RoomHub(
                 live.Members[target.ConnectionId] = updated;
                 if (target.AccountId is { } targetId) live.DisconnectedVoice.Remove(targetId);
                 tabooChanged = live.RemoveTabooPlayer(target.ConnectionId, LiveRoom.Now());
+                shifted = live.CompactVoiceSeats();
             }
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
+            await BroadcastSeatChanges(live, shifted);
             if (tabooChanged) await BroadcastTaboo(live);
         }
         finally { live.ActivityChange.Release(); }
@@ -4022,7 +4040,7 @@ public sealed class RoomHub(
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
             if (presence.ForConnection(connectionId) == live) presence.Untrack(connectionId);
-            shifted = preserveDailyOwner ? [] : live.CompactDailySeats();
+            shifted = preserveDailyOwner ? [] : live.CompactVoiceSeats();
             disableAdminBackground = removed.AccountId is { } departingAccountId &&
                 moderation.IsAdmin(departingAccountId) &&
                 live.AdminBackgroundEnabled &&
@@ -4054,6 +4072,8 @@ public sealed class RoomHub(
             await Clients.Group(Group(live.Id)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
+        if (dailyOwner is not null)
+            await Clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", returnUntil);
         await BroadcastSeatChanges(live, shifted);
         if (cinemaSeats is not null) await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
         if (screenShareEnded) await Clients.Group(Group(live.Id)).SendAsync("screenShareChanged", (ScreenShareState?)null);

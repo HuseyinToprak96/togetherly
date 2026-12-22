@@ -343,6 +343,8 @@ async Task CheckGroupMessages()
     var root = new Dictionary<string, object?>();
     foreach (var id in accounts)
         root[$"accounts/{id:N}"] = new FirebaseAccountRecord(id, "", "", id.ToString("N"), "", 1);
+    root[$"accounts/{laterMember:N}"] = new FirebaseAccountRecord(laterMember, "private@example.test", "", "Yeni üye", "test-hash", 1,
+        AvatarId: "hero-star", About: "Merhaba");
     foreach (var friend in accounts.Where(id => id != owner))
     {
         root[$"friendships/{owner:N}/{friend:N}"] = true;
@@ -384,8 +386,32 @@ async Task CheckGroupMessages()
     Check(memberAccess.GetProperty(nameof(GroupMessageAccess.Active)).GetBoolean(),
         "one payer's active session gives the whole group message access");
     As(controller, owner);
+    var beforeMemberEvents = hub.GroupEvents.Count;
     Check(await controller.AddMember(groupId, new(laterMember), default) is OkObjectResult,
         "only the group owner can add a registered friend");
+    As(controller, laterMember);
+    var updatedGroups = (GroupMessageSummary[])((OkObjectResult)await controller.List(default)).Value!;
+    var memberProfile = updatedGroups.Single(group => group.Id == groupId).Members.Single(profile => profile.Id == laterMember);
+    Check(memberProfile is { DisplayName: "Yeni üye", AvatarId: "hero-star", About: "Merhaba" } &&
+          hub.GroupEvents.Skip(beforeMemberEvents).Count(item => item.Method == "groupMembershipChanged" &&
+              new[] { owner, member, laterMember }.Select(RoomHub.AccountGroup).Contains(item.Group)) == 3,
+        "all current group members receive membership changes and see member profiles");
+    As(controller, member);
+    updatedGroups = (GroupMessageSummary[])((OkObjectResult)await controller.List(default)).Value!;
+    Check(updatedGroups.Single(group => group.Id == groupId).Members.Any(profile => profile.Id == laterMember && profile.DisplayName == "Yeni üye"),
+        "group members see names and avatars of participants who are not their friends");
+    var groupFriends = new FriendsController(db, new RoomPresence(), hub, settings,
+        new SocialOperations(db, groupWallet, hub, settings), privateCalls, new ModerationService(db, config));
+    As(groupFriends, member);
+    ((ClaimsIdentity)groupFriends.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+    Check(await groupFriends.GetTargetTariffs(laterMember, null, groupId) is OkObjectResult &&
+          await groupFriends.Add(new(TargetAccountId: laterMember, GroupId: groupId)) is AcceptedResult,
+        "group members can request friendship without sharing a voice room");
+    As(groupFriends, extraFriends[7]);
+    ((ClaimsIdentity)groupFriends.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+    Check(await groupFriends.GetTargetTariffs(laterMember, null, groupId) is ForbidResult &&
+          await groupFriends.Add(new(TargetAccountId: laterMember, GroupId: groupId)) is ForbidResult,
+        "nonmembers cannot use a group to view tariffs or send friend requests");
     As(controller, laterMember);
     var lateHistory = (GroupMessagePage)((OkObjectResult)await controller.GetMessages(groupId, null, default)).Value!;
     Check(lateHistory.Messages.Count == 0 &&
@@ -410,6 +436,16 @@ async Task CheckGroupMessages()
     Check(await controller.RemoveMember(groupId, laterMember, default) is ForbidResult,
         "non-owners cannot remove group members");
     As(controller, owner);
+    var beforeRemovalEvents = hub.GroupEvents.Count;
+    Check(await controller.RemoveMember(groupId, laterMember, default) is NoContentResult &&
+          hub.GroupEvents.Skip(beforeRemovalEvents).Any(item => item == (RoomHub.AccountGroup(laterMember), "groupMembershipChanged")) &&
+          hub.GroupEvents.Skip(beforeRemovalEvents).Any(item => item == (RoomHub.AccountGroup(member), "groupMembershipChanged")),
+        "removal notifies both the removed member and remaining members");
+    As(groupFriends, laterMember);
+    ((ClaimsIdentity)groupFriends.User.Identity!).AddClaim(new Claim("username_unique", "true"));
+    Check(await groupFriends.GetTargetTariffs(member, null, groupId) is ForbidResult &&
+          await groupFriends.Add(new(TargetAccountId: member, GroupId: groupId)) is ForbidResult,
+        "removed members cannot use the former group to send friend requests");
     Check(await controller.TransferOwner(groupId, new(member), default) is NoContentResult &&
           await controller.Leave(groupId, default) is NoContentResult,
         "owner transfers group ownership before leaving");
@@ -1076,9 +1112,8 @@ using (var botServices = new ServiceCollection()
     Check((await privateBots.GetAsync()).State.Rooms.Length == 3,
         "automatic scheduling never opens more than three private bot rooms");
     await privateBots.SetAsync(new(false, 3, 1, 1, 360, 360));
-    await privateBots.ReconcileAsync((await privateBots.GetAsync()).State.Rooms.Max(room => room.ClosesAt) + 1);
     Check((await privateBots.GetAsync()).State.Rooms.Length == 0,
-        "private bot rooms close automatically when their time expires");
+        "private bot rooms close immediately when bot rooms are disabled");
 }
 var historyAccount = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
@@ -1511,7 +1546,7 @@ var recoveredGiftJson = JsonSerializer.SerializeToElement(recoveredGift.Value);
 Check(recoveredGiftJson.GetProperty("message").GetProperty("Id").GetGuid() == interruptedCardGiftOperation &&
       (await database.GetAsync<FirebaseDirectConversationRecord>(cardGiftConversationPath))!.Messages.Count(
           message => message.Id == interruptedCardGiftOperation && message.Type == "room-card-gift" &&
-          message.Text == "Kalıcı oda açma kartı gönderildi.") == 1 &&
+          message.Text == "Kalıcı kart gönderildi.") == 1 &&
       (await roomCards.AvailableAsync(cardRecipient)).Count(card => card.ExpiresAt is null) == 1,
     "retry completes the conversation record after a transferred card without duplicating the gift");
 var selfGiftOperation = Guid.NewGuid();
@@ -1620,9 +1655,30 @@ var seatRoom = new LiveRoom(Guid.NewGuid(), true, false, nextCardOwner, false)
 };
 seatRoom.Members["first"] = new LiveMember("first", "First", false, false, true, nextCardOwner, SeatIndex: 0);
 seatRoom.Members["third"] = new LiveMember("third", "Third", false, false, false, Guid.NewGuid(), SeatIndex: 2);
-Check(seatRoom.CompactDailySeats().Length == 1 && seatRoom.Members["third"].SeatIndex == 1 &&
+Check(seatRoom.CompactVoiceSeats().Length == 1 && seatRoom.Members["third"].SeatIndex == 1 &&
       seatRoom.NewVoiceExpiry(seatRoom.Members["third"], LiveRoom.Now()) == cardDeadline,
     "daily room seats compact and voice lasts until the room deadline");
+var publicSeatOwner = Guid.NewGuid();
+var publicSeatRoom = new LiveRoom(Guid.NewGuid(), true, false, publicSeatOwner, false);
+publicSeatRoom.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, publicSeatOwner, SeatIndex: 0);
+publicSeatRoom.Members["middle"] = new LiveMember("middle", "Middle", false, false, false, Guid.NewGuid(), SeatIndex: 1);
+publicSeatRoom.Members["last"] = new LiveMember("last", "Last", false, false, false, Guid.NewGuid(), SeatIndex: 2);
+publicSeatRoom.Members["middle"] = publicSeatRoom.Members["middle"] with { SeatIndex = null };
+Check(publicSeatRoom.CompactVoiceSeats().Length == 1 &&
+      publicSeatRoom.Members["last"].SeatIndex == 1,
+    "public room seats compact after a middle seat becomes empty");
+var unlimitedSeatOwner = Guid.NewGuid();
+var unlimitedSeatRoom = new LiveRoom(Guid.NewGuid(), true, false, unlimitedSeatOwner, false)
+{
+    CardKind = RoomCardKind.Unlimited
+};
+unlimitedSeatRoom.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, unlimitedSeatOwner, SeatIndex: 0);
+unlimitedSeatRoom.Members["middle"] = new LiveMember("middle", "Middle", false, false, false, Guid.NewGuid(), SeatIndex: 1);
+unlimitedSeatRoom.Members["last"] = new LiveMember("last", "Last", false, false, false, Guid.NewGuid(), SeatIndex: 2);
+unlimitedSeatRoom.Members["middle"] = unlimitedSeatRoom.Members["middle"] with { SeatIndex = null };
+Check(unlimitedSeatRoom.CompactVoiceSeats().Length == 1 &&
+      unlimitedSeatRoom.Members["last"].SeatIndex == 1,
+    "unlimited card public room seats compact after a member leaves");
 var unlimitedOwner = Guid.NewGuid();
 var unlimitedCard = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{unlimitedOwner:N}", new FirebaseAccountRecord(unlimitedOwner, "", "", "Owner", "", 0));
@@ -5067,12 +5123,23 @@ Check(dailyLive.OwnerAccountId == dailyGraceOwner && dailyLive.Members["daily-gr
       dailyLive.OwnerReconnectUntil is { } graceDeadline && graceDeadline > LiveRoom.Now() &&
       (await database.GetAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}"))?.DailyOwnerReturnUntil == graceDeadline,
     "leaving a daily room reserves the founder seat and persists the 30-second return window");
+Check(hub.Proxy.Arguments.Last(item => item.Method == "dailyOwnerReturnChanged").Args[0] is long sentDeadline &&
+      sentDeadline == dailyLive.OwnerReconnectUntil,
+    "daily founder departure broadcasts the return deadline");
+var graceVisitor = ManagedHub("daily-grace-observer", Guid.NewGuid());
+var graceSnapshot = await graceVisitor.JoinRoom(dailyGraceRoom.JoinCode, "Observer");
+Check(graceSnapshot.DailyOwnerReturnUntil == dailyLive.OwnerReconnectUntil,
+    "joining during daily founder absence includes the return deadline");
+await graceVisitor.LeaveRoom();
 var returningDailyHub = ManagedHub("daily-grace-return", dailyGraceOwner);
 var dailyReturn = await returningDailyHub.JoinRoom(dailyGraceRoom.JoinCode, "Owner");
 Check(dailyReturn.Members.Single(member => member.ConnectionId == "daily-grace-return") is { IsRoomOwner: true, SeatIndex: 0 } &&
       dailyLive.OwnerReconnectUntil is null &&
       (await database.GetAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}"))?.DailyOwnerReturnUntil is null,
     "a returning daily room founder retains the seat and cancels the grace period");
+Check(dailyReturn.DailyOwnerReturnUntil is null &&
+      hub.Proxy.Arguments.Last(item => item.Method == "dailyOwnerReturnChanged").Args[0] is null,
+    "founder return clears the snapshot deadline and broadcasts cancellation");
 await returningDailyHub.OnDisconnectedAsync(null);
 await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}", room =>
 {
@@ -5083,6 +5150,8 @@ dailyLive.OwnerReconnectUntil = LiveRoom.Now() - 1;
 await RoomHub.TransferExpiredDailyOwnerAsync(dailyLive, rooms, hub.Clients, LiveRoom.Now());
 Check(dailyLive.Members["daily-grace-second"] is { IsRoomOwner: true, SeatIndex: 0 },
     "an absent daily room founder is succeeded by the second seat after the grace period");
+Check(hub.Proxy.Arguments.Last(item => item.Method == "dailyOwnerReturnChanged").Args[0] is null,
+    "daily founder transfer broadcasts cancellation");
 await dailySecondHub.LeaveRoom();
 await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{dailyGraceRoom.Id:N}", room =>
 {
@@ -5327,8 +5396,9 @@ Check(!publicLive.Members["visitor"].Mic && publicLive.Members["visitor"].SeatIn
       publicLive.Members["visitor"].ExpiresAt is null,
     "leaving a seat disables its microphone");
 await firstSpeaker.TakeSeat(1);
-Check(publicLive.Members["visitor"].SeatIndex == 0,
-    "a freed earlier seat is used before the requested later seat");
+Check(publicLive.Members["visitor"].SeatIndex == 1 &&
+      publicLive.Members["visitor2"].SeatIndex == 0,
+    "a freed public seat is compacted before a new speaker takes the remaining seat");
 await firstSpeaker.SetMedia(true, false);
 var due = publicLive.Members["visitor"].ExpiresAt!.Value;
 var expiredVoice = presence.ExpireDueMembers(publicLive, due);
@@ -5336,6 +5406,14 @@ Check(expiredVoice.Any(member => member.ConnectionId == "visitor") &&
       publicLive.Members["visitor"].SeatIndex is null && !publicLive.Members["visitor"].Mic &&
       publicLive.Members["visitor"].ExpiresAt is null && presence.ForConnection("visitor") == publicLive,
     "expired voice frees the seat and keeps the member in the room");
+var compactExpiry = new LiveRoom(Guid.NewGuid(), true, false, null, false);
+compactExpiry.Members["expired"] = new LiveMember("expired", "Expired", true, false, false, ExpiresAt: 100, SeatIndex: 0);
+compactExpiry.Members["remaining"] = new LiveMember("remaining", "Remaining", true, false, false, ExpiresAt: 200, SeatIndex: 1);
+var movedAfterExpiry = new List<LiveMember>();
+var actualExpired = presence.ExpireDueMembers(compactExpiry, 100, movedAfterExpiry);
+Check(actualExpired.Select(member => member.ConnectionId).SequenceEqual(["expired"]) &&
+      movedAfterExpiry.Single() is { ConnectionId: "remaining", SeatIndex: 0, Mic: true },
+    "seat compaction does not classify moved speakers as expired");
 await firstSpeaker.TakeSeat(1);
 Check((await usage.GetTodayUsageAsync(other)).PublicRoomJoins == 4 && publicLive.Members["visitor"].ExpiresAt > due - 1000,
     "returning to voice after expiry uses another allowance");

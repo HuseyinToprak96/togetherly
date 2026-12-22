@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="tr" data-app-theme="day" data-appearance="modern">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+  <link rel="stylesheet" href="/src/modernAppearance.css">
+  <link rel="stylesheet" href="/src/themeText.css">
+</head>
+<body>
+  <main id="root"></main>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { GroupMessages } from '/src/components/GroupMessages.tsx'
+    const members = [
+      { id: 'owner', displayName: 'Kurucu', avatarId: 'fox', about: 'Merhaba' },
+      { id: 'ada', displayName: 'Ada', avatarId: 'cat', about: 'Selam' },
+      { id: 'deniz', displayName: 'Deniz', avatarId: 'bee', about: 'Müzik severim' },
+    ]
+    const friends = [
+      { id: 'ada', displayName: 'Ada', avatarId: 'cat', friendCode: '', isOnline: true },
+      { id: 'ece', displayName: 'Ece', avatarId: 'fox', friendCode: '', isOnline: false },
+    ]
+    const group = { id: 'group-1', name: 'Deneme grubu', ownerAccountId: 'owner', members,
+      get memberIds() { return this.members.map((member) => member.id) }, lastMessage: null, unreadCount: 0,
+      access: { active: true, expiresAt: null, price: 0, durationMinutes: null } }
+    window.previewRequests = []
+    window.confirm = () => true
+    window.fetch = async (input, init = {}) => {
+      const url = new URL(input, location.href)
+      const path = url.pathname
+      window.previewRequests.push([path, init.method || 'GET', init.body || null, url.search])
+      let result = null
+      if (path === '/api/group-messages' && !init.method) result = [group]
+      else if (path.endsWith('/messages')) result = { messages: [], hasMore: false }
+      else if (path === '/api/group-messages/group-1/members' && init.method === 'POST') {
+        const id = JSON.parse(init.body).accountId
+        const friend = friends.find((item) => item.id === id)
+        if (friend && !group.members.some((item) => item.id === id)) group.members.push({ ...friend, about: null })
+        result = group
+      } else if (path.startsWith('/api/group-messages/group-1/members/') && init.method === 'DELETE') {
+        const id = path.split('/').pop()
+        group.members = group.members.filter((member) => member.id !== id)
+      } else if (path.endsWith('/tariffs')) result = { friendRequests: { price: 0, durationMinutes: null } }
+      else if (path === '/api/friends/requests') result = { accepted: false }
+      else if (path === '/api/auth/me') result = { id: 'owner' }
+      else if (path === '/api/wallet') result = { balance: 0, packages: [] }
+      else throw new Error(`Beklenmeyen istek: ${path}`)
+      return new Response(result === null ? null : JSON.stringify(result), { status: result === null ? 204 : 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    const root = createRoot(document.getElementById('root'))
+    const render = (accountId) => root.render(React.createElement(GroupMessages, {
+      key: accountId, accountId, friends, outgoingRequests: [],
+      friendRequestsEnabled: true, enabled: true, onFriendsChange: async () => {}, onUnreadCountChange: () => {},
+    }))
+    render('owner')
+    if (location.search === '?verify') {
+      const wait = () => new Promise((resolve) => setTimeout(resolve, 120))
+      const label = (name) => document.querySelector(`[aria-label="${name}"]`)
+      const click = (element, description) => {
+        if (!element) throw new Error(`Eksik kontrol: ${description}`)
+        element.click()
+      }
+      const expect = (condition, message) => { if (!condition) throw new Error(message) }
+      const open = async () => {
+        await wait()
+        click([...document.querySelectorAll('button')].find((item) => item.textContent.trim() === 'Grubu aç'), 'Grubu aç')
+        await wait()
+        click(label('Grup üyeleri, 3 kişi'), 'Grup üyeleri')
+        await wait()
+      }
+      try {
+        await open()
+        expect(document.querySelectorAll('.group-member-avatar').length === 3, 'Üye avatarları eksik')
+        expect(label('Deniz kişisini gruptan çıkar'), 'Kurucu çıkaramıyor')
+        click(label('Deniz profilini aç'), 'Profil')
+        await wait()
+        expect(document.querySelector('.group-person-sheet')?.textContent.includes('Müzik severim'), 'Profil bilgisi eksik')
+        click(label('Profili kapat'), 'Profili kapat')
+        await wait()
+        click(label('Deniz arkadaş ekle'), 'Arkadaş ekle')
+        await wait()
+        expect(label('Deniz için istek gönderildi')?.disabled, 'İstek durumu gösterilmiyor')
+        expect(window.previewRequests.some(([path, method, body]) => path === '/api/friends/requests' && method === 'POST' &&
+          JSON.parse(body).groupId === 'group-1'), 'Arkadaşlık isteğinde grup kimliği eksik')
+        click(label('Üye listesini kapat'), 'Üyeleri kapat')
+        click(label('Gruba arkadaş ekle'), 'Gruba ekle')
+        await wait()
+        expect(label('Ece kişisini gruba ekle') && !label('Ada kişisini gruba ekle'), 'Arkadaş listesi yanlış')
+        click(label('Ece kişisini gruba ekle'), 'Ece ekle')
+        await wait()
+        expect(label('Grup üyeleri, 4 kişi') && !label('Ece kişisini gruba ekle'), 'Eklenen üye güncellenmedi')
+        click(label('Üye listesini kapat'), 'Üyeleri kapat')
+        click(label('Grup üyeleri, 4 kişi'), 'Grup üyeleri')
+        await wait()
+        click(label('Ece kişisini gruptan çıkar'), 'Ece çıkar')
+        await wait()
+        expect(label('Grup üyeleri, 3 kişi') && !label('Ece profilini aç'), 'Çıkarılan üye güncellenmedi')
+        expect(document.documentElement.scrollWidth <= innerWidth, 'Yatay taşma var')
+        render('ada')
+        await open()
+        expect(!label('Gruba arkadaş ekle') && !label('Deniz kişisini gruptan çıkar'), 'Üyeye kurucu yetkisi verilmiş')
+        expect(label('Deniz arkadaş ekle') && document.body.textContent.includes('Gruptan ayrıl'), 'Üye kontrolleri eksik')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    }
+  </script>
+</body>
+</html>

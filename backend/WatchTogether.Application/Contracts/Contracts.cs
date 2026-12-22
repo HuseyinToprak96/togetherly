@@ -113,7 +113,7 @@ public record FriendRoomOpenedNotification(Guid RoomId, Guid OwnerAccountId, str
 public record FriendRequestDto(Guid AccountId, string DisplayName, DateTime CreatedAt, string? AvatarId = null);
 public record FriendRequestBlockDto(Guid AccountId, string DisplayName, string? AvatarId);
 public record FriendsOverviewDto(IEnumerable<FriendDto> Friends, IEnumerable<FriendRequestDto> IncomingRequests, IEnumerable<FriendRequestDto> OutgoingRequests);
-public record AddFriendRequest(Guid? RoomId = null, Guid? TargetAccountId = null, Guid? OperationId = null, int? ExpectedPrice = null);
+public record AddFriendRequest(Guid? RoomId = null, Guid? TargetAccountId = null, Guid? OperationId = null, int? ExpectedPrice = null, Guid? GroupId = null);
 public record RoomInviteDto(
     Guid RoomId,
     string RoomName,

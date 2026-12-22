@@ -26,12 +26,13 @@ public sealed class FriendsController(
     WebPushQueue? push = null) : ControllerBase
 {
     [HttpGet("{targetId:guid}/tariffs")]
-    public async Task<IActionResult> GetTargetTariffs(Guid targetId, [FromQuery] Guid? roomId)
+    public async Task<IActionResult> GetTargetTariffs(Guid targetId, [FromQuery] Guid? roomId, [FromQuery] Guid? groupId = null)
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (targetId == accountId) return BadRequest(new { detail = "İşlem geçersiz." });
         var inRoom = roomId is { } id && presence.AreAccountsInRoom(id, accountId, targetId);
-        if (!inRoom && (!await db.GetAsync<bool>($"friendships/{accountId:N}/{targetId:N}") ||
+        if (!inRoom && !await AreGroupMembersAsync(groupId, accountId, targetId) &&
+            (!await db.GetAsync<bool>($"friendships/{accountId:N}/{targetId:N}") ||
                         !await db.GetAsync<bool>($"friendships/{targetId:N}/{accountId:N}")))
             return Forbid();
         var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetId:N}");
@@ -125,9 +126,10 @@ public sealed class FriendsController(
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!bool.TryParse(User.FindFirstValue("username_unique"), out var usernameUnique) || !usernameUnique)
             return Conflict(new { detail = "Arkadaş eklemeden önce benzersiz bir kullanıcı adı seç." });
-        if (request.RoomId is not Guid roomId || roomId == Guid.Empty ||
+        if ((request.RoomId is null || request.RoomId == Guid.Empty) &&
+            (request.GroupId is null || request.GroupId == Guid.Empty) ||
             request.TargetAccountId is not Guid targetIdResolved || targetIdResolved == Guid.Empty)
-            return BadRequest(new { detail = "Arkadaşlık isteği için odadaki bir kişiyi seç." });
+            return BadRequest(new { detail = "Arkadaşlık isteği için odadaki veya gruptaki bir kişiyi seç." });
         if (targetIdResolved == accountId)
             return BadRequest(new { detail = "Kendini arkadaş olarak ekleyemezsin." });
         if (await db.GetAsync<bool>($"friendRequestBlocks/{targetIdResolved:N}/{accountId:N}"))
@@ -144,15 +146,9 @@ public sealed class FriendsController(
         catch (FriendRequestAllowanceChangedException exception) { return Conflict(new { detail = exception.Message }); }
         if (!await features.IsEnabledAsync(SocialFeatureSettings.FriendRequests))
             return Conflict(new { detail = "Arkadaşlık istekleri yönetici tarafından kapatıldı." });
-        var live = presence.ForRoom(roomId);
-        if (live is null) return Forbid();
-        lock (live.Sync)
-        {
-            if (live.IsClosed || !live.Members.Values.Any(member => member.AccountId == accountId) ||
-                !(live.Members.Values.Any(member => member.AccountId == targetIdResolved) ||
-                  live.Bots.Concat(live.BotSpeakers).Any(bot => Guid.TryParseExact(bot.Id, "N", out var botId) && botId == targetIdResolved)))
-                return Forbid();
-        }
+        var inRoom = request.RoomId is { } roomId && presence.AreAccountsInRoom(roomId, accountId, targetIdResolved);
+        if (!inRoom && !await AreGroupMembersAsync(request.GroupId, accountId, targetIdResolved))
+            return Forbid();
         var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{targetIdResolved:N}");
         if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
 
@@ -518,6 +514,14 @@ public sealed class FriendsController(
         await Task.WhenAll(
             hub.Clients.Group(RoomHub.AccountGroup(firstAccountId)).SendAsync("friendshipUpdated"),
             hub.Clients.Group(RoomHub.AccountGroup(secondAccountId)).SendAsync("friendshipUpdated"));
+    }
+
+    private async Task<bool> AreGroupMembersAsync(Guid? groupId, Guid first, Guid second)
+    {
+        if (groupId is null || groupId == Guid.Empty) return false;
+        var group = await db.GetAsync<FirebaseGroupMessageRecord>($"messageGroups/{groupId:N}");
+        return group is not null && group.Members.ContainsKey(first.ToString("N")) &&
+            group.Members.ContainsKey(second.ToString("N"));
     }
 
     private bool TryGetAccountId(out Guid accountId) =>
