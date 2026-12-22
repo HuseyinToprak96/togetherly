@@ -1610,7 +1610,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && canUseYouTube && state.cinemaMode}
           listenerMemberIds={listenerMemberIds}
           timeExtension={timeExtension} microphoneHint={microphoneLockedForMe ? 'Mikrofonlar oda kurucusu tarafından kilitlendi.' : state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
-          leaveSeat={state.isPublic && state.seatsRequired && !state.listenerOnly && me?.seatIndex != null && !(isGroupRoom && isOwner) && (!tabooActive || !isOwner)
+          leaveSeat={state.isPublic && !state.isOneToOne && state.seatsRequired && !state.listenerOnly && me?.seatIndex != null && !(isGroupRoom && isOwner) && (!tabooActive || !isOwner)
             ? { disabled: status !== 'online' || call.micBusy, onClick: room.leaveSeat }
             : undefined}
           communityControl={<button type="button" className="call-button room-community-toggle"

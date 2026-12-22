@@ -1147,7 +1147,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-call-dock .call-hint { margin: 0; }
 .room-call-dock .form-error { max-width: 320px; margin: 0; }
 .room-call-dock .call-buttons { min-width: 0; overflow-x: auto; }
-.room-call-dock .leave-seat-button { display: flex; width: auto; gap: 5px; padding: 0 9px; color: #ff9a9a; font-size: 11px; white-space: nowrap; }
+.room-call-dock .leave-seat-button { color: #ff9a9a; }
 .room-call-dock .leave-seat-button svg { flex: none; width: 18px; height: 18px; }
 
 /* Player */

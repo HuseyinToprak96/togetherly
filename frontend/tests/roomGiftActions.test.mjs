@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
+const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
 const avatarStub = 'data:text/javascript,export const DEFAULT_AVATAR_ID="default";export function Avatar(){return null};export function isPhotoAvatarId(){return false};export function avatarIdForDisplay(id){return id};export function useAvatarSettings(){return {removed:{},options:{}}}'
 const themeStub = 'data:text/javascript,export function roomThemeStyle(){return undefined};export function useRoomThemes(){return {catalog:null}}'
 const memberSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
@@ -59,8 +60,12 @@ test('leave-seat control appears at the end of the dock only when available', ()
   assert.doesNotMatch(renderToStaticMarkup(createElement(CallPanel, props)), /leave-seat-button/)
   const markup = renderToStaticMarkup(createElement(CallPanel, { ...props, leaveSeat: { disabled: true, onClick: noop } }))
   assert.match(markup, /call-hint[^]*leave-seat-button[^>]*disabled=""[^>]*aria-label="Dinleyiciye geç"[^>]*><svg/)
-  assert.match(markup, /<span>Dinleyiciye geç<\/span>/)
+  assert.doesNotMatch(markup, /<span>Dinleyiciye geç<\/span>/)
   assert.doesNotMatch(markup, />Kalk</)
+})
+
+test('leave-seat control is limited to public multiplayer seat rooms', () => {
+  assert.match(roomSource, /leaveSeat=\{state\.isPublic && !state\.isOneToOne && state\.seatsRequired/)
 })
 
 test('only the selected remote audio elements are muted and can be unmuted again', () => {
@@ -82,7 +87,7 @@ test('the community control precedes chat without changing the existing media or
     chatControl: createElement('button', { 'aria-label': 'Mesajlar' }, 'Sohbet'),
     leaveSeat: { disabled: false, onClick: noop },
   }))
-  assert.match(markup, /Mikrofonu kapat[^]*Katılımcılar: 3 kişi[^]*Mesajlar[^]*Dinleyiciye geç/)
+  assert.match(markup, /Mikrofonu kapat[^]*Katılımcılar: 3 kişi[^]*Mesajlar[^]*aria-label="Dinleyiciye geç"/)
 })
 
 test('private seats show the timer inside the occupied card and no leave button', () => {

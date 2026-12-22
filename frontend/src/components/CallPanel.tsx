@@ -208,7 +208,6 @@ export function CallPanel({
           <button type="button" className="call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
             disabled={leaveSeat.disabled || leavingSeat} aria-label="Dinleyiciye geç" title="Dinleyiciye geç">
             <MemberActionIcon name="listener" />
-            <span>Dinleyiciye geç</span>
           </button>
         )}
       </div>
