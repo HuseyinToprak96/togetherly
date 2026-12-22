@@ -26,6 +26,13 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
 const { CallPanel, RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const reactionsSource = await readFile(new URL('../src/components/RoomLikeReaction.tsx', import.meta.url), 'utf8')
+const reactionsCompiled = ts.transpileModule(reactionsSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText.replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+const reactionsModule = `data:text/javascript;base64,${Buffer.from(reactionsCompiled).toString('base64')}`
+const reactionsStub = "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'"
+const { RoomPeopleGrid: RoomPeopleGridWithLikes } = await import(`data:text/javascript;base64,${Buffer.from(compiled.replace(reactionsStub, `from '${reactionsModule}'`)).toString('base64')}`)
 const seatsSource = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
 const seatAvatarStub = 'data:text/javascript,export function Avatar(props){globalThis.seatAvatars?.push(props);return null};export function isPhotoAvatarId(){return false}'
 const seatsCompiled = ts.transpileModule(seatsSource, {
@@ -42,6 +49,21 @@ const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(se
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
 const other = { connectionId: 'other', displayName: 'Diğer', accountId: 'two', mic: false, cam: false, isHost: false }
 const noop = () => {}
+
+test('private room shows a disabled heart for the current account and an active heart for the other member', () => {
+  const markup = renderToStaticMarkup(createElement(RoomPeopleGridWithLikes, {
+    members: [me, other, { ...me, connectionId: 'other-connection' }],
+    me: 'me', myAccountId: 'one', selectedMemberId: null, onSelectMember: noop,
+    videoStreams: {}, connected: true, onLikeMember: noop, likeCounts: { me: 2, other: 1 },
+  }))
+  const hearts = [...markup.matchAll(/<button[^>]*class="room-like-button[^"]*"[^>]*>/g)].map((match) => match[0])
+  assert.equal(hearts.length, 3)
+  assert.match(hearts[0], /2 beğeni\. Kendini beğenemezsin\./)
+  assert.match(hearts[0], /disabled=""/)
+  assert.match(hearts[1], /1 beğeni\. Kalbe tıklayarak beğen/)
+  assert.doesNotMatch(hearts[1], /disabled/)
+  assert.match(hearts[2], /disabled=""/)
+})
 
 test('public account moderation appears only for other real account members when the admin callback is supplied', () => {
   const renderProfile = (overrides = {}) => render({ additionalGuests: [{ id: 'bot', displayName: 'Bot', avatarId: 'fox' }], ...overrides })

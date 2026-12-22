@@ -1,20 +1,21 @@
 import type { RoomLikeEffect } from '../lib/types'
 
 export function RoomLikeButton({
-  targetConnectionId, likeCount, disabled, liked = false, onLike,
+  targetConnectionId, likeCount, disabled, liked = false, unavailableReason, onLike,
 }: {
   targetConnectionId: string
   likeCount: number
   disabled: boolean
   liked?: boolean
+  unavailableReason?: string
   onLike: (connectionId: string) => void
 }) {
   return (
     <button
       type="button"
       className={`room-like-button${liked ? ' liked' : ''}`}
-      aria-label={liked ? `${likeCount} beğeni. Beğeniyi geri almak için kalbe tıkla` : `${likeCount} beğeni. Kalbe tıklayarak beğen`}
-      title={liked ? 'Beğeniyi geri al' : 'Beğen'}
+      aria-label={unavailableReason ? `${likeCount} beğeni. ${unavailableReason}` : liked ? `${likeCount} beğeni. Beğeniyi geri almak için kalbe tıkla` : `${likeCount} beğeni. Kalbe tıklayarak beğen`}
+      title={unavailableReason ?? (liked ? 'Beğeniyi geri al' : 'Beğen')}
       disabled={disabled}
       onClick={(event) => { event.stopPropagation(); onLike(targetConnectionId) }}
     >

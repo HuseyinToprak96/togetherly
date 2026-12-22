@@ -459,10 +459,11 @@ export function RoomPeopleGrid({
               </button>
               {privateRoom ? (
                 <div className="room-seat-reactions">
-                  {canLikeMember && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
+                  {canShowLikeButton && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
                     likeCount={likeCounts[member.connectionId] ?? 0}
                     liked={likedMemberConnectionIds.includes(member.connectionId)}
-                    disabled={!connected} onLike={onLikeMember} />}
+                    disabled={!connected || !canLikeMember}
+                    unavailableReason={!canLikeMember ? 'Kendini beğenemezsin.' : undefined} onLike={onLikeMember} />}
                   <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
                 </div>
               ) : (
