@@ -2,6 +2,8 @@
 
 ASP.NET Core 10 API: public/private oda yönetimi, arkadaşlıklar, davetler, oda izinleri, süreli public oda üyeliği, sıra (queue), canlı oynatma senkronu, sohbet ve WebRTC sinyalleşmesi. Veriler Firebase Realtime Database'de saklanır; derlenmiş frontend `wwwroot` içinden sunulur.
 
+Oda içi kişi beğenileri hesaplar arasında kalıcıdır: her hesap başka bir hesabı bir kez beğenebilir ve farklı bir odada beğenisini geri alabilir. Önceki yalnızca oda belleğinde tutulan beğeniler geriye dönük kurtarılamaz. Firebase `memberLikes` yolu yalnızca servis hesabına açık olmalıdır.
+
 ## Çalıştırma
 
 ```powershell

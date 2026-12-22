@@ -58,7 +58,8 @@ test('leave-seat control appears at the end of the dock only when available', ()
   }
   assert.doesNotMatch(renderToStaticMarkup(createElement(CallPanel, props)), /leave-seat-button/)
   const markup = renderToStaticMarkup(createElement(CallPanel, { ...props, leaveSeat: { disabled: true, onClick: noop } }))
-  assert.match(markup, /call-hint[^]*leave-seat-button[^>]*disabled=""[^>]*aria-label="Ses alanından ayrıl"[^>]*><svg/)
+  assert.match(markup, /call-hint[^]*leave-seat-button[^>]*disabled=""[^>]*aria-label="Dinleyiciye geç"[^>]*><svg/)
+  assert.match(markup, /<span>Dinleyiciye geç<\/span>/)
   assert.doesNotMatch(markup, />Kalk</)
 })
 
@@ -81,7 +82,7 @@ test('the community control precedes chat without changing the existing media or
     chatControl: createElement('button', { 'aria-label': 'Mesajlar' }, 'Sohbet'),
     leaveSeat: { disabled: false, onClick: noop },
   }))
-  assert.match(markup, /Mikrofonu kapat[^]*Katılımcılar: 3 kişi[^]*Mesajlar[^]*Ses alanından ayrıl/)
+  assert.match(markup, /Mikrofonu kapat[^]*Katılımcılar: 3 kişi[^]*Mesajlar[^]*Dinleyiciye geç/)
 })
 
 test('private seats show the timer inside the occupied card and no leave button', () => {

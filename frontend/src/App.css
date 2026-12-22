@@ -1147,8 +1147,8 @@ select:focus { outline: 1px solid #6f7450; }
 .room-call-dock .call-hint { margin: 0; }
 .room-call-dock .form-error { max-width: 320px; margin: 0; }
 .room-call-dock .call-buttons { min-width: 0; overflow-x: auto; }
-.room-call-dock .leave-seat-button { color: #ff9a9a; }
-.room-call-dock .leave-seat-button svg { width: 22px; height: 22px; }
+.room-call-dock .leave-seat-button { display: flex; width: auto; gap: 5px; padding: 0 9px; color: #ff9a9a; font-size: 11px; white-space: nowrap; }
+.room-call-dock .leave-seat-button svg { flex: none; width: 18px; height: 18px; }
 
 /* Player */
 .player-card { position: relative; overflow: hidden; border-radius: 14px; background: #000; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
@@ -1625,7 +1625,7 @@ select:focus { outline: 1px solid #6f7450; }
 .public-seat-room .room-content { flex: none; margin-top: 0; }
 .public-seat-room .room-content:has(> .coop-game, > .backgammon, > .memory-match, > .taboo-game, > .room-activity, > .screen-share-panel) { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .public-seat-room .room-call-dock .call-hint { display: none; }
-.public-seat-room .room-call-dock .call-buttons { flex: none; overflow: visible; }
+.public-seat-room .room-call-dock .call-buttons { flex: 0 1 auto; overflow-x: auto; }
 @media (max-width: 640px), (max-height: 500px) {
   .public-seat-room > .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
   .public-seat-room .top-actions { flex-wrap: nowrap; gap: 4px; }

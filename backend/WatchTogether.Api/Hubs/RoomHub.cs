@@ -68,7 +68,7 @@ public sealed record RoomSnapshot(
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
-public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId, bool IsLiked);
+public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId, bool IsLiked, long Revision);
 
 public sealed class RoomHub(
     IRoomService rooms,
@@ -517,7 +517,7 @@ public sealed class RoomHub(
                     teamGameTablePeersForSnapshot.Select(peer => peer.ConnectionId).ToArray(),
                     teamGameTablePeersForSnapshot,
                     room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
-                    live.PublicGameParticipants.ToArray(), MemberLikeCounts(live), LikedMemberConnectionIds(live, member));
+                    live.PublicGameParticipants.ToArray());
             }
         }
         finally
@@ -781,55 +781,55 @@ public sealed class RoomHub(
     public async Task LikeMember(string targetConnectionId)
     {
         var (live, me) = Current();
-        RoomLikeEvent like;
+        Guid likerAccount;
+        Guid targetAccount;
         lock (live.Sync)
         {
             var now = LiveRoom.Now();
-            if (!live.Members.TryGetValue(me.ConnectionId, out var current) ||
-                !live.Members.TryGetValue(targetConnectionId, out var target) ||
-                LikeIdentity(current) == LikeIdentity(target) ||
-                !live.IsInVoice(current, now) ||
-                !live.IsInVoice(target, now))
-                throw new HubException("Beğeni göndermek için odadaki başka bir kişiyi seç.");
-            var likerKey = LikeIdentity(current);
-            var targetKey = LikeIdentity(target);
-            var countKey = target.AccountId?.ToString("N") ?? $"connection:{target.ConnectionId}";
-            int count;
-            bool isLiked;
-            if (live.PublicLikesGiven.Remove((likerKey, targetKey)))
-            {
-                count = Math.Max(0, live.PublicLikeCounts.GetValueOrDefault(countKey) - 1);
-                if (count == 0) live.PublicLikeCounts.Remove(countKey);
-                else live.PublicLikeCounts[countKey] = count;
-                isLiked = false;
-            }
-            else
-            {
-                live.PublicLikesGiven.Add((likerKey, targetKey));
-                count = live.PublicLikeCounts.GetValueOrDefault(countKey) + 1;
-                live.PublicLikeCounts[countKey] = count;
-                isLiked = true;
-            }
-            like = new RoomLikeEvent(Guid.NewGuid().ToString("N"), targetConnectionId, count, me.ConnectionId, me.AccountId, isLiked);
+            if (!live.Members.TryGetValue(me.ConnectionId, out var current))
+                throw new HubException("Önce odaya katılmalısın.");
+            if (!live.Members.TryGetValue(targetConnectionId, out var target))
+                throw new HubException("Kişi odada bulunamadı.");
+            if (LikeIdentity(current) == LikeIdentity(target))
+                throw new HubException("Kendini beğenemezsin.");
+            if (!live.IsInVoice(target, now))
+                throw new HubException("Yalnızca ses alanındaki kişileri beğenebilirsin.");
+            likerAccount = current.AccountId ?? throw new HubException("Beğenmek için giriş yapmalısın.");
+            targetAccount = target.AccountId ?? throw new HubException("Bu kişi beğenilemiyor.");
         }
 
-        await Clients.Group(Group(live.Id)).SendAsync("roomLike", like, Context.ConnectionAborted);
+        var likes = new MemberLikes(database ?? throw new InvalidOperationException("Beğeni veritabanı yapılandırılmadı."));
+        var record = await likes.ToggleAsync(likerAccount, targetAccount, Context.ConnectionAborted);
+        foreach (var room in presence.Rooms)
+        {
+            string[] targetConnections;
+            lock (room.Sync)
+                targetConnections = room.Members.Values.Where(member => member.AccountId == targetAccount)
+                    .Select(member => member.ConnectionId).ToArray();
+            foreach (var connectionId in targetConnections)
+            {
+                var like = new RoomLikeEvent(Guid.NewGuid().ToString("N"), connectionId, record.Likers.Count,
+                    me.ConnectionId, likerAccount, record.Likers.ContainsKey(likerAccount.ToString("N")), record.Revision);
+                await Clients.Group(Group(room.Id)).SendAsync("roomLike", like, Context.ConnectionAborted);
+            }
+        }
     }
 
-    private static IReadOnlyDictionary<string, int> MemberLikeCounts(LiveRoom live) =>
-        live.Members.Values.ToDictionary(
-            member => member.ConnectionId,
-            member => live.PublicLikeCounts.GetValueOrDefault(
-                member.AccountId?.ToString("N") ?? $"connection:{member.ConnectionId}"),
-            StringComparer.Ordinal);
-
-    private static string[] LikedMemberConnectionIds(LiveRoom live, LiveMember liker)
+    public async Task<MemberLikeState[]> GetMemberLikeStates(string? targetConnectionId)
     {
-        var likerKey = LikeIdentity(liker);
-        return live.Members.Values
-            .Where(target => live.PublicLikesGiven.Contains((likerKey, LikeIdentity(target))))
-            .Select(target => target.ConnectionId)
-            .ToArray();
+        var (live, me) = Current();
+        var liker = me.AccountId ?? throw new HubException("Beğenileri görmek için giriş yapmalısın.");
+        LiveMember[] members;
+        lock (live.Sync) members = live.Members.Values
+            .Where(member => member.AccountId is not null &&
+                (targetConnectionId is null || member.ConnectionId == targetConnectionId)).ToArray();
+        var likes = new MemberLikes(database ?? throw new InvalidOperationException("Beğeni veritabanı yapılandırılmadı."));
+        return await Task.WhenAll(members.Select(async member =>
+        {
+            var record = await likes.GetAsync(member.AccountId!.Value, Context.ConnectionAborted);
+            return new MemberLikeState(member.ConnectionId, record.Likers.Count,
+                record.Likers.ContainsKey(liker.ToString("N")), record.Revision);
+        }));
     }
 
     private static string LikeIdentity(LiveMember member) =>

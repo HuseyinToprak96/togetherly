@@ -33,6 +33,8 @@ const api = moduleUrl(`
 const typing = moduleUrl('const noop=()=>{}; export function useTypingState(){return {names:[],update:noop,clear:noop}}')
 const unread = moduleUrl('export function roomChatUnreadReducer(state){return state}')
 const games = moduleUrl("export const PRIVATE_TEAM_GAME_IDS=['batak','pisti','draw-guess','team-quiz','team-ludo','word-chain']")
+const likesSource = await readFile(new URL('../src/lib/roomLikes.ts', import.meta.url), 'utf8')
+const likes = moduleUrl(ts.transpileModule(likesSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -43,6 +45,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './games'", `from '${games}'`)
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
+  .replace("from './roomLikes'", `from '${likes}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
 function createHarness() {

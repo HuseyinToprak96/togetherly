@@ -1443,11 +1443,14 @@ Check(await cardController.Grant(new(cardOwner, timedGrant, false), default) is 
     "admin can grant a separate 24-hour card");
 var cardRecipient = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{cardRecipient:N}", new FirebaseAccountRecord(cardRecipient, "", "", "Card recipient", "", 0));
+var giftGrant = Guid.NewGuid();
+Check(await cardController.Grant(new(cardOwner, giftGrant, false), default) is OkObjectResult,
+    "admin can grant a separate card for gifting");
 var cardGiftOperation = Guid.NewGuid();
 As(cardController, cardOwner);
-Check(await cardController.Gift(new(cardRecipient, $"m{timedGrant:N}", cardGiftOperation), default) is OkObjectResult &&
-      await cardController.Gift(new(cardRecipient, $"m{timedGrant:N}", cardGiftOperation), default) is OkObjectResult &&
-      !(await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{timedGrant:N}") &&
+Check(await cardController.Gift(new(cardRecipient, $"m{giftGrant:N}", cardGiftOperation), default) is OkObjectResult &&
+      await cardController.Gift(new(cardRecipient, $"m{giftGrant:N}", cardGiftOperation), default) is OkObjectResult &&
+      !(await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{giftGrant:N}") &&
       (await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null),
     "registered members can receive one room card and retry the gift safely");
 var selfGiftOperation = Guid.NewGuid();
@@ -2124,7 +2127,7 @@ publicGameLive.Members["public-spectator"] = new LiveMember("public-spectator", 
 presence.Track("public-player-one", publicGameLive.Id);
 presence.Track("public-player-two", publicGameLive.Id);
 presence.Track("public-spectator", publicGameLive.Id);
-var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+var spectatorHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
 {
     Context = new TestContext("public-spectator"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2141,7 +2144,7 @@ try
     throw new Exception("spectator changed the configured public game");
 }
 catch (HubException) { Console.WriteLine("PASS public room game selection is fixed"); }
-var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+var publicPlayerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
 {
     Context = new TestContext("public-player-one"),
     Clients = new TestCallerClients(hub.Proxy),
@@ -2209,20 +2212,82 @@ Check(publicGameLive.Members["public-player-one"].SeatIndex == 0 &&
       publicGameLive.Members["public-player-three"].SeatIndex == 2 &&
       publicGameLive.Members.ContainsKey("public-spectator"),
     "players and other voice members keep their seats when a public game starts");
+Check(!publicGameLive.IsInVoice(publicGameLive.Members["public-spectator"], LiveRoom.Now()),
+    "spectator sending likes is not in voice");
+await spectatorHub.LikeMember("public-player-two");
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1 &&
+      hub.Proxy.Arguments.Last() is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 1, IsLiked: true }] },
+    "a listener can like a person in voice and the change is broadcast");
+await spectatorHub.LikeMember("public-player-two");
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0 &&
+      hub.Proxy.Arguments.Last() is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 0, IsLiked: false }] },
+    "a listener can remove their like and the change is broadcast");
+try { await spectatorHub.LikeMember("public-spectator"); throw new Exception("listener self-like accepted"); }
+catch (HubException error)
+{
+    Check(error.Message == "Kendini beğenemezsin.", "listeners receive the self-like error only for themselves");
+}
+try { await publicPlayerHub.LikeMember("public-spectator"); throw new Exception("listener target accepted"); }
+catch (HubException error)
+{
+    Check(error.Message == "Yalnızca ses alanındaki kişileri beğenebilirsin.", "members cannot like a listener");
+}
+try { await spectatorHub.LikeMember("missing-member"); throw new Exception("unknown like target accepted"); }
+catch (HubException error)
+{
+    Check(error.Message == "Kişi odada bulunamadı.", "members cannot like someone outside the room");
+}
 await publicPlayerHub.LikeMember("public-player-two");
-Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 1,
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1,
     "liking another seated player increments their visible like count");
 await publicPlayerHub.LikeMember("public-player-two");
-Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 0 &&
-      !publicGameLive.PublicLikesGiven.Any(pair => pair.Liker == $"account:{publicPlayerOne:N}" &&
-                                                    pair.Target == $"account:{publicPlayerTwo:N}"),
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0,
     "a member can toggle another member's like off");
 await publicPlayerHub.LikeMember("public-player-two");
-Check(publicGameLive.PublicLikeCounts.GetValueOrDefault(publicPlayerTwo.ToString("N")) == 1,
+Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1,
     "a member can like the same person again after removing their like");
+var anotherLikeRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, null, false, 4, true);
+anotherLikeRoom.Members["like-target-new-room"] = new LiveMember("like-target-new-room", "Two", false, false, false, publicPlayerTwo, SeatIndex: 0);
+anotherLikeRoom.Members["liker-new-room"] = new LiveMember("liker-new-room", "One", false, false, false, publicPlayerOne);
+presence.Track("like-target-new-room", anotherLikeRoom.Id);
+presence.Track("liker-new-room", anotherLikeRoom.Id);
+var newRoomLiker = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
+{
+    Context = new TestContext("liker-new-room"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+Check((await newRoomLiker.GetMemberLikeStates(null)).Single(state => state.ConnectionId == "like-target-new-room") is { LikeCount: 1, IsLiked: true },
+    "likes and the liker state persist across rooms");
+var restartedDatabase = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
+Check((await new MemberLikes(restartedDatabase).GetAsync(publicPlayerTwo, default)).Likers.ContainsKey(publicPlayerOne.ToString("N")),
+    "likes persist when the service and database client are recreated");
+await newRoomLiker.LikeMember("like-target-new-room");
+Check((await publicPlayerHub.GetMemberLikeStates("public-player-two")).Single() is { LikeCount: 0, IsLiked: false },
+    "a like removed in another room is removed for the same account everywhere");
+Check(hub.Proxy.Arguments.Any(call => call is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikeCount: 0, IsLiked: false }] }),
+    "likes changed in another room are broadcast to the original connection");
+handler.FailNextPutPath = $"memberLikes/{publicPlayerTwo:N}";
+try
+{
+    await newRoomLiker.LikeMember("like-target-new-room");
+    throw new Exception("failed like storage was reported as successful");
+}
+catch (HttpRequestException)
+{
+    Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 0,
+        "failed like storage does not change the saved count");
+}
+var concurrentTarget = Guid.NewGuid();
+var concurrentLikers = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+await Task.WhenAll(concurrentLikers.Select(id => new MemberLikes(database).ToggleAsync(id, concurrentTarget, default)));
+Check((await new MemberLikes(database).GetAsync(concurrentTarget, default)).Likers.Count == concurrentLikers.Length,
+    "concurrent likes from different accounts are preserved");
 publicGameLive.Members["public-player-one-alt"] = new LiveMember("public-player-one-alt", "One", false, false, false, publicPlayerOne, SeatIndex: 3);
 try { await publicPlayerHub.LikeMember("public-player-one-alt"); throw new Exception("account self-like accepted through another connection"); }
-catch (HubException) { Console.WriteLine("PASS members cannot like themselves through another connection"); }
+catch (HubException error)
+{
+    Check(error.Message == "Kendini beğenemezsin.", "members cannot like themselves through another connection");
+}
 publicGameLive.Members.Remove("public-player-one-alt");
 try { await publicPlayerHub.LikeMember("public-player-one"); throw new Exception("self-like accepted"); }
 catch (HubException) { Console.WriteLine("PASS members cannot like themselves"); }

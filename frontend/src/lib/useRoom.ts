@@ -5,6 +5,7 @@ import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } fr
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
+import { applyMemberLikeState, type MemberLikeState } from './roomLikes'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -13,7 +14,7 @@ export type ScreenSignalPayload = SignalPayload & { ready?: boolean }
 export type ScreenSignalHandler = (from: string, shareId: string, payload: ScreenSignalPayload) => void
 export type GamePlayerHandler = (state: GamePlayerState) => void
 
-type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number }
+type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number; memberLikeRevisions: Record<string, number> }
 
 export function useRoom(code: string, displayName: string, forceVisibleAdmin = false) {
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
@@ -72,6 +73,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let cancelled = false
     let terminal = false
     let hasJoined = false
+    let joining = false
     let restarting = false
     let restartTimer: number | undefined
     const sessionToken = localStorage.getItem(AUTH_TOKEN_KEY)
@@ -93,9 +95,21 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connectionRef.current = connection
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))
+    const refreshLikes = async (targetConnectionId: string | null = null) => {
+      try {
+        const states = await connection.invoke<MemberLikeState[]>('GetMemberLikeStates', targetConnectionId)
+        if (!canReconnect()) return
+        update((room) => states.reduce(applyMemberLikeState, room))
+      } catch (e) {
+        if (canReconnect()) setError(errorMessage(e))
+      }
+    }
     const announceSetting = (message: string) => setNotice({ kind: 'setting', message })
     connection.on('roomSettingChanged', (message: string) => announceSetting(message))
-    connection.on('memberJoined', (m: Member) => update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] })))
+    connection.on('memberJoined', (m: Member) => {
+      update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] }))
+      if (hasJoined && !joining) void refreshLikes(m.connectionId)
+    })
     connection.on('signalPeerJoined', (id: string) => {
       hiddenPeersDuringJoin.add(id)
       setHiddenPeerConnectionIds((ids) => ids.includes(id) ? ids : [...ids, id])
@@ -247,18 +261,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         const isCurrentMember = liker?.accountId
           ? liker.accountId.toLowerCase() === like.likerAccountId?.toLowerCase()
           : like.likerConnectionId === r.you
-        return {
-          ...r,
-          memberLikeCounts: { ...r.memberLikeCounts, [like.targetConnectionId]: like.likeCount },
-          likedMemberConnectionIds: isCurrentMember
-            ? like.isLiked
-              ? r.likedMemberConnectionIds.includes(like.targetConnectionId)
-                ? r.likedMemberConnectionIds
-                : [...r.likedMemberConnectionIds, like.targetConnectionId]
-              : r.likedMemberConnectionIds.filter((connectionId) => connectionId !== like.targetConnectionId)
-            : r.likedMemberConnectionIds,
-        }
+        return applyMemberLikeState(r, {
+          connectionId: like.targetConnectionId, likeCount: like.likeCount, revision: like.revision,
+          isLiked: isCurrentMember ? like.isLiked : r.likedMemberConnectionIds.includes(like.targetConnectionId),
+        })
       })
+      if (hasJoined && !joining) void refreshLikes(like.targetConnectionId)
       window.setTimeout(() => setRoomLikes((current) => current.filter((item) => item.id !== like.id)), 2000)
     })
     connection.on('publicGameParticipantsChanged', (publicGameParticipantAccountIds: string[]) =>
@@ -302,6 +310,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       cinemaModeDuringJoin = null
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
+      joining = true
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
       hasJoined = true
@@ -314,6 +323,9 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       const { serverTime, ...rest } = snapshot
       setRoom({
         ...rest,
+        memberLikeCounts: snapshot.memberLikeCounts ?? {},
+        likedMemberConnectionIds: snapshot.likedMemberConnectionIds ?? [],
+        memberLikeRevisions: {},
         teamGame: snapshot.teamGame ?? null,
         additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners,
         cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats,
@@ -325,6 +337,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       })
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
+      joining = false
+      void refreshLikes()
     }
 
     const scheduleRestart = () => {

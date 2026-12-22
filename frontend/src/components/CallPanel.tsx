@@ -205,9 +205,10 @@ export function CallPanel({
           </p></TransientError>
         )}
         {leaveSeat && (
-          <button type="button" className="call-button icon-call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
-            disabled={leaveSeat.disabled || leavingSeat} aria-label="Ses alanından ayrıl" title="Ses alanından ayrıl">
-            <MemberActionIcon name="remove" />
+          <button type="button" className="call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
+            disabled={leaveSeat.disabled || leavingSeat} aria-label="Dinleyiciye geç" title="Dinleyiciye geç">
+            <MemberActionIcon name="listener" />
+            <span>Dinleyiciye geç</span>
           </button>
         )}
       </div>

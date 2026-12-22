@@ -29,6 +29,8 @@ const { ApiError } = await import(api)
 const typing = moduleUrl('export const useTypingState=()=>globalThis.typing')
 const unread = moduleUrl('export const roomChatUnreadReducer=(state)=>state')
 const games = moduleUrl("export const PRIVATE_TEAM_GAME_IDS=['batak','pisti','draw-guess','team-quiz','team-ludo','word-chain']")
+const likesSource = await readFile(new URL('../src/lib/roomLikes.ts', import.meta.url), 'utf8')
+const likes = moduleUrl(ts.transpileModule(likesSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -39,6 +41,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './games'", `from '${games}'`)
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
+  .replace("from './roomLikes'", `from '${likes}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
 function harness() {
@@ -83,6 +86,7 @@ function harness() {
         return { you: `me-${this.joins.length}`, members: [], ownerAccountId: 'owner', isPublic: false, isOneToOne: false, serverTime: Date.now(), chat: [], ...this.snapshot }
       }
       if (method === 'GetActivityPrice') return this.activityPrice
+      if (method === 'GetMemberLikeStates') return this.likeStates ?? []
     },
     disconnect() { this.state = 'Disconnected'; this.closed() },
     event(name, ...args) { callbacks.get(name)(...args) },
@@ -153,6 +157,23 @@ test('public room chat displays messages received after joining', async () => {
   const message = { id: 'new-message', connectionId: 'other', displayName: 'Member', text: 'Merhaba', sentAt: Date.now() }
   h.hub.event('chat', message)
   assert.deepEqual(h.render().room.chat, [message])
+  h.dispose()
+})
+
+test('like totals and own like status load on join and for later arrivals', async () => {
+  const h = harness()
+  h.hub.likeStates = [{ connectionId: 'target', likeCount: 4, isLiked: true, revision: 6 }]
+  let room = (await h.settle()).room
+  assert.equal(room.memberLikeCounts.target, 4)
+  assert.deepEqual(room.likedMemberConnectionIds, ['target'])
+  h.hub.likeStates = [
+    { connectionId: 'target', likeCount: 4, isLiked: true, revision: 6 },
+    { connectionId: 'new-target', likeCount: 2, isLiked: false, revision: 2 },
+  ]
+  h.hub.event('memberJoined', { connectionId: 'new-target' })
+  room = (await h.settle()).room
+  assert.equal(room.memberLikeCounts['new-target'], 2)
+  assert.deepEqual(room.likedMemberConnectionIds, ['target'])
   h.dispose()
 })
 

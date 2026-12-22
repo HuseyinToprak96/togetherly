@@ -79,8 +79,6 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public SemaphoreSlim QueueChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
     public Dictionary<string, int> CinemaSeats { get; } = new();
-    public Dictionary<string, int> PublicLikeCounts { get; } = new(StringComparer.Ordinal);
-    public HashSet<(string Liker, string Target)> PublicLikesGiven { get; } = [];
     public HashSet<Guid> MicrophoneLockExceptions { get; } = new();
     public RoomBot[] Bots { get; set; } = [];
     public RoomBot[] BotSpeakers { get; set; } = [];
