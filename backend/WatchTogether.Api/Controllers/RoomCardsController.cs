@@ -1,8 +1,11 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
@@ -10,7 +13,8 @@ namespace WatchTogether.Api.Controllers;
 [ApiController]
 [Authorize]
 public sealed class RoomCardsController(RoomCardService cards, RoomUsageService usage,
-    SocialFeatureSettings features, ModerationService moderation, FirebaseRealtimeDatabase database) : ControllerBase
+    SocialFeatureSettings features, ModerationService moderation, FirebaseRealtimeDatabase database,
+    IHubContext<RoomHub> hub) : ControllerBase
 {
     [HttpGet("api/room-rights")]
     public async Task<IActionResult> Rights(CancellationToken cancellationToken)
@@ -49,7 +53,31 @@ public sealed class RoomCardsController(RoomCardService cards, RoomUsageService 
         try
         {
             var gifted = await cards.GiftAsync(senderId, request.RecipientAccountId, request.Day, request.OperationId, cancellationToken);
-            return Ok(gifted);
+            var sender = await database.GetAsync<FirebaseAccountRecord>($"accounts/{senderId:N}", cancellationToken)
+                ?? throw new InvalidOperationException("Kartı gönderen hesap bulunamadı.");
+            var message = new DirectMessageDto(request.OperationId, senderId, request.RecipientAccountId,
+                sender.DisplayName, gifted.ExpiresAt is null ? "Kalıcı oda açma kartı gönderildi." : "24 saatlik oda açma kartı gönderildi.",
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Type: "room-card-gift");
+            var conversationPath = SocialOperations.ConversationPath(senderId, request.RecipientAccountId);
+            await database.TryCreateAsync(conversationPath, new FirebaseDirectConversationRecord(), cancellationToken);
+            await database.UpdateAsync<FirebaseDirectConversationRecord>(conversationPath, conversation =>
+            {
+                var previous = conversation.Messages.SingleOrDefault(item => item.Id == request.OperationId);
+                if (previous is not null)
+                {
+                    if (previous.Type != "room-card-gift" || previous.FromAccountId != senderId ||
+                        previous.ToAccountId != request.RecipientAccountId)
+                        throw new GoldTransactionConflictException("Kart işlem kimliği başka bir mesajda kullanılmış.");
+                    message = previous;
+                    return conversation;
+                }
+                conversation.Messages.Add(message);
+                return conversation;
+            }, cancellationToken);
+            await Task.WhenAll(
+                hub.Clients.Group(RoomHub.AccountGroup(request.RecipientAccountId)).SendAsync("directMessageReceived", message, cancellationToken),
+                hub.Clients.Group(RoomHub.AccountGroup(senderId)).SendAsync("directMessageSent", message, cancellationToken));
+            return Ok(new { gifted.Day, gifted.ExpiresAt, message });
         }
         catch (GoldTransactionConflictException exception) { return Conflict(new { detail = exception.Message }); }
     }

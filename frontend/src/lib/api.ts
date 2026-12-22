@@ -70,7 +70,7 @@ export type RoomRights = {
 export type RoomCardSettings = { enabled: boolean; dailyCount: number; dailyCountWithoutGold: number }
 export const getRoomRights = () => request<RoomRights>('/api/room-rights', { cache: 'no-store' })
 export const giftRoomCard = (recipientAccountId: string, day: string, operationId: string) =>
-  request<{ day: string; expiresAt: number | null }>('/api/room-cards/gift',
+  request<{ day: string; expiresAt: number | null; message: DirectMessage }>('/api/room-cards/gift',
     { method: 'POST', body: JSON.stringify({ recipientAccountId, day, operationId }) })
 export const getRoomCardSettings = () => request<RoomCardSettings>('/api/admin/room-cards', { cache: 'no-store' })
 export const setRoomCardSettings = (settings: RoomCardSettings) =>
@@ -234,6 +234,7 @@ export type DirectMessage = {
   replyToText?: string | null
   isDeleted?: boolean
   reactions?: Record<string, string> | null
+  type?: 'room-card-gift' | null
 }
 export type DirectMessagesPage = { messages: DirectMessage[]; hasMore: boolean }
 export type DirectConversationSummary = { friendId: string; lastMessage: DirectMessage; hasUnread: boolean }

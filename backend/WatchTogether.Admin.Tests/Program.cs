@@ -285,7 +285,7 @@ async Task CheckBulkRights()
     Check(grantedCards.Count(card => card.ExpiresAt is null) == 2 &&
           grantedCards.Count(card => card.ExpiresAt > DateTimeOffset.UtcNow.AddHours(23).ToUnixTimeMilliseconds()) == 1,
         "bulk cards provide at most one 24-hour card plus the requested unlimited cards");
-    var rightsController = new RoomCardsController(cardService, roomUsage, settings, mod, db);
+    var rightsController = new RoomCardsController(cardService, roomUsage, settings, mod, db, hub);
     As(rightsController, member);
     var rights = JsonSerializer.SerializeToElement(((OkObjectResult)await rightsController.Rights(default)).Value);
     Check(rights.GetProperty("voiceRemaining").GetInt32() == 2 && rights.GetProperty("extensionsRemaining").GetInt32() == 3 &&
@@ -1167,7 +1167,7 @@ await usage.RecordTimeExtensionAsync(limitedUsageAccount, expectedPrice: 3);
 Check(await wallet.GetBalanceAsync(limitedUsageAccount) == 5 &&
       (await usage.GetTodayUsageAsync(limitedUsageAccount)) is { PublicRoomJoins: 2, TimeExtensions: 1 },
     "configured daily limits are enforced for voice entry and time-extension charges");
-var roomRightsController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database);
+var roomRightsController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database, hub);
 As(roomRightsController, limitedUsageAccount);
 var configuredRights = JsonSerializer.SerializeToElement(
     ((OkObjectResult)await roomRightsController.Rights(default)).Value);
@@ -1213,7 +1213,7 @@ Check(((TargetSocialTariffs)((OkObjectResult)await allowanceFriends.GetTargetTar
       await allowanceFriends.Add(new(allowanceRoom.Id, paidTarget, Guid.NewGuid(), 2)) is AcceptedResult &&
       await wallet.GetBalanceAsync(allowanceOwner) == 1,
     "exhausted allowance requires confirmed tariff and charges it once");
-var allowanceRights = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database);
+var allowanceRights = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database, hub);
 As(allowanceRights, allowanceOwner);
 var rightsJson = JsonSerializer.SerializeToNode(((OkObjectResult)await allowanceRights.Rights(default)).Value)!;
 Check(rightsJson["friendRequestsRemaining"]!.GetValue<int>() == 0 &&
@@ -1435,7 +1435,7 @@ void CreationAs(Guid id) => creationController.ControllerContext = new Controlle
 };
 var cardOwner = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{cardOwner:N}", new FirebaseAccountRecord(cardOwner, "", "", "Card owner", "", 0));
-var cardController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database);
+var cardController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database, hub);
 var unlimitedGrant = Guid.NewGuid();
 As(cardController, other);
 Check(await cardController.Grant(new(cardOwner, unlimitedGrant, true), default) is ForbidResult,
@@ -1461,11 +1461,20 @@ var giftGrant = timedGrant;
 Check((await roomCards.AvailableAsync(cardOwner)).Count(card => card.ExpiresAt is not null) == 1,
     "admin cannot add a second timed card for gifting");
 var cardGiftOperation = Guid.NewGuid();
+var cardGiftConversationPath = SocialOperations.ConversationPath(cardOwner, cardRecipient);
 As(cardController, cardOwner);
 Check(await cardController.Gift(new(cardRecipient, $"m{giftGrant:N}", cardGiftOperation), default) is OkObjectResult &&
       await cardController.Gift(new(cardRecipient, $"m{giftGrant:N}", cardGiftOperation), default) is OkObjectResult &&
       !(await roomCards.AvailableAsync(cardOwner)).Any(card => card.Day == $"m{giftGrant:N}") &&
-      (await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null),
+      (await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null) &&
+      (await database.GetAsync<FirebaseDirectConversationRecord>(cardGiftConversationPath))!.Messages is
+          [{ Id: var giftedCardMessageId, Type: "room-card-gift", Text: "24 saatlik oda açma kartı gönderildi." }] &&
+      giftedCardMessageId == cardGiftOperation &&
+      hub.Proxy.Arguments.Any(item => item.Method == "directMessageReceived" &&
+          item.Args[0] is DirectMessageDto { Type: "room-card-gift", FromAccountId: var from, ToAccountId: var to } &&
+          from == cardOwner && to == cardRecipient) &&
+      hub.Proxy.Arguments.Any(item => item.Method == "directMessageSent" &&
+          item.Args[0] is DirectMessageDto { Id: var messageId } && messageId == cardGiftOperation),
     "registered members can receive one room card and retry the gift safely");
 var returnGiftOperation = Guid.NewGuid();
 As(cardController, cardRecipient);
@@ -1473,6 +1482,25 @@ Check(await cardController.Gift(new(cardOwner, $"m{cardGiftOperation:N}", return
       (await roomCards.AvailableAsync(cardOwner)).Count(card => card.ExpiresAt is not null) == 1 &&
       !(await roomCards.AvailableAsync(cardRecipient)).Any(card => card.ExpiresAt is not null),
     "a timed room card can be returned while preserving the one-card limit");
+var interruptedCardGiftOperation = Guid.NewGuid();
+var recoveryCardGrant = Guid.NewGuid();
+await roomCards.GrantAsync(cardOwner, recoveryCardGrant, true, default);
+handler.FailNextPutPath = cardGiftConversationPath;
+As(cardController, cardOwner);
+try
+{
+    await cardController.Gift(new(cardRecipient, $"m{recoveryCardGrant:N}", interruptedCardGiftOperation), default);
+    throw new Exception("injected card conversation failure was not observed");
+}
+catch (HttpRequestException) { }
+var recoveredGift = (OkObjectResult)await cardController.Gift(new(cardRecipient, $"m{recoveryCardGrant:N}", interruptedCardGiftOperation), default);
+var recoveredGiftJson = JsonSerializer.SerializeToElement(recoveredGift.Value);
+Check(recoveredGiftJson.GetProperty("message").GetProperty("Id").GetGuid() == interruptedCardGiftOperation &&
+      (await database.GetAsync<FirebaseDirectConversationRecord>(cardGiftConversationPath))!.Messages.Count(
+          message => message.Id == interruptedCardGiftOperation && message.Type == "room-card-gift" &&
+          message.Text == "Kalıcı oda açma kartı gönderildi.") == 1 &&
+      (await roomCards.AvailableAsync(cardRecipient)).Count(card => card.ExpiresAt is null) == 1,
+    "retry completes the conversation record after a transferred card without duplicating the gift");
 var selfGiftOperation = Guid.NewGuid();
 As(cardController, cardOwner);
 Check(await cardController.Gift(new(cardOwner, $"m{unlimitedGrant:N}", selfGiftOperation), default) is BadRequestObjectResult,

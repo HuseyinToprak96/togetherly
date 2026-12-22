@@ -204,6 +204,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
   const [roomCardGiftOpen, setRoomCardGiftOpen] = useState(false)
   const [roomCardGiftBusy, setRoomCardGiftBusy] = useState(false)
+  const pendingCardGift = useRef<{ friendId: string; day: string; operationId: string } | null>(null)
   const [roomCardGiftNotice, setRoomCardGiftNotice] = useState<string | null>(null)
   const [messageAccess, setMessageAccess] = useState<MessageAccess | null>(null)
   const [messageClock, setMessageClock] = useState(() => Date.now())
@@ -962,17 +963,32 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     if (!window.confirm(`${conversation.friendName} kişisine oda açma kartı gönderilsin mi?`)) return
     setRoomCardGiftBusy(true)
     setMessageError(null)
+    const friendId = conversation.friendId
+    const pending = pendingCardGift.current
+    const operationId = pending?.friendId === friendId && pending.day === day ? pending.operationId : crypto.randomUUID()
+    pendingCardGift.current = { friendId, day, operationId }
     try {
-      await giftRoomCard(conversation.friendId, day, crypto.randomUUID())
-      setRoomRights(await getRoomRights())
+      const { message } = await giftRoomCard(friendId, day, operationId)
+      pendingCardGift.current = null
+      if (conversationRef.current?.friendId === friendId) {
+        setMessageHistory((current) => ({
+          friendId, messages: mergeMessages(current.friendId === friendId ? current.messages : [], [message]),
+          hasMore: current.friendId === friendId ? current.hasMore : false,
+        }))
+      }
+      window.dispatchEvent(new CustomEvent<DirectMessage>('togetherly:direct-message', { detail: message }))
       setRoomCardGiftOpen(false)
-      setMessageError(null)
       setRoomCardGiftNotice(`${conversation.friendName} kişisine oda açma kartı gönderildi.`)
       setMessageToast(null)
-      setMessageDraft((current) => current)
       window.dispatchEvent(new CustomEvent('togetherly:room-card-gifted', {
         detail: { friendId: conversation.friendId, friendName: conversation.friendName },
       }))
+      try {
+        setRoomRights(await getRoomRights())
+      } catch (e) {
+        setRoomRights(null)
+        setMessageError(e instanceof Error ? `Kart gönderildi ancak kartların güncellenemedi: ${e.message}` : 'Kart gönderildi ancak kartların güncellenemedi.')
+      }
     } catch (e) {
       setMessageError(e instanceof Error ? e.message : 'Oda kartı gönderilemedi.')
     } finally {
@@ -1223,12 +1239,13 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
                 const pending = pendingMessages.find((item) => (item.terms?.operationId ?? item.id) === message.id)
+                const canInteract = !message.isDeleted && !pending && message.type !== 'room-card-gift'
                 return (
                   <article className={`direct-message${ownMessage ? ' own' : ''}${directMessageMenuId === message.id ? ' actions-open' : ''}`} key={message.id}
                     onPointerDown={() => {
                       if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
                       setDirectMessageMenuId(null)
-                      if (message.isDeleted || pending) return
+                      if (!canInteract) return
                       directMessageLongPressTimer.current = window.setTimeout(() => setDirectMessageMenuId(message.id), 500)
                     }}
                     onPointerUp={() => {
@@ -1243,9 +1260,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                       if (directMessageLongPressTimer.current !== null) window.clearTimeout(directMessageLongPressTimer.current)
                       directMessageLongPressTimer.current = null
                     }}
-                    tabIndex={message.isDeleted || pending ? undefined : 0}
-                    onKeyDown={(event) => { if (event.target === event.currentTarget && !message.isDeleted && !pending && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setDirectMessageMenuId(message.id) } }}
-                    onContextMenu={(event) => { event.preventDefault(); if (!message.isDeleted && !pending) setDirectMessageMenuId(message.id) }}>
+                    tabIndex={canInteract ? 0 : undefined}
+                    onKeyDown={(event) => { if (event.target === event.currentTarget && canInteract && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setDirectMessageMenuId(message.id) } }}
+                    onContextMenu={(event) => { event.preventDefault(); if (canInteract) setDirectMessageMenuId(message.id) }}>
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
                     {message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
                       <MessageReplyQuote author={message.replyToDisplayName} text={message.replyToText} />
@@ -1253,11 +1270,16 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                     {message.isDeleted ? message.text
                       ? <p><MessageContent text={message.text} /><DeletedMessageMarker /></p>
                       : <p className="message-deleted-placeholder">Mesaj silindi</p>
+                      : message.type === 'room-card-gift' ? <div className="direct-message-card-gift">
+                      <span aria-hidden="true">🎟️</span>
+                      <strong>{ownMessage ? 'Oda kartı gönderdin' : 'Sana oda kartı gönderdi'}</strong>
+                      <span>{message.text}</span>
+                    </div>
                       : <p><MessageContent text={message.text} /></p>}
-                    {!pending && !message.isDeleted && <MessageReactionPicker
+                    {canInteract && <MessageReactionPicker
                       open={directMessageMenuId === message.id} onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />}
                     <div className="direct-message-meta">
-                      {!pending && !message.isDeleted && <MessageReactionCounts reactions={message.reactions}
+                      {canInteract && <MessageReactionCounts reactions={message.reactions}
                         onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />}
                       <div className="direct-message-status">
                         <time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time>
@@ -1266,7 +1288,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                       </div>
                     </div>
                     {pending?.blocked && <button type="button" className="secondary-button" onClick={() => outbox.retry(pending)}>Tekrar dene</button>}
-                    {!pending && !message.isDeleted && directMessageMenuId === message.id && (
+                    {canInteract && directMessageMenuId === message.id && (
                       <MessageActionIcons own={ownMessage}
                         onReply={() => { setEditingDirectMessageId(null); setDirectReplyTarget(message); setDirectMessageMenuId(null) }}
                         onEdit={() => { setDirectReplyTarget(null); setEditingDirectMessageId(message.id); setMessageDraft(message.text); setDirectMessageMenuId(null) }}
