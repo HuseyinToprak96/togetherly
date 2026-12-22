@@ -119,6 +119,53 @@ Check(restoredMemory.Players.SequenceEqual(checkpointMemory.Snapshot().Players) 
       restoredMemory.Cards[0] == checkpointMemory.Snapshot().Cards[0] &&
       restoredMemory.Scores.SequenceEqual(checkpointMemory.Snapshot().Scores),
     "memory-match checkpoints restore hidden card order and revealed cards");
+Check(MemoryMatchSettingsService.IsValid(new MemoryMatchSettings(30)) &&
+      MemoryMatchSettingsService.IsValid(new MemoryMatchSettings(600)) &&
+      !MemoryMatchSettingsService.IsValid(new MemoryMatchSettings(29)) &&
+      !MemoryMatchSettingsService.IsValid(new MemoryMatchSettings(601)),
+    "memory-match round duration settings enforce the supported 30–600 second range");
+var okey101BestOfThree = new Okey101Match([admin, other, Guid.NewGuid(), Guid.NewGuid()], 0,
+    bestOfThree: true).Snapshot(Guid.Empty);
+Check(okey101BestOfThree.BestOfThree && okey101BestOfThree.TeamWins?.SequenceEqual([0, 0]) == true &&
+      !okey101BestOfThree.Finished,
+    "cross-room Okey 101 matches expose best-of-three state from the first round");
+var okey101SeriesPlayers = new[] { admin, other, Guid.NewGuid(), Guid.NewGuid() };
+var okey101Series = new Okey101Match(okey101SeriesPlayers, 0, bestOfThree: true);
+for (var round = 0; round < 5; round++)
+{
+    var matchRound = okey101Series.CurrentRound;
+    while (!matchRound.SpectatorSnapshot().Finished)
+    {
+        var state = matchRound.SpectatorSnapshot();
+        var activePlayer = state.Turn;
+        if (state.MustDraw) matchRound.DrawFromStock(activePlayer);
+        matchRound.Discard(activePlayer, matchRound.Snapshot(activePlayer).MyTiles[0].Id);
+    }
+    okey101Series.AdvanceRound(okey101SeriesPlayers[0]);
+}
+Check(okey101Series.Snapshot(Guid.Empty) is { Finished: false, RoundNumber: 6, TeamWins: not null } seriesResult &&
+      seriesResult.TeamWins.SequenceEqual([0, 0]),
+    "tied cross-room Okey 101 rounds do not award a win and continue the series");
+var timedMemory = new MemoryMatch(admin, other, upperBound => upperBound - 1);
+timedMemory.Flip(admin, 0);
+timedMemory.Flip(admin, 1);
+var memoryDeadline = timedMemory.Snapshot().RoundEndsAt!.Value;
+Check(!timedMemory.ExpireRound(memoryDeadline - 1) &&
+      timedMemory.ExpireRound(memoryDeadline) &&
+      timedMemory.Snapshot() is { Finished: true, Winner: 0 } &&
+      MemoryMatch.Restore(timedMemory.Checkpoint()).Snapshot().Finished,
+    "memory-match round expiration is deadline-checked and persists the winner");
+var legacyCards = Enumerable.Range(0, 10).SelectMany(value => new[] { value, value }).ToArray();
+var legacyMemory = MemoryMatch.Restore(new MemoryMatchCheckpoint(
+    [admin, other], legacyCards, new bool[20], [0, 0], [], 0));
+for (var index = 0; index < legacyCards.Length; index += 2)
+{
+    legacyMemory.Flip(admin, index);
+    legacyMemory.Flip(admin, index + 1);
+}
+Check(legacyMemory.Snapshot() is { Finished: true, Winner: 0 } legacySnapshot &&
+      legacySnapshot.Cards.Length == 20 && legacySnapshot.Scores[0] == 10,
+    "legacy 20-card memory-match checkpoints remain playable through all ten pairs");
 var okey101Settings = new Okey101SettingsService(database);
 var okey101Matchmaking = new Okey101MatchmakingService();
 var firstPairRoom = Guid.NewGuid();
@@ -192,6 +239,19 @@ teamTable.StartGame();
 Check(teamTable.Started &&
       teamTable.ReadyPlayerIds.ToHashSet().SetEquals(teamTable.PlayerIds),
     "All four players must confirm before a 2v2 team game starts.");
+teamTable.FinishRound(1);
+Check(!teamTable.Started && teamTable.View() is { RoundNumber: 2, MatchFinished: false } teamRoundView &&
+      teamRoundView.RoundWins.SequenceEqual([0, 1]),
+    "A 2v2 team-game table advances to a fresh round and records its winner.");
+foreach (var player in teamTable.PlayerIds)
+    okey101Matchmaking.SetTeamGameTableReady(player,
+        teamTable.RoomIds[Array.IndexOf(teamTable.PlayerIds, player)], "batak", true);
+teamTable.SetCountdown(1);
+teamTable.StartGame();
+teamTable.FinishRound(1);
+Check(teamTable.View() is { MatchFinished: true } &&
+      teamTable.View().RoundWins.SequenceEqual([0, 2]),
+    "A team reaches match victory after winning two rounds.");
 var firstRoomGameRoom = Guid.NewGuid();
 var secondRoomGameRoom = Guid.NewGuid();
 var firstRoomGamePlayer = new RoomPairGamePlayer(Guid.NewGuid(), "Tavla oyuncusu", "fox");
@@ -224,6 +284,20 @@ pairedRoomGame.StartGame();
 Check(pairedRoomGame.Started &&
       pairedRoomGame.ReadyPlayerIds.ToHashSet().SetEquals([firstRoomGamePlayer.AccountId, secondRoomGamePlayer.AccountId]),
     "The matched game starts only after the synchronized three-second countdown.");
+pairedRoomGame.FinishRound(0);
+Check(pairedRoomGame.View() is { RoundNumber: 2, MatchFinished: false } roomRoundView &&
+      roomRoundView.RoundWins.SequenceEqual([1, 0]) &&
+      pairedRoomGame.MemoryMatch is null,
+    "A matched backgammon series records each round and creates a new round state.");
+foreach (var player in pairedRoomGame.PlayerIds)
+    okey101Matchmaking.SetRoomPairGameReady(player,
+        pairedRoomGame.RoomIds[Array.IndexOf(pairedRoomGame.PlayerIds, player)], "backgammon", true);
+pairedRoomGame.SetCountdown(1);
+pairedRoomGame.StartGame();
+pairedRoomGame.FinishRound(0);
+Check(pairedRoomGame.View() is { MatchFinished: true } &&
+      pairedRoomGame.View().RoundWins.SequenceEqual([2, 0]),
+    "A matched game ends when one player wins two rounds.");
 Check(okey101Matchmaking.GetRoomPairGameTablePeers(firstRoomGamePlayer.AccountId)
           .Any(peer => peer.ConnectionId == "room-game-second") &&
       okey101Matchmaking.IsRoomPairGameTablePeer(firstRoomGamePlayer.AccountId, "room-game-second"),

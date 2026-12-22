@@ -21,6 +21,7 @@ type Props = {
   publicGameParticipantAccountIds?: string[]
   connected: boolean
   onStart: () => Promise<void | undefined>
+  onStartLocal?: () => Promise<void | undefined>
   onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onCancelQueue?: () => Promise<void | undefined>
   onRoll: () => Promise<void | undefined>
@@ -33,11 +34,14 @@ export function Backgammon({
   pairMode = false, pairGameQueue = null, pairGameTable = null,
   friendRequestsEnabled = false, friendIds = [], outgoingFriendIds = [], friendRequestBusy = null,
   friendsLoaded = false, onAddFriend = () => undefined,
-  onStart, onSetPublicGameParticipation, onCancelQueue, onRoll, onMove, onClose,
+  onStart, onStartLocal, onSetPublicGameParticipation, onCancelQueue, onRoll, onMove, onClose,
 }: Props) {
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
+  const seriesWins = pairGameTable && player >= 0
+    ? `${pairGameTable.roundWins[player]}–${pairGameTable.roundWins[1 - player]}`
+    : null
   const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
   const onlinePlayers = pairMode
     ? pairGameTable?.players.length ?? (pairGameQueue ? 1 : 0)
@@ -102,7 +106,8 @@ export function Backgammon({
           {onClose ? <button type="button" className="backgammon-live-icon" aria-label="Oyundan geri" onClick={onClose}>←</button>
             : <span aria-hidden="true" />}
           <div className="backgammon-live-brand"><span>♛</span>MIMO</div>
-          <span aria-hidden="true" />
+          <span className="backgammon-live-series">{pairGameTable
+            ? `Tur ${pairGameTable.roundNumber} · ${seriesWins ?? '0–0'}` : ''}</span>
         </header>
       ) : (
         <header className="backgammon-heading">
@@ -198,7 +203,10 @@ export function Backgammon({
                   connected={connected}
                   onChange={onSetPublicGameParticipation}
                 />}
-                <button className="secondary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy} onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeni oyun'}</button>
+                {pairMode && !pairGameTable && onStartLocal && <button className="secondary-button" disabled={!connected || busy}
+                  onClick={() => void run(onStartLocal)}>Odadakilerle yeniden oyna</button>}
+                <button className="secondary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
+                  onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeni oyun'}</button>
               </>
             ) : (
               <>

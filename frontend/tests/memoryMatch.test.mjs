@@ -13,9 +13,25 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from './PublicGameParticipation'", "from 'data:text/javascript,export function PublicGameParticipation(){return null}'")
   .replace("from './PairGameLobby'", "from 'data:text/javascript,export function PairGameRoomRosters(){return null}'")
+  .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
 const { MemoryMatch } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
-test('a 20-card game renders all cards and the correct pair count', () => {
+test('a 16-card game renders all cards and the correct pair count', () => {
+  const game = {
+    players: ['one', 'two'], cards: Array.from({ length: 16 }, () => ({ value: null, matched: false })),
+    scores: [0, 0], turn: 0, waiting: false, finished: false, winner: null,
+  }
+  const markup = renderToStaticMarkup(createElement(MemoryMatch, {
+    game, members: [{ accountId: 'one', displayName: 'Bir' }, { accountId: 'two', displayName: 'İki' }],
+    myAccountId: 'one', connected: true, onStart() {}, onFlip() {},
+  }))
+  assert.equal((markup.match(/class="memory-card/g) ?? []).length, 16)
+  assert.match(markup, /16\. kart, kapalı/)
+  assert.match(markup, /Eşini Bul/)
+  assert.match(markup, /Eşleşen Kart/)
+})
+
+test('a restored 20-card game renders all cards and ten pairs', () => {
   const game = {
     players: ['one', 'two'], cards: Array.from({ length: 20 }, () => ({ value: null, matched: false })),
     scores: [0, 0], turn: 0, waiting: false, finished: false, winner: null,
@@ -25,6 +41,6 @@ test('a 20-card game renders all cards and the correct pair count', () => {
     myAccountId: 'one', connected: true, onStart() {}, onFlip() {},
   }))
   assert.equal((markup.match(/class="memory-card/g) ?? []).length, 20)
-  assert.match(markup, /20\. kart, kapalı/)
-  assert.match(markup, /20 kartta 10 çift var/)
+  assert.match(markup, /memory-board-legacy/)
+  assert.match(markup, /Eşleşen Kart: 0 \/ 10/)
 })

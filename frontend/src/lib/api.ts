@@ -192,6 +192,7 @@ export type Okey101Ruleset = {
   winnerBonus: number
   rounds: number
 }
+export type MemoryMatchSettings = { roundDurationSeconds: number }
 export type Okey101Flag = {
   id: string
   roomId: string
@@ -871,6 +872,10 @@ export const setPrivateTeamGameTariffs = async (tariffs: PrivateTeamGameTariffs)
 export const getOkey101Settings = () => request<Okey101Ruleset>('/api/games/okey101/settings', { cache: 'no-store' })
 export const setOkey101Settings = (settings: Okey101Ruleset) =>
   request<Okey101Ruleset>('/api/admin/games/okey101/settings', { method: 'PUT', body: JSON.stringify(settings) })
+export const getMemoryMatchSettings = () =>
+  request<MemoryMatchSettings>('/api/games/memory-match/settings', { cache: 'no-store' })
+export const setMemoryMatchSettings = (settings: MemoryMatchSettings) =>
+  request<MemoryMatchSettings>('/api/admin/games/memory-match/settings', { method: 'PUT', body: JSON.stringify(settings) })
 export const getOkey101Flags = () => request<Okey101Flag[]>('/api/okey101/flags', { cache: 'no-store' })
 export const getOkey101PairQueueStats = () => request<Okey101PairQueueStats>('/api/okey101/pair-queue', { cache: 'no-store' })
 export const postOkey101Flag = (roomId: string, expectedPrice: number, game = 'okey101') =>

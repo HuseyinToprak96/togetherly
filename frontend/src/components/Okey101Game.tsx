@@ -53,6 +53,8 @@ export function Okey101Game({
     ? new Set(eligible.flatMap((member) => member.accountId && publicGameParticipantAccountIds.includes(member.accountId) ? [member.accountId] : [])).size
     : new Set(eligible.flatMap((member) => member.accountId ? [member.accountId] : [])).size
   const playerIndex = round?.players.findIndex((player) => player.accountId === myAccountId) ?? -1
+  const myTeam = playerIndex === 0 || playerIndex === 2 ? 0 : 1
+  const opponentTeam = 1 - myTeam
   const consentedPlayerIds = pairQueue?.consentedPlayerIds ?? []
   const waitingForPartner = onPairConsent && consentedPlayerIds.length === 1
   const waitingForAnotherRoom = onPairConsent && consentedPlayerIds.length === 2
@@ -134,7 +136,9 @@ export function Okey101Game({
       {crossRoom && game && (
         <div className="okey101-match-found" role="status" aria-live="polite">
           <strong>İkili eşleşme bulundu!</strong>
-          <span>Dört oyuncu aynı 101 Okey masasında. İlk el başladı; sıra sana geldiğinde taşlarını oynayabilirsin.</span>
+          <span>{game.bestOfThree
+            ? `İki el kazanan maçı alır · Tur ${game.roundNumber} · Tur galibiyeti ${game.teamWins?.[myTeam] ?? 0} - ${game.teamWins?.[opponentTeam] ?? 0}.`
+            : 'Dört oyuncu aynı 101 Okey masasında. İlk el başladı; sıra sana geldiğinde taşlarını oynayabilirsin.'}</span>
         </div>
       )}
       {!game ? (

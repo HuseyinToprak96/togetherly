@@ -50,6 +50,10 @@ export function PrivateTeamGameLobby({
   const consented = pairQueue?.consentedPlayerIds ?? []
   const hasConsented = Boolean(myAccountId && consented.includes(myAccountId))
   const hasReady = Boolean(myAccountId && pairTable?.readyPlayerIds.includes(myAccountId))
+  const myRoomIndex = pairTable?.rooms.findIndex((room) =>
+    room.members.some((member) => member.accountId === myAccountId)) ?? -1
+  const myTeamWins = myRoomIndex >= 0 ? pairTable?.roundWins[myRoomIndex] ?? 0 : 0
+  const opponentTeamWins = myRoomIndex >= 0 ? pairTable?.roundWins[1 - myRoomIndex] ?? 0 : 0
   const rematchSeconds = pairTable
     ? Math.max(0, Math.ceil((pairTable.rematchAvailableAt - serverNow) / 1000))
     : 0
@@ -81,14 +85,20 @@ export function PrivateTeamGameLobby({
     />}
     {pairMode && onPairConsent && <div className="team-game-pair-consent">
       <p role="status" aria-live="polite">
-        {pairTable?.started ? 'Oyun başladı!' :
+        {pairTable?.matchFinished
+          ? `${myTeamWins > opponentTeamWins ? 'Senin takımın' : 'Rakip takım'} maçı kazandı!`
+          : pairTable?.started ? 'Oyun başladı!' :
           pairTable?.countdown ? `Tüm oyuncular hazır · ${pairTable.countdown}` :
-          pairTable ? hasReady ? 'Hazırsın · diğer oyuncular bekleniyor.' : 'Rakip oda bulundu · tüm oyuncular Başla demeli.' :
+          pairTable ? hasReady ? `Tur ${pairTable.roundNumber} için hazırsın · diğer oyuncular bekleniyor.` :
+            `Tur ${pairTable.roundNumber} · tüm oyuncular Başla demeli.` :
           consented.length === 2 ? 'İkiniz de onayladınız; karşı oda aranıyor.' :
           consented.length === 1 ? 'Bir oyuncu onayladı; diğer oyuncunun onayı bekleniyor.' :
             'İki oyuncunun da eşleşmeyi onaylaması gerekir.'}
       </p>
       {pairTable ? <>
+        <p className="team-game-pair-series" role="status">
+          Maç {pairTable.roundNumber}. tur · {myTeamWins} - {opponentTeamWins} tur galibiyeti
+        </p>
         {pairTable.rooms.map((room, roomIndex) => <div className="team-game-pair-room" key={room.roomId}>
           <strong>{roomIndex === 0 ? 'Senin tarafın' : 'Rakip taraf'}</strong>
           <div className="team-game-pair-members">
@@ -99,16 +109,16 @@ export function PrivateTeamGameLobby({
           </div>
         </div>)}
         <button type="button" className={hasReady ? 'secondary-button' : 'primary-button'}
-          disabled={!connected || pairTable.started || pairTable.countdown !== null ||
+          disabled={!connected || pairTable.started || pairTable.matchFinished || pairTable.countdown !== null ||
             !pairTable.players.some((player) => player.accountId === myAccountId)}
           onClick={() => void onPairReady?.(!hasReady)}>
-          {pairTable.started ? 'Oyun başladı' : pairTable.countdown !== null ? `${pairTable.countdown}...` :
+          {pairTable.matchFinished ? 'Maç tamamlandı' : pairTable.started ? 'Oyun başladı' : pairTable.countdown !== null ? `${pairTable.countdown}...` :
             hasReady ? 'Hazırlığı geri al' : 'Başla'}
         </button>
         {!pairTable.started && onPairRematch && <button type="button" className="secondary-button"
           disabled={!connected || rematchSeconds > 0 || pairTable.countdown !== null}
           onClick={() => void onPairRematch()}>
-          {rematchSeconds > 0 ? `Tekrar eşleş · ${rematchSeconds} sn` : 'Tekrar eşleş'}
+          {rematchSeconds > 0 ? `Yeni rakip ara · ${rematchSeconds} sn` : pairTable.matchFinished ? 'Yeni rakip ara' : 'Tekrar eşleş'}
         </button>}
       </> : <button type="button" className={hasConsented ? 'secondary-button' : 'primary-button'}
           disabled={!connected || playerCount !== 2}

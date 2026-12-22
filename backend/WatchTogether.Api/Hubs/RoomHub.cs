@@ -93,6 +93,7 @@ public sealed class RoomHub(
     Okey101SettingsService okey101Settings,
     Okey101MatchmakingService okey101Matchmaking,
     YouTubeDurationPolicy youTubeDurationPolicy,
+    MemoryMatchSettingsService? memoryMatchSettings = null,
     WebPushQueue? push = null,
     AdminRoomJoinRequestService? adminRoomJoinRequests = null,
     FirebaseRealtimeDatabase? database = null,
@@ -1230,13 +1231,13 @@ public sealed class RoomHub(
                 try { change(table.Match, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 catch (ArgumentException exception) { throw new HubException(exception.Message); }
-                await BroadcastTeamGameTable(table);
                 if (table.Match.IsFinished)
                 {
-                    okey101Matchmaking.RemoveTeamGameTable(table.Id);
+                    table.FinishRound(table.Match.WinningTeam);
                     foreach (var pairedRoomId in table.RoomIds.Distinct())
                         await Clients.Group(Group(pairedRoomId)).SendAsync("teamGameChanged", (TeamGameView?)null);
                 }
+                await BroadcastTeamGameTable(table);
             }
             finally { table.ChangeGate.Release(); }
             return;
@@ -1315,12 +1316,10 @@ public sealed class RoomHub(
         }
     }
 
-    private async Task CompleteRoomPairGameTable(RoomPairGameTable table)
+    private async Task FinishRoomPairGameRound(RoomPairGameTable table, int? winner)
     {
-        if (!okey101Matchmaking.RemoveRoomPairGameTable(table.Id)) return;
-        foreach (var roomId in table.RoomIds.Distinct())
-            await Clients.Group(Group(roomId)).SendAsync("pairGameTableChanged", table.View(),
-                Array.Empty<string>(), Array.Empty<Okey101TablePeer>());
+        table.FinishRound(winner);
+        await BroadcastRoomPairGameTable(table);
     }
 
     private async Task StopRoomPairGame(RoomPairGameTable table, Guid changedRoomId)
@@ -1706,10 +1705,10 @@ public sealed class RoomHub(
         }
     }
 
-    public async Task StartBackgammon()
+    public async Task StartBackgammon(bool playInRoom = false)
     {
         var (live, me) = Current();
-        if (live.IsOneToOne)
+        if (live.IsOneToOne && !playInRoom)
         {
             await StartRoomPairGame(live, me, "backgammon");
             return;
@@ -1750,6 +1749,9 @@ public sealed class RoomHub(
             throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
         if (!(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(game))
             throw new HubException("Bu oyun şu anda kullanılamıyor.");
+        var memoryMatchDuration = game == "memory-match" && memoryMatchSettings is not null
+            ? (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds
+            : MemoryMatchSettingsService.Defaults.RoundDurationSeconds;
 
         RoomPairGameTable? table;
         RoomPairGameQueue? queue;
@@ -1768,7 +1770,7 @@ public sealed class RoomHub(
                         .Select(group => group.First())
                         .Select(member => new RoomPairGamePlayer(
                             member.AccountId!.Value, member.DisplayName, member.AvatarId))
-                        .ToArray());
+                        .ToArray(), memoryMatchDuration);
             }
             catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
             queue = table is null ? okey101Matchmaking.GetRoomPairGameQueue(live.Id, game) : null;
@@ -1843,7 +1845,10 @@ public sealed class RoomHub(
                 await BroadcastRoomPairGameTable(table);
             }
             await Task.Delay(TimeSpan.FromSeconds(1));
-            table.StartGame();
+            var duration = game == "memory-match" && memoryMatchSettings is not null
+                ? (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds
+                : (int?)null;
+            table.StartGame(duration);
             if (game == "memory-match")
                 presence.RecordTaskGame(["memory-match"], table.PlayerIds, table.Id);
             await BroadcastRoomPairGameTable(table);
@@ -1946,8 +1951,8 @@ public sealed class RoomHub(
                     catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 }
                 await BroadcastRoomPairGameTable(pairedTable);
-                if (pairedTable.Backgammon!.Snapshot().Winner is not null)
-                    await CompleteRoomPairGameTable(pairedTable);
+                if (pairedTable.Backgammon!.Snapshot().Winner is { } winner)
+                    await FinishRoomPairGameRound(pairedTable, winner);
             }
             finally { pairedTable.ChangeGate.Release(); }
             return;
@@ -2273,14 +2278,17 @@ public sealed class RoomHub(
         }
     }
 
-    public async Task StartMemoryMatch()
+    public async Task StartMemoryMatch(bool playInRoom = false)
     {
         var (live, me) = Current();
-        if (live.IsOneToOne)
+        if (live.IsOneToOne && !playInRoom)
         {
             await StartRoomPairGame(live, me, "memory-match");
             return;
         }
+        var duration = memoryMatchSettings is null
+            ? MemoryMatchSettingsService.Defaults.RoundDurationSeconds
+            : (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds;
         await ChangeMemoryMatch((room, accountId) =>
     {
         if (room.IsPublic && !room.Members.Values.Any(member => member.AccountId == accountId && member.SeatIndex is not null))
@@ -2295,6 +2303,7 @@ public sealed class RoomHub(
             throw new HubException("Eşini Bul için iki oyuncunun da odada olması gerekiyor.");
         var first = room.IsPublic ? players[0] : room.OwnerAccountId!.Value;
         room.MemoryMatch = new MemoryMatch(first, players.First(id => id != first), RandomNumberGenerator.GetInt32);
+        room.MemoryMatch.StartRound(duration);
         presence.RecordTaskGame(["memory-match"], players, Guid.NewGuid());
         return false;
     });
@@ -2305,6 +2314,50 @@ public sealed class RoomHub(
         var game = live.MemoryMatch ?? throw new HubException("Önce Eşini Bul oyununu başlat.");
         return game.Flip(accountId, index);
     });
+
+    public async Task ExpireMemoryMatchRound()
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } accountId)
+            throw new HubException("Eşini Bul için hesap gerekli.");
+        var pairedTable = okey101Matchmaking.GetRoomPairGameTable(accountId);
+        if (pairedTable is { Game: "memory-match" } &&
+            pairedTable.ContainsPlayerInRoom(accountId, live.Id))
+        {
+            await pairedTable.ChangeGate.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                if (!pairedTable.Started || pairedTable.MemoryMatch?.ExpireRound(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) != true)
+                    throw new HubException("Eşini Bul tur süresi henüz dolmadı.");
+                var winner = pairedTable.MemoryMatch!.Snapshot().Winner;
+                await FinishRoomPairGameRound(pairedTable, winner);
+            }
+            finally { pairedTable.ChangeGate.Release(); }
+            return;
+        }
+
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            MemoryMatchSnapshot snapshot;
+            IReadOnlyList<LiveMember> seatChanges;
+            lock (live.Sync)
+            {
+                if (live.IsClosed || live.ActiveGame != "memory-match" ||
+                    !live.Members.TryGetValue(Context.ConnectionId, out var current) || current.AccountId != accountId ||
+                    live.MemoryMatch?.ExpireRound(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) != true)
+                    throw new HubException("Eşini Bul tur süresi henüz dolmadı.");
+                snapshot = live.MemoryMatch.Snapshot();
+                seatChanges = snapshot.Winner is { } winner
+                    ? presence.ApplyPublicGameLoss(live, snapshot.Players, winner, LiveRoom.Now())
+                    : [];
+            }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
+            await Clients.Group(Group(live.Id)).SendAsync("memoryMatchChanged", snapshot);
+            await BroadcastSeatChanges(live, seatChanges);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
 
     private async Task ChangeMemoryMatch(Func<LiveRoom, Guid, bool> change)
     {
@@ -2340,8 +2393,9 @@ public sealed class RoomHub(
                         await BroadcastRoomPairGameTable(pairedTable);
                     }
                 }
-                if (pairedGame.Snapshot().Finished)
-                    await CompleteRoomPairGameTable(pairedTable);
+                var pairedSnapshot = pairedGame.Snapshot();
+                if (pairedSnapshot.Finished)
+                    await FinishRoomPairGameRound(pairedTable, pairedSnapshot.Winner);
             }
             finally { pairedTable.ChangeGate.Release(); }
             return;

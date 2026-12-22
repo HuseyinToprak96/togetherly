@@ -51,3 +51,40 @@ test('backgammon live screen uses the neon wood-table layout and removes pass co
   assert.match(cssSource, /\.backgammon\.backgammon-live/)
   assert.match(cssSource, /\.backgammon-live \.backgammon-board/)
 })
+
+test('game microphone availability preserves room moderation and seat rules', () => {
+  const microphoneRule = roomSource.slice(roomSource.indexOf('const allowMicrophone ='), roomSource.indexOf('const voicePosition ='))
+  assert.match(microphoneRule, /!state\.microphoneLocked \|\| me\?\.isRoomOwner \|\| pairManager \|\| me\?\.canUseMicrophone/)
+  assert.match(microphoneRule, /!me\?\.isMuted && !me\?\.seatBlocked/)
+  assert.match(microphoneRule, /!state\.isPublic \|\| !state\.seatsRequired/)
+  assert.doesNotMatch(microphoneRule, /crossRoomGameMicAvailable/)
+})
+
+test('pair lobby return control is placed below the game choices', async () => {
+  const lobby = await readFile(new URL('../src/components/PairGameLobby.tsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/components/PairGameLobby.css', import.meta.url), 'utf8')
+  assert.match(lobby, /<footer className="pair-lobby-footer">/)
+  assert.doesNotMatch(lobby.slice(0, lobby.indexOf('<main className="pair-lobby-main">')), /pair-lobby-back/)
+  assert.match(css, /\.pair-lobby-footer/)
+})
+
+test('memory-match duration is admin-configurable and its clock is server-deadline based', async () => {
+  const admin = await readFile(new URL('../src/components/AdminGames.tsx', import.meta.url), 'utf8')
+  const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8')
+  const service = await readFile(new URL('../../backend/WatchTogether.Api/Realtime/MemoryMatchSettingsService.cs', import.meta.url), 'utf8')
+  const memory = await readFile(new URL('../src/components/MemoryMatch.tsx', import.meta.url), 'utf8')
+  assert.match(admin, /MemoryMatchSettingsEditor/)
+  assert.match(api, /api\/admin\/games\/memory-match\/settings/)
+  assert.match(service, /RoundDurationSeconds: >= 30 and <= 600/)
+  assert.match(memory, /game\?\.roundEndsAt/)
+  assert.match(memory, /onExpireRef\.current\(\)/)
+})
+
+test('paired games offer local play and expose two-win series state', async () => {
+  const lobby = await readFile(new URL('../src/components/PairGameLobby.tsx', import.meta.url), 'utf8')
+  const teamLobby = await readFile(new URL('../src/components/PrivateTeamGameLobby.tsx', import.meta.url), 'utf8')
+  assert.match(lobby, /Odadaki iki kişiyle oyna/)
+  assert.match(lobby, /table\.roundWins/)
+  assert.match(teamLobby, /pairTable\.matchFinished/)
+  assert.match(teamLobby, /roundWins/)
+})

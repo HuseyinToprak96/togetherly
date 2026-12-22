@@ -99,13 +99,17 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const pairGameLobbyActive = Boolean(state?.isOneToOne &&
     (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') &&
-    state.pairGameTable?.started !== true)
+    state.pairGameTable?.started !== true &&
+    (state.pairGameTable != null || !state.backgammon && !state.memoryMatch))
   const hasCinemaSeat = Boolean(canUseYouTube && state?.cinemaMode && state.cinemaSeats[state.you] != null)
   const pairManager = Boolean(state?.isOneToOne && me?.canKick)
   const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !pairManager && !me?.canUseMicrophone)
   const allowCamera = Boolean(cameraEnabled && (!state?.cameraLocked || me?.isRoomOwner || pairManager) && ((privateRoom && me?.canUseCamera) || (state?.isPublic && !isGroupRoom && hasCinemaSeat)))
-  const allowMicrophone = Boolean(state && !state.listenerOnly && (!state.microphoneLocked || me?.isRoomOwner || pairManager || me?.canUseMicrophone) && !me?.isMuted && !me?.seatBlocked && (state.isOneToOne || me?.accountId) &&
-    (!state.isPublic || !state.seatsRequired || me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice)))
+  const allowMicrophone = Boolean(state && !state.listenerOnly && !me?.isMuted && !me?.seatBlocked &&
+    (!state.microphoneLocked || me?.isRoomOwner || pairManager || me?.canUseMicrophone) &&
+    (state.isOneToOne || me?.accountId) &&
+    (!state.isPublic || !state.seatsRequired ||
+      me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice)))
   const voicePosition = state?.isPublic && state.seatsRequired
     ? Boolean(me?.seatIndex != null || hasCinemaSeat || (state.activeGame === 'taboo' && me?.inTabooVoice))
     : undefined
@@ -1773,6 +1777,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onSelectGame={async (game) => selectGame(game)}
             onJoinSeat={room.setPublicGameParticipation}
             onStart={state.activeGame === 'backgammon' ? room.startBackgammon : room.startMemoryMatch}
+            onStartLocal={state.activeGame === 'backgammon'
+              ? () => room.startBackgammon(true) : () => room.startMemoryMatch(true)}
             onCancelQueue={() => room.cancelRoomPairGameQueue(state.activeGame as 'backgammon' | 'memory-match')}
             onReady={(ready) => room.setRoomPairGameReady(state.activeGame as 'backgammon' | 'memory-match', ready)}
             onRematch={() => room.rematchRoomPairGame(state.activeGame as 'backgammon' | 'memory-match')}
@@ -1804,6 +1810,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onAddFriend={(accountId) => void addFriend(accountId)}
             connected={status === 'online'}
             onStart={room.startBackgammon}
+            onStartLocal={() => room.startBackgammon(true)}
             onSetPublicGameParticipation={room.setPublicGameParticipation}
             onCancelQueue={() => room.cancelRoomPairGameQueue('backgammon')}
             onRoll={room.rollBackgammon}
@@ -1829,9 +1836,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onAddFriend={(accountId) => void addFriend(accountId)}
             connected={status === 'online'}
             onStart={room.startMemoryMatch}
+            onStartLocal={() => room.startMemoryMatch(true)}
             onSetPublicGameParticipation={room.setPublicGameParticipation}
             onCancelQueue={() => room.cancelRoomPairGameQueue('memory-match')}
             onFlip={room.flipMemoryCard}
+            onExpire={room.expireMemoryMatchRound}
+            serverOffset={state.serverOffset}
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}

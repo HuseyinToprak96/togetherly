@@ -652,10 +652,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           if (result) setRoom((room) => room?.roomId === current.roomId ? applyMemberLikeState(room, result) : room)
         })
       },
-      startBackgammon: () => invoke('StartBackgammon'),
+      startBackgammon: (playInRoom = false) => invoke('StartBackgammon', playInRoom),
       rollBackgammon: () => invoke('RollBackgammon'),
       moveBackgammon: (from: number, to: number, die: number) => invoke('MoveBackgammon', from, to, die),
-      startMemoryMatch: () => invoke('StartMemoryMatch'),
+      startMemoryMatch: (playInRoom = false) => invoke('StartMemoryMatch', playInRoom),
+      expireMemoryMatchRound: () => invoke('ExpireMemoryMatchRound'),
       flipMemoryCard: (index: number) => invoke('FlipMemoryCard', index),
       startOkey101: (expectedMatchFee: number, expectedOwnCharge: number) => invoke('StartOkey101', expectedMatchFee, expectedOwnCharge),
       drawOkey101FromStock: () => invoke('DrawOkey101FromStock'),

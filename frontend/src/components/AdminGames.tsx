@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getGameVisibility, getOkey101Settings, getPrivateTeamGameTariffs, setGameVisibility, setOkey101Settings, setPrivateTeamGameTariffs, type Okey101Ruleset } from '../lib/api'
+import { getGameVisibility, getMemoryMatchSettings, getOkey101Settings, getPrivateTeamGameTariffs, setGameVisibility, setMemoryMatchSettings, setOkey101Settings, setPrivateTeamGameTariffs, type MemoryMatchSettings, type Okey101Ruleset } from '../lib/api'
 import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type GameVisibility, type PrivateTeamGameId, type PrivateTeamGameTariffs } from '../lib/games'
 import { AdminTabooCards } from './AdminTabooCards'
 import { GameIcon } from './GameIcon'
@@ -119,9 +119,64 @@ export function AdminGames() {
         {saved && <p role="status">Takım oyunu ücretleri kaydedildi.</p>}
       </>}
       <Okey101SettingsEditor />
+      <MemoryMatchSettingsEditor />
       <AdminTabooCards />
     </section>
   )
+}
+
+function MemoryMatchSettingsEditor() {
+  const [settings, setSettings] = useState<MemoryMatchSettings | null>(null)
+  const [duration, setDuration] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    getMemoryMatchSettings().then((result) => {
+      if (!active) return
+      setSettings(result)
+      setDuration(String(result.roundDurationSeconds))
+    }).catch((e: unknown) => {
+      if (active) setError(e instanceof Error ? e.message : 'Eşini Bul ayarları alınamadı.')
+    })
+    return () => { active = false }
+  }, [])
+
+  const save = async () => {
+    const seconds = Number(duration)
+    if (!settings || busy) return
+    if (!Number.isInteger(seconds) || seconds < 30 || seconds > 600) {
+      setError('Tur süresi 30 ile 600 saniye arasında olmalı.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      const updated = await setMemoryMatchSettings({ ...settings, roundDurationSeconds: seconds })
+      setSettings(updated)
+      setDuration(String(updated.roundDurationSeconds))
+      setSaved(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Eşini Bul ayarları kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+
+  return <article className="admin-item admin-101-settings">
+    <div className="owned-room-info"><strong>Eşini Bul tur süresi</strong><small>Yeni turlara uygulanır. Süre dolunca tur puanı yüksek oyuncu kazanır.</small></div>
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+    {!settings ? <p className="account-empty">Ayar yükleniyor…</p> : (
+      <div className="admin-101-grid">
+        <label>Tur süresi (saniye)<input type="number" min={30} max={600} step={1} value={duration} disabled={busy}
+          onChange={(event) => { setDuration(event.target.value); setSaved(false) }} /></label>
+        <button type="button" className="primary-button" disabled={busy} onClick={() => void save()}>
+          {busy ? 'Kaydediliyor…' : 'Süreyi kaydet'}
+        </button>
+        {saved && <span role="status">Tur süresi kaydedildi.</span>}
+      </div>
+    )}
+  </article>
 }
 
 function Okey101SettingsEditor() {

@@ -1,6 +1,6 @@
 .pair-lobby {
   position: fixed; inset: 0; z-index: 125; display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(8px, 1.5vh, 18px);
+  grid-template-rows: auto minmax(0, 1fr) auto auto; gap: clamp(8px, 1.5vh, 18px);
   overflow: hidden; padding: clamp(10px, 2vw, 26px);
   color: #fff; background: radial-gradient(ellipse at 50% 42%, #213d7d 0, #181a47 48%, #100d2b 100%);
 }
@@ -52,6 +52,9 @@
 .pair-lobby button:disabled { opacity: .55; }
 .pair-lobby-error { color: #ffb6b6; text-align: center; font-size: 13px; }
 .pair-lobby-games { display: grid; grid-template-columns: repeat(auto-fit,minmax(0,1fr)); gap: clamp(5px,1vw,12px); width: min(100%, 900px); margin: 0 auto; }
+.pair-lobby-footer { display: flex; justify-content: center; min-height: 38px; }
+.pair-lobby-footer .pair-lobby-back { min-width: 170px; justify-self: center; }
+.pair-lobby-series { margin: 0; color: #b7c8ff; font-size: 13px; font-weight: 800; text-align: center; }
 .pair-lobby-game-option { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; height: clamp(64px,12vh,105px); padding: 6px; border: 2px solid #6667a8; border-radius: 15px; color: #fff; background: linear-gradient(145deg,#303675,#141633); }
 .pair-lobby-game-option svg { width: clamp(22px,3vw,38px); height: clamp(22px,3vw,38px); }
 .pair-lobby-game-option strong { font-size: clamp(11px,1.25vw,16px); }.pair-lobby-game-option small { color: #c1ccf6; font-size: clamp(9px,.9vw,12px); text-align: center; }

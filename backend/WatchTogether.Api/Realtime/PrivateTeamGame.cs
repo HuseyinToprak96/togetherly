@@ -68,6 +68,24 @@ public sealed class PrivateTeamGame
         "word-chain" => _wordChain!.Snapshot(_players[0]).Phase == "finished",
         _ => false
     };
+    public int? WinningTeam
+    {
+        get
+        {
+            if (!IsFinished) throw new InvalidOperationException("Takım oyunu henüz bitmedi.");
+            var scores = _game switch
+            {
+                "batak" => _batak!.Snapshot(_players[0]).TeamScores,
+                "pisti" => _pisti!.Snapshot(_players[0]).TeamScores,
+                "draw-guess" => _drawGuess!.Snapshot(_players[0]).TeamScores,
+                "team-quiz" => _quiz!.Snapshot(_players[0]).TeamScores,
+                "team-ludo" => _ludo!.Snapshot(_players[0]).TeamScores,
+                "word-chain" => _wordChain!.Snapshot(_players[0]).TeamScores,
+                _ => throw new InvalidOperationException("Bilinmeyen takım oyunu.")
+            };
+            return scores[0] == scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+        }
+    }
     public PrivateTeamGame Restart() => IsFinished
         ? new PrivateTeamGame(_game, _players)
         : throw new InvalidOperationException("Oyun devam ederken yeniden başlatılamaz.");

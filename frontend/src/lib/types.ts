@@ -82,6 +82,7 @@ export type MemoryMatchState = {
   waiting: boolean
   finished: boolean
   winner: number | null
+  roundEndsAt?: number | null
 }
 export type RoomPairGamePlayer = { accountId: string; displayName: string; avatarId: string | null }
 export type RoomPairGameQueue = {
@@ -102,6 +103,9 @@ export type RoomPairGameView = {
   countdown: number | null
   rematchAvailableAt: number
   started: boolean
+  roundNumber: number
+  roundWins: number[]
+  matchFinished: boolean
 }
 
 export type Okey101Color = 0 | 1 | 2 | 3
@@ -129,6 +133,8 @@ export type Okey101State = {
   playerScores: number[]
   teamScores: number[]
   round: Okey101RoundState
+  teamWins?: number[] | null
+  bestOfThree?: boolean
 }
 export type Okey101PairQueue = {
   roomId: string
@@ -148,6 +154,9 @@ export type TeamGamePairTable = {
   countdown: number | null
   rematchAvailableAt: number
   started: boolean
+  roundNumber: number
+  roundWins: number[]
+  matchFinished: boolean
 }
 export type Okey101TablePeer = { accountId: string; connectionId: string }
 

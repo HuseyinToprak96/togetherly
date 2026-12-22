@@ -123,6 +123,7 @@ builder.Services.AddScoped<ModerationService>();
 builder.Services.AddScoped<AdminRoomJoinRequestService>();
 builder.Services.AddScoped<GameVisibilityService>();
 builder.Services.AddScoped<Okey101SettingsService>();
+builder.Services.AddScoped<MemoryMatchSettingsService>();
 builder.Services.AddSingleton<Okey101MatchmakingService>();
 builder.Services.AddScoped<AvatarVisibilityService>();
 builder.Services.AddSingleton<RoomThemeService>();

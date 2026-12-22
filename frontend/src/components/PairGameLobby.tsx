@@ -18,6 +18,7 @@ type Props = {
   onSelectGame: (game: GameId) => Promise<void>
   onJoinSeat: (join: boolean) => Promise<void>
   onStart: () => Promise<void>
+  onStartLocal: () => Promise<void>
   onReady: (ready: boolean) => Promise<void>
   onRematch: () => Promise<void>
   serverOffset: number
@@ -33,7 +34,7 @@ type Props = {
 
 export function PairGameLobby({
   game, members, myAccountId, participantAccountIds, queue, table, waitingPlayers, availableGames,
-  connected, onSelectGame, onJoinSeat, onStart, onReady, onCancelQueue, friendRequestsEnabled,
+  connected, onSelectGame, onJoinSeat, onStart, onStartLocal, onReady, onCancelQueue, friendRequestsEnabled,
   friendIds, outgoingFriendIds, friendRequestBusy, friendsLoaded, onAddFriend, onClose,
   onRematch, serverOffset,
 }: Props) {
@@ -63,6 +64,9 @@ export function PairGameLobby({
   const opponentMembers = opponentRoom?.members ??
     table?.players.filter((player) => !participantAccountIds.includes(player.accountId)) ?? []
   const isMatchPlayer = Boolean(table?.players.some((player) => player.accountId === myAccountId))
+  const myPlayerIndex = table?.players.findIndex((player) => player.accountId === myAccountId) ?? -1
+  const myRoundWins = myPlayerIndex >= 0 ? table?.roundWins[myPlayerIndex] ?? 0 : 0
+  const opponentRoundWins = myPlayerIndex >= 0 ? table?.roundWins[1 - myPlayerIndex] ?? 0 : 0
   const isReady = Boolean(myAccountId && table?.readyPlayerIds.includes(myAccountId))
   const rematchSeconds = table ? Math.max(0, Math.ceil((table.rematchAvailableAt - serverNow) / 1000)) : 0
   const opponentReady = Boolean(table?.players.some((player) =>
@@ -77,7 +81,6 @@ export function PairGameLobby({
   }
   return <section className="pair-lobby" aria-label={`${gameInfo.title} eşleşme odası`}>
     <header className="pair-lobby-header">
-      <button type="button" className="pair-lobby-back" onClick={onClose}>← Odaya dön</button>
       <div className="pair-lobby-brand"><span>👑</span> MIMO</div>
       <span className="pair-lobby-online">{connected ? '● Bağlı' : '○ Bağlantı bekleniyor'}</span>
     </header>
@@ -113,20 +116,24 @@ export function PairGameLobby({
         <div className={`pair-lobby-vs${table?.countdown ? ' is-countdown' : ''}`} aria-live="assertive">
           {table?.countdown ?? 'VS'}
         </div>
+        {table && <p className="pair-lobby-series" role="status">
+          Maç {table.roundNumber}. tur · {table.roundWins[0]} - {table.roundWins[1]} tur galibiyeti
+        </p>}
         <p className="pair-lobby-status" role="status" aria-live="polite">
-          {table?.started ? 'Oyun başladı!' :
+          {table?.matchFinished ? `${myRoundWins > opponentRoundWins ? 'Senin tarafın' : 'Rakip'} maçı kazandı!` :
+            table?.started ? 'Oyun başladı!' :
             table?.countdown ? `İki taraf da hazır · ${table.countdown}` :
-              table ? isReady ? 'Hazırsın · rakibin başlaması bekleniyor.' :
+              table ? isReady ? `Tur ${table.roundNumber} için hazırsın · rakibin başlaması bekleniyor.` :
                 opponentReady ? 'Rakibin hazır · başlamak için sen de Başla.' :
-                  'Rakip bulundu · iki tarafta Başla deyince oyun başlayacak.' :
+                  `Tur ${table.roundNumber} · rakip bulundu, iki taraf da Başla demeli.` :
             queue ? 'Rakip aranıyor… diğer oda üyeleri izleyici olarak kalabilir.' :
               'Oyuncu koltuğuna katıl ve başka bir odadan rakip bul.'}
         </p>
         {table
           ? <button type="button" className={`pair-lobby-start${isReady ? ' secondary' : ''}`}
-              disabled={!connected || busy || !selected || !isMatchPlayer || table.countdown !== null || table.started}
+              disabled={!connected || busy || !selected || !isMatchPlayer || table.countdown !== null || table.started || table.matchFinished}
               onClick={() => void run(() => onReady(!isReady))}>
-              {table.started ? 'Oyun başladı' : table.countdown !== null ? `${table.countdown}...` :
+              {table.matchFinished ? 'Maç tamamlandı' : table.started ? 'Oyun başladı' : table.countdown !== null ? `${table.countdown}...` :
                 !isMatchPlayer ? 'Oyuncu koltuğundaki üyeyi bekle' : isReady ? 'Hazırlığı geri al' : 'Başla'}
             </button>
           : queue
@@ -140,8 +147,10 @@ export function PairGameLobby({
           disabled={!connected || busy || rematchSeconds > 0 || table.countdown !== null}
           aria-label={rematchSeconds > 0 ? `Tekrar eşleşme ${rematchSeconds} saniye sonra kullanılabilir` : 'Tekrar eşleş'}
           onClick={() => void run(onRematch)}>
-          {rematchSeconds > 0 ? `Tekrar eşleş · ${rematchSeconds} sn` : 'Tekrar eşleş'}
+          {rematchSeconds > 0 ? `Yeni rakip ara · ${rematchSeconds} sn` : table.matchFinished ? 'Yeni rakip ara' : 'Tekrar eşleş'}
         </button>}
+        {!table && !queue && myAccountId && localMembers.length === 2 && <button type="button" className="pair-lobby-start secondary"
+          disabled={!connected || busy} onClick={() => void run(onStartLocal)}>Odadaki iki kişiyle oyna</button>}
         {error && <p className="pair-lobby-error" role="alert">{error}</p>}
       </section>
       <section className="pair-lobby-side pair-lobby-opponent">
@@ -185,6 +194,9 @@ export function PairGameLobby({
         </button>
       })}
     </nav>
+    <footer className="pair-lobby-footer">
+      <button type="button" className="pair-lobby-back" onClick={onClose}>← Odaya dön</button>
+    </footer>
   </section>
 }
 
