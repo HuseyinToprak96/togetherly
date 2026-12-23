@@ -80,6 +80,7 @@ test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the offi
   assert.match(games, /Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez/)
   assert.match(games, /isCompleteMiniSudoku\(game\.sudokuPuzzle \?\? '', next\)/)
   assert.match(styles, /\.daily-sudoku-board \{[^}]*grid-template-rows:\s*repeat\(6,\s*minmax\(0,1fr\)\)/)
+  assert.match(styles, /\.daily-sudoku-cell:not\(\.given\) \{[^}]*color:\s*#24583d/)
 })
 
 test('Mini Sudoku completes only a full valid 2-by-3 solution', async () => {

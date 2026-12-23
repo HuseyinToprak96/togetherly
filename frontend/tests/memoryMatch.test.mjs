@@ -6,12 +6,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/MemoryMatch.tsx', import.meta.url), 'utf8')
+const publicParticipationModule = `data:text/javascript,${encodeURIComponent(
+  `import { createElement } from "${import.meta.resolve('react')}"; export function PublicGameParticipation() { return createElement("button", null, "Oyuna katıl") }`,
+)}`
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
   .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
-  .replace("from './PublicGameParticipation'", "from 'data:text/javascript,export function PublicGameParticipation(){return null}'")
+  .replace("from './PublicGameParticipation'", `from '${publicParticipationModule}'`)
   .replace("from './PairGameLobby'", "from 'data:text/javascript,export function PairGameRoomRosters(){return null}'")
   .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
 const { MemoryMatch } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
@@ -43,4 +46,23 @@ test('a restored 20-card game renders all cards and ten pairs', () => {
   assert.equal((markup.match(/class="memory-card/g) ?? []).length, 20)
   assert.match(markup, /memory-board-legacy/)
   assert.match(markup, /Eşleşen Kart: 0 \/ 10/)
+})
+
+test('a finished public game shows participation and replay actions in a dialog', () => {
+  const game = {
+    players: ['one', 'two'], cards: Array.from({ length: 16 }, () => ({ value: 0, matched: true })),
+    scores: [8, 0], turn: 0, waiting: false, finished: true, winner: 0,
+  }
+  const markup = renderToStaticMarkup(createElement(MemoryMatch, {
+    game, members: [
+      { accountId: 'one', displayName: 'Bir', seatIndex: 0 },
+      { accountId: 'two', displayName: 'İki', seatIndex: 1 },
+    ],
+    myAccountId: 'one', isPublic: true, connected: true, onStart() {}, onFlip() {},
+    onSetPublicGameParticipation() {},
+  }))
+  assert.match(markup, /role="dialog" aria-modal="true"/)
+  assert.match(markup, /Oyuna katıl/)
+  assert.match(markup, /Yeniden oyna/)
+  assert.match(markup, /Sonucu gör/)
 })

@@ -61,10 +61,17 @@ export function MemoryMatch({
 }: Props) {
   const [busy, setBusy] = useState(false)
   const [remainingSeconds, setRemainingSeconds] = useState(90)
+  const [resultDialogDismissed, setResultDialogDismissed] = useState(false)
+  const [previousGameFinished, setPreviousGameFinished] = useState(Boolean(game?.finished))
   const expiredRound = useRef<number | null>(null)
   const onExpireRef = useRef(onExpire)
   useEffect(() => { onExpireRef.current = onExpire }, [onExpire])
   const gameFinished = game?.finished
+  if (Boolean(gameFinished) !== previousGameFinished) {
+    setPreviousGameFinished(Boolean(gameFinished))
+    setResultDialogDismissed(false)
+  }
+  const showResultDialog = Boolean(gameFinished) && !resultDialogDismissed
   const gameActive = Boolean(game && !gameFinished)
   useEffect(() => {
     if (!gameActive || !game?.roundEndsAt) return
@@ -118,8 +125,11 @@ export function MemoryMatch({
           {onClose ? <button type="button" className="memory-live-back" onClick={onClose}>← Geri</button>
             : <span aria-hidden="true" />}
           <div className="memory-live-brand"><span>♛</span>MIMO</div>
-          <span className="memory-live-status">{pairGameTable
-            ? `Tur ${pairGameTable.roundNumber} · ${seriesWins ?? '0–0'}` : '● Bağlı'}</span>
+          {gameFinished && !showResultDialog
+            ? <button type="button" className="memory-result-reopen" aria-haspopup="dialog"
+              onClick={() => setResultDialogDismissed(false)}>Oyun seçenekleri</button>
+            : <span className="memory-live-status">{pairGameTable
+              ? `Tur ${pairGameTable.roundNumber} · ${seriesWins ?? '0–0'}` : '● Bağlı'}</span>}
         </header>
       ) : (
         <header className="backgammon-heading">
@@ -192,23 +202,30 @@ export function MemoryMatch({
               ))}
             </div>
           </div>
-          {game.finished && (
-            <div className="backgammon-actions">
-              {pairMode && pairGameQueue && <p role="status">Rakip aranıyor…
-                {onCancelQueue && <button className="secondary-button" disabled={!connected || busy}
-                  onClick={() => void run(onCancelQueue)}>İptal et</button>}
-              </p>}
-              {(isPublic || pairMode) && onSetPublicGameParticipation && <PublicGameParticipation
-                participantAccountIds={publicGameParticipantAccountIds}
-                myAccountId={myAccountId}
-                maxPlayers={pairMode ? 1 : 2}
-                connected={connected}
-                onChange={onSetPublicGameParticipation}
-              />}
-              {pairMode && !pairGameTable && onStartLocal && <button className="secondary-button" disabled={!connected || busy}
-                onClick={() => void run(onStartLocal)}>Odadakilerle yeniden oyna</button>}
-              <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
-                onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeniden oyna'}</button>
+          {game.finished && showResultDialog && (
+            <div className="memory-result-backdrop">
+              <section className="memory-result-dialog" role="dialog" aria-modal="true"
+                aria-labelledby="memory-result-title" aria-describedby="memory-result-description">
+                <button type="button" className="memory-result-close"
+                  onClick={() => setResultDialogDismissed(true)}>Sonucu gör</button>
+                <h2 id="memory-result-title">Oyun bitti</h2>
+                <p id="memory-result-description">{game.winner === null ? 'Berabere!' : `${names[game.winner]} kazandı!`}</p>
+                {pairMode && pairGameQueue && <p role="status">Rakip aranıyor…
+                  {onCancelQueue && <button className="secondary-button" disabled={!connected || busy}
+                    onClick={() => void run(onCancelQueue)}>İptal et</button>}
+                </p>}
+                {(isPublic || pairMode) && onSetPublicGameParticipation && <PublicGameParticipation
+                  participantAccountIds={publicGameParticipantAccountIds}
+                  myAccountId={myAccountId}
+                  maxPlayers={pairMode ? 1 : 2}
+                  connected={connected}
+                  onChange={onSetPublicGameParticipation}
+                />}
+                {pairMode && !pairGameTable && onStartLocal && <button className="secondary-button" disabled={!connected || busy}
+                  onClick={() => void run(onStartLocal)}>Odadakilerle yeniden oyna</button>}
+                <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
+                  onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeniden oyna'}</button>
+                </section>
             </div>
           )}
           <div className="memory-live-footer">
