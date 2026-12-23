@@ -46,6 +46,7 @@ const initialMemory: MemoryMatchState = {
   scores: [3, 2], turn: 0, waiting: false, finished: false, winner: null,
   roundEndsAt: Date.now() + 75_000,
 }
+const memoryPairValues = [0, 0, 1, 1, 2, 2, 3, 4, 4, 3, 5, 5, 6, 6, 7, 7]
 const tabooPlayers: TabooPlayer[] = members.map((member, index) => ({
   connectionId: member.connectionId, displayName: member.displayName, avatarId: null, team: index % 2,
 }))
@@ -118,7 +119,9 @@ export function AdminGamePreview({ game }: { game: GameId }) {
   const [activeIndex, setActiveIndex] = useState(0)
   const [actions, setActions] = useState<string[]>(game === 'backgammon'
     ? ['Ece kazandı 1 - 1', 'Deniz kazandı 1 - 0']
-    : [])
+    : game === 'memory-match'
+      ? ['Tur başladı · 1:15', 'Deniz: 3 eşleşme', 'Ece: 2 eşleşme']
+      : [])
   const [backgammon, setBackgammon] = useState(initialBackgammon)
   const [memory, setMemory] = useState(initialMemory)
   const [taboo, setTaboo] = useState(initialTaboo)
@@ -167,10 +170,13 @@ export function AdminGamePreview({ game }: { game: GameId }) {
         record('Tavla pulu taşındı')
       }} />}
     {game === 'memory-match' && <MemoryMatch game={{ ...memory, turn: activeIndex % 2 }} members={members.slice(0, 2)} myAccountId={me}
-      connected onStart={async () => { setMemory(initialMemory); record('Eşini Bul yeniden başlatıldı') }}
+      connected onStart={async () => {
+        setMemory(initialMemory)
+        setActions(['Tur başladı · 1:15', 'Deniz: 3 eşleşme', 'Ece: 2 eşleşme'])
+      }}
       onFlip={async (index) => {
         setMemory((current) => {
-          const value = index < 8 ? Math.floor(index / 2) : Math.floor((index - 8) / 2)
+          const value = memoryPairValues[index]
           const cards = current.cards.map((card, cardIndex) =>
             cardIndex === index ? { ...card, value: card.value ?? value } : card)
           const opened = cards[index].value
@@ -186,10 +192,16 @@ export function AdminGamePreview({ game }: { game: GameId }) {
             scores: peerIndex >= 0
               ? current.scores.map((score, playerIndex) => playerIndex === current.turn ? score + 1 : score)
               : current.scores,
-            waiting: peerIndex < 0,
+            waiting: false,
           }
         })
-        record('Hafıza kartı açıldı')
+        const value = memoryPairValues[index]
+        const matched = memory.cards.some((card, cardIndex) =>
+          cardIndex !== index && card.value === value && !card.matched)
+        const playerName = members[activeIndex].displayName
+        record(matched
+          ? `${playerName} eşleşme buldu · ${memory.scores[activeIndex] + 1} puan`
+          : `${playerName} ${index + 1}. kartı açtı`)
       }} />}
     {game === 'taboo' && <TabooGame state={{ ...taboo, currentClueGiver: me, currentClueGiverName: meMember.displayName, isClueGiver: true }}
       members={members} selections={tabooPlayers} me={meMember.connectionId} serverOffset={0} isOneToOne={false}
