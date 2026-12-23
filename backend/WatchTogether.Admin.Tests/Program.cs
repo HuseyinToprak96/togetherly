@@ -696,11 +696,14 @@ Check(DailyGameService.IsValidZipPath(zipCheckpoints, zipRoute) &&
       !DailyGameService.IsValidZipPath(delayedZipCheckpoints, zipRoute) &&
       !DailyGameService.IsValidZipPath(zipCheckpoints, zipRoute.Select((cell, index) => index == 2 ? zipRoute[1] : cell).ToArray()),
     "Zip requires clue 1 as the starting cell, follows ordered checkpoints, and rejects reused cells");
-const string sudokuPuzzle = "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
-const string sudokuSolution = "534678912672195348198342567859761423426853791713924856961537284287419635345286179";
+const string sudokuPuzzle = "023056450120204501061034340610602305";
+const string sudokuSolution = "123456456123234561561234345612612345";
+var transposedSudoku = new string(Enumerable.Range(0, 6)
+    .SelectMany(row => Enumerable.Range(0, 6).Select(column => sudokuSolution[column * 6 + row])).ToArray());
 Check(DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution) &&
-      !DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution[..^1] + "8"),
-    "Sudoku requires a complete valid solution that preserves all givens");
+      !DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution[..^1] + "8") &&
+      !DailyGameService.IsValidSudokuSolution(new string('0', 36), transposedSudoku),
+    "Mini Sudoku validates 2-by-3 boxes, all rows and columns, and preserves givens");
 var dailyPuzzleDate = DateTimeOffset.Parse("2026-12-23T09:00:00Z");
 var dailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate);
 var sameDailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate.AddHours(1));
@@ -710,10 +713,12 @@ Check(dailyPuzzle.Period == sameDailyPuzzle.Period &&
       dailyPuzzle.Games[1].SudokuPuzzle == sameDailyPuzzle.Games[1].SudokuPuzzle &&
       dailyPuzzle.Period != nextDailyPuzzle.Period &&
       dailyPuzzle.Games[1].SudokuPuzzle != nextDailyPuzzle.Games[1].SudokuPuzzle &&
-      dailyPuzzle.Games[1].SudokuPuzzle!.Length == 81 &&
+      dailyPuzzle.Games[1].SudokuPuzzle!.Length == 36 &&
       dailyPuzzle.Games.All(game => game.Leaders.Length == 0),
-    "daily puzzle boards are shared for the Turkey period and change the following day without exposing solutions");
+    "daily puzzle boards are shared for the Turkey period and change daily; Mini Sudoku is 6x6 without exposing solutions");
 var dailyPlayer = Guid.NewGuid();
+Check((await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate, canReplay: true)).CanReplay,
+    "administrator access exposes replay mode without changing the official attempt");
 var firstRun = await dailyGames.StartAsync(dailyPlayer, "Daily player", "sudoku", dailyPuzzleDate);
 var retriedRun = await dailyGames.StartAsync(dailyPlayer, "Daily player", "sudoku", dailyPuzzleDate.AddSeconds(5));
 var sudokuBoard = dailyPuzzle.Games[1].SudokuPuzzle!.ToCharArray();
@@ -721,14 +726,14 @@ bool SolveDailySudoku()
 {
     var empty = Array.IndexOf(sudokuBoard, '0');
     if (empty < 0) return true;
-    var row = empty / 9;
-    var column = empty % 9;
-    for (var digit = '1'; digit <= '9'; digit++)
+    var row = empty / 6;
+    var column = empty % 6;
+    for (var digit = '1'; digit <= '6'; digit++)
     {
-        if (Enumerable.Range(0, 9).Any(index =>
-                sudokuBoard[row * 9 + index] == digit || sudokuBoard[index * 9 + column] == digit) ||
-            Enumerable.Range(0, 9).Any(index =>
-                sudokuBoard[(row / 3 * 3 + index / 3) * 9 + column / 3 * 3 + index % 3] == digit))
+        if (Enumerable.Range(0, 6).Any(index =>
+                sudokuBoard[row * 6 + index] == digit || sudokuBoard[index * 6 + column] == digit) ||
+            Enumerable.Range(0, 2).SelectMany(boxRow => Enumerable.Range(0, 3).Select(boxColumn =>
+                sudokuBoard[(row / 2 * 2 + boxRow) * 6 + column / 3 * 3 + boxColumn])).Any(value => value == digit))
             continue;
         sudokuBoard[empty] = digit;
         if (SolveDailySudoku()) return true;
@@ -737,11 +742,11 @@ bool SolveDailySudoku()
     return false;
 }
 Check(firstRun.StartedAt == retriedRun.StartedAt && SolveDailySudoku(),
-    "starting a daily attempt is idempotent and generated Sudoku has a solution");
+    "starting a daily attempt is idempotent and generated Mini Sudoku has a solution");
 try
 {
     await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
-        new DailyGameCompletion(SudokuSolution: new string('1', 81)), dailyPuzzleDate.AddSeconds(20));
+        new DailyGameCompletion(SudokuSolution: new string('1', 36)), dailyPuzzleDate.AddSeconds(20));
     throw new Exception("invalid Sudoku was accepted");
 }
 catch (DailyGameInvalidSolutionException) { }

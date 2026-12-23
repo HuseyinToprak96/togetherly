@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -8,7 +9,10 @@ namespace WatchTogether.Api.Controllers;
 
 [ApiController]
 [Authorize]
-public sealed class DailyGamesController(DailyGameService games, FirebaseRealtimeDatabase database) : ControllerBase
+public sealed class DailyGamesController(
+    DailyGameService games,
+    FirebaseRealtimeDatabase database,
+    ModerationService moderation) : ControllerBase
 {
     [AllowAnonymous]
     [HttpGet("api/daily-games")]
@@ -20,8 +24,10 @@ public sealed class DailyGamesController(DailyGameService games, FirebaseRealtim
             var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{signedInId:N}", cancellationToken);
             if (account is { IsGuest: false, IsBot: false }) accountId = signedInId;
         }
+        var canReplay = accountId is { } memberId &&
+            await moderation.IsAdministratorAsync(memberId, cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok(await games.GetOverviewAsync(accountId, DateTimeOffset.UtcNow, cancellationToken));
+        return Ok(await games.GetOverviewAsync(accountId, DateTimeOffset.UtcNow, cancellationToken, canReplay));
     }
 
     [HttpPost("api/daily-games/{game}/start")]

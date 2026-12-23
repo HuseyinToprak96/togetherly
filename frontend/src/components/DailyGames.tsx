@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   completeDailyGame, getDailyGames, startDailyGame,
   type DailyGameEntry, type DailyGamesOverview,
@@ -7,8 +7,14 @@ import { formatDailyGameTime } from '../lib/dailyGameTime'
 
 const gameLabels = {
   zip: { name: 'Zip', icon: '⌁', detail: 'Tek çizgiyle tüm kareleri tamamla.' },
-  sudoku: { name: 'Sudoku', icon: '▦', detail: 'Her satır, sütun ve 3×3 kutuda 1–9.' },
+  sudoku: { name: 'Mini Sudoku', icon: '▦', detail: 'Her satır, sütun ve 2×3 kutuda 1–6.' },
 } as const
+
+type PracticeSession = {
+  type: DailyGameEntry['type']
+  startedAt: number
+  elapsedMilliseconds: number | null
+}
 
 function currentElapsed(game: DailyGameEntry, now: number) {
   return game.elapsedMilliseconds ?? (game.startedAt === null ? 0 : now - game.startedAt)
@@ -24,6 +30,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   const [zipPath, setZipPath] = useState<number[]>([])
   const [sudokuValues, setSudokuValues] = useState<string[]>([])
   const [sudokuSelection, setSudokuSelection] = useState<number | null>(null)
+  const [sudokuHistory, setSudokuHistory] = useState<string[][]>([])
+  const [practice, setPractice] = useState<PracticeSession | null>(null)
   const [now, setNow] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -55,6 +63,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       setActiveGame(null)
       setZipPath([])
       setSudokuValues([])
+      setSudokuHistory([])
+      setPractice(null)
     }
     displayedPeriod.current = overview.period
   }, [overview])
@@ -96,12 +106,14 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         setZipPath(validPath ? saved as number[] : [])
       } else {
         const values = entry.sudokuPuzzle?.split('') ?? []
-        if (Array.isArray(saved) && saved.length === 81 && saved.every((value) => typeof value === 'string' && /^[0-9]$/.test(value)))
-          for (let index = 0; index < 81; index++)
+        if (Array.isArray(saved) && saved.length === 36 && saved.every((value) => typeof value === 'string' && /^[0-6]$/.test(value)))
+          for (let index = 0; index < 36; index++)
             if (entry.sudokuPuzzle?.[index] === '0') values[index] = saved[index] as string
         setSudokuValues(values)
       }
+      setSudokuHistory([])
       setSudokuSelection(null)
+      setPractice(null)
       setActiveGame(type)
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Oyun başlatılamadı.') }
     finally { setBusy(false) }
@@ -109,6 +121,19 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
 
   const finish = async (result: { zipPath?: number[]; sudokuSolution?: string }) => {
     if (!activeGame || !selected) return
+    if (practice?.type === activeGame) {
+      setBusy(true); setError(null)
+      try {
+        await completeDailyGame(activeGame, result)
+        const endedAt = Date.now()
+        setPractice((current) => current?.type === activeGame
+          ? { ...current, elapsedMilliseconds: Math.max(1, endedAt - current.startedAt) }
+          : current)
+        setNow(endedAt)
+      } catch (failure) { setError(failure instanceof Error ? failure.message : 'Çözüm doğrulanamadı.') }
+      finally { setBusy(false) }
+      return
+    }
     setBusy(true); setError(null)
     try {
       await completeDailyGame(activeGame, result)
@@ -117,9 +142,20 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
     finally { setBusy(false) }
   }
 
+  const startPractice = () => {
+    if (!overview?.canReplay || !selected || selected.elapsedMilliseconds === null) return
+    const startedAt = Date.now()
+    setPractice({ type: selected.type, startedAt, elapsedMilliseconds: null })
+    setZipPath([])
+    setSudokuValues(selected.type === 'sudoku' ? selected.sudokuPuzzle?.split('') ?? [] : [])
+    setSudokuHistory([])
+    setSudokuSelection(null)
+    setNow(startedAt)
+  }
+
   const countdown = overview ? formatDailyGameTime(overview.resetAt - now) : '--:--:--'
 
-  return <section className="daily-games">
+  return <section className={`daily-games${activeGame ? ' playing' : ''}`}>
     <header className="daily-games-hero">
       <span className="daily-games-kicker">HER GÜN YENİ BİR YARIŞ ✨</span>
       <h1>Günlük oyunlar</h1>
@@ -136,9 +172,14 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         setZipPath={setZipPath}
         sudokuValues={sudokuValues}
         setSudokuValues={setSudokuValues}
+        sudokuHistory={sudokuHistory}
+        setSudokuHistory={setSudokuHistory}
         sudokuSelection={sudokuSelection}
         setSudokuSelection={setSudokuSelection}
-        onBack={() => { setActiveGame(null); setError(null); void refresh().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : 'Sıralama alınamadı.')) }}
+        practice={practice?.type === activeGame ? practice : null}
+        canReplay={overview.canReplay && selected.elapsedMilliseconds !== null}
+        onPractice={startPractice}
+        onBack={() => { setActiveGame(null); setPractice(null); setError(null); void refresh().catch((failure: unknown) => setError(failure instanceof Error ? failure.message : 'Sıralama alınamadı.')) }}
         onStart={() => void start(activeGame)}
         onFinish={finish}
         isMember={isMember}
@@ -193,7 +234,8 @@ function Leaderboard({ game, unlocked }: { game: DailyGameEntry; unlocked: boole
 
 function DailyGameScreen({
   game, now, busy, zipPath, setZipPath, sudokuValues, setSudokuValues,
-  sudokuSelection, setSudokuSelection, onBack, onStart, onFinish, isMember, onSignIn,
+  sudokuHistory, setSudokuHistory, sudokuSelection, setSudokuSelection, practice,
+  canReplay, onPractice, onBack, onStart, onFinish, isMember, onSignIn,
 }: {
   game: DailyGameEntry
   now: number
@@ -202,8 +244,13 @@ function DailyGameScreen({
   setZipPath: (path: number[] | ((current: number[]) => number[])) => void
   sudokuValues: string[]
   setSudokuValues: (values: string[] | ((current: string[]) => string[])) => void
+  sudokuHistory: string[][]
+  setSudokuHistory: (history: string[][] | ((current: string[][]) => string[][])) => void
   sudokuSelection: number | null
   setSudokuSelection: (cell: number | null) => void
+  practice: PracticeSession | null
+  canReplay: boolean
+  onPractice: () => void
   onBack: () => void
   onStart: () => void
   onFinish: (result: { zipPath?: number[]; sudokuSolution?: string }) => Promise<void>
@@ -211,35 +258,98 @@ function DailyGameScreen({
   onSignIn: () => void
 }) {
   const label = gameLabels[game.type]
-  const started = game.startedAt !== null
-  const completed = game.elapsedMilliseconds !== null
-  const elapsed = currentElapsed(game, now)
+  const started = practice !== null || game.startedAt !== null
+  const completed = practice
+    ? practice.elapsedMilliseconds !== null
+    : game.elapsedMilliseconds !== null
+  const elapsed = practice
+    ? practice.elapsedMilliseconds ?? Math.max(0, now - practice.startedAt)
+    : currentElapsed(game, now)
+  const zipPathRef = useRef(zipPath)
+  const zipPointerId = useRef<number | null>(null)
+  useEffect(() => { zipPathRef.current = zipPath }, [zipPath])
   const clues = useMemo(() => new Map((game.zipCheckpoints ?? []).flatMap((value, cell) =>
     value > 0 ? [[cell, value] as const] : [])), [game.zipCheckpoints])
+  const finalClue = Math.max(0, ...clues.values())
 
   const selectZipCell = (cell: number) => {
     if (busy || completed || !started) return
-    setZipPath((current) => {
-      if (current.length === 0) return clues.get(cell) === 1 ? [cell] : current
-      if (current.at(-1) === cell) return current.slice(0, -1)
-      if (current.includes(cell)) return current.slice(0, current.indexOf(cell) + 1)
+    const current = zipPathRef.current
+    let next = current
+    if (current.length === 0) {
+      if (clues.get(cell) !== 1) return
+      next = [cell]
+    } else if (current.at(-1) === cell) {
+      return
+    } else if (current.includes(cell)) {
+      next = current.slice(0, current.indexOf(cell) + 1)
+    } else {
       const previous = current[current.length - 1]
       if (Math.abs(Math.floor(previous / 5) - Math.floor(cell / 5)) +
-          Math.abs(previous % 5 - cell % 5) !== 1) return current
-      return [...current, cell]
-    })
+          Math.abs(previous % 5 - cell % 5) !== 1) return
+      const lastClue = Math.max(0, ...current.map((visitedCell) => clues.get(visitedCell) ?? 0))
+      const clue = clues.get(cell)
+      if (clue !== undefined && clue !== lastClue + 1) return
+      next = [...current, cell]
+    }
+
+    zipPathRef.current = next
+    setZipPath(next)
+    if (next.length === 25 && clues.get(next.at(-1)!) === finalClue)
+      void onFinish({ zipPath: next })
+  }
+
+  const beginZipDrawing = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (busy || completed || !started || !isMember ||
+        (event.pointerType === 'mouse' && event.button !== 0)) return
+    const target = event.target
+    if (!(target instanceof Element)) return
+    const cell = target.closest<HTMLElement>('[data-zip-cell]')
+    if (!cell) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    zipPointerId.current = event.pointerId
+    selectZipCell(Number(cell.dataset.zipCell))
+  }
+
+  const continueZipDrawing = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (zipPointerId.current !== event.pointerId) return
+    const target = document.elementFromPoint(event.clientX, event.clientY)
+    const cell = target?.closest<HTMLElement>('[data-zip-cell]')
+    if (!cell || !event.currentTarget.contains(cell)) return
+    selectZipCell(Number(cell.dataset.zipCell))
+  }
+
+  const endZipDrawing = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (zipPointerId.current === event.pointerId) zipPointerId.current = null
+  }
+
+  const undoZipStep = () => {
+    const next = zipPathRef.current.slice(0, -1)
+    zipPathRef.current = next
+    setZipPath(next)
   }
 
   const chooseNumber = (digit: string) => {
-    if (sudokuSelection === null || game.sudokuPuzzle?.[sudokuSelection] !== '0' || completed || busy) return
-    setSudokuValues((current) => current.map((value, index) => index === sudokuSelection ? digit : value))
+    if (sudokuSelection === null || game.sudokuPuzzle?.[sudokuSelection] !== '0' || completed || busy ||
+        sudokuValues[sudokuSelection] === digit) return
+    const next = sudokuValues.map((value, index) => index === sudokuSelection ? digit : value)
+    setSudokuHistory((current) => [...current, sudokuValues])
+    setSudokuValues(next)
+  }
+
+  const undoSudoku = () => {
+    const previous = sudokuHistory.at(-1)
+    if (!previous || completed || busy) return
+    setSudokuValues(previous)
+    setSudokuHistory((current) => current.slice(0, -1))
   }
 
   return <div className="daily-game-screen">
     <button className="daily-game-back" type="button" onClick={onBack}>‹ Oyunlara dön</button>
     <header className="daily-game-screen-heading">
       <div><span className="daily-games-kicker">BUGÜNÜN BULMACASI</span><h2>{label.name}</h2>
-        <p>{game.type === 'zip' ? 'Sayıları sırayla birleştir; her kareden bir kez geç.' : label.detail}</p></div>
+        <p>{game.type === 'zip' ? '1’den başlayarak sürükle; tüm karelerden geçip son sayıda bitir.' : label.detail}</p></div>
       {started && <time className="daily-game-timer">{formatDailyGameTime(elapsed)}</time>}
     </header>
     {!started ? <div className="daily-game-start-card">
@@ -250,15 +360,22 @@ function DailyGameScreen({
     </div> : <>
       {!completed && !isMember && <p className="form-error" role="alert">Bu deneme üye hesabına bağlı değil; üye hesabıyla giriş yap.</p>}
       {game.type === 'zip' ? (
-        <div className="daily-zip-board" role="grid" aria-label="Zip bulmacası">
+        <div className="daily-zip-board" role="grid" aria-label="Zip bulmacası"
+          onPointerDown={beginZipDrawing} onPointerMove={continueZipDrawing}
+          onPointerUp={endZipDrawing} onPointerCancel={endZipDrawing}>
+          <svg className="daily-zip-path" viewBox="0 0 500 500" aria-hidden="true" focusable="false">
+            {zipPath.length > 1 && <polyline points={zipPath.map((cell) =>
+              `${(cell % 5 + 0.5) * 100},${(Math.floor(cell / 5) + 0.5) * 100}`).join(' ')} />}
+          </svg>
           {(game.zipCheckpoints ?? []).map((clue, cell) => {
             const position = zipPath.indexOf(cell)
             return <button type="button" role="gridcell" key={cell}
+              data-zip-cell={cell}
               aria-label={clue ? `${clue} numaralı kare${position >= 0 ? ', seçildi' : ''}` : `Kare ${cell + 1}${position >= 0 ? ', seçildi' : ''}`}
               className={`daily-zip-cell${position >= 0 ? ' selected' : ''}`}
               disabled={completed || busy || !isMember}
               onClick={() => selectZipCell(cell)}>
-              {clue > 0 ? <span className="daily-zip-clue">{clue}</span> : position >= 0 ? <span className="daily-zip-step">{position + 1}</span> : null}
+              {clue > 0 ? <span className="daily-zip-clue">{clue}</span> : null}
             </button>
           })}
         </div>
@@ -271,34 +388,42 @@ function DailyGameScreen({
         disabled={completed || busy || !isMember}
       />}
       {game.type === 'sudoku' && !completed && <div className="daily-sudoku-keypad" aria-label="Rakam seç">
-        {Array.from({ length: 9 }, (_, index) => String(index + 1)).map((digit) =>
+        {['1', '2', '3'].map((digit) =>
           <button type="button" key={digit} disabled={busy || !isMember} onClick={() => chooseNumber(digit)}>{digit}</button>)}
         <button type="button" className="daily-sudoku-erase" aria-label="Seçili kareyi sil"
           disabled={busy || !isMember || sudokuSelection === null}
-          onClick={() => setSudokuValues((current) => current.map((value, index) => index === sudokuSelection ? '0' : value))}>⌫</button>
+          onClick={() => chooseNumber('0')}>×<small>Sil</small></button>
+        {['4', '5', '6'].map((digit) =>
+          <button type="button" key={digit} disabled={busy || !isMember} onClick={() => chooseNumber(digit)}>{digit}</button>)}
+        <button type="button" className="daily-sudoku-undo" aria-label="Son hamleyi geri al"
+          disabled={busy || !isMember || sudokuHistory.length === 0} onClick={undoSudoku}>↶<small>Geri al</small></button>
       </div>}
       {completed ? <div className="daily-game-result" role="status">
-        <strong>Bulmaca tamamlandı · {formatDailyGameTime(game.elapsedMilliseconds!)}</strong>
-        <span>{game.rank === 1 ? 'Günün en iyi süresi! Kart ödülün 12.00’de dağıtılacak.' : `Günlük sıralamadaki yerin: ${game.rank ?? '—'}`}</span>
+        <strong>{practice ? 'Pratik tamamlandı' : 'Bulmaca tamamlandı'} · {formatDailyGameTime(elapsed)}</strong>
+        <span>{practice
+          ? 'Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez.'
+          : game.rank === 1 ? 'Günün en iyi süresi! Kart ödülün 12.00’de dağıtılacak.' : `Günlük sıralamadaki yerin: ${game.rank ?? '—'}`}</span>
+        {canReplay && <button type="button" className="daily-game-replay" onClick={onPractice}>↻ Tekrar oyna</button>}
       </div> : <>
         <div className="daily-game-progress">
           {game.type === 'zip'
             ? <span>İlerleme <strong>{zipPath.length} / 25 kare</strong></span>
-            : <span>Dolu kare <strong>{sudokuValues.filter((value) => value !== '0').length} / 81</strong></span>}
+            : <span>Dolu kare <strong>{sudokuValues.filter((value) => value !== '0').length} / 36</strong></span>}
           {game.type === 'zip' && <button type="button" disabled={busy || zipPath.length === 0}
-            onClick={() => setZipPath((current) => current.slice(0, -1))}>↶ Geri al</button>}
+            onClick={undoZipStep}>↶ Geri al</button>}
         </div>
-        <button type="button" className="primary-button daily-game-submit" disabled={busy || !isMember ||
-          (game.type === 'zip' ? zipPath.length !== 25 : sudokuValues.some((value) => value === '0'))}
-          onClick={() => void onFinish(game.type === 'zip'
-            ? { zipPath }
-            : { sudokuSolution: sudokuValues.join('') })}>
-          {busy ? 'Kontrol ediliyor…' : 'Bulmacayı tamamla'}
-        </button>
-        <p className="daily-game-note">Günde bir deneme · Süren sunucuda kaydediliyor</p>
+        {game.type === 'sudoku' && <>
+          <button type="button" className="primary-button daily-game-submit" disabled={busy || !isMember ||
+            sudokuValues.some((value) => value === '0')}
+            onClick={() => void onFinish({ sudokuSolution: sudokuValues.join('') })}>
+            {busy ? 'Kontrol ediliyor…' : 'Bulmacayı tamamla'}
+          </button>
+          <p className="daily-game-note">Günde bir deneme · Süren sunucuda kaydediliyor</p>
+        </>}
       </>}
     </>}
-    <Leaderboard game={game} unlocked={isMember && completed} />
+    {(practice ? practice.elapsedMilliseconds !== null : game.elapsedMilliseconds !== null) &&
+      <Leaderboard game={game} unlocked={isMember && game.elapsedMilliseconds !== null} />}
   </div>
 }
 
@@ -312,19 +437,27 @@ function SudokuBoard({
   onNumber: (digit: string) => void
   disabled: boolean
 }) {
-  return <div className="daily-sudoku-board" role="grid" aria-label="Sudoku bulmacası" onKeyDown={(event) => {
-    if (/^[1-9]$/.test(event.key)) { event.preventDefault(); onNumber(event.key) }
+  const board = Array.from({ length: 36 }, (_, cell) => values[cell] ?? puzzle[cell] ?? '0')
+  const isCompleteLine = (cells: string[]) =>
+    cells.every((value) => value >= '1' && value <= '6') && new Set(cells).size === 6
+  const completedRows = Array.from({ length: 6 }, (_, row) =>
+    isCompleteLine(board.slice(row * 6, row * 6 + 6)))
+  const completedColumns = Array.from({ length: 6 }, (_, column) =>
+    isCompleteLine(Array.from({ length: 6 }, (_, row) => board[row * 6 + column])))
+
+  return <div className="daily-sudoku-board" role="grid" aria-label="Mini Sudoku bulmacası" onKeyDown={(event) => {
+    if (/^[1-6]$/.test(event.key)) { event.preventDefault(); onNumber(event.key) }
     else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); onNumber('0') }
   }}>
-    {Array.from({ length: 81 }, (_, cell) => {
-      const value = values[cell] ?? puzzle[cell] ?? '0'
+    {Array.from({ length: 36 }, (_, cell) => {
+      const value = board[cell]
       const given = puzzle[cell] !== '0'
-      const row = Math.floor(cell / 9)
-      const column = cell % 9
+      const row = Math.floor(cell / 6)
+      const column = cell % 6
       return <button type="button" role="gridcell" key={cell}
         aria-label={`Satır ${row + 1}, sütun ${column + 1}${value !== '0' ? `, ${value}` : ', boş'}${given ? ', başlangıç rakamı' : ''}`}
         aria-selected={selection === cell}
-        className={`daily-sudoku-cell${given ? ' given' : ''}${selection === cell ? ' selected' : ''}${column % 3 === 2 && column !== 8 ? ' box-right' : ''}${row % 3 === 2 && row !== 8 ? ' box-bottom' : ''}`}
+        className={`daily-sudoku-cell${given ? ' given' : ''}${selection === cell ? ' selected' : ''}${completedRows[row] || completedColumns[column] ? ' line-complete' : ''}${column % 3 === 2 && column !== 5 ? ' box-right' : ''}${row % 2 === 1 && row !== 5 ? ' box-bottom' : ''}`}
         disabled={disabled || given}
         onClick={() => onSelect(cell)}>
         {value === '0' ? '' : value}

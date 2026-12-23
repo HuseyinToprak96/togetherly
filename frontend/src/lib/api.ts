@@ -100,7 +100,7 @@ export type DailyGameEntry = {
   rank: number | null
   leaders: DailyGameLeader[]
 }
-export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[] }
+export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean }
 export const getDailyGames = () => request<DailyGamesOverview>('/api/daily-games', { cache: 'no-store' })
 export const startDailyGame = (game: DailyGameEntry['type']) =>
   request<{ startedAt: number; completed: boolean; elapsedMilliseconds: number | null }>(

@@ -55,6 +55,30 @@ test('daily games have a dedicated main-navigation tab and server-backed one-try
   assert.match(games, /Sıralama kendi bulmacanı tamamlayınca açılır/)
 })
 
+test('Zip draws a path by dragging and submits when the final clue completes all cells', async () => {
+  const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
+  assert.match(games, /onPointerDown={beginZipDrawing}/)
+  assert.match(games, /onPointerMove={continueZipDrawing}/)
+  assert.match(games, /setPointerCapture\(event\.pointerId\)/)
+  assert.match(games, /next\.length === 25 && clues\.get\(next\.at\(-1\)!\) === finalClue/)
+  assert.match(games, /<polyline points=/)
+  assert.doesNotMatch(games, /daily-zip-step/)
+  assert.match(games, /game\.type === 'sudoku' && <>/)
+})
+
+test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the official result', async () => {
+  const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
+  const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  assert.match(games, /name: 'Mini Sudoku'/)
+  assert.match(games, /Array\.from\(\{ length: 36 \}/)
+  assert.match(games, /column % 3 === 2 && column !== 5/)
+  assert.match(games, /row % 2 === 1 && row !== 5/)
+  assert.match(games, /overview\.canReplay && selected\.elapsedMilliseconds !== null/)
+  assert.match(games, /await completeDailyGame\(activeGame, result\)/)
+  assert.match(games, /Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez/)
+  assert.match(styles, /\.daily-sudoku-board \{[^}]*repeat\(6/)
+})
+
 test('daily game timer format is padded and supports hour-long attempts', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   try {

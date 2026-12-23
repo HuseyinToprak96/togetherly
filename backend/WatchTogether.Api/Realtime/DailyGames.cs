@@ -21,7 +21,7 @@ public sealed record DailyGameView(
     long? ElapsedMilliseconds,
     int? Rank,
     DailyGameLeader[] Leaders);
-public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games);
+public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false);
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution);
 public sealed record DailyGamePrizeAward(Guid AccountId, string Game, bool Permanent);
@@ -34,12 +34,9 @@ public sealed class DailyGamePrizeSettlement
 public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCardService roomCards)
 {
     private const int BoardSize = 5;
+    private const int MiniSudokuSize = 6;
     private const long DayMilliseconds = 86_400_000;
     private static readonly string[] GameTypes = ["zip", "sudoku"];
-    private static readonly string BaseSudoku =
-        "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
-    private static readonly string BaseSudokuSolution =
-        "534678912672195348198342567859761423426853791713924856961537284287419635345286179";
     private static readonly ConcurrentDictionary<(string Period, string Game), DailyGamePuzzleRecord> PuzzleCache = new();
     private static readonly TimeZoneInfo Turkey = TimeZoneInfo.FindSystemTimeZoneById(
         OperatingSystem.IsWindows() ? "Turkey Standard Time" : "Europe/Istanbul");
@@ -48,7 +45,7 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
         DailyTaskRules.PeriodKey(now);
 
     public async Task<DailyGamesOverview> GetOverviewAsync(Guid? accountId, DateTimeOffset now,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool canReplay = false)
     {
         var period = PeriodKey(now);
         var resetAt = DailyTaskService.NewProgress(DailyTaskRules.Period(now).AddDays(1)).ActiveSince;
@@ -77,7 +74,7 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
             games.Add(new DailyGameView(type, puzzle.ZipCheckpoints, puzzle.SudokuPuzzle,
                 userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders));
         }
-        return new DailyGamesOverview(period, resetAt, games.ToArray());
+        return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay);
     }
 
     public async Task<DailyGameAttempt> StartAsync(Guid accountId, string displayName, string game,
@@ -206,7 +203,7 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
             return puzzle.ZipCheckpoints is { } checkpoints &&
                 completion.ZipPath is { } path && IsValidZipPath(checkpoints, path);
 
-        if (completion.SudokuSolution is not { Length: 81 } solution ||
+        if (completion.SudokuSolution is not { Length: 36 } solution ||
             solution.Any(character => character is < '1' or > '9') ||
             solution != puzzle.SudokuSolution)
             return false;
@@ -239,23 +236,25 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
 
     public static bool IsValidSudokuSolution(string puzzle, string solution)
     {
-        if (puzzle.Length != 81 || solution.Length != 81 ||
-            solution.Any(character => character is < '1' or > '9') ||
+        if (puzzle.Length != MiniSudokuSize * MiniSudokuSize ||
+            solution.Length != MiniSudokuSize * MiniSudokuSize ||
+            puzzle.Any(character => character is < '0' or > '6') ||
+            solution.Any(character => character is < '1' or > '6') ||
             puzzle.Select((given, index) => given == '0' || given == solution[index]).Any(valid => !valid))
             return false;
-        for (var group = 0; group < 9; group++)
+        for (var group = 0; group < MiniSudokuSize; group++)
         {
-            var row = Enumerable.Range(0, 9).Select(column => solution[group * 9 + column]);
-            var column = Enumerable.Range(0, 9).Select(rowIndex => solution[rowIndex * 9 + group]);
-            if (row.Distinct().Count() != 9 || column.Distinct().Count() != 9) return false;
+            var row = Enumerable.Range(0, MiniSudokuSize).Select(column => solution[group * MiniSudokuSize + column]);
+            var column = Enumerable.Range(0, MiniSudokuSize).Select(rowIndex => solution[rowIndex * MiniSudokuSize + group]);
+            if (row.Distinct().Count() != MiniSudokuSize || column.Distinct().Count() != MiniSudokuSize) return false;
         }
-        for (var boxRow = 0; boxRow < 3; boxRow++)
-        for (var boxColumn = 0; boxColumn < 3; boxColumn++)
+        for (var boxRow = 0; boxRow < MiniSudokuSize; boxRow += 2)
+        for (var boxColumn = 0; boxColumn < MiniSudokuSize; boxColumn += 3)
         {
-            var box = from row in Enumerable.Range(0, 3)
+            var box = from row in Enumerable.Range(0, 2)
                       from column in Enumerable.Range(0, 3)
-                      select solution[(boxRow * 3 + row) * 9 + boxColumn * 3 + column];
-            if (box.Distinct().Count() != 9) return false;
+                      select solution[(boxRow + row) * MiniSudokuSize + boxColumn + column];
+            if (box.Distinct().Count() != MiniSudokuSize) return false;
         }
         return true;
     }
@@ -264,7 +263,8 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
         CancellationToken cancellationToken)
     {
         if (PuzzleCache.TryGetValue((period, game), out var cached)) return cached;
-        var path = $"dailyGamePuzzles/{period}/{game}";
+        var puzzleKey = game == "sudoku" ? "mini-sudoku-v2" : game;
+        var path = $"dailyGamePuzzles/{period}/{puzzleKey}";
         var puzzle = await database.GetAsync<DailyGamePuzzleRecord>(path, cancellationToken);
         if (puzzle is null)
         {
@@ -281,7 +281,7 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
     {
         var seedBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"togetherly-daily:{period}:{game}"));
         var random = new StableRandom(BitConverter.ToUInt32(seedBytes, 0));
-        return game == "zip" ? CreateZip(random) : CreateSudoku(random);
+        return game == "zip" ? CreateZip(random) : CreateMiniSudoku(random);
     }
 
     private static DailyGamePuzzleRecord CreateZip(StableRandom random)
@@ -327,38 +327,54 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
         return false;
     }
 
-    private static DailyGamePuzzleRecord CreateSudoku(StableRandom random)
+    private static DailyGamePuzzleRecord CreateMiniSudoku(StableRandom random)
     {
-        var rowOrder = Enumerable.Range(0, 9).ToArray();
-        var columnOrder = Enumerable.Range(0, 9).ToArray();
-        var digitMap = Enumerable.Range(1, 9).ToArray();
-        ShuffleBands(rowOrder, random);
-        ShuffleBands(columnOrder, random);
-        foreach (var band in new[] { 0, 1, 2 })
-        {
-            ShuffleWithinGroup(rowOrder, band, random);
-            ShuffleWithinGroup(columnOrder, band, random);
-        }
+        var rowOrder = Enumerable.Range(0, MiniSudokuSize).ToArray();
+        var columnOrder = Enumerable.Range(0, MiniSudokuSize).ToArray();
+        var digitMap = Enumerable.Range(1, MiniSudokuSize).ToArray();
+        ShuffleMiniGroups(rowOrder, 2, random);
+        ShuffleMiniGroups(columnOrder, 3, random);
         for (var index = digitMap.Length - 1; index > 0; index--)
         {
             var swap = random.Next(index + 1);
             (digitMap[index], digitMap[swap]) = (digitMap[swap], digitMap[index]);
         }
-        var transpose = random.Next(2) == 1;
-        var puzzle = new char[81];
-        var solution = new char[81];
-        for (var row = 0; row < 9; row++)
-        for (var column = 0; column < 9; column++)
+        var puzzle = new char[MiniSudokuSize * MiniSudokuSize];
+        var solution = new char[MiniSudokuSize * MiniSudokuSize];
+        for (var row = 0; row < MiniSudokuSize; row++)
+        for (var column = 0; column < MiniSudokuSize; column++)
         {
-            var sourceRow = transpose ? columnOrder[column] : rowOrder[row];
-            var sourceColumn = transpose ? rowOrder[row] : columnOrder[column];
-            var index = row * 9 + column;
-            var given = BaseSudoku[sourceRow * 9 + sourceColumn];
-            var answer = BaseSudokuSolution[sourceRow * 9 + sourceColumn] - '0';
-            puzzle[index] = given == '0' ? '0' : (char)('0' + digitMap[given - '1']);
-            solution[index] = (char)('0' + digitMap[answer - 1]);
+            var sourceRow = rowOrder[row];
+            var sourceColumn = columnOrder[column];
+            var index = row * MiniSudokuSize + column;
+            var answer = (sourceRow * 3 + sourceRow / 2 + sourceColumn) % MiniSudokuSize;
+            solution[index] = (char)('0' + digitMap[answer]);
+            puzzle[index] = (sourceRow + sourceColumn) % 3 != 0 ? solution[index] : '0';
         }
         return new DailyGamePuzzleRecord("sudoku", null, new string(puzzle), new string(solution));
+    }
+
+    private static void ShuffleMiniGroups(int[] order, int groupSize, StableRandom random)
+    {
+        var groups = Enumerable.Range(0, order.Length / groupSize).ToArray();
+        for (var index = groups.Length - 1; index > 0; index--)
+        {
+            var swap = random.Next(index + 1);
+            (groups[index], groups[swap]) = (groups[swap], groups[index]);
+        }
+
+        var shuffled = new int[order.Length];
+        for (var group = 0; group < groups.Length; group++)
+        {
+            var values = order.Skip(groups[group] * groupSize).Take(groupSize).ToArray();
+            for (var index = values.Length - 1; index > 0; index--)
+            {
+                var swap = random.Next(index + 1);
+                (values[index], values[swap]) = (values[swap], values[index]);
+            }
+            Array.Copy(values, 0, shuffled, group * groupSize, groupSize);
+        }
+        Array.Copy(shuffled, order, order.Length);
     }
 
     private static void ShuffleBands(int[] order, StableRandom random)
