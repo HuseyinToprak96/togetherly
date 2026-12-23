@@ -70,6 +70,7 @@ import { AvatarPackagePreview } from './AvatarPackagePreview'
 import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { RoomMembersCarousel } from './RoomMembersCarousel'
 import { RoomCardSelection } from './RoomCardSelection'
+import { DailyGames } from './DailyGames'
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { publicRoomTheme } from '../lib/publicRoomThemes'
@@ -147,7 +148,7 @@ function ProfileRightDismiss() {
     onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>×</button>
 }
 
-function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'tasks' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
+function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'tasks' | 'games' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
   const paths = {
     save: <path d="m5 12 4 4L19 6" />,
     cancel: <path d="M18 6 6 18M6 6l12 12" />,
@@ -161,6 +162,7 @@ function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | '
     gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
     rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
     tasks: <><rect x="4" y="4" width="16" height="18" rx="2" /><path d="M9 4.5V3h6v1.5M8 11l1.5 1.5L12 10m2 2h3M8 17h1m3 0h5" /></>,
+    games: <><rect x="3" y="7" width="18" height="12" rx="4" /><path d="M8 10v6m-3-3h6m5-1h.01M18 14h.01" /></>,
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
@@ -328,7 +330,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
-  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'tasks' | 'profile'>(
+  const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'tasks' | 'games' | 'profile'>(
     () => localStorage.getItem(AUTH_TOKEN_KEY) ? 'rooms' : 'profile',
   )
   const [messageCategory, setMessageCategory] = useState<'direct' | 'groups'>('direct')
@@ -1465,7 +1467,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       <header className="lobby-topbar">
         <div className="lobby-brand"><span className="brand-mark">◒</span> MIMO</div>
         <div className="lobby-page-title" aria-live="polite">
-          {activeTab === 'rooms' ? 'Odalar' : activeTab === 'messages' ? 'Mesajlar' : activeTab === 'tasks' ? 'Görevler' : 'Profil'}
+          {activeTab === 'rooms' ? 'Odalar' : activeTab === 'messages' ? 'Mesajlar' : activeTab === 'tasks' ? 'Görevler' : activeTab === 'games' ? 'Oyunlar' : 'Profil'}
         </div>
         <div className="lobby-topbar-actions">
           {!account && appearanceAvailable && <button type="button" className="app-display-button"
@@ -1543,6 +1545,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <ActionIcon name="tasks" />
           {visibleTaskStatus.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
         </button>}
+        <button
+          id="games-tab"
+          className={`lobby-tab${activeTab === 'games' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'games'}
+          aria-controls="games-panel"
+          aria-label="Günlük oyunlar"
+          title="Günlük oyunlar"
+          onClick={() => setActiveTab('games')}
+        >
+          <ActionIcon name="games" />
+        </button>
         <button
           id="profile-tab"
           className={`lobby-tab${activeTab === 'profile' ? ' active' : ''}`}
@@ -1903,6 +1917,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       </div>
       ) : activeTab === 'tasks' ? (
       <div id="tasks-panel" role="tabpanel" aria-labelledby="tasks-tab"><DailyTasks /></div>
+      ) : activeTab === 'games' ? (
+      <div id="games-panel" role="tabpanel" aria-labelledby="games-tab">
+        <DailyGames accountId={account && !account.isGuest ? account.id : null}
+          isMember={Boolean(account && !account.isGuest)} onSignIn={() => setActiveTab('profile')} />
+      </div>
       ) : (
       <div id="profile-panel" role="tabpanel" aria-labelledby="profile-tab">
 

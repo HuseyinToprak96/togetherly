@@ -37,3 +37,32 @@ test('task tab is icon-only, toggles closed and displays a new badge only for un
   assert.match(tab, /current === 'tasks' \? 'rooms' : 'tasks'/)
   assert.doesNotMatch(tab, />Görevler</)
 })
+
+test('daily games have a dedicated main-navigation tab and server-backed one-try scoring', async () => {
+  const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  const tab = source.match(/id="games-tab"[\s\S]*?<\/button>/)?.[0]
+  assert.ok(tab)
+  assert.match(tab, /aria-label="Günlük oyunlar"/)
+  assert.match(tab, /<ActionIcon name="games" \/>/)
+  assert.match(source, /<DailyGames accountId=/)
+  assert.match(source, /isMember={Boolean\(account && !account\.isGuest\)}/)
+  const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
+  assert.match(games, /startDailyGame\(type\)/)
+  assert.match(games, /completeDailyGame\(activeGame, result\)/)
+  assert.match(games, /Her gün 12\.00/)
+  assert.match(games, /togetherly:daily-game:/)
+  assert.match(games, /unlocked={isMember && game\.elapsedMilliseconds !== null}/)
+  assert.match(games, /Sıralama kendi bulmacanı tamamlayınca açılır/)
+})
+
+test('daily game timer format is padded and supports hour-long attempts', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { formatDailyGameTime } = await server.ssrLoadModule('/src/lib/dailyGameTime.ts')
+    assert.equal(formatDailyGameTime(0), '00:00:00')
+    assert.equal(formatDailyGameTime(65_000), '00:01:05')
+    assert.equal(formatDailyGameTime(3_661_000), '01:01:01')
+  } finally {
+    await server.close()
+  }
+})

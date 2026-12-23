@@ -4,7 +4,7 @@ using WatchTogether.Infrastructure.Persistence;
 namespace WatchTogether.Api.Realtime;
 
 public sealed record RoomCardSettings(bool Enabled = true, int DailyCount = 2, int DailyCountWithoutGold = 5);
-public sealed record RoomCardGrant(Guid AccountId, long? ExpiresAt, Guid? OperationId = null);
+public sealed record RoomCardGrant(Guid AccountId, long? ExpiresAt, Guid? OperationId = null, string? Source = null);
 public sealed record RoomCardDistribution(long CreatedAt, Dictionary<string, RoomCardGrant> Grants);
 public sealed record AvailableRoomCard(string Day, long? ExpiresAt);
 public sealed record RoomCardGiftOperation(Guid SenderAccountId, Guid RecipientAccountId, string Day, long? ExpiresAt);
@@ -125,7 +125,9 @@ public sealed class RoomCardService(FirebaseRealtimeDatabase database, SocialFea
                 (card.ExpiresAt is null || card.ExpiresAt > now.ToUnixTimeMilliseconds()))
             {
                 var candidate = new AvailableRoomCard($"m{id}", card.ExpiresAt);
-                if (candidate.ExpiresAt is not null &&
+                if (card.Source == "daily-game")
+                    available.Add(candidate);
+                else if (candidate.ExpiresAt is not null &&
                     (latestDaily is null || candidate.ExpiresAt > latestDaily.ExpiresAt))
                     latestDaily = candidate;
                 else if (candidate.ExpiresAt is null)
@@ -133,9 +135,26 @@ public sealed class RoomCardService(FirebaseRealtimeDatabase database, SocialFea
             }
         if (latestDaily is not null) available.Add(latestDaily);
         return available
-            .DistinctBy(card => card.ExpiresAt is null ? card.Day : $"daily:{card.ExpiresAt}")
+            .DistinctBy(card => card.Day)
             .OrderBy(card => card.ExpiresAt ?? long.MaxValue)
             .ToArray();
+    }
+
+    public async Task<bool> HasActiveDailyRoomCardAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var day in new[] { Day(DateTimeOffset.UtcNow.AddDays(-1)), Day(DateTimeOffset.UtcNow) }.Distinct())
+        {
+            var distribution = await database.GetAsync<RoomCardDistribution>(Path(day), cancellationToken);
+            if (distribution?.Grants.TryGetValue(accountId.ToString("N"), out var dailyCard) == true &&
+                dailyCard.ExpiresAt is { } expiresAt && expiresAt > now)
+                return true;
+        }
+
+        var manualCards = await database.GetAsync<Dictionary<string, RoomCardGrant>>(
+            $"manualRoomCards/{accountId:N}", cancellationToken);
+        return manualCards?.Values.Any(card => card.AccountId == accountId &&
+            card.ExpiresAt is { } expiresAt && expiresAt > now) == true;
     }
 
     public async Task GrantAsync(Guid accountId, Guid operationId, bool unlimited, CancellationToken cancellationToken)
@@ -160,6 +179,31 @@ public sealed class RoomCardService(FirebaseRealtimeDatabase database, SocialFea
                 throw new GoldTransactionConflictException("Kart işlem kimliği farklı bir işlem için kullanılmış.");
         }
         else logger.LogInformation("Manual room card granted to account {AccountId}; unlimited: {Unlimited}.", accountId, unlimited);
+    }
+
+    public async Task GrantCompetitionAsync(Guid accountId, Guid operationId, bool permanent,
+        CancellationToken cancellationToken)
+    {
+        var path = $"manualRoomCards/{accountId:N}/{operationId:N}";
+        var existingCard = await database.GetAsync<RoomCardGrant>(path, cancellationToken);
+        if (existingCard is not null)
+        {
+            if (existingCard.AccountId != accountId || existingCard.Source != "daily-game" ||
+                (existingCard.ExpiresAt is null) != permanent)
+                throw new GoldTransactionConflictException("Günlük oyun kartı işlem kimliği farklı bir işlem için kullanılmış.");
+            return;
+        }
+        var card = new RoomCardGrant(accountId, permanent ? null :
+            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + DayMilliseconds, Source: "daily-game");
+        if (!await database.TryCreateAsync(path, card, cancellationToken))
+        {
+            var existing = await database.GetAsync<RoomCardGrant>(path, cancellationToken);
+            if (existing is null || existing.AccountId != accountId || existing.Source != "daily-game" ||
+                (existing.ExpiresAt is null) != permanent)
+                throw new GoldTransactionConflictException("Günlük oyun kartı işlem kimliği farklı bir işlem için kullanılmış.");
+        }
+        else logger.LogInformation("Daily game room card granted to account {AccountId}; permanent: {Permanent}.",
+            accountId, permanent);
     }
 
     public async Task<AvailableRoomCard> GiftAsync(Guid senderId, Guid recipientId, string day, Guid operationId, CancellationToken cancellationToken)

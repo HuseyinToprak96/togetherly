@@ -25,6 +25,12 @@ Etkinlikler kullanıcı cüzdanındaki Firebase outbox'ına yazılır; işaretli
 
 `pair-match` ödülü yalnızca 101, ikili 101 veya bayrakla oyuna katılma görevlerinde seçilebilir. 101 eşleştirme tarifesi sıfırsa altın veya ücretsiz hak tüketilmez. Ücretli eşleştirmede her oyuncunun hakkı ya da ücreti cüzdanda atomik olarak ayrılır; ikili eşleştirmede ayrılabilecek ücret oyuncunun onayladığı üst sınırı aşmaz. Başlatma sırasında yakalanan hatalarda ayrılan haklar ve altın iade edilmeye çalışılır. Süreç kesilmesi veya Firebase iade hatası sonrası bu ödemeler için kalıcı kurtarma henüz yoktur; ayrıca grup 101'de diğer oyuncuların ayrı ücret onayı bulunmaz. Diğer ödül türleri günlük sese çıkış, süre uzatma ve arkadaş isteği haklarına uygulanır.
 
+### Günlük Zip ve Sudoku yarışmaları
+
+`GET /api/daily-games` günlük ortak bulmacaları ve ilk on sırayı verir. Bulmacalar Türkiye gününe göre oluşturulup Firebase'e kaydedilir; o gün tüm oyuncular aynı Zip ve Sudoku panolarını görür, gizli Sudoku çözümü istemciye gönderilmez. Üye `POST /api/daily-games/{zip|sudoku}/start` ile günde bir kez zamanlı deneme başlatır; yarım kalan tahta aynı hesap ve tarayıcıda korunur. `POST /api/daily-games/{zip|sudoku}/complete` gönderilen yolu veya 81 hücrelik Sudoku'yu sunucuda doğrular ve süreyi sunucu başlangıç/bitiş zamanlarından hesaplar. Yanlış çözüm denemeyi bitirmez. Günlük dönem Türkiye saatiyle 12.00'de değişir.
+
+Her oyunda en kısa doğru süreyi yapan herkes ödül alır; eşit en iyi süreler aynı dereceyi ve ödülü paylaşır. Bir oyunda birinci olan ve önceden aktif günlük oda kartı bulunmayan oyuncuya günlük kart verilir; aktif günlük kartı varsa ödül kalıcıdır. İki oyunda da birinci olan, önceden günlük kartı yoksa bir günlük ve bir kalıcı kart; varsa iki kalıcı kart kazanır. Ödüller dönem başına kalıcı bir dağıtım planına yazılır ve yeniden denemelerde idempotent biçimde tamamlanır. Bir oyunun sıralaması oyuncu o oyundaki kendi bulmacasını doğru tamamlayana kadar API ve arayüzde gizlidir; sonrasında yalnızca o oyunun sıralaması görünür. Sıralamaya giriş ve ödül için misafir olmayan hesap gerekir.
+
 ### Telefon bildirimleri (Web Push)
 
 Üyeler, uygulamadaki zil menüsünden **Bildirimleri aç** seçeneğiyle yalnızca kendi cihazları için izin verir. HTTPS gerekir; iPhone/iPad'de iOS 16.4+ ve ana ekrandan açılan PWA gerekir. Apple geliştirici üyeliği veya Firebase Cloud Messaging anahtarı gerekmez.

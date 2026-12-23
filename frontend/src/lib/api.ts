@@ -90,6 +90,27 @@ export const getDailyTasksStatus = () => request<DailyTaskStatus>('/api/daily-ta
 export const getDailyTaskStatus = getDailyTasksStatus
 export const markDailyTasksSeen = (period: string) => request<void>('/api/daily-tasks/seen',
   { method: 'POST', body: JSON.stringify({ period }) })
+export type DailyGameLeader = { displayName: string; elapsedMilliseconds: number; rank: number }
+export type DailyGameEntry = {
+  type: 'zip' | 'sudoku'
+  zipCheckpoints: number[] | null
+  sudokuPuzzle: string | null
+  startedAt: number | null
+  elapsedMilliseconds: number | null
+  rank: number | null
+  leaders: DailyGameLeader[]
+}
+export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[] }
+export const getDailyGames = () => request<DailyGamesOverview>('/api/daily-games', { cache: 'no-store' })
+export const startDailyGame = (game: DailyGameEntry['type']) =>
+  request<{ startedAt: number; completed: boolean; elapsedMilliseconds: number | null }>(
+    `/api/daily-games/${game}/start`, { method: 'POST' })
+export const completeDailyGame = (game: DailyGameEntry['type'], result: {
+  zipPath?: number[]
+  sudokuSolution?: string
+}) => request<{ elapsedMilliseconds: number }>(`/api/daily-games/${game}/complete`, {
+  method: 'POST', body: JSON.stringify(result),
+})
 export type AdminDailyTasks = { current: DailyTaskDefinition[]; next: DailyTaskDefinition[]; nextAt: number; enabled: boolean }
 export type AdminDailyTaskProgress = {
   users: { accountId: string; displayName: string; progress: DailyTaskProgress }[]

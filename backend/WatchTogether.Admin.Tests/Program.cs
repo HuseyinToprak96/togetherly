@@ -680,6 +680,103 @@ Check(await moderation.CanAccessAdminMenuAsync(admin, "buttons") &&
 var usage = new RoomUsageService(database, wallet, socialFeatures, moderation);
 var activityPayments = new RoomActivityPayments(database, wallet, socialFeatures, new RoomThemeService(database));
 var roomCards = new RoomCardService(database, socialFeatures, NullLogger<RoomCardService>.Instance);
+var dailyGames = new DailyGameService(database, roomCards);
+var zipRoute = Enumerable.Range(0, 5).SelectMany(row =>
+    row % 2 == 0 ? Enumerable.Range(row * 5, 5) : Enumerable.Range(row * 5, 5).Reverse()).ToArray();
+var zipCheckpoints = new int[25];
+for (var index = 0; index < zipRoute.Length; index += 4) zipCheckpoints[zipRoute[index]] = index / 4 + 1;
+Check(DailyGameService.IsValidZipPath(zipCheckpoints, zipRoute) &&
+      !DailyGameService.IsValidZipPath(zipCheckpoints, zipRoute.Select((cell, index) => index == 2 ? zipRoute[1] : cell).ToArray()),
+    "Zip accepts a complete adjacent path through ordered checkpoints and rejects reused cells");
+const string sudokuPuzzle = "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
+const string sudokuSolution = "534678912672195348198342567859761423426853791713924856961537284287419635345286179";
+Check(DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution) &&
+      !DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution[..^1] + "8"),
+    "Sudoku requires a complete valid solution that preserves all givens");
+var dailyPuzzleDate = DateTimeOffset.Parse("2026-12-23T09:00:00Z");
+var dailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate);
+var sameDailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate.AddHours(1));
+var nextDailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate.AddDays(1));
+Check(dailyPuzzle.Period == sameDailyPuzzle.Period &&
+      dailyPuzzle.Games[0].ZipCheckpoints!.SequenceEqual(sameDailyPuzzle.Games[0].ZipCheckpoints!) &&
+      dailyPuzzle.Games[1].SudokuPuzzle == sameDailyPuzzle.Games[1].SudokuPuzzle &&
+      dailyPuzzle.Period != nextDailyPuzzle.Period &&
+      dailyPuzzle.Games[1].SudokuPuzzle != nextDailyPuzzle.Games[1].SudokuPuzzle &&
+      dailyPuzzle.Games[1].SudokuPuzzle!.Length == 81 &&
+      dailyPuzzle.Games.All(game => game.Leaders.Length == 0),
+    "daily puzzle boards are shared for the Turkey period and change the following day without exposing solutions");
+var dailyPlayer = Guid.NewGuid();
+var firstRun = await dailyGames.StartAsync(dailyPlayer, "Daily player", "sudoku", dailyPuzzleDate);
+var retriedRun = await dailyGames.StartAsync(dailyPlayer, "Daily player", "sudoku", dailyPuzzleDate.AddSeconds(5));
+var sudokuBoard = dailyPuzzle.Games[1].SudokuPuzzle!.ToCharArray();
+bool SolveDailySudoku()
+{
+    var empty = Array.IndexOf(sudokuBoard, '0');
+    if (empty < 0) return true;
+    var row = empty / 9;
+    var column = empty % 9;
+    for (var digit = '1'; digit <= '9'; digit++)
+    {
+        if (Enumerable.Range(0, 9).Any(index =>
+                sudokuBoard[row * 9 + index] == digit || sudokuBoard[index * 9 + column] == digit) ||
+            Enumerable.Range(0, 9).Any(index =>
+                sudokuBoard[(row / 3 * 3 + index / 3) * 9 + column / 3 * 3 + index % 3] == digit))
+            continue;
+        sudokuBoard[empty] = digit;
+        if (SolveDailySudoku()) return true;
+        sudokuBoard[empty] = '0';
+    }
+    return false;
+}
+Check(firstRun.StartedAt == retriedRun.StartedAt && SolveDailySudoku(),
+    "starting a daily attempt is idempotent and generated Sudoku has a solution");
+try
+{
+    await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
+        new DailyGameCompletion(SudokuSolution: new string('1', 81)), dailyPuzzleDate.AddSeconds(20));
+    throw new Exception("invalid Sudoku was accepted");
+}
+catch (DailyGameInvalidSolutionException) { }
+var completedRun = await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
+    new DailyGameCompletion(SudokuSolution: new string(sudokuBoard)), dailyPuzzleDate.AddSeconds(20));
+var duplicateCompletion = await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
+    new DailyGameCompletion(SudokuSolution: new string(sudokuBoard)), dailyPuzzleDate.AddMinutes(2));
+var completedOverview = await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddSeconds(20));
+Check(completedRun.ElapsedMilliseconds == 20_000 && duplicateCompletion.ElapsedMilliseconds == 20_000 &&
+      completedOverview.Games.Single(game => game.Type == "sudoku").Leaders.Length == 1 &&
+      completedOverview.Games.Single(game => game.Type == "zip").Leaders.Length == 0,
+    "only a correct submission completes the one-try run and retries preserve its original time");
+var prizeDay = dailyPuzzle.Period;
+var prizeWinner = Guid.NewGuid();
+var tiedWinner = Guid.NewGuid();
+var existingCardWinner = Guid.NewGuid();
+var slowerPlayer = Guid.NewGuid();
+await roomCards.GrantAsync(existingCardWinner, Guid.NewGuid(), false, default);
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", prizeWinner),
+    new DailyGameAttempt(prizeWinner, "Winner", 100, 5100, 5000));
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", tiedWinner),
+    new DailyGameAttempt(tiedWinner, "Tied winner", 100, 5100, 5000));
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", existingCardWinner),
+    new DailyGameAttempt(existingCardWinner, "Existing card winner", 100, 5100, 5000));
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", slowerPlayer),
+    new DailyGameAttempt(slowerPlayer, "Slower", 100, 6100, 6000));
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "sudoku", prizeWinner),
+    new DailyGameAttempt(prizeWinner, "Winner", 100, 4100, 4000));
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "sudoku", existingCardWinner),
+    new DailyGameAttempt(existingCardWinner, "Existing card winner", 100, 4100, 4000));
+await dailyGames.AwardPreviousPeriodAsync(DateOnly.ParseExact(prizeDay, "yyyyMMdd", CultureInfo.InvariantCulture));
+await dailyGames.AwardPreviousPeriodAsync(DateOnly.ParseExact(prizeDay, "yyyyMMdd", CultureInfo.InvariantCulture));
+var prizeWinnerCards = await roomCards.AvailableAsync(prizeWinner);
+var tiedWinnerCards = await roomCards.AvailableAsync(tiedWinner);
+var existingWinnerCards = await roomCards.AvailableAsync(existingCardWinner);
+Check(prizeWinnerCards.Count(card => card.ExpiresAt is not null) == 1 &&
+      prizeWinnerCards.Count(card => card.ExpiresAt is null) == 1 &&
+      tiedWinnerCards.Count(card => card.ExpiresAt is not null) == 1 &&
+      tiedWinnerCards.Count(card => card.ExpiresAt is null) == 0 &&
+      existingWinnerCards.Count(card => card.ExpiresAt is not null) == 1 &&
+      existingWinnerCards.Count(card => card.ExpiresAt is null) == 2 &&
+      (await roomCards.AvailableAsync(slowerPlayer)).Length == 0,
+    "daily prize plans give double winners one temporary and one permanent card, or two permanent cards when they already had a daily card");
 var creationPayments = new RoomCreationPayments(database, wallet, rooms, roomCards);
 await CheckRoomCardDistribution(false, 5);
 await CheckRoomCardDistribution(true, 2);

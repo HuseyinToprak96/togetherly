@@ -137,6 +137,8 @@ builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<DailyTaskService>();
 builder.Services.AddHostedService<DailyTaskActivityService>();
+builder.Services.AddScoped<DailyGameService>();
+builder.Services.AddHostedService<DailyGamePrizeService>();
 builder.Services.AddScoped<SocialOperations>();
 builder.Services.AddScoped<WebPushService>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(10))
