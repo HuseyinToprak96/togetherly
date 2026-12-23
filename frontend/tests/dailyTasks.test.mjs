@@ -57,6 +57,7 @@ test('daily games have a dedicated main-navigation tab and server-backed one-try
 
 test('Zip draws a path by dragging and submits when the final clue completes all cells', async () => {
   const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
+  const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
   assert.match(games, /onPointerDown={beginZipDrawing}/)
   assert.match(games, /onPointerMove={continueZipDrawing}/)
   assert.match(games, /setPointerCapture\(event\.pointerId\)/)
@@ -64,6 +65,7 @@ test('Zip draws a path by dragging and submits when the final clue completes all
   assert.match(games, /<polyline points=/)
   assert.doesNotMatch(games, /daily-zip-step/)
   assert.match(games, /game\.type === 'sudoku' && <>/)
+  assert.match(styles, /\.daily-zip-board \{[^}]*grid-template-rows:\s*repeat\(5,\s*minmax\(0,1fr\)\)/)
 })
 
 test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the official result', async () => {

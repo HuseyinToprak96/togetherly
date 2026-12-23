@@ -90,7 +90,7 @@
 .daily-game-start-card { display: grid; gap: 12px; margin: 18px 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .daily-game-start-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .daily-game-start-card .primary-button { justify-self: start; }
-.daily-zip-board { position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); width: min(100%,520px,max(220px,calc(100dvh - 380px))); aspect-ratio: 1; overflow: hidden; margin: 15px auto 0; border: 3px solid var(--line); border-radius: 10px; background: #e3e9e2; touch-action: none; }
+.daily-zip-board { position: relative; display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); grid-template-rows: repeat(5,minmax(0,1fr)); width: min(100%,520px,max(220px,calc(100dvh - 380px))); aspect-ratio: 1; overflow: hidden; margin: 15px auto 0; border: 3px solid var(--line); border-radius: 10px; background: #e3e9e2; touch-action: none; }
 .daily-zip-path { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .daily-zip-path polyline { fill: none; stroke: #4aab68; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
 .daily-zip-cell { position: relative; z-index: 2; display: grid; place-items: center; min-width: 0; padding: 0; border: 1px solid #aebcb1; color: #f4fbef; background: transparent; }
