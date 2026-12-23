@@ -76,6 +76,24 @@ test('backgammon live screen uses the neon wood-table layout and removes pass co
   assert.match(previewCss, /\.admin-game-preview-content \.backgammon-live \.backgammon-board \{ height: auto; aspect-ratio: \.79;/)
 })
 
+test('memory-match admin preview uses a realistic seeded active round', async () => {
+  const preview = await readFile(new URL('../src/components/AdminGamePreview.tsx', import.meta.url), 'utf8')
+  const previewCss = await readFile(new URL('../src/components/AdminControlRoom.css', import.meta.url), 'utf8')
+  assert.match(cssSource, /\.memory-live-timer \{[^}]*color:#fff;/)
+  assert.match(cssSource, /\.memory-live-footer > div \{[^}]*color:#fff;/)
+  assert.match(cssSource, /\.memory-live-player strong \{[^}]*color:#fff;/)
+  assert.doesNotMatch(cssSource, /\.memory-match-live \.memory-card:not\(\.revealed\)::before/)
+  assert.doesNotMatch(cssSource, /\.memory-live-title strong::(?:before|after)[^{]*\{[^}]*content:"★"/)
+  assert.match(cssSource, /\.memory-match\.memory-match-live::before \{\s*content: none;/)
+  assert.match(preview, /scores: \[3, 2\]/)
+  assert.match(preview, /roundEndsAt: Date\.now\(\) \+ 75_000/)
+  assert.match(preview, /\{ value: 3, matched: false \}/)
+  assert.match(previewCss, /\.admin-game-preview-content \.memory-match\.memory-match-live/)
+  assert.match(previewCss, /grid-template-rows: 58px 96px 72px 300px 72px/)
+  assert.match(previewCss, /\.admin-game-preview-content \.memory-match-live \.memory-board \{\s*width: 300px;\s*height: 300px;\s*min-height: 0;/)
+  assert.match(previewCss, /\.admin-game-preview-content \.memory-match-live \.memory-card \{\s*min-height: 0;\s*aspect-ratio: auto;/)
+})
+
 test('game microphone availability preserves room moderation and seat rules', () => {
   const microphoneRule = roomSource.slice(roomSource.indexOf('const allowMicrophone ='), roomSource.indexOf('const voicePosition ='))
   assert.match(microphoneRule, /!state\.microphoneLocked \|\| me\?\.isRoomOwner \|\| pairManager \|\| me\?\.canUseMicrophone/)

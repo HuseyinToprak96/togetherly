@@ -117,6 +117,19 @@
 .admin-game-preview-content { min-width: 0; overflow-x: auto; }
 .admin-game-preview-content .backgammon.backgammon-live { height: auto; grid-template-rows: 58px 116px auto 82px; }
 .admin-game-preview-content .backgammon-live .backgammon-board { height: auto; aspect-ratio: .79; max-height: 520px; }
+.admin-game-preview-content .memory-match.memory-match-live {
+  height: 620px;
+  grid-template-rows: 58px 96px 72px 300px 72px;
+}
+.admin-game-preview-content .memory-match-live .memory-board {
+  width: 300px;
+  height: 300px;
+  min-height: 0;
+}
+.admin-game-preview-content .memory-match-live .memory-card {
+  min-height: 0;
+  aspect-ratio: auto;
+}
 
 .admin-control-room-card-grid {
   display: grid;
