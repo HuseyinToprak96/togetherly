@@ -216,6 +216,7 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
     public static bool IsValidZipPath(IReadOnlyList<int> checkpoints, IReadOnlyList<int> path)
     {
         if (checkpoints.Count != BoardSize * BoardSize || path.Count != BoardSize * BoardSize) return false;
+        if (path[0] < 0 || path[0] >= checkpoints.Count || checkpoints[path[0]] != 1) return false;
         var visited = new bool[BoardSize * BoardSize];
         var nextCheckpoint = 1;
         for (var index = 0; index < path.Count; index++)
@@ -406,17 +407,20 @@ public sealed class DailyGamePrizeService(
     IServiceScopeFactory scopes,
     ILogger<DailyGamePrizeService> logger) : BackgroundService
 {
+    public static DateOnly[] PreviousPeriods(DateOnly activePeriod) =>
+        Enumerable.Range(1, 7).Select(daysAgo => activePeriod.AddDays(-daysAgo)).ToArray();
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                var period = DailyTaskRules.Period(DateTimeOffset.UtcNow).AddDays(-1);
+                var period = DailyTaskRules.Period(DateTimeOffset.UtcNow);
                 using var scope = scopes.CreateScope();
                 var service = scope.ServiceProvider.GetRequiredService<DailyGameService>();
-                for (var daysAgo = 1; daysAgo <= 7; daysAgo++)
-                    await service.AwardPreviousPeriodAsync(period.AddDays(-daysAgo), stoppingToken);
+                foreach (var closedPeriod in PreviousPeriods(period))
+                    await service.AwardPreviousPeriodAsync(closedPeriod, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception) { logger.LogError(exception, "Günlük oyun ödülleri dağıtılamadı; yeniden denenecek."); }

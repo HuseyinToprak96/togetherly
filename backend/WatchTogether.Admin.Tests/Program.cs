@@ -55,6 +55,12 @@ Check(DailyTaskRules.Valid(pairMatchTasks) && pairMatchProgress is { Completed: 
 Check(DailyTaskRules.PeriodKey(DateTimeOffset.Parse("2026-12-22T08:59:59Z")) == "20261221" &&
       DailyTaskRules.PeriodKey(DateTimeOffset.Parse("2026-12-22T09:00:00Z")) == "20261222",
     "daily task period changes at noon in Turkey");
+var activeGamePeriod = DailyTaskRules.Period(DateTimeOffset.Parse("2026-12-23T09:00:00Z"));
+var gamePeriodsToSettle = DailyGamePrizeService.PreviousPeriods(activeGamePeriod);
+Check(gamePeriodsToSettle.Length == 7 &&
+      gamePeriodsToSettle[0] == activeGamePeriod.AddDays(-1) &&
+      gamePeriodsToSettle[^1] == activeGamePeriod.AddDays(-7),
+    "daily game prize settlement includes the period that just closed at noon in Turkey");
 var taskProgress = new FirebaseDailyTaskProgress { ActiveSince = 100 };
 var firstCall = Guid.NewGuid();
 var secondCall = Guid.NewGuid();
@@ -685,9 +691,11 @@ var zipRoute = Enumerable.Range(0, 5).SelectMany(row =>
     row % 2 == 0 ? Enumerable.Range(row * 5, 5) : Enumerable.Range(row * 5, 5).Reverse()).ToArray();
 var zipCheckpoints = new int[25];
 for (var index = 0; index < zipRoute.Length; index += 4) zipCheckpoints[zipRoute[index]] = index / 4 + 1;
+var delayedZipCheckpoints = zipCheckpoints.Select(checkpoint => checkpoint == 0 ? 0 : checkpoint - 1).ToArray();
 Check(DailyGameService.IsValidZipPath(zipCheckpoints, zipRoute) &&
+      !DailyGameService.IsValidZipPath(delayedZipCheckpoints, zipRoute) &&
       !DailyGameService.IsValidZipPath(zipCheckpoints, zipRoute.Select((cell, index) => index == 2 ? zipRoute[1] : cell).ToArray()),
-    "Zip accepts a complete adjacent path through ordered checkpoints and rejects reused cells");
+    "Zip requires clue 1 as the starting cell, follows ordered checkpoints, and rejects reused cells");
 const string sudokuPuzzle = "530070000600195000098000060800060003400803001700020006060000280000419005000080079";
 const string sudokuSolution = "534678912672195348198342567859761423426853791713924856961537284287419635345286179";
 Check(DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution) &&
