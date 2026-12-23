@@ -8,6 +8,9 @@ const taskTypes = [
   ['friend-message', 'Farklı kişilerle mesajlaş'], ['taboo', 'Tabu oyna'],
   ['okey101', '101 oyna'], ['pair-okey101', 'İkili odada 101 eşleşmesi'],
   ['pisti', 'Pişti oyna'], ['memory-match', 'Eşini Bul oyna'], ['flag-game', 'Bayrakla oyuna katıl'],
+  ['backgammon', 'Tavla oyna'], ['batak', 'Batak oyna'], ['draw-guess', 'Çiz & Tahmin Et oyna'],
+  ['team-quiz', 'Takım Bilgi Yarışması oyna'], ['team-ludo', 'Takım Ludo oyna'],
+  ['word-chain', 'Kelime Zinciri oyna'], ['element-parkour', 'İkili Element Parkuru oyna'],
 ] as const
 const isDuration = (type: string) => type.endsWith('-room')
 const matchRewardTypes = ['okey101', 'pair-okey101', 'flag-game']

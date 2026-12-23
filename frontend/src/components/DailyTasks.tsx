@@ -4,6 +4,8 @@ import { getDailyTasks, markDailyTasksSeen, type DailyTaskDefinition, type Daily
 const taskIcons: Record<string, string> = {
   'public-room': '🎙️', 'group-room': '🏠', 'music-room': '🎵', 'friend-message': '💬',
   'friend-call': '📞', taboo: '🎭', okey101: '🀄', 'pair-okey101': '🀄', pisti: '🃏', 'memory-match': '🧩', 'flag-game': '🚩',
+  backgammon: '🎲', batak: '♠️', 'draw-guess': '🎨', 'team-quiz': '❓', 'team-ludo': '🎲',
+  'word-chain': '🔤', 'element-parkour': '🔥',
 }
 
 function taskTitle(task: DailyTaskDefinition) {
@@ -20,6 +22,13 @@ function taskTitle(task: DailyTaskDefinition) {
     case 'pisti': return `${task.target} kez Pişti oyna`
     case 'memory-match': return `${task.target} kez Eşini Bul oyna`
     case 'flag-game': return `Bayrakla ${task.target} oyuna katıl`
+    case 'backgammon': return `${task.target} kez Tavla oyna`
+    case 'batak': return `${task.target} kez Batak oyna`
+    case 'draw-guess': return `${task.target} kez Çiz & Tahmin Et oyna`
+    case 'team-quiz': return `${task.target} kez Takım Bilgi Yarışması oyna`
+    case 'team-ludo': return `${task.target} kez Takım Ludo oyna`
+    case 'word-chain': return `${task.target} kez Kelime Zinciri oyna`
+    case 'element-parkour': return `${task.target} kez İkili Element Parkuru oyna`
     default: return 'Görev'
   }
 }

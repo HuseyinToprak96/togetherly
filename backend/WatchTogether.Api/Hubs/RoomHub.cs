@@ -105,6 +105,21 @@ public sealed class RoomHub(
     private const double PlaybackPositionTolerance = 1.5;
     private const long RoomChatHistoryMilliseconds = 15 * 60 * 1000L;
     private static string GameCheckpointPath(Guid roomId) => $"roomGameCheckpoints/{roomId:N}";
+    private static string[] TaskTypesForGame(string game) => game switch
+    {
+        "pisti" => ["pisti"],
+        "memory-match" => ["memory-match"],
+        "taboo" => ["taboo"],
+        "okey101" => ["okey101"],
+        "backgammon" => ["backgammon"],
+        "batak" => ["batak"],
+        "draw-guess" => ["draw-guess"],
+        "team-quiz" => ["team-quiz"],
+        "team-ludo" => ["team-ludo"],
+        "word-chain" => ["word-chain"],
+        "element-parkour" => ["element-parkour"],
+        _ => []
+    };
 
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
@@ -773,6 +788,16 @@ public sealed class RoomHub(
 
                     live.ActiveGame = game;
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                    if (game == "element-parkour" && previousActiveGame != game)
+                    {
+                        var elementPlayers = live.Members.Values
+                            .Where(member => member.AccountId is not null)
+                            .Select(member => member.AccountId!.Value)
+                            .Distinct()
+                            .Take(2)
+                            .ToArray();
+                        presence.RecordTaskGame(TaskTypesForGame(game), elementPlayers, Guid.NewGuid());
+                    }
                 }
                 if (previousActiveGame != game)
                     await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
@@ -1020,7 +1045,7 @@ public sealed class RoomHub(
                 Guid[] participants;
                 lock (live.Sync) participants = live.Members.Values.Where(member =>
                     member.AccountId is { } id && game.ContainsPlayer(id)).Select(member => member.AccountId!.Value).Distinct().ToArray();
-                presence.RecordTaskGame(game.Game == "pisti" ? ["pisti"] : [], participants, Guid.NewGuid(), live.Id, game.Game);
+                presence.RecordTaskGame(TaskTypesForGame(game.Game), participants, Guid.NewGuid(), live.Id, game.Game);
                 if (live.IsPublic && live.ActiveGame == "pisti")
                     await RemoveUnavailableOkey101FlagsAsync(live);
                 await BroadcastTeamGame(live, game);
@@ -1071,7 +1096,7 @@ public sealed class RoomHub(
 
         var table = okey101Matchmaking.ConsumeOpposingTeamGamePair(live.Id, game);
         if (table is null) return;
-        if (game == "pisti") presence.RecordTaskGame(["pisti"], table.PlayerIds, table.Id);
+        presence.RecordTaskGame(TaskTypesForGame(game), table.PlayerIds, table.Id);
         foreach (var pairedRoomId in table.RoomIds.Distinct())
             await Clients.Group(Group(pairedRoomId)).SendAsync("teamGamePairConsentChanged", (TeamGamePairQueue?)null);
         await BroadcastTeamGameTable(table);
@@ -1113,7 +1138,7 @@ public sealed class RoomHub(
             }
             await Task.Delay(TimeSpan.FromSeconds(1));
             table.StartGame();
-            if (game == "pisti") presence.RecordTaskGame(["pisti"], table.PlayerIds, table.Id);
+            presence.RecordTaskGame(TaskTypesForGame(game), table.PlayerIds, table.Id);
             await BroadcastTeamGameTable(table);
         }
         finally { table.ChangeGate.Release(); }
@@ -1849,8 +1874,7 @@ public sealed class RoomHub(
                 ? (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds
                 : (int?)null;
             table.StartGame(duration);
-            if (game == "memory-match")
-                presence.RecordTaskGame(["memory-match"], table.PlayerIds, table.Id);
+            presence.RecordTaskGame(TaskTypesForGame(game), table.PlayerIds, table.Id);
             await BroadcastRoomPairGameTable(table);
         }
         finally { table.ChangeGate.Release(); }

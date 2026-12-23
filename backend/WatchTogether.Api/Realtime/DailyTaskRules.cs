@@ -12,7 +12,9 @@ public static class DailyTaskRules
     public static readonly string[] Types =
     [
         "public-room", "group-room", "music-room", "friend-message", "friend-call",
-        "taboo", "okey101", "pair-okey101", "pisti", "memory-match", "flag-game"
+        "taboo", "okey101", "pair-okey101", "pisti", "memory-match", "flag-game",
+        "backgammon", "batak", "draw-guess", "team-quiz", "team-ludo", "word-chain",
+        "element-parkour"
     ];
 
     public static bool Valid(IReadOnlyList<DailyTaskDefinition>? tasks) =>

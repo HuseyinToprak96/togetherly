@@ -40,6 +40,10 @@ Check(DailyTaskRules.Valid(taskDefinitions) &&
       !DailyTaskRules.Valid(taskDefinitions.Select((item, index) =>
           index == 0 ? item with { CallMinutes = 0 } : item).ToArray()),
     "daily tasks require ten valid definitions and a minimum call duration");
+var gameTaskTypes = new[] { "backgammon", "batak", "draw-guess", "team-quiz", "team-ludo", "word-chain", "element-parkour" };
+Check(gameTaskTypes.All(type => DailyTaskRules.Valid(
+          Enumerable.Repeat(new DailyTaskDefinition(type, 1, "voice", 1), 10).ToArray())),
+    "daily tasks accept every supported game type");
 var pairMatchTasks = taskDefinitions[..9]
     .Append(new DailyTaskDefinition("pair-okey101", 1, "pair-match", 1)).ToArray();
 var pairMatchProgress = new FirebaseDailyTaskProgress { Completed = 9, ActiveSince = 100 };
