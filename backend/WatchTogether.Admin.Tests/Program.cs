@@ -1,4 +1,5 @@
 using System.Net;
+using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -2518,7 +2519,73 @@ Check(await tabooCardsController.Get(default) is ForbidResult &&
     "non-admin cannot read or change Taboo cards");
 As(tabooCardsController, admin);
 var originalCards = await tabooCards.GetAsync();
-Check(originalCards.Length > 0, "default Taboo cards are available before initialization");
+var tabooWordComparer = StringComparer.Create(new CultureInfo("tr-TR"), true);
+Check(originalCards.Length == 700 &&
+      originalCards.Select(card => card.Word).Distinct(tabooWordComparer).Count() == 700 &&
+      originalCards.All(card => card.ForbiddenWords.Length == 5 &&
+          card.ForbiddenWords.All(word => !string.IsNullOrWhiteSpace(word) &&
+              !tabooWordComparer.Equals(word, card.Word)) &&
+          card.ForbiddenWords.Distinct(tabooWordComparer).Count() == 5),
+    "default Taboo deck contains 700 distinct targets with five distinct forbidden words each");
+var legacyTabooDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), config);
+var deletedLegacyCardId = "default-000";
+var legacyTabooCollection = new TabooCardCollection
+{
+    Cards = TabooGame.DefaultCards.Take(60)
+        .Select((card, index) => (card, id: $"default-{index:D3}"))
+        .Where(item => item.id != deletedLegacyCardId)
+        .ToDictionary(item => item.id, item => item.card)
+};
+await legacyTabooDatabase.TryCreateAsync("settings/tabooCards", legacyTabooCollection);
+var migratedTabooCards = await new TabooCardService(legacyTabooDatabase).GetAsync();
+Check(migratedTabooCards.Length == 699 &&
+      migratedTabooCards.All(card => card.Id != deletedLegacyCardId) &&
+      Enumerable.Range(60, 640).All(index => migratedTabooCards.Any(card => card.Id == $"default-{index:D3}")),
+    "original Taboo decks gain all expansions without restoring previously deleted cards");
+var firstExpansionDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), config);
+var firstExpansionCollection = new TabooCardCollection
+{
+    DefaultsVersion = 1,
+    Cards = TabooGame.DefaultCards.Take(260)
+        .Select((card, index) => (card, id: $"default-{index:D3}"))
+        .Where(item => item.id != "default-060")
+        .ToDictionary(item => item.id, item => item.card)
+};
+firstExpansionCollection.Cards["custom"] = TabooGame.DefaultCards[260] with { ForbiddenWords = ["bir", "iki", "üç", "dört", "beş"] };
+await firstExpansionDatabase.TryCreateAsync("settings/tabooCards", firstExpansionCollection);
+var firstExpansionService = new TabooCardService(firstExpansionDatabase);
+var expandedCards = await firstExpansionService.GetAsync();
+Check(expandedCards.Length == 699 &&
+      expandedCards.All(card => card.Id is not ("default-060" or "default-260")) &&
+      expandedCards.Single(card => card.Id == "custom").ForbiddenWords[0] == "bir",
+    "second expansion preserves deleted and custom cards without duplicate targets");
+await firstExpansionService.DeleteAsync("default-261");
+Check(!(await firstExpansionService.GetAsync()).Any(card => card.Id == "default-261"),
+    "deleted expansion cards do not return on subsequent reads");
+var secondExpansionDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), config);
+var secondExpansionCollection = new TabooCardCollection
+{
+    DefaultsVersion = 2,
+    Cards = TabooGame.DefaultCards.Take(460)
+        .Select((card, index) => (card, id: $"default-{index:D3}"))
+        .Where(item => item.id != "default-260")
+        .ToDictionary(item => item.id, item => item.card)
+};
+secondExpansionCollection.Cards["custom"] = TabooGame.DefaultCards[460] with { ForbiddenWords = ["bir", "iki", "üç", "dört", "beş"] };
+await secondExpansionDatabase.TryCreateAsync("settings/tabooCards", secondExpansionCollection);
+var secondExpansionService = new TabooCardService(secondExpansionDatabase);
+var latestCards = await secondExpansionService.GetAsync();
+Check(latestCards.Length == 699 &&
+      latestCards.All(card => card.Id is not ("default-260" or "default-460")) &&
+      latestCards.Single(card => card.Id == "custom").ForbiddenWords[0] == "bir" &&
+      Enumerable.Range(461, 239).All(index => latestCards.Any(card => card.Id == $"default-{index:D3}")),
+    "third expansion preserves custom and previously deleted cards without adding duplicate targets");
+await secondExpansionService.DeleteAsync("default-461");
+Check(!(await secondExpansionService.GetAsync()).Any(card => card.Id == "default-461"),
+    "deleting a third-expansion card remains effective after migration");
 Check(await tabooCardsController.Create(new("Deneme", ["bir"]), default) is BadRequestObjectResult,
     "Taboo cards require five forbidden words");
 Check(await tabooCardsController.Create(new("Deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is NoContentResult,

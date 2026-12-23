@@ -7,22 +7,54 @@ public sealed record TabooCardEntry(string Id, string Word, string[] ForbiddenWo
 public sealed class TabooCardCollection
 {
     public Dictionary<string, TabooCard> Cards { get; set; } = new();
+    public int DefaultsVersion { get; set; }
 }
 
 public sealed class TabooCardService(FirebaseRealtimeDatabase database)
 {
     private const string Path = "settings/tabooCards";
+    private const int OriginalDefaultCardCount = 60;
+    private const int FirstExpansionCardCount = 260;
+    private const int SecondExpansionCardCount = 460;
+    private const int CurrentDefaultsVersion = 3;
     private static readonly StringComparer WordComparer = StringComparer.Create(new CultureInfo("tr-TR"), true);
 
     private static TabooCardCollection Defaults() => new()
     {
+        DefaultsVersion = CurrentDefaultsVersion,
         Cards = TabooGame.DefaultCards.Select((card, index) => (card, id: $"default-{index:D3}"))
             .ToDictionary(item => item.id, item => item.card)
     };
 
     public async Task<TabooCardEntry[]> GetAsync(CancellationToken cancellationToken = default)
     {
-        var collection = await database.GetAsync<TabooCardCollection>(Path, cancellationToken) ?? Defaults();
+        var collection = await database.GetAsync<TabooCardCollection>(Path, cancellationToken);
+        if (collection is null) collection = Defaults();
+        else if (collection.DefaultsVersion < CurrentDefaultsVersion)
+        {
+            collection = await database.UpdateAsync<TabooCardCollection>(Path, current =>
+            {
+                if (current.DefaultsVersion < CurrentDefaultsVersion)
+                {
+                    var firstNewIndex = current.DefaultsVersion switch
+                    {
+                        0 => OriginalDefaultCardCount,
+                        1 => FirstExpansionCardCount,
+                        _ => SecondExpansionCardCount
+                    };
+                    var words = new HashSet<string>(current.Cards.Values.Select(card => card.Word), WordComparer);
+                    for (var index = firstNewIndex; index < TabooGame.DefaultCards.Length; index++)
+                    {
+                        var card = TabooGame.DefaultCards[index];
+                        var cardId = $"default-{index:D3}";
+                        if (!current.Cards.ContainsKey(cardId) && words.Add(card.Word))
+                            current.Cards.Add(cardId, card);
+                    }
+                    current.DefaultsVersion = CurrentDefaultsVersion;
+                }
+                return current;
+            }, cancellationToken);
+        }
         return collection.Cards.Select(item => new TabooCardEntry(item.Key, item.Value.Word, item.Value.ForbiddenWords))
             .OrderBy(item => item.Word, WordComparer).ToArray();
     }
@@ -55,8 +87,11 @@ public sealed class TabooCardService(FirebaseRealtimeDatabase database)
         }, cancellationToken);
     }
 
-    private async Task EnsureInitialized(CancellationToken cancellationToken) =>
-        _ = await database.TryCreateAsync(Path, Defaults(), cancellationToken);
+    private async Task EnsureInitialized(CancellationToken cancellationToken)
+    {
+        await database.TryCreateAsync(Path, Defaults(), cancellationToken);
+        _ = await GetAsync(cancellationToken);
+    }
 
     private static TabooCard Validate(string? word, string[]? forbiddenWords)
     {
