@@ -115,6 +115,8 @@
 .admin-game-preview { min-width: 0; padding: 1rem; border: 1px solid var(--border, #333541); border-radius: .85rem; }
 .admin-game-preview > header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
 .admin-game-preview-content { min-width: 0; overflow-x: auto; }
+.admin-game-preview-content .backgammon.backgammon-live { height: auto; grid-template-rows: 58px 116px auto 82px; }
+.admin-game-preview-content .backgammon-live .backgammon-board { height: auto; aspect-ratio: .79; max-height: 520px; }
 
 .admin-control-room-card-grid {
   display: grid;
@@ -201,6 +203,7 @@
   color: var(--text-secondary, #c2c2d0);
   font-size: .75rem;
 }
+
 
 .admin-control-room-room-timeline {
   display: grid;

@@ -28,8 +28,8 @@ const cards = [
   { id: 'card-4', suit: 'diamonds' as const, rank: 10 },
 ]
 const initialBackgammon: BackgammonState = {
-  players: ids.slice(0, 2), board: [2, 0, 0, 0, 0, -5, 0, -3, 0, 0, 0, 5, -5, 0, 0, 0, 3, 0, 5, 0, 0, 0, 0, -2],
-  bar: [0, 0], off: [0, 0], turn: 0, dice: [], lastRoll: [], winner: null, mars: false,
+  players: ids.slice(0, 2), board: [1, 0, 0, 0, 0, -3, 0, -3, 0, 0, 0, 5, -5, 0, 0, 0, 3, 0, 5, 0, 0, 0, 0, -2],
+  bar: [1, 2], off: [0, 0], turn: 0, dice: [], lastRoll: [], winner: null, mars: false,
   message: 'Örnek oyun durumu', legalMoves: [],
 }
 const initialMemory: MemoryMatchState = {
@@ -107,7 +107,9 @@ function seedPeerHandler(handler: (state: GamePlayerState) => void, connectionId
 
 export function AdminGamePreview({ game }: { game: GameId }) {
   const [activeIndex, setActiveIndex] = useState(0)
-  const [actions, setActions] = useState<string[]>([])
+  const [actions, setActions] = useState<string[]>(game === 'backgammon'
+    ? ['Ece kazandı 1 - 1', 'Deniz kazandı 1 - 0']
+    : [])
   const [backgammon, setBackgammon] = useState(initialBackgammon)
   const [memory, setMemory] = useState(initialMemory)
   const [taboo, setTaboo] = useState(initialTaboo)
@@ -143,8 +145,8 @@ export function AdminGamePreview({ game }: { game: GameId }) {
     {game === 'backgammon' && <Backgammon game={{ ...backgammon, turn: activeIndex % 2 }} members={members.slice(0, 2)} myAccountId={me}
       connected onStart={async () => { setBackgammon(initialBackgammon); record('Tavla yeniden başlatıldı') }}
       onRoll={async () => {
-        setBackgammon((current) => ({ ...current, dice: [1], lastRoll: [1, 1], legalMoves: [{ from: 0, to: 1, die: 1 }], message: 'Örnek zar atıldı' }))
-        record('Tavla zarı atıldı')
+        setBackgammon((current) => ({ ...current, dice: [2, 5], lastRoll: [2, 5], legalMoves: [{ from: 0, to: 2, die: 2 }, { from: 0, to: 5, die: 5 }], message: 'Örnek zar atıldı' }))
+        record('Tavla zarı: 2 – 5')
       }}
       onMove={async (from, to) => {
         setBackgammon((current) => {

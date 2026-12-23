@@ -29,6 +29,26 @@ type Props = {
   onClose?: () => void
 }
 
+const diePips: Record<number, number[]> = {
+  1: [5],
+  2: [1, 9],
+  3: [1, 5, 9],
+  4: [1, 3, 7, 9],
+  5: [1, 3, 5, 7, 9],
+  6: [1, 3, 4, 6, 7, 9],
+}
+
+function BackgammonDie({ value }: { value: number }) {
+  const pipPositions = diePips[value] ?? []
+  return (
+    <span className="backgammon-die" aria-label={`${value}`}>
+      {Array.from({ length: 9 }, (_, index) => (
+        <i key={index} className={pipPositions.includes(index + 1) ? 'visible' : ''} />
+      ))}
+    </span>
+  )
+}
+
 export function Backgammon({
   game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], connected,
   pairMode = false, pairGameQueue = null, pairGameTable = null,
@@ -161,7 +181,10 @@ export function Backgammon({
                 <Avatar avatarId={members.find((member) => member.accountId === game.players[1])?.avatarId}
                   name={names[1]} className="backgammon-live-avatar" />
               </div>
-              <div className="backgammon-live-score">{game.off[0]} : {game.off[1]}</div>
+              <div className="backgammon-live-score" aria-label={`Toplanan pullar: ${game.off[0]} – ${game.off[1]}`}>
+                <strong>{game.off[0]} : {game.off[1]}</strong>
+                <small>TOPLANAN</small>
+              </div>
             </div>
           </div>
           <div className="backgammon-status" role="status">
@@ -182,9 +205,19 @@ export function Backgammon({
                 disabled={busy || !legal.some((choice) => choice.from === 24)}
                 onClick={() => setSelected(24)}
                 aria-pressed={selected === 24}
+                aria-label={`Kırık taşlar: ${names[0]} ${game.bar[0]} açık renk, ${names[1]} ${game.bar[1]} koyu renk`}
               >
-                Kırık · {names[0]}: {game.bar[0]} / {names[1]}: {game.bar[1]}
+                <span>Kırık</span>
+                {game.bar[0] > 0 && <span className="backgammon-bar-checker light" aria-hidden="true">{game.bar[0]}</span>}
+                {game.bar[1] > 0 && <span className="backgammon-bar-checker dark" aria-hidden="true">{game.bar[1]}</span>}
               </button>
+              {game.lastRoll.length > 0 && (
+                <div className="backgammon-live-dice" aria-label={`Atılan zarlar: ${game.lastRoll.join(' ve ')}`}>
+                  {game.lastRoll.slice(0, 2).map((die, index) => (
+                    <BackgammonDie key={`${die}-${index}`} value={die} />
+                  ))}
+                </div>
+              )}
               <span>Son zar: {game.lastRoll.join(' – ')} · Kalan: {game.dice.length ? game.dice.join(', ') : '—'}</span>
             </div>
             <div className="backgammon-row bottom">{Array.from({ length: 12 }, (_, i) => point(11 - i))}</div>
@@ -225,8 +258,12 @@ export function Backgammon({
                   </button>
                 )}
                 <button type="button" className="backgammon-live-action backgammon-live-state" disabled>
-                  <b aria-hidden="true">{game.dice.length || '—'}</b>
-                  <span>{canAct ? 'Sıra Sende' : 'Bekle'}</span>
+                  <span className="backgammon-live-state-dice" aria-hidden="true">
+                    {game.lastRoll.length
+                      ? game.lastRoll.slice(0, 2).map((die, index) => <BackgammonDie key={`${die}-${index}`} value={die} />)
+                      : '—'}
+                  </span>
+                  <span>{canAct ? 'Hamle Seç' : 'Bekle'}</span>
                 </button>
               </>
             )}
