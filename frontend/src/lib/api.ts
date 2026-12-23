@@ -99,9 +99,13 @@ export type DailyGameEntry = {
   elapsedMilliseconds: number | null
   rank: number | null
   leaders: DailyGameLeader[]
+  hasMoreLeaders: boolean
 }
 export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean }
-export const getDailyGames = () => request<DailyGamesOverview>('/api/daily-games', { cache: 'no-store' })
+export const getDailyGames = (limits?: { zip: number; sudoku: number }) => {
+  const query = limits ? `?${new URLSearchParams({ zipLeaderLimit: String(limits.zip), sudokuLeaderLimit: String(limits.sudoku) })}` : ''
+  return request<DailyGamesOverview>(`/api/daily-games${query}`, { cache: 'no-store' })
+}
 export const startDailyGame = (game: DailyGameEntry['type']) =>
   request<{ startedAt: number; completed: boolean; elapsedMilliseconds: number | null }>(
     `/api/daily-games/${game}/start`, { method: 'POST' })

@@ -7,8 +7,8 @@ import { isCompleteMiniSudoku } from '../lib/dailySudoku'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
 
 const gameLabels = {
-  zip: { name: 'Zip', icon: '⌁', detail: 'Tek çizgiyle tüm kareleri tamamla.' },
-  sudoku: { name: 'Mini Sudoku', icon: '▦', detail: 'Her satır, sütun ve 2×3 kutuda 1–6.' },
+  zip: { name: 'İz Rotası', icon: '⌁', detail: 'Tek çizgiyle tüm kareleri tamamla.' },
+  sudoku: { name: 'Sayı Örgüsü', icon: '▦', detail: 'Her satır, sütun ve 2×3 kutuda 1–6.' },
 } as const
 
 type PracticeSession = {
@@ -36,27 +36,45 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   const [now, setNow] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadingMore, setLoadingMore] = useState<DailyGameEntry['type'] | null>(null)
   const displayedPeriod = useRef<string | null>(null)
+  const leaderLimits = useRef({ zip: 5, sudoku: 5 })
+  const requestSequence = useRef(0)
+  const mounted = useRef(true)
 
   const refresh = useCallback(async () => {
-    const result = await getDailyGames()
-    setOverview(result)
-    setNow(Date.now())
+    const sequence = ++requestSequence.current
+    const limits = { ...leaderLimits.current }
+    const result = await getDailyGames(limits)
+    if (mounted.current && sequence === requestSequence.current &&
+        limits.zip === leaderLimits.current.zip && limits.sudoku === leaderLimits.current.sudoku) {
+      if (displayedPeriod.current !== null && displayedPeriod.current !== result.period) {
+        leaderLimits.current = { zip: 5, sudoku: 5 }
+        result.games = result.games.map((game) => ({
+          ...game,
+          hasMoreLeaders: game.hasMoreLeaders || game.leaders.length > 5,
+          leaders: game.leaders.slice(0, 5),
+        }))
+      }
+      setOverview(result)
+      setNow(Date.now())
+    }
     return result
   }, [])
 
   useEffect(() => {
     let active = true
-    const load = () => getDailyGames().then((result) => {
-      if (active) { setOverview(result); setNow(Date.now()); setError(null) }
+    mounted.current = true
+    const load = () => refresh().then(() => {
+      if (active) setError(null)
     }).catch((failure: unknown) => {
       if (active) setError(failure instanceof Error ? failure.message : 'Günlük oyunlar yüklenemedi.')
     })
     void load()
     const refreshTimer = window.setInterval(() => void load(), 15_000)
     const clockTimer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => { active = false; window.clearInterval(refreshTimer); window.clearInterval(clockTimer) }
-  }, [])
+    return () => { active = false; mounted.current = false; window.clearInterval(refreshTimer); window.clearInterval(clockTimer) }
+  }, [refresh])
 
   useEffect(() => {
     if (!overview) return
@@ -156,6 +174,20 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
 
   const countdown = overview ? formatDailyGameTime(overview.resetAt - now) : '--:--:--'
 
+  const loadMore = async (type: DailyGameEntry['type']) => {
+    if (loadingMore) return
+    setLoadingMore(type)
+    setError(null)
+    const previousLimit = leaderLimits.current[type]
+    leaderLimits.current[type] = previousLimit + 5
+    try { await refresh() }
+    catch (failure) {
+      if (leaderLimits.current[type] === previousLimit + 5)
+        leaderLimits.current[type] = previousLimit
+      setError(failure instanceof Error ? failure.message : 'Sıralama yüklenemedi.')
+    } finally { setLoadingMore(null) }
+  }
+
   return <section className={`daily-games${activeGame ? ' playing' : ''}`}>
     <header className="daily-games-hero">
       <span className="daily-games-kicker">HER GÜN YENİ BİR YARIŞ ✨</span>
@@ -185,6 +217,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         onFinish={finish}
         isMember={isMember}
         onSignIn={onSignIn}
+        loadingMore={loadingMore !== null}
+        onLoadMore={() => void loadMore(selected.type)}
       />
     ) : <>
       <div className="daily-games-section-heading">
@@ -194,7 +228,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       <div className="daily-game-cards">
         {overview.games.map((game) => {
           const label = gameLabels[game.type]
-          return <button type="button" className="daily-game-card" key={game.type} onClick={() => void start(game.type)} disabled={busy}>
+          return <button type="button" className={`daily-game-card daily-game-card-${game.type}`} key={game.type} onClick={() => void start(game.type)} disabled={busy}>
             <span className={`daily-game-icon ${game.type}`} aria-hidden="true">{label.icon}</span>
             <span className="daily-game-card-copy"><strong>{label.name}</strong>
               <small>{game.elapsedMilliseconds !== null
@@ -212,7 +246,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       </div>
       <div className="daily-games-leaderboards">
         {overview.games.map((game) => <Leaderboard key={game.type} game={game}
-          unlocked={isMember && game.elapsedMilliseconds !== null} />)}
+          unlocked={isMember && game.elapsedMilliseconds !== null} loading={loadingMore !== null}
+          onLoadMore={() => void loadMore(game.type)} />)}
       </div>
       {!isMember && <p className="daily-games-signin">Sıralamaya girmek ve ödül kazanmak için üye hesabıyla oyna.
         <button type="button" className="link-button" onClick={onSignIn}>Giriş / Üye ol</button>
@@ -221,22 +256,29 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   </section>
 }
 
-function Leaderboard({ game, unlocked }: { game: DailyGameEntry; unlocked: boolean }) {
+function Leaderboard({ game, unlocked, loading, onLoadMore }: {
+  game: DailyGameEntry; unlocked: boolean; loading: boolean; onLoadMore: () => void
+}) {
   const label = gameLabels[game.type]
   return <section className="daily-game-leaderboard" aria-label={`${label.name} sıralaması`}>
     <h3>🏆 {label.name} sıralaması</h3>
     {!unlocked ? <p className="account-empty">Sıralama kendi bulmacanı tamamlayınca açılır.</p> :
-      game.leaders.length === 0 ? <p className="account-empty">Henüz tamamlayan yok.</p> : game.leaders.map((leader, index) =>
-      <div className="daily-game-leader-row" key={`${leader.displayName}-${index}`}>
-        <span><b>{leader.rank}</b>{leader.displayName}</span><time>{formatDailyGameTime(leader.elapsedMilliseconds)}</time>
-      </div>)}
+      game.leaders.length === 0 ? <p className="account-empty">Henüz tamamlayan yok.</p> : <>
+        <div className="daily-game-leader-list" role="region" aria-label={`${label.name} sıralama listesi`} tabIndex={0}>
+          {game.leaders.map((leader, index) => <div className="daily-game-leader-row" key={`${leader.displayName}-${index}`}>
+            <span><b>{leader.rank}</b><span>{leader.displayName}</span></span><time>{formatDailyGameTime(leader.elapsedMilliseconds)}</time>
+          </div>)}
+        </div>
+        {game.hasMoreLeaders && <button type="button" className="daily-game-leader-more" disabled={loading}
+          onClick={onLoadMore}>Daha fazla</button>}
+      </>}
   </section>
 }
 
 function DailyGameScreen({
   game, now, busy, zipPath, setZipPath, sudokuValues, setSudokuValues,
   sudokuHistory, setSudokuHistory, sudokuSelection, setSudokuSelection, practice,
-  canReplay, onPractice, onBack, onStart, onFinish, isMember, onSignIn,
+  canReplay, onPractice, onBack, onStart, onFinish, isMember, onSignIn, loadingMore, onLoadMore,
 }: {
   game: DailyGameEntry
   now: number
@@ -257,6 +299,8 @@ function DailyGameScreen({
   onFinish: (result: { zipPath?: number[]; sudokuSolution?: string }) => Promise<void>
   isMember: boolean
   onSignIn: () => void
+  loadingMore: boolean
+  onLoadMore: () => void
 }) {
   const label = gameLabels[game.type]
   const started = practice !== null || game.startedAt !== null
@@ -363,7 +407,7 @@ function DailyGameScreen({
     </div> : <>
       {!completed && !isMember && <p className="form-error" role="alert">Bu deneme üye hesabına bağlı değil; üye hesabıyla giriş yap.</p>}
       {game.type === 'zip' ? (
-        <div className="daily-zip-board" role="grid" aria-label="Zip bulmacası"
+        <div className="daily-zip-board" role="grid" aria-label="İz Rotası bulmacası"
           onPointerDown={beginZipDrawing} onPointerMove={continueZipDrawing}
           onPointerUp={endZipDrawing} onPointerCancel={endZipDrawing}>
           <svg className="daily-zip-path" viewBox="0 0 500 500" aria-hidden="true" focusable="false">
@@ -420,7 +464,8 @@ function DailyGameScreen({
       </>}
     </>}
     {(practice ? practice.elapsedMilliseconds !== null : game.elapsedMilliseconds !== null) &&
-      <Leaderboard game={game} unlocked={isMember && game.elapsedMilliseconds !== null} />}
+      <Leaderboard game={game} unlocked={isMember && game.elapsedMilliseconds !== null}
+        loading={loadingMore} onLoadMore={onLoadMore} />}
   </div>
 }
 
@@ -442,7 +487,7 @@ function SudokuBoard({
   const completedColumns = Array.from({ length: 6 }, (_, column) =>
     isCompleteLine(Array.from({ length: 6 }, (_, row) => board[row * 6 + column])))
 
-  return <div className="daily-sudoku-board" role="grid" aria-label="Mini Sudoku bulmacası" onKeyDown={(event) => {
+  return <div className="daily-sudoku-board" role="grid" aria-label="Sayı Örgüsü bulmacası" onKeyDown={(event) => {
     if (/^[1-6]$/.test(event.key)) { event.preventDefault(); onNumber(event.key) }
     else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); onNumber('0') }
   }}>

@@ -20,7 +20,8 @@ public sealed record DailyGameView(
     long? StartedAt,
     long? ElapsedMilliseconds,
     int? Rank,
-    DailyGameLeader[] Leaders);
+    DailyGameLeader[] Leaders,
+    bool HasMoreLeaders);
 public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false);
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution);
@@ -45,7 +46,8 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
         DailyTaskRules.PeriodKey(now);
 
     public async Task<DailyGamesOverview> GetOverviewAsync(Guid? accountId, DateTimeOffset now,
-        CancellationToken cancellationToken = default, bool canReplay = false)
+        CancellationToken cancellationToken = default, bool canReplay = false,
+        int zipLeaderLimit = 5, int sudokuLeaderLimit = 5)
     {
         var period = PeriodKey(now);
         var resetAt = DailyTaskService.NewProgress(DailyTaskRules.Period(now).AddDays(1)).ActiveSince;
@@ -65,14 +67,23 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
             int? userRank = userAttempt?.ElapsedMilliseconds is { } elapsed
                 ? completed.Count(attempt => attempt.ElapsedMilliseconds < elapsed) + 1
                 : null;
-            var leaders = userAttempt?.ElapsedMilliseconds is null
-                ? []
-                : completed.Take(10).Select(attempt => new DailyGameLeader(
-                    attempt.DisplayName, attempt.ElapsedMilliseconds!.Value,
-                    completed.Count(other => other.ElapsedMilliseconds < attempt.ElapsedMilliseconds) + 1)).ToArray();
+            var limit = Math.Max(5, type == "zip" ? zipLeaderLimit : sudokuLeaderLimit);
+            var leaders = new List<DailyGameLeader>();
+            if (userAttempt?.ElapsedMilliseconds is not null)
+            {
+                var rank = 0;
+                for (var index = 0; index < Math.Min(limit, completed.Length); index++)
+                {
+                    if (index == 0 || completed[index].ElapsedMilliseconds != completed[index - 1].ElapsedMilliseconds)
+                        rank = index + 1;
+                    leaders.Add(new DailyGameLeader(completed[index].DisplayName,
+                        completed[index].ElapsedMilliseconds!.Value, rank));
+                }
+            }
             var puzzle = await GetPuzzleAsync(period, type, cancellationToken);
             games.Add(new DailyGameView(type, puzzle.ZipCheckpoints, puzzle.SudokuPuzzle,
-                userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders));
+                userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders.ToArray(),
+                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count));
         }
         return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay);
     }
@@ -290,7 +301,7 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
         var visited = new bool[BoardSize * BoardSize];
         visited[0] = true;
         if (!FindZipPath(0, visited, path, random))
-            throw new InvalidOperationException("Günlük Zip bulmacası üretilemedi.");
+            throw new InvalidOperationException("Günlük İz Rotası bulmacası üretilemedi.");
         var checkpoints = new int[BoardSize * BoardSize];
         for (var index = 0; index < path.Count; index += 4)
             checkpoints[path[index]] = index / 4 + 1;

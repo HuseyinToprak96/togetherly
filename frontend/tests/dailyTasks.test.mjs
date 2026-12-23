@@ -71,7 +71,7 @@ test('Zip draws a path by dragging and submits when the final clue completes all
 test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the official result', async () => {
   const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
   const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
-  assert.match(games, /name: 'Mini Sudoku'/)
+  assert.match(games, /name: 'Sayı Örgüsü'/)
   assert.match(games, /Array\.from\(\{ length: 36 \}/)
   assert.match(games, /column % 3 === 2 && column !== 5/)
   assert.match(games, /row % 2 === 1 && row !== 5/)

@@ -59,12 +59,14 @@
 .daily-games-section-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .daily-games-section-heading > span { color: var(--muted); font-size: 11px; }
 .daily-game-cards { display: grid; gap: 10px; }
-.daily-game-card { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; color: var(--ink); background: var(--panel); text-align: left; }
-.daily-game-card:hover:not(:disabled) { border-color: rgba(var(--accent-rgb),.55); transform: translateY(-1px); }
-.daily-game-icon { display: grid; flex: 0 0 46px; place-items: center; height: 46px; border-radius: 13px; color: var(--lime); background: rgba(var(--accent-rgb),.14); font-size: 25px; font-weight: 800; }
-.daily-game-icon.sudoku { color: #b8d7f0; background: rgba(100,145,200,.18); }
+.daily-game-card { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; overflow: hidden; padding: 17px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); text-align: left; }
+.daily-game-card-zip { border-color: rgba(65,187,146,.48); background: linear-gradient(115deg,rgba(65,187,146,.15),transparent 75%),var(--panel); }
+.daily-game-card-sudoku { border-color: rgba(131,139,235,.5); background: linear-gradient(115deg,rgba(131,139,235,.16),transparent 75%),var(--panel); }
+.daily-game-card:hover:not(:disabled), .daily-game-card:focus-visible { border-color: var(--accent); transform: translateY(-1px); }
+.daily-game-icon { display: grid; flex: 0 0 52px; place-items: center; height: 52px; border-radius: 15px; color: #0e4b38; background: #88e4bd; box-shadow: 0 4px 14px rgba(65,187,146,.25); font-size: 29px; font-weight: 800; }
+.daily-game-icon.sudoku { color: #303275; background: #c3c6ff; box-shadow: 0 4px 14px rgba(131,139,235,.25); }
 .daily-game-card-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
-.daily-game-card-copy strong { font-size: 14px; }
+.daily-game-card-copy strong { font-size: 16px; }
 .daily-game-card-copy small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .daily-game-card-arrow { color: var(--lime); font-size: 21px; }
 .daily-game-prize { display: flex; align-items: center; gap: 11px; margin-top: 18px; padding: 13px; border: 1px solid rgba(218,184,99,.44); border-radius: 13px; background: rgba(183,147,55,.1); }
@@ -75,9 +77,13 @@
 .daily-game-leaderboard { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .daily-game-leaderboard h3 { margin-bottom: 9px; color: var(--ink); font-size: 13px; }
 .daily-game-leaderboard .account-empty { margin: 0; font-size: 11px; }
-.daily-game-leader-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; color: var(--muted); font-size: 11px; }
+.daily-game-leader-list { max-height: 160px; overflow-y: auto; overscroll-behavior: contain; }
+.daily-game-leader-row { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; height: 32px; padding: 6px 2px; color: var(--muted); font-size: 11px; }
+.daily-game-leader-row > span { display: flex; min-width: 0; }
+.daily-game-leader-row > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daily-game-leader-row b { display: inline-block; min-width: 22px; color: #e6deae; }
-.daily-game-leader-row time { color: var(--ink); font-variant-numeric: tabular-nums; }
+.daily-game-leader-row time { flex: none; color: var(--ink); font-variant-numeric: tabular-nums; }
+.daily-game-leader-more { display: block; margin: 8px auto 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel); font-size: 11px; font-weight: 700; }
 .daily-games-signin { color: var(--muted); font-size: 12px; text-align: center; }
 .daily-games-signin .link-button { display: inline; margin: 0 0 0 5px; }
 .daily-game-screen { min-width: 0; padding-top: 8px; }

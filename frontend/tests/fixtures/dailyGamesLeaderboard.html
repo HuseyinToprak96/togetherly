@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { DailyGames } from '/src/components/DailyGames.tsx'
+
+    let failSudoku = true
+    let period = '2026-12-23'
+    let refreshDailyGames
+    const setInterval = window.setInterval.bind(window)
+    window.setInterval = (callback, delay, ...args) => {
+      if (delay === 15000) refreshDailyGames = callback
+      return setInterval(callback, delay, ...args)
+    }
+    window.fetch = async (input) => {
+      const url = new URL(input, location.href)
+      const limits = {
+        zip: Number(url.searchParams.get('zipLeaderLimit') || 5),
+        sudoku: Number(url.searchParams.get('sudokuLeaderLimit') || 5),
+      }
+      if (limits.sudoku > 5 && failSudoku) {
+        failSudoku = false
+        return new Response(JSON.stringify({ detail: 'Deneme hatası' }), {
+          status: 503, headers: { 'Content-Type': 'application/json' },
+        })
+      }
+      const games = ['zip', 'sudoku'].map((type) => {
+        const total = type === 'zip' ? 12 : 6
+        return {
+          type, zipCheckpoints: null, sudokuPuzzle: null, startedAt: 1, elapsedMilliseconds: 5000, rank: 1,
+          leaders: Array.from({ length: Math.min(total, limits[type]) }, (_, index) => ({
+            displayName: `Oyuncu ${index + 1}`, elapsedMilliseconds: 5000 + index * 1000, rank: index + 1,
+          })),
+          hasMoreLeaders: total > limits[type],
+        }
+      })
+      return new Response(JSON.stringify({ period, resetAt: Date.now() + 3600000, games, canReplay: false }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
+    createRoot(document.getElementById('root')).render(React.createElement(DailyGames, {
+      accountId: 'player', isMember: true, onSignIn: () => {},
+    }))
+    const waitFor = async (condition) => {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 25))
+      }
+      throw new Error('Beklenen durum oluşmadı')
+    }
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      await waitFor(() => document.querySelectorAll('.daily-game-leaderboard').length === 2)
+      const [zip, sudoku] = document.querySelectorAll('.daily-game-leaderboard')
+      check(zip.getAttribute('aria-label') === 'İz Rotası sıralaması' &&
+        sudoku.getAttribute('aria-label') === 'Sayı Örgüsü sıralaması', 'game names must appear in leaderboard labels')
+      const rows = (element) => element.querySelectorAll('.daily-game-leader-row').length
+      const list = zip.querySelector('.daily-game-leader-list')
+      const initialHeight = list.getBoundingClientRect().height
+      check(rows(zip) === 5 && rows(sudoku) === 5, 'initial leaderboard must show five rows')
+      zip.querySelector('button').click()
+      await waitFor(() => rows(zip) === 10)
+      check(rows(sudoku) === 5, 'leaderboards must load independently')
+      check(list.getBoundingClientRect().height === initialHeight && list.scrollHeight > list.clientHeight,
+        'leaderboard must scroll without expanding')
+      list.scrollTop = list.scrollHeight
+      check(list.scrollTop > 0, 'leaderboard must be scrollable')
+      zip.querySelector('button').click()
+      await waitFor(() => rows(zip) === 12)
+      check(!zip.querySelector('button'), 'load more must disappear at the end')
+      document.querySelector('.daily-game-card-sudoku').click()
+      await waitFor(() => document.querySelector('.daily-game-screen .daily-game-leaderboard'))
+      const gameLeaderboard = document.querySelector('.daily-game-screen .daily-game-leaderboard')
+      check(rows(gameLeaderboard) === 5, 'game screen must show the initial five')
+      gameLeaderboard.querySelector('button').click()
+      await waitFor(() => document.querySelector('[role="alert"]')?.textContent.includes('Deneme hatası'))
+      check(rows(gameLeaderboard) === 5 && gameLeaderboard.querySelector('button'), 'failed loads must be retryable')
+      gameLeaderboard.querySelector('button').click()
+      await waitFor(() => rows(gameLeaderboard) === 6)
+      check(!gameLeaderboard.querySelector('button'), 'last partial batch must remove load more')
+      document.querySelector('.daily-game-back').click()
+      await waitFor(() => document.querySelectorAll('.daily-game-leaderboard').length === 2)
+      check(rows(document.querySelectorAll('.daily-game-leaderboard')[1]) === 6, 'loaded entries must survive navigation')
+      period = '2026-12-24'
+      refreshDailyGames()
+      await waitFor(() => document.querySelector('.daily-games-section-heading > span')?.textContent === period)
+      const newDay = document.querySelectorAll('.daily-game-leaderboard')
+      check(rows(newDay[0]) === 5 && rows(newDay[1]) === 5 &&
+        newDay[0].querySelector('button') && newDay[1].querySelector('button'),
+      'new day must reset both leaderboards to five')
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

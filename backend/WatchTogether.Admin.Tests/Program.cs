@@ -759,6 +759,26 @@ Check(completedRun.ElapsedMilliseconds == 20_000 && duplicateCompletion.ElapsedM
       completedOverview.Games.Single(game => game.Type == "sudoku").Leaders.Length == 1 &&
       completedOverview.Games.Single(game => game.Type == "zip").Leaders.Length == 0,
     "only a correct submission completes the one-try run and retries preserve its original time");
+var leaderboardDate = dailyPuzzleDate.AddDays(10);
+var leaderboardPeriod = DailyGameService.PeriodKey(leaderboardDate);
+var leaderboardPlayers = Enumerable.Range(0, 13).Select(_ => Guid.NewGuid()).ToArray();
+foreach (var game in new[] { "zip", "sudoku" })
+    for (var index = 0; index < leaderboardPlayers.Length; index++)
+    {
+        var elapsed = index < 2 ? 1000 : index * 1000;
+        await database.TryCreateAsync(DailyGameService.AttemptPath(leaderboardPeriod, game, leaderboardPlayers[index]),
+            new DailyGameAttempt(leaderboardPlayers[index], $"Player {index}", 100, 100 + elapsed, elapsed));
+    }
+var lockedLeaders = await dailyGames.GetOverviewAsync(null, leaderboardDate);
+var firstLeaders = await dailyGames.GetOverviewAsync(leaderboardPlayers[0], leaderboardDate);
+var moreLeaders = await dailyGames.GetOverviewAsync(leaderboardPlayers[0], leaderboardDate,
+    zipLeaderLimit: 10, sudokuLeaderLimit: 15);
+Check(lockedLeaders.Games.All(game => game.Leaders.Length == 0 && !game.HasMoreLeaders) &&
+      firstLeaders.Games.All(game => game.Leaders.Length == 5 && game.HasMoreLeaders &&
+          game.Leaders.Select(leader => leader.Rank).Take(3).SequenceEqual([1, 1, 3])) &&
+      moreLeaders.Games.Single(game => game.Type == "zip") is { Leaders.Length: 10, HasMoreLeaders: true } &&
+      moreLeaders.Games.Single(game => game.Type == "sudoku") is { Leaders.Length: 13, HasMoreLeaders: false },
+    "daily leaderboards remain locked until completion and load independently in batches without losing tied ranks");
 var prizeDay = dailyPuzzle.Period;
 var prizeWinner = Guid.NewGuid();
 var tiedWinner = Guid.NewGuid();

@@ -16,7 +16,8 @@ public sealed class DailyGamesController(
 {
     [AllowAnonymous]
     [HttpGet("api/daily-games")]
-    public async Task<IActionResult> Get(CancellationToken cancellationToken)
+    public async Task<IActionResult> Get([FromQuery] int zipLeaderLimit = 5, [FromQuery] int sudokuLeaderLimit = 5,
+        CancellationToken cancellationToken = default)
     {
         Guid? accountId = null;
         if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var signedInId))
@@ -27,7 +28,8 @@ public sealed class DailyGamesController(
         var canReplay = accountId is { } memberId &&
             await moderation.IsAdministratorAsync(memberId, cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok(await games.GetOverviewAsync(accountId, DateTimeOffset.UtcNow, cancellationToken, canReplay));
+        return Ok(await games.GetOverviewAsync(accountId, DateTimeOffset.UtcNow, cancellationToken, canReplay,
+            zipLeaderLimit, sudokuLeaderLimit));
     }
 
     [HttpPost("api/daily-games/{game}/start")]
