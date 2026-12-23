@@ -271,7 +271,7 @@ textarea::placeholder { color: #5f5e66; }
 .public-room-entry { position: absolute; inset: 0; z-index: 1; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
 .public-room-entry:disabled { cursor: default; }
 .public-room-entry:focus-visible { outline: 3px solid var(--lime); outline-offset: -4px; }
-.public-room .room-voice-members { position: relative; z-index: 2; }
+.public-room .room-voice-members, .public-room .private-room-members { position: relative; z-index: 2; }
 .room-voice-preview { display: grid; gap: 5px; width: 100%; min-width: 0; max-width: 100%; }
 .room-voice-preview small { color: var(--muted); font-size: 11px; }
 .room-now-playing { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; overflow: hidden; color: var(--room-accent, var(--lime)); font-size: 11px; }
@@ -366,6 +366,8 @@ textarea::placeholder { color: #5f5e66; }
 .private-room-member { display: grid; flex: 0 0 auto; justify-items: center; gap: 4px; width: 48px; min-width: 0; }
 .private-room-member .avatar-art { width: 36px; height: 36px; border: 1px solid rgba(var(--accent-rgb),.5); border-radius: 50%; }
 .private-room-member .avatar-art.avatar-photo { width: 36px; height: 36px; }
+.room-seat-avatar-empty { box-sizing: border-box; width: 36px; height: 36px; border: 1px dashed rgba(var(--accent-rgb),.55); border-radius: 50%; background: rgba(var(--accent-rgb),.1); }
+:root[data-app-theme="day"] .room-seat-avatar-empty { border-color: rgba(57,78,94,.6); background: rgba(57,78,94,.1); }
 .private-room-member span { width: 100%; overflow: hidden; color: #d3d5df; font-size: 10px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .private-room-actions { display: flex; flex: none; justify-content: center; gap: 8px; margin-left: auto; pointer-events: auto; }
 .room-create-position { position: fixed; bottom: calc(84px + env(safe-area-inset-bottom)); left: 50%; z-index: 19; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(720px, calc(100vw - 32px)); padding: 5px; transform: translateX(-50%); pointer-events: none; }

@@ -40,7 +40,7 @@ Tema seçicisindeki **Odayı tam önizle** düğmesi seçili temayı odanın ger
 
 Tabu çemberi katılımcı sayısına göre genişler; dar ekranlarda oyuncuları görmek için çember yatay kaydırılabilir. Sırası gelen oyuncu çemberde vurgulanır; tur aralarında sıradaki oyuncu gösterilir.
 
-Oda listelerinde yalnızca sesteki kişilerin avatarları ve adları görünür; dinleyiciler yalnızca sayıya dahil edilir. Ses alanındaki kişi ve dinleyici sayıları ayrı gösterilir. Odada oyun veya YouTube etkinliği varsa ilgili simge sayaçların altında gösterilir. Konuşmacı şeridindeki kişiler ekrana sığmıyorsa şerit yavaşça iki yöne otomatik kayar; kullanıcı dokunup/sürüklerken durur ve etkileşim bitince kendiliğinden devam eder. İkili oda önizlemeleri yalnızca odaya erişim izni olanlara gösterilir.
+Oda listelerinde yalnızca sesteki kişilerin avatarları ve adları görünür; dinleyiciler yalnızca sayıya dahil edilir. Koltuk kapasitesi olan odaların kartlarında boş yerler de avatarlarla aynı boyutta dairelerle gösterilir; dairelerin sırası odadaki gerçek koltuk konumlarını belirtmez. Ses alanındaki kişi ve dinleyici sayıları ayrı gösterilir. Odada oyun veya YouTube etkinliği varsa ilgili simge sayaçların altında gösterilir. Konuşmacı şeridindeki kişiler ekrana sığmıyorsa şerit yavaşça iki yöne otomatik kayar; kullanıcı dokunup/sürüklerken durur ve etkileşim bitince kendiliğinden devam eder. İkili oda önizlemeleri yalnızca odaya erişim izni olanlara gösterilir.
 
 Özel odalardaki kişi ve koltuk kartlarında avatarlar görsel alanını doldurur; kamera açıksa kamera görüntüsü gösterilir.
 

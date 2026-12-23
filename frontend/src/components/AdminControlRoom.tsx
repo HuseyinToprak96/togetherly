@@ -7,6 +7,7 @@ import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
 import type { Member } from '../lib/types'
 import { RoomActivityBadge, RoomCardCounts } from './RoomVoiceCount'
+import { RoomMembersCarousel } from './RoomMembersCarousel'
 import { AdminGamePreview } from './AdminGamePreview'
 import { requiresRoomAttention } from '../lib/roomReportAlerts'
 import './AdminControlRoom.css'
@@ -45,7 +46,8 @@ function PublicRoomVoicePreview({ room }: { room: AdminPublicRoom }) {
         <span className="room-now-playing-track"><span>{room.currentTrackTitle}</span><span>{room.currentTrackTitle}</span></span>
       </span>
     </div>}
-    {voiceMembers.length > 0 && <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
+    {room.voiceCapacity != null && room.voiceCapacity > 0 ? <RoomMembersCarousel members={voiceMembers} capacity={room.voiceCapacity} />
+      : voiceMembers.length > 0 && <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
       {voiceMembers.map((member, index) => <span className="room-voice-member" key={`${member.displayName}-${index}`}>
         <Avatar avatarId={member.avatarId} name={member.displayName} /><span>{member.displayName}</span>
       </span>)}
