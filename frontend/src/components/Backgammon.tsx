@@ -58,6 +58,7 @@ export function Backgammon({
 }: Props) {
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  const [moveMenu, setMoveMenu] = useState<number | 'all' | null>(null)
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
   const seriesWins = pairGameTable && player >= 0
     ? `${pairGameTable.roundWins[player]}–${pairGameTable.roundWins[1 - player]}`
@@ -72,6 +73,8 @@ export function Backgammon({
   const canAct = connected && (!isPublic || seated) && player >= 0 && game?.winner === null && game.turn === player
   const legal = canAct ? game.legalMoves : []
   const choices = legal.filter((move) => move.from === selected)
+  const bearOffChoices = choices.filter((choice) => choice.to === -1)
+  const menuChoices = moveMenu === 'all' ? choices : choices.filter((choice) => choice.to === moveMenu)
   const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ??
     pairGameTable?.players.find((playerInfo) => playerInfo.accountId === id)?.displayName ?? 'Oyuncu') ?? []
   const canJoinGame = pairMode
@@ -84,6 +87,7 @@ export function Backgammon({
     try {
       await action()
       setSelected(null)
+      setMoveMenu(null)
     } catch {
       // The room hook displays the server's error.
     } finally {
@@ -92,6 +96,14 @@ export function Backgammon({
   }
 
   const move = (choice: BackgammonMove) => void run(() => onMove(choice.from, choice.to, choice.die))
+  const chooseMove = (moves: BackgammonMove[], target: number | 'all') => {
+    if (moves.length === 1) move(moves[0])
+    else if (moves.length > 1) setMoveMenu(target)
+  }
+  const selectPoint = (index: number) => {
+    setSelected(selected === index ? null : index)
+    setMoveMenu(null)
+  }
   const pointName = (index: number) => index === 24 ? 'Kırık' : index === -1 ? 'Topla' : `${index + 1}. hane`
   const point = (index: number) => {
     if (!game) return null
@@ -103,8 +115,8 @@ export function Backgammon({
         key={index}
         type="button"
         className={`backgammon-point${selected === index ? ' selected' : ''}${targets.length ? ' target' : ''}`}
-        disabled={busy || (!source && targets.length !== 1)}
-        onClick={() => targets.length === 1 ? move(targets[0]) : setSelected(index)}
+        disabled={busy || (!source && targets.length === 0)}
+        onClick={() => targets.length ? chooseMove(targets, index) : selectPoint(index)}
         aria-label={`${pointName(index)}${count ? `, ${count > 0 ? names[0] : names[1]}, ${Math.abs(count)} pul` : ', boş'}${targets.length ? ', hedef' : ''}`}
         aria-pressed={selected === index}
       >
@@ -203,7 +215,7 @@ export function Backgammon({
                 type="button"
                 className={`backgammon-bar${selected === 24 ? ' selected' : ''}`}
                 disabled={busy || !legal.some((choice) => choice.from === 24)}
-                onClick={() => setSelected(24)}
+                onClick={() => selectPoint(24)}
                 aria-pressed={selected === 24}
                 aria-label={`Kırık taşlar: ${names[0]} ${game.bar[0]} açık renk, ${names[1]} ${game.bar[1]} koyu renk`}
               >
@@ -243,9 +255,10 @@ export function Backgammon({
               </>
             ) : (
               <>
-                {onClose && <button type="button" className="backgammon-live-action backgammon-live-back" onClick={onClose}>
-                  <b>←</b><span>Geri</span>
-                </button>}
+                <button type="button" className="backgammon-live-action backgammon-live-bear"
+                  disabled={busy || bearOffChoices.length === 0} onClick={() => chooseMove(bearOffChoices, -1)}>
+                  <b aria-hidden="true">↑</b><span>Topla</span>
+                </button>
                 {game.dice.length === 0 ? (
                   <button type="button" className="backgammon-live-action backgammon-live-roll"
                     disabled={!canAct || busy} onClick={() => void run(onRoll)}>
@@ -253,7 +266,7 @@ export function Backgammon({
                   </button>
                 ) : (
                   <button type="button" className="backgammon-live-action backgammon-live-roll"
-                    disabled={!canAct || busy} onClick={() => choices.length === 1 ? move(choices[0]) : undefined}>
+                    disabled={!canAct || busy || choices.length === 0} onClick={() => chooseMove(choices, 'all')}>
                     <b aria-hidden="true">◆</b><span>{choices.length === 1 ? 'Hamleyi Oyna' : 'Hamle Seç'}</span>
                   </button>
                 )}
@@ -267,13 +280,15 @@ export function Backgammon({
                 </button>
               </>
             )}
-            {choices.length > 0 && (
-              <div className="backgammon-moves" aria-label="Seçilen pulun hamleleri">
-                {choices.map((choice) => (
+            {game.winner === null && moveMenu !== null && menuChoices.length > 1 && (
+              <div className="backgammon-moves" role="group" aria-label="Seçilen pulun hamleleri">
+                <strong>Hamle seç</strong>
+                {menuChoices.map((choice) => (
                   <button className="secondary-button" key={`${choice.from}-${choice.to}-${choice.die}`} disabled={busy} onClick={() => move(choice)}>
                     {pointName(choice.to)} · {choice.die}
                   </button>
                 ))}
+                <button type="button" className="ghost-button" onClick={() => setMoveMenu(null)}>Kapat</button>
               </div>
             )}
           </div>

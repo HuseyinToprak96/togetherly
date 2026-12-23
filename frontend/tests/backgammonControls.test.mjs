@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+import ts from 'typescript'
+
+const source = await readFile(new URL('../src/components/Backgammon.tsx', import.meta.url), 'utf8')
+const reactMock = 'data:text/javascript,export const useState=(initial)=>globalThis.backgammonTestState(initial)'
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+}).outputText
+  .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  .replace("from 'react'", `from '${reactMock}'`)
+  .replace("from './PublicGameParticipation'", "from 'data:text/javascript,export function PublicGameParticipation(){return null}'")
+  .replace("from './PairGameLobby'", "from 'data:text/javascript,export function PairGameRoomRosters(){return null}'")
+  .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
+const { Backgammon } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+function harness(legalMoves, extra = {}) {
+  const state = []
+  let hook = 0
+  globalThis.backgammonTestState = (initial) => {
+    const index = hook++
+    if (!(index in state)) state[index] = initial
+    return [state[index], (value) => { state[index] = value }]
+  }
+  const moves = []
+  const props = {
+    game: {
+      players: ['one', 'two'], board: Array.from({ length: 24 }, (_, i) => i === 3 ? 3 : 0),
+      bar: [0, 0], off: [2, 0], turn: 0, dice: [4, 6], lastRoll: [4, 6],
+      winner: null, legalMoves,
+    },
+    members: [{ accountId: 'one', displayName: 'Bir' }, { accountId: 'two', displayName: 'İki' }],
+    myAccountId: 'one', connected: true, onStart: async () => {}, onRoll: async () => {},
+    onMove: async (...move) => { moves.push(move) }, ...extra,
+  }
+  const render = () => {
+    hook = 0
+    const root = Backgammon(props)
+    const elements = []
+    const visit = (node) => {
+      if (Array.isArray(node)) return node.forEach(visit)
+      if (!node || typeof node !== 'object') return
+      elements.push(node)
+      visit(node.props?.children)
+    }
+    visit(root)
+    return elements
+  }
+  return { render, moves }
+}
+
+function find(elements, predicate) {
+  const element = elements.find(predicate)
+  assert.ok(element, 'expected control was not found')
+  return element
+}
+
+test('bearing off offers the legal die choices and submits the selected die', async () => {
+  const ui = harness([{ from: 3, to: -1, die: 4 }, { from: 3, to: -1, die: 6 }])
+  let elements = ui.render()
+  assert.equal(find(elements, (e) => e.props?.className?.includes('backgammon-live-bear')).props.disabled, true)
+  find(elements, (e) => e.props?.['aria-label']?.startsWith('4. hane')).props.onClick()
+  elements = ui.render()
+  find(elements, (e) => e.props?.className?.includes('backgammon-live-bear')).props.onClick()
+  elements = ui.render()
+  assert.ok(find(elements, (e) => e.props?.children?.join?.('') === 'Topla · 4'))
+  find(elements, (e) => e.props?.children?.join?.('') === 'Topla · 6').props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(ui.moves, [[3, -1, 6]])
+})
+
+test('a single bear-off move uses its server-provided die directly', async () => {
+  const ui = harness([{ from: 3, to: -1, die: 6 }])
+  find(ui.render(), (e) => e.props?.['aria-label']?.startsWith('4. hane')).props.onClick()
+  find(ui.render(), (e) => e.props?.className?.includes('backgammon-live-bear')).props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(ui.moves, [[3, -1, 6]])
+})
+
+test('other multiple legal moves remain selectable and unavailable to an opponent', async () => {
+  const options = [{ from: 3, to: 0, die: 3 }, { from: 3, to: -1, die: 4 }]
+  const ui = harness(options)
+  find(ui.render(), (e) => e.props?.['aria-label']?.startsWith('4. hane')).props.onClick()
+  find(ui.render(), (e) => e.props?.className?.includes('backgammon-live-roll')).props.onClick()
+  find(ui.render(), (e) => e.props?.children?.join?.('') === '1. hane · 3').props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(ui.moves, [[3, 0, 3]])
+  const spectator = harness(options, { myAccountId: 'two' })
+  assert.equal(find(spectator.render(), (e) => e.props?.className?.includes('backgammon-live-bear')).props.disabled, true)
+})
+
+test('a selected checker can be deselected to choose a point that is also a target', () => {
+  const ui = harness([{ from: 3, to: 0, die: 3 }, { from: 0, to: -1, die: 4 }])
+  const point = (index) => find(ui.render(), (e) => e.props?.['aria-label']?.startsWith(`${index + 1}. hane`))
+  point(3).props.onClick()
+  point(3).props.onClick()
+  point(0).props.onClick()
+  assert.equal(point(0).props['aria-pressed'], true)
+  assert.equal(find(ui.render(), (e) => e.props?.className?.includes('backgammon-live-bear')).props.disabled, false)
+  assert.deepEqual(ui.moves, [])
+})

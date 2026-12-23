@@ -86,6 +86,46 @@ Position(game, board, [0, 0], [13, 0], 0, 6);
 Check(game.Snapshot().LegalMoves.SequenceEqual([new BackgammonMove(4, -1, 6)]),
     "oversized die bears off only the farthest checker");
 
+foreach (var turn in new[] { 0, 1 })
+{
+    game = NewGame();
+    board = new int[24];
+    var sign = turn == 0 ? 1 : -1;
+    int Point(int distance) => turn == 0 ? distance - 1 : 24 - distance;
+    board[Point(4)] = 3 * sign;
+    board[Point(3)] = 6 * sign;
+    board[Point(2)] = 3 * sign;
+    board[Point(1)] = sign;
+    Position(game, board, [0, 0], turn == 0 ? [2, 0] : [0, 2], turn, 6, 4);
+    var options = game.Snapshot().LegalMoves;
+    Check(options.Contains(new BackgammonMove(Point(4), -1, 4)) &&
+          options.Contains(new BackgammonMove(Point(4), -1, 6)) &&
+          !options.Any(m => m.From == Point(3) && m.To == -1 && m.Die == 6),
+        $"player {turn + 1} can choose exact or oversized die on farthest point");
+    game.Move(turn == 0 ? first : second, Point(4), -1, 6);
+    Check(game.Snapshot().Off[turn] == 3 &&
+          game.Snapshot().LegalMoves.Contains(new BackgammonMove(Point(4), -1, 4)),
+        $"player {turn + 1} can bear off with remaining die");
+
+    game = NewGame();
+    board = new int[24];
+    board[Point(6)] = sign;
+    board[Point(4)] = sign;
+    Position(game, board, [0, 0], turn == 0 ? [13, 0] : [0, 13], turn, 6, 4);
+    options = game.Snapshot().LegalMoves;
+    Check(options.Contains(new BackgammonMove(Point(6), -1, 6)) &&
+          options.Contains(new BackgammonMove(Point(4), -1, 4)) &&
+          !options.Contains(new BackgammonMove(Point(4), -1, 6)),
+        $"player {turn + 1} must not overshoot a farther checker");
+}
+
+game = NewGame();
+board = new int[24]; board[3] = 4;
+Position(game, board, [0, 0], [11, 0], 0, 4, 4, 4, 4);
+for (var i = 0; i < 4; i++) game.Move(first, 3, -1, 4);
+Check(game.Snapshot().Winner == 0 && game.Snapshot().Off[0] == 15,
+    "doubles bear off all four checkers");
+
 game = NewGame();
 board = new int[24]; board[0] = 1; board[6] = 1;
 Position(game, board, [0, 0], [13, 0], 0, 1);

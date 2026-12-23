@@ -1913,6 +1913,7 @@ select:focus { outline: 1px solid #6f7450; }
 .backgammon-live .backgammon-row { position: relative; min-height: 0; gap: 1px; }
 .backgammon-live .backgammon-point { container-type: size; overflow: hidden; }
 .backgammon-live .backgammon-stack { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; }
+.backgammon-live .backgammon-row.top .backgammon-stack { top: 5px; height: calc(100% - 5px); }
 .backgammon-live .backgammon-row.bottom .backgammon-stack { top: auto; bottom: 0; }
 .backgammon-live .backgammon-point::before { inset: 0 7%; height: min(82%, 180px); background: linear-gradient(#b45142,#7d342c); clip-path: polygon(50% 100%,0 0,100% 0); }
 .backgammon-live .backgammon-point:nth-child(even)::before { background: linear-gradient(#ffe5b4,#e9bd7d); }
@@ -1943,7 +1944,25 @@ select:focus { outline: 1px solid #6f7450; }
   padding-top: 7px;
   color: #fff;
 }
-.backgammon-live-actions .backgammon-moves { display: none; }
+.backgammon-live-actions .backgammon-moves {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-height: min(45vh, 240px);
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid #6978bc;
+  border-radius: 16px;
+  color: #fff;
+  background: #171c50;
+  box-shadow: 0 7px 18px #09082b99;
+}
+.backgammon-live-actions .backgammon-moves strong { width: 100%; text-align: center; }
 .backgammon-live-action {
   height: 64px;
   border: 1.5px solid #6978bc;
