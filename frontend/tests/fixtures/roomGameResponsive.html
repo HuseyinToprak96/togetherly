@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { flushSync } from 'react-dom'
+    import { createRoot } from 'react-dom/client'
+    import { Backgammon } from '/src/components/Backgammon.tsx'
+    import { MemoryMatch } from '/src/components/MemoryMatch.tsx'
+
+    const e = React.createElement
+    const players = ['one', 'two']
+    const members = players.map((accountId, index) => ({
+      accountId, connectionId: accountId, displayName: index ? 'Ece' : 'Deniz',
+      mic: false, cam: false, isHost: index === 0, seatIndex: index,
+    }))
+    const memory = (count) => ({
+      players, cards: Array.from({ length: count }, () => ({ value: null, matched: false })),
+      scores: [0, 0], turn: 0, waiting: false, finished: false, winner: null,
+    })
+    const backgammon = {
+      players, board: Array.from({ length: 24 }, (_, index) => index === 12 ? 5 : 0),
+      bar: [0, 0], off: [0, 0], turn: 0, dice: [2, 5], lastRoll: [2, 5],
+      winner: null, mars: false, message: '', legalMoves: [],
+    }
+    const noop = async () => {}
+    const game = (component, state) => e(component, {
+      game: state, members, myAccountId: players[0], connected: true,
+      onStart: noop, onFlip: noop, onRoll: noop, onMove: noop, onClose: () => {},
+    })
+    const stage = (id, width, height, child) => e('div', {
+      id, style: { width, height, overflow: 'hidden' },
+    }, child)
+    flushSync(() => createRoot(document.getElementById('root')).render(e(React.Fragment, null,
+      stage('memory-small', 304, 560, game(MemoryMatch, memory(16))),
+      stage('memory-legacy', 260, 500, game(MemoryMatch, memory(20))),
+      stage('memory-wide', 740, 800, game(MemoryMatch, memory(16))),
+      stage('backgammon-small', 288, 560, game(Backgammon, backgammon)),
+      stage('backgammon-wide', 740, 800, game(Backgammon, backgammon)),
+    )))
+
+    const rect = (element) => element.getBoundingClientRect()
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      for (const id of ['memory-small', 'memory-legacy', 'memory-wide']) {
+        const stage = document.getElementById(id)
+        const region = rect(stage.querySelector('.memory-board-scroll'))
+        for (const card of stage.querySelectorAll('.memory-card')) {
+          const box = rect(card)
+          check(box.left >= region.left - 1 && box.right <= region.right + 1 &&
+            box.top >= region.top - 1 && box.bottom <= region.bottom + 1, `${id}: clipped card`)
+          check(box.width > 0 && box.height > 0, `${id}: empty card`)
+        }
+      }
+      const stones = []
+      for (const id of ['backgammon-small', 'backgammon-wide']) {
+        const stage = document.getElementById(id)
+        const stone = rect(stage.querySelector('.backgammon-stack i'))
+        const point = rect(stage.querySelector('.backgammon-stack i').closest('.backgammon-point'))
+        check(stone.width <= point.width + 0.1, `${id}: clipped stone`)
+        check(Math.abs(stone.width - stone.height) < 1, `${id}: distorted stone`)
+        const action = stage.querySelector('.backgammon-live-roll')
+        check(action.scrollHeight <= action.clientHeight && action.scrollWidth <= action.clientWidth,
+          `${id}: clipped action`)
+        stones.push(stone.width)
+      }
+      check(stones[1] > stones[0], 'stones do not scale with board width')
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

@@ -122,8 +122,8 @@
   grid-template-rows: 58px 96px 72px 300px 72px;
 }
 .admin-game-preview-content .memory-match-live .memory-board {
-  width: 300px;
-  height: 300px;
+  width: min(300px, 100cqw, 100cqh);
+  height: auto;
   min-height: 0;
 }
 .admin-game-preview-content .memory-match-live .memory-card {
