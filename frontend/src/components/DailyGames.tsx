@@ -3,6 +3,7 @@ import {
   completeDailyGame, getDailyGames, startDailyGame,
   type DailyGameEntry, type DailyGamesOverview,
 } from '../lib/api'
+import { isCompleteMiniSudoku } from '../lib/dailySudoku'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
 
 const gameLabels = {
@@ -336,6 +337,8 @@ function DailyGameScreen({
     const next = sudokuValues.map((value, index) => index === sudokuSelection ? digit : value)
     setSudokuHistory((current) => [...current, sudokuValues])
     setSudokuValues(next)
+    if (digit !== '0' && isCompleteMiniSudoku(game.sudokuPuzzle ?? '', next))
+      void onFinish({ sudokuSolution: next.join('') })
   }
 
   const undoSudoku = () => {
@@ -412,14 +415,8 @@ function DailyGameScreen({
           {game.type === 'zip' && <button type="button" disabled={busy || zipPath.length === 0}
             onClick={undoZipStep}>↶ Geri al</button>}
         </div>
-        {game.type === 'sudoku' && <>
-          <button type="button" className="primary-button daily-game-submit" disabled={busy || !isMember ||
-            sudokuValues.some((value) => value === '0')}
-            onClick={() => void onFinish({ sudokuSolution: sudokuValues.join('') })}>
-            {busy ? 'Kontrol ediliyor…' : 'Bulmacayı tamamla'}
-          </button>
-          <p className="daily-game-note">Günde bir deneme · Süren sunucuda kaydediliyor</p>
-        </>}
+        {game.type === 'sudoku' &&
+          <p className="daily-game-note">Doğru çözüm tamamlanınca otomatik gönderilir · Günde bir deneme</p>}
       </>}
     </>}
     {(practice ? practice.elapsedMilliseconds !== null : game.elapsedMilliseconds !== null) &&

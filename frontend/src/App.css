@@ -99,12 +99,11 @@
 .daily-game-progress { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; color: var(--muted); font-size: 11px; }
 .daily-game-progress strong { color: var(--lime); }
 .daily-game-progress button { padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--panel); font-size: 11px; }
-.daily-game-submit { width: 100%; margin-top: 4px; }
 .daily-game-note { margin: 4px 0; color: var(--muted); font-size: 10px; text-align: center; }
 .daily-game-result { display: grid; gap: 5px; margin: 14px 0; padding: 13px; border: 1px solid rgba(var(--accent-rgb),.35); border-radius: 11px; color: var(--ink); background: rgba(var(--accent-rgb),.1); font-size: 12px; }
 .daily-game-result span { color: var(--muted); font-size: 11px; line-height: 1.45; }
 .daily-game-replay { justify-self: start; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel); font-size: 12px; }
-.daily-sudoku-board { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); width: min(100%,520px,max(220px,calc(100dvh - 430px))); aspect-ratio: 1; margin: 8px auto 0; border: 2px solid #65766a; border-radius: 7px; overflow: hidden; background: #f0f3ed; touch-action: manipulation; }
+.daily-sudoku-board { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); grid-template-rows: repeat(6,minmax(0,1fr)); width: min(100%,520px,max(220px,calc(100dvh - 430px))); aspect-ratio: 1; margin: 8px auto 0; border: 2px solid #65766a; border-radius: 7px; overflow: hidden; background: #f0f3ed; touch-action: manipulation; }
 .daily-sudoku-cell { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; border-right: 1px solid #c7d0c8; border-bottom: 1px solid #c7d0c8; color: #47866c; background: transparent; font-size: clamp(20px,6vw,32px); font-weight: 700; }
 .daily-sudoku-cell.given { color: #858b87; }
 .daily-sudoku-cell:not(.given) { color: var(--ink); }

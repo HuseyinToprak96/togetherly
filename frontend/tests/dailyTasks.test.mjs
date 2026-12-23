@@ -64,7 +64,7 @@ test('Zip draws a path by dragging and submits when the final clue completes all
   assert.match(games, /next\.length === 25 && clues\.get\(next\.at\(-1\)!\) === finalClue/)
   assert.match(games, /<polyline points=/)
   assert.doesNotMatch(games, /daily-zip-step/)
-  assert.match(games, /game\.type === 'sudoku' && <>/)
+  assert.match(games, /game\.type === 'sudoku' &&\s*<p className="daily-game-note"/)
   assert.match(styles, /\.daily-zip-board \{[^}]*grid-template-rows:\s*repeat\(5,\s*minmax\(0,1fr\)\)/)
 })
 
@@ -78,7 +78,23 @@ test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the offi
   assert.match(games, /overview\.canReplay && selected\.elapsedMilliseconds !== null/)
   assert.match(games, /await completeDailyGame\(activeGame, result\)/)
   assert.match(games, /Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez/)
-  assert.match(styles, /\.daily-sudoku-board \{[^}]*repeat\(6/)
+  assert.match(games, /isCompleteMiniSudoku\(game\.sudokuPuzzle \?\? '', next\)/)
+  assert.match(styles, /\.daily-sudoku-board \{[^}]*grid-template-rows:\s*repeat\(6,\s*minmax\(0,1fr\)\)/)
+})
+
+test('Mini Sudoku completes only a full valid 2-by-3 solution', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { isCompleteMiniSudoku } = await server.ssrLoadModule('/src/lib/dailySudoku.ts')
+    const puzzle = '023056450120204501061034340610602305'
+    const solution = '123456456123234561561234345612612345'.split('')
+    assert.equal(isCompleteMiniSudoku(puzzle, solution), true)
+    assert.equal(isCompleteMiniSudoku(puzzle, solution.map((value, index) => index === 0 ? '2' : value)), false)
+    assert.equal(isCompleteMiniSudoku(puzzle, solution.map((value, index) => index === 1 ? '1' : value)), false)
+    assert.equal(isCompleteMiniSudoku(puzzle, solution.map((value, index) => index === 2 ? '0' : value)), false)
+  } finally {
+    await server.close()
+  }
 })
 
 test('daily game timer format is padded and supports hour-long attempts', async () => {
