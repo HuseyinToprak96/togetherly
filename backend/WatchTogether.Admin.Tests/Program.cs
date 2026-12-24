@@ -30,6 +30,24 @@ using WatchTogether.Infrastructure.Persistence;
 
 var admin = Guid.NewGuid();
 var other = Guid.NewGuid();
+var giftRoom = new LiveRoom(Guid.NewGuid(), true, false, null, false);
+giftRoom.Members["recipient"] = new LiveMember("recipient", "Deniz", false, false, false, other);
+var firstRoomGift = giftRoom.SetMemberGift("recipient", other, "heart");
+var secondRoomGift = giftRoom.SetMemberGift("recipient", other, "crown");
+Check(firstRoomGift is not null && secondRoomGift is not null &&
+      secondRoomGift.Revision > firstRoomGift.Revision &&
+      giftRoom.Members["recipient"].LastGift == secondRoomGift &&
+      giftRoom.SetMemberGift("recipient", admin, "star") is null,
+    "only the latest room gift is retained on its recipient and a different account cannot replace it");
+var tipOperation = (admin, Guid.NewGuid());
+var firstRoomTip = giftRoom.SetMemberGift("recipient", other, "gold", tipOperation);
+var laterRoomGift = giftRoom.SetMemberGift("recipient", other, "star");
+var retriedRoomTip = giftRoom.SetMemberGift("recipient", other, "gold", tipOperation);
+Check(firstRoomTip == retriedRoomTip && giftRoom.Members["recipient"].LastGift == laterRoomGift,
+    "retrying a gold transfer does not replace a more recent room gift");
+giftRoom.Members.Remove("recipient");
+Check(giftRoom.SetMemberGift("recipient", other, "star") is null,
+    "a gift finishing after the recipient leaves does not recreate their room state");
 var taskDefinitions = new[]
 {
     new DailyTaskDefinition("friend-call", 2, "gold", 1, 5),

@@ -2785,14 +2785,11 @@ public sealed class RoomHub(
             catch (GoldTransactionConflictException exception) { throw new HubException(exception.Message); }
             catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
 
+            var effect = live.SetMemberGift(targetConnectionId, target.AccountId!.Value, "gold", (senderId, operationId));
             await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);
             await Clients.Group(AccountGroup(target.AccountId.Value)).SendAsync("walletBalanceChanged", transfer.RecipientBalance);
-            await Clients.Group(Group(live.Id)).SendAsync("roomGiftReceived", new
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                TargetConnectionId = targetConnectionId,
-                GiftId = "gold"
-            });
+            if (effect is not null)
+                await Clients.Group(Group(live.Id)).SendAsync("roomGiftReceived", effect);
             return new { transfer.SenderBalance, transfer.RecipientBalance };
         }
         finally { socialFeatures.ChangeGate.Release(); }
@@ -2842,17 +2839,14 @@ public sealed class RoomHub(
             throw new HubException(exception.Message);
         }
 
+        var effect = live.SetMemberGift(targetConnectionId, target.AccountId!.Value, gift.Id);
         var notice = SystemMessage($"{me.DisplayName}, {target.DisplayName} kişisine {transfer.Amount} altınlık hediye gönderdi.");
         lock (live.Sync) live.AddChat(notice);
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);
         await Clients.Group(AccountGroup(target.AccountId.Value)).SendAsync("walletBalanceChanged", transfer.RecipientBalance);
-        await Clients.Group(Group(live.Id)).SendAsync("roomGiftReceived", new
-        {
-            Id = Guid.NewGuid().ToString("N"),
-            TargetConnectionId = targetConnectionId,
-            GiftId = gift.Id
-        });
+        if (effect is not null)
+            await Clients.Group(Group(live.Id)).SendAsync("roomGiftReceived", effect);
         return new
         {
             transfer.SenderBalance,

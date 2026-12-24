@@ -24,6 +24,7 @@ export type Member = {
   inTabooVoice?: boolean
   isMuted?: boolean
   isHiddenFromListeners?: boolean
+  lastGift?: RoomGiftEffect | null
 }
 
 export type QueueItem = {
@@ -61,6 +62,7 @@ export type RoomGiftEffect = {
   id: string
   targetConnectionId: string
   giftId: string
+  revision: number
 }
 export type RoomListener = { id: string; displayName: string; avatarId: string }
 

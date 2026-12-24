@@ -33,6 +33,8 @@ const unread = moduleUrl('export const roomChatUnreadReducer=(state)=>state')
 const games = moduleUrl("export const PRIVATE_TEAM_GAME_IDS=['batak','pisti','draw-guess','team-quiz','team-ludo','word-chain']")
 const likesSource = await readFile(new URL('../src/lib/roomLikes.ts', import.meta.url), 'utf8')
 const likes = moduleUrl(ts.transpileModule(likesSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
+const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
+const gifts = moduleUrl(ts.transpileModule(giftsSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -44,6 +46,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
   .replace("from './roomLikes'", `from '${likes}'`)
+  .replace("from './roomGifts'", `from '${gifts}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
 function harness({ failStart = false } = {}) {
@@ -179,6 +182,24 @@ test('daily founder deadline follows events, join races and reconnect snapshots'
   assert.equal((await h.settle()).room.dailyOwnerReturnUntil, 30000)
   h.hub.event('roomOwnerChanged', 'successor')
   assert.equal(h.render().room.dailyOwnerReturnUntil, null)
+  h.dispose()
+})
+
+test('room gifts persist, follow join races and disappear when the recipient leaves', async () => {
+  const h = harness()
+  const first = { id: '1', targetConnectionId: 'target', giftId: 'heart', revision: 1 }
+  const latest = { id: '2', targetConnectionId: 'target', giftId: 'crown', revision: 2 }
+  h.hub.snapshot = { members: [{ connectionId: 'target', lastGift: first }] }
+  assert.deepEqual((await h.settle()).roomGiftEffects, [first])
+  h.hub.event('roomGiftReceived', latest)
+  h.hub.event('roomGiftReceived', first)
+  assert.deepEqual(h.render().roomGiftEffects, [latest])
+  h.hub.joinEvent = () => h.hub.event('roomGiftReceived', latest)
+  h.hub.reconnecting()
+  h.hub.reconnected()
+  assert.deepEqual((await h.settle()).roomGiftEffects, [latest])
+  h.hub.event('memberLeft', 'target')
+  assert.deepEqual(h.render().roomGiftEffects, [])
   h.dispose()
 })
 

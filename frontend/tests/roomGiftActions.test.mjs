@@ -34,7 +34,12 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
-const { CallPanel, RoomPeopleGrid } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { CallPanel, RoomPeopleGrid, RoomGiftEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
+const giftsCompiled = ts.transpileModule(giftsSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { applyRoomGift } = await import(`data:text/javascript;base64,${Buffer.from(giftsCompiled).toString('base64')}`)
 const reactionsSource = await readFile(new URL('../src/components/RoomLikeReaction.tsx', import.meta.url), 'utf8')
 const reactionsCompiled = ts.transpileModule(reactionsSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -64,13 +69,24 @@ test('profile gold tip is one gold, reuses an operation on retry, and confirms w
   assert.match(roomHubSource, /SendGoldTip\(string targetConnectionId, Guid operationId\)[\s\S]*SendGiftAsync\(senderId, target\.AccountId!\.Value, 1, 0/)
 })
 
-test('gift effects are positioned at face level and broadcast for the recipient', () => {
+test('gift stays on the hair and is broadcast for the recipient', () => {
   assert.match(source, /room-gift-effect/)
-  assert.match(stylesSource, /\.room-gift-effect \{[^}]*top:\s*38%/)
-  assert.match(roomHubSource, /roomGiftReceived[\s\S]*TargetConnectionId = targetConnectionId[\s\S]*GiftId/)
+  assert.match(stylesSource, /\.room-gift-effect \{[^}]*top:\s*15%;\s*left:\s*61%/)
+  assert.doesNotMatch(stylesSource, /animation:\s*room-gift-face/)
+  assert.match(roomHubSource, /SetMemberGift\(targetConnectionId, target\.AccountId!\.Value, gift\.Id\)/)
   assert.match(roomSource, /roomGiftEffects/)
 })
 
+test('a newer gift replaces only the recipient’s gift, including delayed join events', () => {
+  const first = { id: '1', targetConnectionId: 'other', giftId: 'heart', revision: 1 }
+  const second = { id: '2', targetConnectionId: 'other', giftId: 'crown', revision: 3 }
+  const another = { id: '3', targetConnectionId: 'third', giftId: 'star', revision: 2 }
+  const latest = [first, another, second, first].reduce(applyRoomGift, [])
+  assert.deepEqual(latest, [another, second])
+  const markup = renderToStaticMarkup(createElement(RoomGiftEffects, { effects: latest, targetConnectionId: 'other' }))
+  assert.equal((markup.match(/class="room-gift-effect"/g) ?? []).length, 1)
+  assert.match(markup, /M8 20 18 29 32 12/)
+})
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
 const other = { connectionId: 'other', displayName: 'Diğer', accountId: 'two', mic: false, cam: false, isHost: false }
 const noop = () => {}

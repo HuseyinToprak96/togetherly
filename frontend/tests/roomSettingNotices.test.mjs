@@ -36,6 +36,8 @@ const unread = moduleUrl('export function roomChatUnreadReducer(state){return st
 const games = moduleUrl("export const PRIVATE_TEAM_GAME_IDS=['batak','pisti','draw-guess','team-quiz','team-ludo','word-chain']")
 const likesSource = await readFile(new URL('../src/lib/roomLikes.ts', import.meta.url), 'utf8')
 const likes = moduleUrl(ts.transpileModule(likesSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
+const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
+const gifts = moduleUrl(ts.transpileModule(giftsSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -47,6 +49,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
   .replace("from './roomLikes'", `from '${likes}'`)
+  .replace("from './roomGifts'", `from '${gifts}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
 function createHarness() {

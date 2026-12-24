@@ -6,6 +6,7 @@ import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlay
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 import { applyMemberLikeState, sendLikeOnce, type MemberLikeState } from './roomLikes'
+import { applyRoomGift } from './roomGifts'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -90,6 +91,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let microphoneLockDuringJoin: boolean | null = null
     let cameraLockDuringJoin: boolean | null = null
     let ownerReturnDuringJoin: number | null | undefined
+    let giftsDuringJoin: RoomGiftEffect[] = []
     let pollVersion = 0
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
@@ -156,6 +158,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })))
     connection.on('memberLeft', (id: string) => {
       hiddenPeersDuringJoin.delete(id)
+      giftsDuringJoin = giftsDuringJoin.filter((gift) => gift.targetConnectionId !== id)
+      setRoomGiftEffects((gifts) => gifts.filter((gift) => gift.targetConnectionId !== id))
       setHiddenPeerConnectionIds((ids) => ids.filter((peerId) => peerId !== id))
       update((r) => ({ ...r, members: r.members.filter((x) => x.connectionId !== id) }))
     })
@@ -298,8 +302,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       window.setTimeout(() => setRoomLikes((current) => current.filter((item) => item.id !== like.id)), 2000)
     })
     connection.on('roomGiftReceived', (gift: RoomGiftEffect) => {
-      setRoomGiftEffects((current) => [...current, gift])
-      window.setTimeout(() => setRoomGiftEffects((current) => current.filter((item) => item.id !== gift.id)), 2500)
+      if (joining) giftsDuringJoin = applyRoomGift(giftsDuringJoin, gift)
+      setRoomGiftEffects((current) => applyRoomGift(current, gift))
     })
     connection.on('publicGameParticipantsChanged', (publicGameParticipantAccountIds: string[]) =>
       update((r) => ({ ...r, publicGameParticipantAccountIds })))
@@ -360,11 +364,18 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
       ownerReturnDuringJoin = undefined
+      giftsDuringJoin = []
+      setRoomGiftEffects([])
       joining = true
       setRoomPoll(null)
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
       hasJoined = true
+      const memberIds = new Set(snapshot.members.map((member) => member.connectionId))
+      const snapshotGifts = snapshot.members.flatMap((member) => member.lastGift ? [member.lastGift] : [])
+      setRoomGiftEffects([...snapshotGifts, ...giftsDuringJoin]
+        .filter((gift) => memberIds.has(gift.targetConnectionId))
+        .reduce(applyRoomGift, [] as RoomGiftEffect[]))
       const hiddenPeers = new Set(snapshot.members
         .filter((member) => member.isHiddenFromListeners)
         .map((member) => member.connectionId))

@@ -490,7 +490,10 @@ export function RoomPeopleGrid({
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
                     {showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>{member.mic ? '🎙' : '🔇'}</span>}
                   </span>
-                ) : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />}
+                ) : <span className="room-person-avatar-wrap">
+                  <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
+                  <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
+                </span>}
                 <span className="room-person-copy">
                   <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
                   {!privateRoom && <small>
@@ -508,7 +511,7 @@ export function RoomPeopleGrid({
                   {member.cam && <i title="Kamera açık">📹</i>}
                 </span>}
               </button>
-              <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
+              {privateRoom && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />}
               {privateRoom ? (
                 <div className="room-seat-reactions">
                   {canShowLikeButton && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}

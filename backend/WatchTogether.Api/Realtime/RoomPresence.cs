@@ -35,7 +35,11 @@ public sealed record LiveMember(
     public Guid TaskSessionId { get; init; } = Guid.NewGuid();
     [JsonIgnore]
     public long TaskJoinedAt { get; init; } = LiveRoom.Now();
+    [JsonIgnore]
+    public Dictionary<(Guid SenderId, Guid OperationId), RoomGiftEffect> GoldTipEffects { get; init; } = new();
+    public RoomGiftEffect? LastGift { get; init; }
 }
+public sealed record RoomGiftEffect(string Id, string TargetConnectionId, string GiftId, long Revision);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record RoomGameCheckpoint(
     string ActiveGame, BackgammonSnapshot? Backgammon, MemoryMatchCheckpoint? MemoryMatch);
@@ -96,6 +100,22 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public SemaphoreSlim QueueChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
+    private long _giftRevision;
+    public RoomGiftEffect? SetMemberGift(string connectionId, Guid accountId, string giftId,
+        (Guid SenderId, Guid OperationId)? operation = null)
+    {
+        lock (Sync)
+        {
+            if (IsClosed || !Members.TryGetValue(connectionId, out var member) || member.AccountId != accountId)
+                return null;
+            if (operation is { } key && member.GoldTipEffects.TryGetValue(key, out var existing))
+                return existing;
+            var gift = new RoomGiftEffect(Guid.NewGuid().ToString("N"), connectionId, giftId, ++_giftRevision);
+            if (operation is { } operationKey) member.GoldTipEffects[operationKey] = gift;
+            Members[connectionId] = member with { LastGift = gift };
+            return gift;
+        }
+    }
     public Dictionary<string, int> CinemaSeats { get; } = new();
     public HashSet<Guid> MicrophoneLockExceptions { get; } = new();
     public RoomBot[] Bots { get; set; } = [];
