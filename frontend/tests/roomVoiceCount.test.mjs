@@ -103,7 +103,10 @@ test('room cards show the camera icon and count after headphones only when camer
 test('room settings keep close and minimize actions separate and pin the heading while scrolling', () => {
   assert.match(roomSource, /className="ghost-button room-toolbar-icon" onClick=\{minimizeRoom\} aria-label="Odayı küçült" title="Odayı küçült"/)
   assert.match(roomSource, /onClick=\{\(\) => setShowRoomSettings\(false\)\} aria-label="Oda ayarlarını kapat"/)
-  assert.match(appStyles, /#room-settings-panel > \.room-settings-heading \{ position: sticky; top: 0;/)
+  assert.match(appStyles, /#room-settings-panel > \.room-settings-heading \{ position: sticky; top: calc\(-1 \* var\(--settings-padding\)\);/)
+  assert.match(appStyles, /#room-settings-panel > \.room-settings-heading \{[^}]*margin: calc\(-1 \* var\(--settings-padding\)\) calc\(-1 \* var\(--settings-padding\)\) 0;[^}]*background: var\(--settings-header-background\)/)
+  assert.match(appStyles, /:root\[data-app-theme="day"\] #room-settings-panel \{ --settings-header-background: #eee9e1;/)
+  assert.match(appStyles, /:root\[data-appearance="modern"\]\[data-app-theme\] #room-settings-panel \{ --settings-header-background: var\(--modern-surface\);/)
 })
 
 test('room activity icon appears beneath participant counts', () => {
