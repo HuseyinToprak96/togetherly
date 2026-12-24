@@ -59,6 +59,14 @@ export function Backgammon({
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [moveMenu, setMoveMenu] = useState<number | 'all' | null>(null)
+  const [resultDialogDismissed, setResultDialogDismissed] = useState(false)
+  const [previousGameFinished, setPreviousGameFinished] = useState(game?.winner != null)
+  const gameFinished = game?.winner != null
+  if (gameFinished !== previousGameFinished) {
+    setPreviousGameFinished(gameFinished)
+    setResultDialogDismissed(false)
+  }
+  const showResultDialog = gameFinished && !resultDialogDismissed
   const player = game?.players.findIndex((id) => id === myAccountId) ?? -1
   const seriesWins = pairGameTable && player >= 0
     ? `${pairGameTable.roundWins[player]}–${pairGameTable.roundWins[1 - player]}`
@@ -138,8 +146,11 @@ export function Backgammon({
           {onClose ? <button type="button" className="backgammon-live-icon" aria-label="Oyundan geri" onClick={onClose}>←</button>
             : <span aria-hidden="true" />}
           <div className="backgammon-live-brand"><span>♛</span>MIMO</div>
-          <span className="backgammon-live-series">{pairGameTable
-            ? `Tur ${pairGameTable.roundNumber} · ${seriesWins ?? '0–0'}` : ''}</span>
+          {gameFinished && !showResultDialog
+            ? <button type="button" className="memory-result-reopen" aria-haspopup="dialog"
+              onClick={() => setResultDialogDismissed(false)}>Oyun seçenekleri</button>
+            : <span className="backgammon-live-series">{pairGameTable
+              ? `Tur ${pairGameTable.roundNumber} · ${seriesWins ?? '0–0'}` : ''}</span>}
         </header>
       ) : (
         <header className="backgammon-heading">
@@ -209,7 +220,7 @@ export function Backgammon({
             ))}
           </div>
           <div className="backgammon-board" aria-label="Tavla tahtası">
-            <div className="backgammon-row top">{Array.from({ length: 12 }, (_, i) => point(12 + i))}</div>
+            <div className="backgammon-row top">{Array.from({ length: 12 }, (_, i) => point(player === 1 ? i : 12 + i))}</div>
             <div className="backgammon-middle">
               <button
                 type="button"
@@ -232,11 +243,16 @@ export function Backgammon({
               )}
               <span>Son zar: {game.lastRoll.join(' – ')} · Kalan: {game.dice.length ? game.dice.join(', ') : '—'}</span>
             </div>
-            <div className="backgammon-row bottom">{Array.from({ length: 12 }, (_, i) => point(11 - i))}</div>
+            <div className="backgammon-row bottom">{Array.from({ length: 12 }, (_, i) => point(player === 1 ? 23 - i : 11 - i))}</div>
           </div>
-          <div className={`backgammon-actions${game.winner === null ? ' backgammon-live-actions' : ''}`}>
-            {game.winner !== null ? (
-              <>
+          {game.winner !== null && showResultDialog && (
+            <div className="memory-result-backdrop">
+              <section className="memory-result-dialog" role="dialog" aria-modal="true"
+                aria-labelledby="backgammon-result-title" aria-describedby="backgammon-result-description">
+                <button type="button" className="memory-result-close"
+                  onClick={() => setResultDialogDismissed(true)}>Sonucu gör</button>
+                <h2 id="backgammon-result-title">Oyun bitti</h2>
+                <p id="backgammon-result-description">{names[game.winner]} kazandı{game.mars ? ' · Mars!' : ''}</p>
                 {pairMode && pairGameQueue && <p role="status">Rakip aranıyor…
                   {onCancelQueue && <button className="secondary-button" disabled={!connected || busy}
                     onClick={() => void run(onCancelQueue)}>İptal et</button>}
@@ -250,11 +266,12 @@ export function Backgammon({
                 />}
                 {pairMode && !pairGameTable && onStartLocal && <button className="secondary-button" disabled={!connected || busy}
                   onClick={() => void run(onStartLocal)}>Odadakilerle yeniden oyna</button>}
-                <button className="secondary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
+                <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
                   onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeni oyun'}</button>
-              </>
-            ) : (
-              <>
+              </section>
+            </div>
+          )}
+          {game.winner === null && <div className="backgammon-actions backgammon-live-actions">
                 <button type="button" className="backgammon-live-action backgammon-live-bear"
                   disabled={busy || bearOffChoices.length === 0} onClick={() => chooseMove(bearOffChoices, -1)}>
                   <b aria-hidden="true">↑</b><span>Topla</span>
@@ -278,9 +295,7 @@ export function Backgammon({
                   </span>
                   <span>{canAct ? 'Hamle Seç' : 'Bekle'}</span>
                 </button>
-              </>
-            )}
-            {game.winner === null && moveMenu !== null && menuChoices.length > 1 && (
+            {moveMenu !== null && menuChoices.length > 1 && (
               <div className="backgammon-moves" role="group" aria-label="Seçilen pulun hamleleri">
                 <strong>Hamle seç</strong>
                 {menuChoices.map((choice) => (
@@ -291,7 +306,7 @@ export function Backgammon({
                 <button type="button" className="ghost-button" onClick={() => setMoveMenu(null)}>Kapat</button>
               </div>
             )}
-          </div>
+          </div>}
           <details className="backgammon-rules">
             <summary>Nasıl oynanır?</summary>
             <p>Açık renk 24’ten 1’e, koyu renk 1’den 24’e ilerler. Zarları mümkün olduğunca kullan; çift zar dört kez oynanır. Tek rakip pulunu kırabilirsin. Kırık pul önce oyuna girmeli. Bütün pulların son altı hanedeyken topla; rakip hiç toplamadan bitirirsen mars olur.</p>

@@ -2021,6 +2021,9 @@ select:focus { outline: 1px solid #6f7450; }
 .backgammon-live-state-dice { display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 34px; }
 .backgammon-live-state-dice .backgammon-die { width: 30px; height: 30px; }
 .backgammon-live .backgammon-stack i { flex: 0 0 auto; width: min(88%, 20cqh); height: auto; aspect-ratio: 1; border: 2px solid #c1c8d0; background: #eef1ed; box-shadow: 0 4px 5px #24110b99,inset 0 -4px 5px #8e969b66; }
+.backgammon-live .backgammon-stack i:first-child { margin-top: 0; }
+.backgammon-live .backgammon-row.bottom .backgammon-stack i { margin-top: 0; }
+.backgammon-live .backgammon-row.bottom .backgammon-stack i + i { margin-bottom: -3px; }
 .backgammon-live .backgammon-stack.dark i { border-color: #11131a; background: #262a31; box-shadow: 0 4px 5px #24110b99,inset 0 -4px 5px #090a0c; }
 .backgammon-live-actions {
   display: grid;

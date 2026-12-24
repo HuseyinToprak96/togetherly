@@ -47,7 +47,7 @@ function harness(legalMoves, extra = {}) {
     visit(root)
     return elements
   }
-  return { render, moves }
+  return { render, moves, props }
 }
 
 function find(elements, predicate) {
@@ -99,4 +99,42 @@ test('a selected checker can be deselected to choose a point that is also a targ
   assert.equal(point(0).props['aria-pressed'], true)
   assert.equal(find(ui.render(), (e) => e.props?.className?.includes('backgammon-live-bear')).props.disabled, false)
   assert.deepEqual(ui.moves, [])
+})
+
+test('second player sees a rotated board but moves retain server point indices', async () => {
+  const firstPlayer = harness([])
+  const firstRows = firstPlayer.render().filter((element) => element.props?.className?.startsWith('backgammon-row '))
+  assert.deepEqual(firstRows[0].props.children.map((point) => point.key), Array.from({ length: 12 }, (_, i) => String(12 + i)))
+  assert.deepEqual(firstRows[1].props.children.map((point) => point.key), Array.from({ length: 12 }, (_, i) => String(11 - i)))
+  const ui = harness([{ from: 20, to: -1, die: 4 }], { myAccountId: 'two' })
+  ui.props.game.turn = 1
+  const rows = ui.render().filter((element) => element.props?.className?.startsWith('backgammon-row '))
+  assert.deepEqual(rows[0].props.children.map((point) => point.key), Array.from({ length: 12 }, (_, i) => String(i)))
+  assert.deepEqual(rows[1].props.children.map((point) => point.key), Array.from({ length: 12 }, (_, i) => String(23 - i)))
+  find(ui.render(), (element) => element.props?.['aria-label']?.startsWith('21. hane')).props.onClick()
+  find(ui.render(), (element) => element.props?.className?.includes('backgammon-live-bear')).props.onClick()
+  await Promise.resolve()
+  assert.deepEqual(ui.moves, [[20, -1, 4]])
+})
+
+test('finished game shows replay actions in a dismissible and reopenable dialog', () => {
+  const game = {
+    players: ['one', 'two'], board: Array(24).fill(0), bar: [0, 0], off: [15, 8],
+    turn: 0, dice: [], lastRoll: [], winner: 0, mars: false, legalMoves: [],
+  }
+  const ui = harness([], { game })
+  let elements = ui.render()
+  assert.ok(find(elements, (element) => element.props?.role === 'dialog'))
+  assert.ok(find(elements, (element) => element.props?.children === 'Yeni oyun'))
+  find(elements, (element) => element.props?.children === 'Sonucu gör').props.onClick()
+  elements = ui.render()
+  assert.equal(elements.some((element) => element.props?.role === 'dialog'), false)
+  find(elements, (element) => element.props?.children === 'Oyun seçenekleri').props.onClick()
+  assert.ok(find(ui.render(), (element) => element.props?.role === 'dialog'))
+  find(ui.render(), (element) => element.props?.children === 'Sonucu gör').props.onClick()
+  ui.props.game.winner = null
+  ui.render()
+  ui.props.game.winner = 1
+  ui.render()
+  assert.ok(find(ui.render(), (element) => element.props?.role === 'dialog'))
 })
