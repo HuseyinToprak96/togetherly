@@ -3412,6 +3412,25 @@ public sealed class RoomHub(
             var item = await rooms.AddQueueAsync(live.Id, new AddQueueItemRequest(url, null, null, me.DisplayName),
                 live.ListenerOnly ? me.AccountId : null, playlistId, playlistTrackId)
                 ?? throw new HubException("Geçerli bir bağlantı yapıştır (https://... ile başlamalı).");
+            if (live.ListenerOnly && await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
+            {
+                if (me.AccountId is not { } accountId)
+                {
+                    await rooms.RemoveQueueAsync(live.Id, item.Id);
+                    throw new HubException("Şarkı eklemek için üye hesabıyla giriş yapmalısın.");
+                }
+                try
+                {
+                    var balance = await wallet.DebitAsync(accountId, 1,
+                        $"music-queue:{live.Id:N}:{item.Id:N}", "Şarkı Dinle odasına şarkı ekleme");
+                    await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", balance);
+                }
+                catch (GoldWalletInsufficientFundsException exception)
+                {
+                    await rooms.RemoveQueueAsync(live.Id, item.Id);
+                    throw new HubException(exception.Message);
+                }
+            }
             var queue = await rooms.GetQueueAsync(live.Id);
             await Clients.Group(Group(live.Id)).SendAsync("queue", queue);
 

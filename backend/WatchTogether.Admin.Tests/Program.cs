@@ -1608,6 +1608,8 @@ using (var botServices = new ServiceCollection()
         "a departed participant does not send a pending room reply");
     roomWithBots.Bots = savedBots;
     await realJoin.LeaveRoom();
+    var goldBeforeMusicRoomTests = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold);
+    await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
     var musicRoom = (await botRooms.GetByCodeAsync("PUB003"))!;
     var oldPlayedSong = (await botRooms.AddQueueAsync(musicRoom.Id, new("https://example.com/old", null, null, "Human")))!;
     await botRooms.MarkPlayedAsync(musicRoom.Id, oldPlayedSong.Id);
@@ -1629,6 +1631,8 @@ using (var botServices = new ServiceCollection()
     catch (HubException) { }
     var musicLive = botPresence.ForRoom(musicSnapshot.RoomId)!;
     var otherMusicAccount = Guid.NewGuid();
+    await wallet.CreditAsync(humanAccount, 10, "music-queue-test-human-funds", "Test bakiyesi");
+    await wallet.CreditAsync(otherMusicAccount, 10, "music-queue-test-other-funds", "Test bakiyesi");
     var otherMusicHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
         Context = new TestContext("other-music-listener"),
@@ -1641,7 +1645,29 @@ using (var botServices = new ServiceCollection()
     catch (HubException exception) when (exception.Message.Contains("7 dakikadan uzun")) { }
     Check((await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0,
         "long YouTube videos are rejected before entering the music queue");
+    var lowBalanceAccount = Guid.NewGuid();
+    musicLive.Members["low-balance-listener"] = new LiveMember("low-balance-listener", "Low balance", false, false, false, lowBalanceAccount);
+    botPresence.Track("low-balance-listener", musicSnapshot.RoomId);
+    var lowBalanceHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+        socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
+    {
+        Context = new TestContext("low-balance-listener", new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim(ClaimTypes.NameIdentifier, lowBalanceAccount.ToString()),
+            new Claim("username_unique", "true")
+        ], "test"))),
+        Clients = new TestCallerClients(botHubContext.Proxy),
+        Groups = botHubContext.Groups
+    };
+    try { await lowBalanceHub.AddToQueue("https://www.youtube.com/watch?v=poor0000001"); throw new Exception("song was added without gold"); }
+    catch (HubException exception) when (exception.Message.Contains("bakiyen yetersiz")) { }
+    Check((await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0 &&
+          await wallet.GetBalanceAsync(lowBalanceAccount) == 0,
+        "music room rejects song additions without one gold and leaves the queue unchanged");
+    musicLive.Members.Remove("low-balance-listener");
+    botPresence.Untrack("low-balance-listener");
     var firstSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=aaaaaaaaaaa");
+    Check(await wallet.GetBalanceAsync(humanAccount) == 9,
+        "adding a song in the music room debits one gold");
     var musicRoomCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
         .Single(item => item.Id == musicSnapshot.RoomId);
     Check(musicRoomCard.CurrentTrackTitle == firstSong.Title,
@@ -1863,6 +1889,7 @@ using (var botServices = new ServiceCollection()
     Check((await botRooms.GetQueueAsync(ordinaryRoom.Id)).Single(item => item.Id == ordinarySong.Id).Played,
         "other YouTube rooms continue keeping played queue entries");
     await realJoin.LeaveRoom();
+    await socialFeatures.SetAsync(SocialFeatureSettings.Gold, goldBeforeMusicRoomTests);
     var botCallRegistry = new PrivateCallRegistry();
     botCallRegistry.Connect(humanAccount, "bot-call-human");
     var botCallHub = new PrivateCallHub(botCallRegistry, botDatabase, botFeatures, botWallet,

@@ -1065,6 +1065,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }
 
   const returnLabel = returnToAdminRoom ? 'Yönetim odasına dön' : returnToAdmin ? 'Yönetim paneline dön' : 'Ana sayfaya dön'
+  const addQueueItem = async (url: string) => {
+    if (state?.listenerOnly && socialFeatures?.gold &&
+      !window.confirm('Şarkıyı sıraya eklemek 1 altın kullanacak. Devam edilsin mi?')) return null
+    return await addToQueue(url)
+  }
   if (room.roomRemoved) {
     return (
       <main className="loading-screen">
@@ -2050,7 +2055,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 onCloseAddCurrent={() => setPlaylistAddOpen(false)}
                 onClose={() => { setShowPlaylistLibrary(false); setPlaylistAddOpen(false) }}
                 onQueueTrack={async (url) => {
-                  const item = await addToQueue(url)
+                  const item = await addQueueItem(url)
                   if (!item) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
                   return item
                 }}
@@ -2065,7 +2070,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
 
             {showYouTubeSearch ? (
               <YouTubeSearch
-                onAdd={async (url) => await addToQueue(url)}
+                onAdd={addQueueItem}
                 onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
                 onClose={() => setShowYouTubeSearch(false)}
                 queueOnly={state.listenerOnly}
