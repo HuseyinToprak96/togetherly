@@ -84,7 +84,7 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
             <span style={{ width: `${percent}%` }} />
           </div>
           <div className="daily-task-footer"><span>{complete ? 'Harika, görevi tamamladın!' : active ? progressText(task, current) : 'Önceki görevi tamamla'}</span>
-            <span className="daily-task-reward"><span aria-hidden="true">🎁</span> {rewardTitle(task)}</span></div>
+            <span className="daily-task-reward"><span aria-hidden="true">🪙</span> {rewardTitle(task)}</span></div>
         </li>
       })}
     </ol>

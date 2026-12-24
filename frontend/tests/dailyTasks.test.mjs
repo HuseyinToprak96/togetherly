@@ -25,6 +25,8 @@ test('daily tasks show completed, active and locked progress in order', async ()
     assert.match(html, /Ücretsiz eşleştirme hakkın: 2/)
     assert.match(html, /\+1 altın/)
     assert.match(html, /\+2 altın/)
+    assert.match(html, /daily-task-reward"><span aria-hidden="true">🪙<\/span> \+1 altın/)
+    assert.doesNotMatch(html, /🎁/)
   } finally {
     await server.close()
   }
