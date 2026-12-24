@@ -1650,7 +1650,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeCinemaSeat : undefined}
             onShuffle={isOwner || pairManager ? room.shuffleCinemaSeats : undefined}
             onSelectMember={setSelectedMemberId} videoStreams={cameraEnabled ? call.streams : undefined}
-            localStream={cameraEnabled && call.cam ? call.localStream : null} speakingMembers={call.speakingMembers} />}
+              localStream={cameraEnabled && call.cam ? call.localStream : null} speakingMembers={call.speakingMembers}
+              roomGiftEffects={room.roomGiftEffects} />}
         </section>
       )}
       <RoomPeopleGrid
@@ -1733,6 +1734,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
         roomLikes={room.roomLikes}
+        roomGiftEffects={room.roomGiftEffects}
         likeCounts={state.memberLikeCounts}
         likedMemberConnectionIds={state.likedMemberConnectionIds}
         onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
@@ -1754,6 +1756,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           localStream={isGroupRoom && cameraEnabled && call.cam ? call.localStream : null}
           speakingMembers={call.speakingMembers}
           roomLikes={room.roomLikes}
+          roomGiftEffects={room.roomGiftEffects}
           likeCounts={state.memberLikeCounts}
           likedMemberConnectionIds={state.likedMemberConnectionIds}
           myAccountId={me?.accountId}

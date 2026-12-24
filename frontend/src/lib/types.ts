@@ -57,6 +57,11 @@ export type RoomLikeEffect = {
   isLiked: boolean
   revision: number
 }
+export type RoomGiftEffect = {
+  id: string
+  targetConnectionId: string
+  giftId: string
+}
 export type RoomListener = { id: string; displayName: string; avatarId: string }
 
 export type BackgammonMove = { from: number; to: number; die: number }

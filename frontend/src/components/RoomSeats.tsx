@@ -2,8 +2,8 @@ import { useState, type CSSProperties } from 'react'
 import { Avatar } from '../lib/Avatar'
 import { isPhotoAvatarId } from '../lib/avatars'
 import { privateMemberName } from '../lib/roomMembers'
-import type { Member, RoomLikeEffect } from '../lib/types'
-import { MediaElement } from './CallPanel'
+import type { Member, RoomGiftEffect, RoomLikeEffect } from '../lib/types'
+import { MediaElement, RoomGiftEffects } from './CallPanel'
 import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
 
 type Props = {
@@ -27,9 +27,10 @@ type Props = {
   onLikeMember?: (connectionId: string) => void
   connected?: boolean
   myAccountId?: string | null
+  roomGiftEffects?: RoomGiftEffect[]
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId, roomGiftEffects = [] }: Props) {
   const [busy, setBusy] = useState(false)
   const columns = seatCount <= 2 ? 1 : seatCount === 10 ? 2 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
@@ -88,6 +89,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />
               </div>
               <RoomLikeEffects effects={roomLikes} targetConnectionId={occupant.connectionId} />
+              <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={occupant.connectionId} />
             </div>
           ) : (
             <div className="room-seat" key={index}>

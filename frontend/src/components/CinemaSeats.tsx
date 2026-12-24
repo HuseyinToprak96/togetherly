@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Avatar } from '../lib/Avatar'
-import type { Member } from '../lib/types'
-import { MediaElement } from './CallPanel'
+import type { Member, RoomGiftEffect } from '../lib/types'
+import { MediaElement, RoomGiftEffects } from './CallPanel'
 
 type Props = {
   members: Member[]
@@ -20,9 +20,10 @@ type Props = {
   localStream?: MediaStream | null
   speakingMembers?: string[]
   hideVoiceTimers?: boolean
+  roomGiftEffects?: RoomGiftEffect[]
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [] }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -76,6 +77,7 @@ export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabl
                 </small>}
                 {occupant && !occupant.mic && <span className="cinema-seat-mic" role="img" aria-label="Mikrofon kapalı">🔇</span>}
                 <small>{occupant ? `${label} · ${occupant.displayName}` : label}</small>
+                {occupant && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={occupant.connectionId} />}
               </button>
               {onRemoveSeat && !occupant?.isRoomOwner && (
                 <button type="button" className="seat-manage-remove" aria-label={`${label} sinema koltuğunu kapat`} title="Sinema koltuğunu kapat"

@@ -2787,6 +2787,12 @@ public sealed class RoomHub(
 
             await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);
             await Clients.Group(AccountGroup(target.AccountId.Value)).SendAsync("walletBalanceChanged", transfer.RecipientBalance);
+            await Clients.Group(Group(live.Id)).SendAsync("roomGiftReceived", new
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                TargetConnectionId = targetConnectionId,
+                GiftId = "gold"
+            });
             return new { transfer.SenderBalance, transfer.RecipientBalance };
         }
         finally { socialFeatures.ChangeGate.Release(); }
@@ -2841,6 +2847,12 @@ public sealed class RoomHub(
         await Clients.Group(Group(live.Id)).SendAsync("chat", notice);
         await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);
         await Clients.Group(AccountGroup(target.AccountId.Value)).SendAsync("walletBalanceChanged", transfer.RecipientBalance);
+        await Clients.Group(Group(live.Id)).SendAsync("roomGiftReceived", new
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            TargetConnectionId = targetConnectionId,
+            GiftId = gift.Id
+        });
         return new
         {
             transfer.SenderBalance,

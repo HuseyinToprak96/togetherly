@@ -8,6 +8,7 @@ import ts from 'typescript'
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
 const roomHubSource = await readFile(new URL('../../backend/WatchTogether.Api/Hubs/RoomHub.cs', import.meta.url), 'utf8')
+const stylesSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const avatarStub = 'data:text/javascript,export const DEFAULT_AVATAR_ID="default";export function Avatar(){return null};export function isPhotoAvatarId(){return false};export function avatarIdForDisplay(id){return id};export function useAvatarSettings(){return {removed:{},options:{}}}'
 const themeStub = 'data:text/javascript,export function roomThemeStyle(){return undefined};export function useRoomThemes(){return {catalog:null}}'
 const memberSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
@@ -51,7 +52,7 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
   .replace("from '../lib/Avatar'", `from '${seatAvatarStub}'`)
   .replace("from '../lib/avatars'", `from '${seatAvatarStub}'`)
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
-  .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null}'")
+  .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null};export function RoomGiftEffects(){return null}'")
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
 const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
 
@@ -61,6 +62,13 @@ test('profile gold tip is one gold, reuses an operation on retry, and confirms w
   assert.match(source, /1 altın gönderildi/)
   assert.match(roomSource, /togetherly:gold-tip:[\s\S]*sessionStorage\.getItem\(operationKey\) \?\? crypto\.randomUUID\(\)/)
   assert.match(roomHubSource, /SendGoldTip\(string targetConnectionId, Guid operationId\)[\s\S]*SendGiftAsync\(senderId, target\.AccountId!\.Value, 1, 0/)
+})
+
+test('gift effects are positioned at face level and broadcast for the recipient', () => {
+  assert.match(source, /room-gift-effect/)
+  assert.match(stylesSource, /\.room-gift-effect \{[^}]*top:\s*38%/)
+  assert.match(roomHubSource, /roomGiftReceived[\s\S]*TargetConnectionId = targetConnectionId[\s\S]*GiftId/)
+  assert.match(roomSource, /roomGiftEffects/)
 })
 
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }

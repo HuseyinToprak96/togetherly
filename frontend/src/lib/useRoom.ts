@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 import { applyMemberLikeState, sendLikeOnce, type MemberLikeState } from './roomLikes'
@@ -20,6 +20,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
   const [room, setRoom] = useState<RoomState | null>(null)
   const [roomLikes, setRoomLikes] = useState<RoomLikeEffect[]>([])
+  const [roomGiftEffects, setRoomGiftEffects] = useState<RoomGiftEffect[]>([])
   const [roomPoll, setRoomPoll] = useState<RoomPollPersonal | null>(null)
   const [hiddenPeerConnectionIds, setHiddenPeerConnectionIds] = useState<string[]>([])
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
@@ -295,6 +296,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       })
       if (hasJoined && !joining) void refreshLikes(like.targetConnectionId)
       window.setTimeout(() => setRoomLikes((current) => current.filter((item) => item.id !== like.id)), 2000)
+    })
+    connection.on('roomGiftReceived', (gift: RoomGiftEffect) => {
+      setRoomGiftEffects((current) => [...current, gift])
+      window.setTimeout(() => setRoomGiftEffects((current) => current.filter((item) => item.id !== gift.id)), 2500)
     })
     connection.on('publicGameParticipantsChanged', (publicGameParticipantAccountIds: string[]) =>
       update((r) => ({ ...r, publicGameParticipantAccountIds })))
@@ -819,7 +824,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, roomLikes, roomPoll, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, roomLikes, roomGiftEffects, roomPoll, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

@@ -2314,6 +2314,11 @@ foreach (var amount in new[] { 2, 5, 10 })
 await giftingHub.SendGift("gifting-recipient", "flower", 13, 3);
 Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalanceAsync(giftingRecipient) == 27,
     "low-value and configured gifts debit their price and credit the configured remainder");
+Check(hub.Proxy.Arguments.Any(item => item.Method == "roomGiftReceived" &&
+      item.Args.Single() is { } giftEffect &&
+      giftEffect.GetType().GetProperty("TargetConnectionId")?.GetValue(giftEffect)?.ToString() == "gifting-recipient" &&
+      giftEffect.GetType().GetProperty("GiftId")?.GetValue(giftEffect)?.ToString() == "flower"),
+    "gift transfer broadcasts the flower effect to the recipient card");
 Check(giftingRoom.Chat.Last().Text == "Sender, Recipient kişisine 13 altınlık hediye gönderdi.",
     "gift announcement shows its full value rather than the recipient's net amount");
 foreach (var (id, amount, fee) in new[] { ("flower", 25, 3), ("flower", 13, 1), ("unknown", 13, 3) })

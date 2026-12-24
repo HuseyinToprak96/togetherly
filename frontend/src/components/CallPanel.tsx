@@ -6,12 +6,12 @@ import { DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import type { GiftTariff, RoomRights } from '../lib/api'
-import type { Member, RoomLikeEffect, RoomListener } from '../lib/types'
+import type { Member, RoomGiftEffect, RoomLikeEffect, RoomListener } from '../lib/types'
 import type { useCall } from '../lib/useCall'
 import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
 
 type Call = ReturnType<typeof useCall>
-function GiftArt({ art }: { art: string }) {
+export function GiftArt({ art }: { art: string }) {
   const illustrations: Record<string, ReactNode> = {
     crown: <><path d="M8 20 18 29 32 12l14 17 10-9-5 29H13Z" fill="#e9a931" stroke="#ffe59a" strokeWidth="2" strokeLinejoin="round" /><path d="M14 43h36l-1 6H15Z" fill="#c77719" /><path d="m18 29 14 9 14-9-3 12H21Z" fill="#ffd66b" /><circle cx="32" cy="38" r="3" fill="#e35a78" /><circle cx="8" cy="19" r="3" fill="#fff1bc" /><circle cx="32" cy="11" r="3" fill="#fff1bc" /><circle cx="56" cy="19" r="3" fill="#fff1bc" /></>,
     diamond: <><path d="m8 25 10-13h28l10 13-24 29Z" fill="#78daf4" stroke="#c1f6ff" strokeWidth="2" strokeLinejoin="round" /><path d="m8 25 24 29-10-29Z" fill="#36a9d8" /><path d="m56 25-24 29 10-29Z" fill="#54bce4" /><path d="m18 12 4 13 10-13 10 13 4-13M8 25h48M22 25l10 29 10-29" fill="none" stroke="#dcfbff" strokeWidth="1.5" strokeLinejoin="round" /><path d="M52 6v7M48.5 9.5h7" stroke="#fff" strokeWidth="2" strokeLinecap="round" /></>,
@@ -35,6 +35,19 @@ function GiftArt({ art }: { art: string }) {
     sparkle: <><path d="M30 7c2 14 5 19 19 22-14 3-17 8-19 22-3-14-6-19-20-22C24 26 27 21 30 7Z" fill="#ffd76e" stroke="#fff1b3" strokeWidth="2" /><path d="M50 41c1 6 3 8 9 9-6 1-8 3-9 9-1-6-3-8-9-9 6-1 8-3 9-9ZM12 7c1 5 2 6 7 7-5 1-6 2-7 7-1-5-2-6-7-7 5-1 6-2 7-7Z" fill="#a9dfff" /></>,
   }
   return <svg className="room-gift-art" aria-hidden="true" viewBox="0 0 64 64">{illustrations[art] ?? illustrations.star}</svg>
+}
+
+export function RoomGiftEffects({ effects, targetConnectionId }: {
+  effects: RoomGiftEffect[]
+  targetConnectionId: string
+}) {
+  return effects.filter((effect) => effect.targetConnectionId === targetConnectionId).map((effect) => (
+    <span key={effect.id} className="room-gift-effect" aria-hidden="true">
+      {effect.giftId === 'gold'
+        ? <span className="room-gift-effect-gold">🪙</span>
+        : <GiftArt art={effect.giftId} />}
+    </span>
+  ))
 }
 
 function CameraSwitchIcon() {
@@ -308,6 +321,7 @@ export function RoomPeopleGrid({
   likedMemberConnectionIds = [],
   onLikeMember,
   connected = false,
+  roomGiftEffects = [],
 }: {
   members: Member[]
   me: string
@@ -374,6 +388,7 @@ export function RoomPeopleGrid({
   likedMemberConnectionIds?: string[]
   onLikeMember?: (connectionId: string) => void
   connected?: boolean
+  roomGiftEffects?: RoomGiftEffect[]
 }) {
   const { removed: removedAvatars, options: avatarOptions } = useAvatarSettings()
   const { catalog: roomThemes } = useRoomThemes()
@@ -493,6 +508,7 @@ export function RoomPeopleGrid({
                   {member.cam && <i title="Kamera açık">📹</i>}
                 </span>}
               </button>
+              <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
               {privateRoom ? (
                 <div className="room-seat-reactions">
                   {canShowLikeButton && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
