@@ -192,6 +192,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
   const [showSeatPrompt, setShowSeatPrompt] = useState(false)
+  const [previousSeatPromptKey, setPreviousSeatPromptKey] = useState<string | null>(null)
   const [seatPromptBusy, setSeatPromptBusy] = useState(false)
   const seatPromptRef = useRef<HTMLDialogElement>(null)
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
@@ -368,11 +369,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     if (showSeatPrompt) seatPromptRef.current?.showModal()
   }, [showSeatPrompt])
 
-  useEffect(() => {
-    if (!state?.isPublic || state.isOneToOne || !state.activeGame || state.activeGame === 'taboo' || state.activeGame === 'element-parkour') return
-    if (me?.accountId && state.publicGameParticipantAccountIds.includes(me.accountId)) return
-    setShowSeatPrompt(true)
-  }, [state?.activeGame, state?.isPublic, state?.isOneToOne, state?.publicGameParticipantAccountIds, me?.accountId])
+  const seatPromptKey = state?.isPublic && !state.isOneToOne && state.activeGame &&
+    state.activeGame !== 'taboo' && state.activeGame !== 'element-parkour' &&
+    (!me?.accountId || !state.publicGameParticipantAccountIds.includes(me.accountId))
+    ? JSON.stringify([state.activeGame, state.publicGameParticipantAccountIds, me?.accountId])
+    : null
+  if (previousSeatPromptKey !== seatPromptKey) {
+    setPreviousSeatPromptKey(seatPromptKey)
+    if (seatPromptKey !== null) setShowSeatPrompt(true)
+  }
 
   useEffect(() => {
     if (showGames && privateRoom) void refreshGameVisibility()
