@@ -14,6 +14,7 @@ import {
   deleteMyRoom,
   getCurrentAccount,
   getDailyTasksStatus,
+  getDailyGamesStatus,
   getAdminControlRoom,
   getCallHistory,
   getDirectConversationSummaries,
@@ -345,6 +346,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [account, setAccount] = useState<Account | null>(null)
   const [taskStatus, setTaskStatus] = useState<{ accountId: string; enabled: boolean; isNew: boolean } | null>(null)
   const [taskStatusError, setTaskStatusError] = useState<string | null>(null)
+  const [gameStatus, setGameStatus] = useState<{ accountId: string; isNew: boolean } | null>(null)
+  const [gameStatusError, setGameStatusError] = useState<string | null>(null)
   const [roomRightsState, setRoomRightsState] = useState<{ accountId: string; rights: RoomRights | null; error: string | null } | null>(null)
   const roomRightsRequest = useRef(0)
   const roomRights = roomRightsState && roomRightsState.accountId === account?.id ? roomRightsState.rights : null
@@ -529,6 +532,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
   const visibleTaskStatus = taskStatus?.accountId === accountId ? taskStatus : null
+  const visibleGameStatus = gameStatus?.accountId === accountId ? gameStatus : null
   useEffect(() => {
     if (!accountId || isGuestAccount) return
     let active = true
@@ -545,6 +549,23 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     const timer = window.setInterval(refresh, 15_000)
     window.addEventListener('togetherly:daily-tasks-seen', refresh)
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:daily-tasks-seen', refresh) }
+  }, [accountId, isGuestAccount])
+  useEffect(() => {
+    if (!accountId || isGuestAccount) return
+    let active = true
+    let request = 0
+    const refresh = () => {
+      const currentRequest = ++request
+      void getDailyGamesStatus().then((status) => {
+        if (active && currentRequest === request) { setGameStatus({ accountId, ...status }); setGameStatusError(null) }
+      }).catch((failure: unknown) => {
+        if (active && currentRequest === request) setGameStatusError(failure instanceof Error ? failure.message : 'Oyun durumu alınamadı.')
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 15_000)
+    window.addEventListener('togetherly:daily-games-seen', refresh)
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:daily-games-seen', refresh) }
   }, [accountId, isGuestAccount])
   useEffect(() => {
     if (activeTab === 'tasks' && (!accountId || isGuestAccount || visibleTaskStatus?.enabled === false))
@@ -1502,6 +1523,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       </header>
       {appearanceError && <p className="form-error" role="alert">{appearanceError}</p>}
       {accountId && !isGuestAccount && taskStatusError && <p className="form-error" role="alert">{taskStatusError}</p>}
+      {accountId && !isGuestAccount && gameStatusError && <p className="form-error" role="alert">{gameStatusError}</p>}
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
           id="rooms-tab"
@@ -1551,11 +1573,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           role="tab"
           aria-selected={activeTab === 'games'}
           aria-controls="games-panel"
-          aria-label="Günlük oyunlar"
+          aria-label={`Günlük oyunlar${visibleGameStatus?.isNew ? ', yeni oyunlar' : ''}`}
           title="Günlük oyunlar"
           onClick={() => setActiveTab('games')}
         >
           <ActionIcon name="games" />
+          {visibleGameStatus?.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
         </button>
         <button
           id="profile-tab"

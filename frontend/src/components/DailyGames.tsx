@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  completeDailyGame, getDailyGames, startDailyGame,
+  completeDailyGame, getDailyGames, markDailyGamesSeen, startDailyGame,
   type DailyGameEntry, type DailyGamesOverview,
 } from '../lib/api'
 import { isCompleteMiniSudoku } from '../lib/dailySudoku'
@@ -41,6 +41,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   const leaderLimits = useRef({ zip: 5, sudoku: 5 })
   const requestSequence = useRef(0)
   const mounted = useRef(true)
+  const seenPeriod = useRef<{ accountId: string; period: string } | null>(null)
 
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current
@@ -65,7 +66,14 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   useEffect(() => {
     let active = true
     mounted.current = true
-    const load = () => refresh().then(() => {
+    const load = () => refresh().then(async (result) => {
+      if (active && isMember && accountId &&
+          (seenPeriod.current?.accountId !== accountId || seenPeriod.current.period !== result.period)) {
+        await markDailyGamesSeen(result.period)
+        if (!active) return
+        seenPeriod.current = { accountId, period: result.period }
+        window.dispatchEvent(new Event('togetherly:daily-games-seen'))
+      }
       if (active) setError(null)
     }).catch((failure: unknown) => {
       if (active) setError(failure instanceof Error ? failure.message : 'Günlük oyunlar yüklenemedi.')
@@ -74,7 +82,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
     const refreshTimer = window.setInterval(() => void load(), 15_000)
     const clockTimer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => { active = false; mounted.current = false; window.clearInterval(refreshTimer); window.clearInterval(clockTimer) }
-  }, [refresh])
+  }, [refresh, accountId, isMember])
 
   useEffect(() => {
     if (!overview) return

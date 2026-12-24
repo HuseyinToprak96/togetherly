@@ -32,6 +32,42 @@ public sealed class DailyGamesController(
             zipLeaderLimit, sudokuLeaderLimit));
     }
 
+    [HttpGet("api/daily-games/status")]
+    public async Task<IActionResult> Status(CancellationToken cancellationToken)
+    {
+        var (accountId, _, failure) = await MemberAccountAsync(cancellationToken);
+        if (failure is not null) return failure;
+        var wallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}", cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { isNew = wallet?.DailyGamesSeenPeriod != DailyGameService.PeriodKey(DateTimeOffset.UtcNow) });
+    }
+
+    [HttpPost("api/daily-games/seen")]
+    public async Task<IActionResult> Seen(DailyGamesSeenRequest request, CancellationToken cancellationToken)
+    {
+        var (accountId, _, failure) = await MemberAccountAsync(cancellationToken);
+        if (failure is not null) return failure;
+        if (request.Period != DailyGameService.PeriodKey(DateTimeOffset.UtcNow))
+            return Conflict(new { detail = "Günlük oyunlar yenilendi; listeyi yeniden yükle." });
+        var path = $"wallets/{accountId:N}";
+        await database.TryCreateAsync(path, new FirebaseWalletRecord(), cancellationToken);
+        try
+        {
+            await database.UpdateAsync<FirebaseWalletRecord>(path, wallet =>
+            {
+                if (request.Period != DailyGameService.PeriodKey(DateTimeOffset.UtcNow))
+                    throw new DailyGamesPeriodChangedException();
+                wallet.DailyGamesSeenPeriod = request.Period;
+                return wallet;
+            }, cancellationToken);
+        }
+        catch (DailyGamesPeriodChangedException)
+        {
+            return Conflict(new { detail = "Günlük oyunlar yenilendi; listeyi yeniden yükle." });
+        }
+        return NoContent();
+    }
+
     [HttpPost("api/daily-games/{game}/start")]
     public async Task<IActionResult> Start(string game, CancellationToken cancellationToken)
     {
@@ -44,6 +80,7 @@ public sealed class DailyGamesController(
             return Ok(new { startedAt = attempt.StartedAt, completed = attempt.CompletedAt is not null,
                 elapsedMilliseconds = attempt.ElapsedMilliseconds });
         }
+
         catch (ArgumentException exception)
         {
             return BadRequest(new { detail = exception.Message });
@@ -87,3 +124,6 @@ public sealed class DailyGamesController(
         return (accountId, account, null);
     }
 }
+
+public sealed record DailyGamesSeenRequest(string? Period);
+internal sealed class DailyGamesPeriodChangedException : Exception;

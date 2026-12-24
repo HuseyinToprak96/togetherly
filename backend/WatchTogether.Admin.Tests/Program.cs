@@ -704,6 +704,83 @@ Check(DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution) &&
       !DailyGameService.IsValidSudokuSolution(sudokuPuzzle, sudokuSolution[..^1] + "8") &&
       !DailyGameService.IsValidSudokuSolution(new string('0', 36), transposedSudoku),
     "Mini Sudoku validates 2-by-3 boxes, all rows and columns, and preserves givens");
+Check(DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T06:59:59Z")) is null &&
+      DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T07:00:00Z")) == "20410320" &&
+      DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T08:59:59Z")) == "20410320" &&
+      DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T09:00:00Z")) is null,
+    "daily game review is available exactly from 10:00 until noon in Turkey");
+foreach (var difficulty in new[] { "easy", "medium", "hard" })
+{
+    var zipDraft = DailyGameService.GenerateDraft("zip", difficulty);
+    var sudokuDraft = DailyGameService.GenerateDraft("sudoku", difficulty);
+    Check(DailyGameService.ValidateDraft("zip", zipDraft).ZipCheckpoints!.Count(x => x > 0) ==
+          (difficulty == "easy" ? 13 : difficulty == "medium" ? 7 : 5) &&
+          DailyGameService.ValidateDraft("sudoku", sudokuDraft).SudokuSolution == sudokuDraft.SudokuSolution &&
+          sudokuDraft.SudokuPuzzle!.Count(x => x == '0') == (difficulty == "easy" ? 8 : difficulty == "medium" ? 14 : 18),
+        $"{difficulty} daily games are solvable with distinct clue counts");
+}
+foreach (var invalid in new[]
+{
+    new DailyGamePuzzleRecord("sudoku", null, new string('0', 36), null),
+    new DailyGamePuzzleRecord("sudoku", null, new string('1', 36), null),
+    new DailyGamePuzzleRecord("zip", Enumerable.Range(1, 25).ToArray(), null, null),
+    new DailyGamePuzzleRecord("zip", Enumerable.Range(0, 25).Select(index => index == 0 ? 1 : index == 1 ? 2 : 0).ToArray(), null, null),
+})
+{
+    try { DailyGameService.ValidateDraft(invalid.Type, invalid); throw new Exception("invalid draft accepted"); }
+    catch (ArgumentException) { }
+}
+var reviewClock = new TestClock { Now = DateTimeOffset.Parse("2041-03-20T07:00:00Z") };
+var reviewGames = new DailyGameService(database, roomCards, reviewClock);
+var review = (await reviewGames.GetReviewDraftsAsync())!;
+var approvedDraft = await reviewGames.UpdateDraftAsync(review.Period, "zip", review.Games["zip"].Revision, null, null, true);
+Check(approvedDraft.Approved, "approval marks the current draft");
+var changedDraft = await reviewGames.UpdateDraftAsync(review.Period, "zip", approvedDraft.Revision, null, "hard", false);
+var sudokuApproved = await reviewGames.UpdateDraftAsync(review.Period, "sudoku", review.Games["sudoku"].Revision, null, null, true);
+var sudokuEdited = await reviewGames.UpdateDraftAsync(review.Period, "sudoku", sudokuApproved.Revision,
+    sudokuApproved.Puzzle with { SudokuSolution = new string('1', 36) }, null, false);
+Check(!sudokuEdited.Approved && sudokuEdited.Difficulty == "custom" &&
+      sudokuEdited.Puzzle.SudokuSolution == sudokuApproved.Puzzle.SudokuSolution,
+    "editing clears approval and the server computes the solution instead of trusting the submitted answer");
+await reviewGames.UpdateDraftAsync(review.Period, "sudoku", sudokuEdited.Revision, null, null, true);
+Check(!changedDraft.Approved && changedDraft.Revision == approvedDraft.Revision + 1,
+    "regenerating after approval clears approval");
+try
+{
+    await reviewGames.UpdateDraftAsync(review.Period, "zip", approvedDraft.Revision, null, null, true);
+    throw new Exception("stale draft update accepted");
+}
+catch (DailyGameDraftConflictException) { }
+var adminGamesController = new AdminDailyGamesController(reviewGames, moderation);
+As(adminGamesController, other);
+Check(await adminGamesController.Get(default) is ForbidResult &&
+      await adminGamesController.Update("zip", new DailyGameDraftRequest(review.Period, changedDraft.Revision, null, null, true), default) is ForbidResult,
+    "daily game draft access requires social admin permission");
+As(adminGamesController, admin);
+Check(await adminGamesController.Get(default) is OkObjectResult, "admin can review daily game drafts");
+reviewClock.Now = DateTimeOffset.Parse("2041-03-20T09:00:00Z");
+try
+{
+    await reviewGames.UpdateDraftAsync(review.Period, "zip", changedDraft.Revision, null, null, true);
+    throw new Exception("late draft update accepted");
+}
+catch (DailyGameDraftConflictException) { }
+var publishedReview = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
+Check(publishedReview.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(changedDraft.Puzzle.ZipCheckpoints!) &&
+      publishedReview.Games.Single(game => game.Type == "sudoku").SudokuPuzzle == review.Games["sudoku"].Puzzle.SudokuPuzzle &&
+      (await database.GetAsync<DailyGameDraft>($"dailyGameDrafts/{review.Period}/zip"))!.Frozen,
+    "both approved and unapproved drafts publish unchanged at noon and become frozen");
+reviewClock.Now = DateTimeOffset.Parse("2041-03-21T09:00:00Z");
+var fallbackGames = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
+Check(fallbackGames.Games.All(game => game.Type == "zip" ? game.ZipCheckpoints is not null : game.SudokuPuzzle is not null),
+    "daily games still publish when the review window was missed");
+reviewClock.Now = DateTimeOffset.Parse("2041-03-22T07:00:00Z");
+await database.TryCreateAsync("dailyGamePuzzles/20410322/zip", new DailyGamePuzzleRecord("zip", zipCheckpoints, null, null));
+await reviewGames.GetReviewDraftsAsync();
+reviewClock.Now = reviewClock.Now.AddHours(2);
+var existingPublished = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
+Check(existingPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(zipCheckpoints),
+    "an existing published puzzle is never replaced by a review draft");
 var dailyPuzzleDate = DateTimeOffset.Parse("2026-12-23T09:00:00Z");
 var dailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate);
 var sameDailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate.AddHours(1));
@@ -881,6 +958,37 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+var dailySeenMember = Guid.NewGuid();
+var dailySeenOther = Guid.NewGuid();
+var dailySeenGuest = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{dailySeenMember:N}"] = new FirebaseAccountRecord(dailySeenMember, "", "", "Member", "", 0),
+    [$"accounts/{dailySeenOther:N}"] = new FirebaseAccountRecord(dailySeenOther, "", "", "Other", "", 0),
+    [$"accounts/{dailySeenGuest:N}"] = new FirebaseAccountRecord(dailySeenGuest, "", "", "Guest", "", 0, IsGuest: true),
+    [$"wallets/{dailySeenMember:N}"] = new FirebaseWalletRecord { Balance = 42, DailyTasksSeenPeriod = "task-period" }
+});
+var dailyGamesController = new DailyGamesController(dailyGames, database, moderation);
+As(dailyGamesController, dailySeenMember);
+bool IsNew(IActionResult result) => JsonSerializer.SerializeToElement(((OkObjectResult)result).Value)
+    .GetProperty("isNew").GetBoolean();
+var currentDailyPeriod = DailyGameService.PeriodKey(DateTimeOffset.UtcNow);
+Check(IsNew(await dailyGamesController.Status(default)) &&
+      await dailyGamesController.Seen(new DailyGamesSeenRequest("20000101"), default) is ConflictObjectResult &&
+      IsNew(await dailyGamesController.Status(default)) &&
+      await dailyGamesController.Seen(new DailyGamesSeenRequest(currentDailyPeriod), default) is NoContentResult &&
+      !IsNew(await dailyGamesController.Status(default)),
+    "daily games badge clears only after the current period is viewed");
+var seenWallet = (await database.GetAsync<FirebaseWalletRecord>($"wallets/{dailySeenMember:N}"))!;
+Check(seenWallet.Balance == 42 && seenWallet.DailyTasksSeenPeriod == "task-period" &&
+      seenWallet.DailyGamesSeenPeriod == currentDailyPeriod,
+    "marking games seen preserves wallet balance and independent task status");
+As(dailyGamesController, dailySeenOther);
+Check(IsNew(await dailyGamesController.Status(default)), "daily games seen state is account-specific");
+As(dailyGamesController, dailySeenGuest);
+Check(await dailyGamesController.Status(default) is ForbidResult &&
+      await dailyGamesController.Seen(new DailyGamesSeenRequest(currentDailyPeriod), default) is ForbidResult,
+    "guests cannot modify member daily game seen state");
 var falseJokerPlacement = new Okey101Placement(
     new Okey101Tile(1, Okey101Color.Red, 11, IsFalseJoker: true), Okey101Color.Red, 11);
 Check(Okey101Rules.IsValidMeld([
@@ -7346,6 +7454,12 @@ sealed class PaymentRecoveryTestLogger(Guid first, Guid second) : ILogger<Social
             if (_reported.Count == 2) Reported.TrySetResult();
         }
     }
+}
+
+sealed class TestClock : TimeProvider
+{
+    public DateTimeOffset Now { get; set; }
+    public override DateTimeOffset GetUtcNow() => Now;
 }
 
 sealed class FakeFirebase : HttpMessageHandler

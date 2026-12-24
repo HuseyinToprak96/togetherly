@@ -138,6 +138,7 @@ builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<DailyTaskService>();
 builder.Services.AddHostedService<DailyTaskActivityService>();
 builder.Services.AddScoped<DailyGameService>();
+builder.Services.AddHostedService<DailyGameDraftScheduler>();
 builder.Services.AddHostedService<DailyGamePrizeService>();
 builder.Services.AddScoped<SocialOperations>();
 builder.Services.AddScoped<WebPushService>();

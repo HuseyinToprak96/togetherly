@@ -235,6 +235,7 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseDailyTaskEvent> DailyTaskEvents { get; set; } = new();
     public Dictionary<string, FirebaseMatchPayment> MatchPayments { get; set; } = new();
     public string? DailyTasksSeenPeriod { get; set; }
+    public string? DailyGamesSeenPeriod { get; set; }
 }
 
 public sealed record FirebaseWalletTransactionRecord(string Type, int Amount, string Description, long CreatedAt)

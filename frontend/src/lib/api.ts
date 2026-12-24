@@ -102,6 +102,9 @@ export type DailyGameEntry = {
   hasMoreLeaders: boolean
 }
 export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean }
+export const getDailyGamesStatus = () => request<{ isNew: boolean }>('/api/daily-games/status', { cache: 'no-store' })
+export const markDailyGamesSeen = (period: string) => request<void>('/api/daily-games/seen',
+  { method: 'POST', body: JSON.stringify({ period }) })
 export const getDailyGames = (limits?: { zip: number; sudoku: number }) => {
   const query = limits ? `?${new URLSearchParams({ zipLeaderLimit: String(limits.zip), sudokuLeaderLimit: String(limits.sudoku) })}` : ''
   return request<DailyGamesOverview>(`/api/daily-games${query}`, { cache: 'no-store' })
@@ -115,6 +118,13 @@ export const completeDailyGame = (game: DailyGameEntry['type'], result: {
 }) => request<{ elapsedMilliseconds: number }>(`/api/daily-games/${game}/complete`, {
   method: 'POST', body: JSON.stringify(result),
 })
+export type AdminDailyGamePuzzle = { type: 'zip' | 'sudoku'; zipCheckpoints: number[] | null; sudokuPuzzle: string | null; sudokuSolution: string | null }
+export type AdminDailyGameDraft = { puzzle: AdminDailyGamePuzzle; difficulty: 'easy' | 'medium' | 'hard' | 'custom'; approved: boolean; frozen: boolean; revision: number }
+export type AdminDailyGameReview = { period: string; games: Record<'zip' | 'sudoku', AdminDailyGameDraft> }
+export const getAdminDailyGames = () => request<{ review: AdminDailyGameReview | null }>('/api/admin/daily-games', { cache: 'no-store' })
+export const updateAdminDailyGame = (game: 'zip' | 'sudoku', body: {
+  period: string; revision: number; puzzle?: AdminDailyGamePuzzle; difficulty?: 'easy' | 'medium' | 'hard'; approve?: boolean
+}) => request<AdminDailyGameDraft>(`/api/admin/daily-games/${game}`, { method: 'PUT', body: JSON.stringify(body) })
 export type AdminDailyTasks = { current: DailyTaskDefinition[]; next: DailyTaskDefinition[]; nextAt: number; enabled: boolean }
 export type AdminDailyTaskProgress = {
   users: { accountId: string; displayName: string; progress: DailyTaskProgress }[]

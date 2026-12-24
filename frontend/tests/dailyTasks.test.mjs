@@ -42,8 +42,9 @@ test('daily games have a dedicated main-navigation tab and server-backed one-try
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
   const tab = source.match(/id="games-tab"[\s\S]*?<\/button>/)?.[0]
   assert.ok(tab)
-  assert.match(tab, /aria-label="Günlük oyunlar"/)
+  assert.match(tab, /aria-label={`Günlük oyunlar\$\{visibleGameStatus\?\.isNew \? ', yeni oyunlar' : ''\}`}/)
   assert.match(tab, /<ActionIcon name="games" \/>/)
+  assert.match(tab, /visibleGameStatus\?\.isNew && <span className="lobby-task-new"[^>]*>Yeni<\/span>/)
   assert.match(source, /<DailyGames accountId=/)
   assert.match(source, /isMember={Boolean\(account && !account\.isGuest\)}/)
   const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
@@ -51,8 +52,27 @@ test('daily games have a dedicated main-navigation tab and server-backed one-try
   assert.match(games, /completeDailyGame\(activeGame, result\)/)
   assert.match(games, /Her gün 12\.00/)
   assert.match(games, /togetherly:daily-game:/)
+  assert.match(games, /await markDailyGamesSeen\(result\.period\)/)
+  assert.match(games, /togetherly:daily-games-seen/)
   assert.match(games, /unlocked={isMember && game\.elapsedMilliseconds !== null}/)
   assert.match(games, /Sıralama kendi bulmacanı tamamlayınca açılır/)
+})
+
+test('daily game review renders editable boards, difficulty choices and approval state', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { DraftEditor } = await server.ssrLoadModule('/src/components/AdminDailyGames.tsx')
+    const draft = { puzzle: { type: 'sudoku', zipCheckpoints: null, sudokuPuzzle: '023056450120204501061034340610602305', sudokuSolution: null },
+      difficulty: 'custom', approved: true, frozen: false, revision: 3 }
+    const html = renderToStaticMarkup(React.createElement(DraftEditor, { game: 'sudoku', draft, period: '20410320', onUpdated: () => {} }))
+    assert.equal((html.match(/type="number"/g) ?? []).length, 36)
+    assert.match(html, /Onaylandı/)
+    assert.match(html, /Elle düzenlendi/)
+    assert.match(html, /Kolay/)
+    assert.match(html, /Orta/)
+    assert.match(html, /Zor/)
+    assert.match(html, /disabled="">Onayla/)
+  } finally { await server.close() }
 })
 
 test('Zip draws a path by dragging and submits when the final clue completes all cells', async () => {

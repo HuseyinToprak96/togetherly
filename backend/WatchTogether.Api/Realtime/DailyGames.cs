@@ -25,6 +25,7 @@ public sealed record DailyGameView(
 public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false);
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution);
+public sealed record DailyGameDraft(DailyGamePuzzleRecord Puzzle, string Difficulty, bool Approved, bool Frozen, int Revision);
 public sealed record DailyGamePrizeAward(Guid AccountId, string Game, bool Permanent);
 public sealed class DailyGamePrizeSettlement
 {
@@ -32,7 +33,7 @@ public sealed class DailyGamePrizeSettlement
     public bool Completed { get; set; }
 }
 
-public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCardService roomCards)
+public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, RoomCardService roomCards, TimeProvider? timeProvider = null)
 {
     private const int BoardSize = 5;
     private const int MiniSudokuSize = 6;
@@ -279,7 +280,8 @@ public sealed class DailyGameService(FirebaseRealtimeDatabase database, RoomCard
         var puzzle = await database.GetAsync<DailyGamePuzzleRecord>(path, cancellationToken);
         if (puzzle is null)
         {
-            var generated = CreatePuzzle(period, game);
+            var draft = await FreezeDraftAsync(period, game, cancellationToken);
+            var generated = draft?.Puzzle ?? CreatePuzzle(period, game);
             if (await database.TryCreateAsync(path, generated, cancellationToken)) puzzle = generated;
             else puzzle = await database.GetAsync<DailyGamePuzzleRecord>(path, cancellationToken);
         }
