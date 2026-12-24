@@ -1383,6 +1383,27 @@ select:focus { outline: 1px solid #6f7450; }
 .room-chat-popup[hidden] { display: none; }
 .room-chat-popup .side-panel-heading { display: flex; align-items: center; justify-content: space-between; }
 .player-stage { position: relative; aspect-ratio: 16 / 9; background: #000; }
+.player-stage.song-mode { min-height: 390px; aspect-ratio: auto; overflow: hidden; background: #101117; }
+.player-stage.song-mode .player-host { filter: blur(7px) brightness(.42); transform: scale(1.1); pointer-events: none; }
+.player-stage.song-mode .sync-overlay { z-index: 3; }
+.song-mode-overlay { position: absolute; z-index: 1; inset: 0; display: grid; grid-template-columns: minmax(100px, 160px) minmax(0, 1fr); align-content: center; align-items: center; gap: clamp(18px, 4vw, 48px); padding: clamp(20px, 5vw, 56px); color: #f7f7fa; background: linear-gradient(115deg, rgba(8,9,13,.68), rgba(8,9,13,.42)); }
+.song-mode-cover { position: relative; aspect-ratio: 1; overflow: hidden; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.16); border-radius: 14px; background: linear-gradient(145deg, #34363f, #17181d); box-shadow: 0 16px 38px rgba(0,0,0,.4); }
+.song-mode-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.song-mode-cover span { color: rgba(255,255,255,.72); font-size: 56px; }
+.song-mode-content { min-width: 0; }
+.song-mode-label { color: var(--lime); font-size: 11px; font-weight: 800; letter-spacing: .16em; }
+.song-mode-content h2 { display: -webkit-box; overflow: hidden; margin: 8px 0 5px; font-size: clamp(20px, 3vw, 32px); line-height: 1.15; text-overflow: ellipsis; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.song-mode-content > p { overflow: hidden; margin: 0 0 22px; color: rgba(255,255,255,.72); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.song-mode-progress { display: grid; gap: 7px; }
+.song-mode-progress input { width: 100%; height: 16px; margin: 0; accent-color: var(--lime); cursor: pointer; }
+.song-mode-progress input:disabled { cursor: default; opacity: .68; }
+.song-mode-progress input:focus-visible, .song-mode-controls button:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.song-mode-time { display: flex; justify-content: space-between; color: rgba(255,255,255,.72); font-size: 11px; font-variant-numeric: tabular-nums; }
+.song-mode-controls { display: flex; align-items: center; justify-content: center; gap: 20px; margin-top: 16px; }
+.song-mode-controls button { display: inline-grid; place-items: center; border: 1px solid rgba(255,255,255,.2); color: #fff; background: rgba(12,13,17,.55); cursor: pointer; }
+.song-mode-controls button:disabled { cursor: not-allowed; opacity: .4; }
+.song-mode-controls .song-mode-skip { min-width: 48px; height: 40px; border-radius: 12px; font-size: 13px; font-weight: 700; }
+.song-mode-controls .song-mode-play { width: 52px; height: 52px; border: 0; border-radius: 50%; color: #20241a; background: var(--lime); font-size: 20px; font-weight: 800; }
 .player-stage.spotify, .player-stage.soundcloud { aspect-ratio: auto; height: 352px; background: #121212; }
 .player-stage.audio { aspect-ratio: auto; height: 120px; display: flex; align-items: center; }
 .player-host, .player-host .embed, .player-host iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -1410,6 +1431,17 @@ select:focus { outline: 1px solid #6f7450; }
 .player-error p { max-width: 440px; margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .countdown-overlay { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--ink); background: rgba(10,10,12,.85); }
 .countdown-overlay strong { font-size: clamp(70px, 14vw, 150px); line-height: 1; color: var(--lime); animation: pop .9s ease-out; }
+@media (max-width: 480px) {
+  .player-stage.song-mode { min-height: 340px; }
+  .song-mode-overlay { grid-template-columns: 84px minmax(0, 1fr); gap: 14px; padding: 18px; }
+  .song-mode-cover { border-radius: 10px; }
+  .song-mode-cover span { font-size: 38px; }
+  .song-mode-content h2 { margin-top: 5px; font-size: 18px; }
+  .song-mode-content > p { margin-bottom: 14px; font-size: 12px; }
+  .song-mode-controls { gap: 14px; margin-top: 12px; }
+  .song-mode-controls .song-mode-skip { min-width: 42px; height: 36px; }
+  .song-mode-controls .song-mode-play { width: 46px; height: 46px; }
+}
 .countdown-overlay small { color: var(--muted); font-size: 13px; }
 .owner-return-countdown { position: fixed; inset: 0; z-index: 2147483647; width: 100%; height: 100%; max-width: none; max-height: none; box-sizing: border-box; margin: 0; border: 0; padding: 24px; color: #fff; background: rgba(8,15,28,.48); text-align: center; text-shadow: 0 2px 6px #000, 0 0 14px #000; }
 .owner-return-countdown[open] { display: flex; align-items: center; justify-content: center; }

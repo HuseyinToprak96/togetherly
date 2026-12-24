@@ -20,6 +20,7 @@ export interface PlayerAdapter {
   loadVideo?(videoId: string, startSeconds: number, play: boolean): void
   time(): number
   paused(): boolean
+  duration?(): number
   destroy(): void
 }
 
@@ -147,6 +148,7 @@ function youtube(media: MediaInfo, host: HTMLElement, ev: PlayerEvents): PlayerA
       loadRequestedVideo()
     },
     time: () => player?.getCurrentTime() ?? 0,
+    duration: () => player?.getDuration() ?? 0,
     paused: () => {
       const state = player?.getPlayerState()
       return state !== 1 && state !== 3

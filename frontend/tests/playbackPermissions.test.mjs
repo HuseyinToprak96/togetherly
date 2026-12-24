@@ -68,11 +68,13 @@ function harness(t, initial = {}) {
   }
   const changes = []
   const ended = []
+  let tree
   let created = 0
   let events
   const adapter = {
     canSeek: true, position: 100, isPaused: false, seeks: [], loads: [], plays: 0, blocked: false,
     time() { return this.position },
+    duration() { return 300 },
     paused() { return this.isPaused },
     seek(time) { this.seeks.push(time); this.position = time },
     play() { this.plays++; if (!this.blocked) this.isPaused = false },
@@ -93,7 +95,7 @@ function harness(t, initial = {}) {
     globalThis.playerHooks = hooks
     index = 0
     effects = []
-    Player(props)
+    tree = Player(props)
     for (const effect of effects) effect()
   }
   render()
@@ -101,7 +103,7 @@ function harness(t, initial = {}) {
   events.play()
   adapter.seeks.length = 0
   return {
-    render, adapter, changes, ended, get events() { return events }, get created() { return created },
+    render, adapter, changes, ended, get tree() { return tree }, get events() { return events }, get created() { return created },
     heartbeat: () => heartbeat(),
     advance: (milliseconds) => { now += milliseconds },
     visibility: (visible) => {
@@ -110,6 +112,34 @@ function harness(t, initial = {}) {
     },
   }
 }
+
+function findNodes(node, predicate, result = []) {
+  if (Array.isArray(node)) {
+    for (const child of node) findNodes(child, predicate, result)
+  } else if (node && typeof node === 'object') {
+    if (predicate(node)) result.push(node)
+    if (node.props?.children) findNodes(node.props.children, predicate, result)
+  }
+  return result
+}
+
+test('public song mode renders its own controls and seeks only in the permitted direction', (t) => {
+  const player = harness(t, { songMode: true, canSeekForward: true })
+  player.heartbeat()
+  player.render()
+
+  assert.match(player.tree.props.className, /song-mode/)
+  const ranges = findNodes(player.tree, (node) => node.type === 'input' && node.props.type === 'range')
+  assert.equal(ranges.length, 1)
+  ranges[0].props.onPointerUp({ currentTarget: { value: '140' } })
+  assert.deepEqual(player.changes.at(-1), [true, 140])
+  ranges[0].props.onPointerUp({ currentTarget: { value: '80' } })
+  assert.equal(player.adapter.position, 140)
+  assert.equal(player.changes.length, 1)
+
+  player.render({ songMode: false })
+  assert.doesNotMatch(player.tree.props.className, /song-mode/)
+})
 
 test('only the song contributor can seek forward; even the contributor cannot rewind', (t) => {
   const player = harness(t, { canSeekForward: true })

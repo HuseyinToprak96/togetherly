@@ -1595,6 +1595,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               onEnded={handleEnded}
               onCountdown={room.startCountdown}
               queueOnly={state.listenerOnly}
+              songMode={state.isPublic && state.listenerOnly}
               canSeekForward={me?.accountId != null && current?.addedByAccountId === me.accountId}
               canRewind={adminAccess?.isAdmin === true}
               canSeek={Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema))}

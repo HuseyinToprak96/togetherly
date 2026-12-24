@@ -8,6 +8,7 @@ declare global {
     cueVideoById(videoId: string, startSeconds?: number): void
     seekTo(seconds: number, allowSeekAhead?: boolean): void
     getCurrentTime(): number
+    getDuration(): number
     getPlayerState(): number
     getIframe(): HTMLIFrameElement
     destroy(): void

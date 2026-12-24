@@ -13,6 +13,7 @@ type Props = {
   onEnded: (itemId: string) => void
   onCountdown: () => void
   queueOnly?: boolean
+  songMode?: boolean
   canSeekForward?: boolean
   canRewind?: boolean
   canSeek?: boolean
@@ -22,7 +23,18 @@ type Props = {
 const SEEK_TOLERANCE = 1.5
 const DRIFT_TOLERANCE = 2.5
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, canSeekForward = false, canRewind = false, canSeek = true, backgrounded = false }: Props) {
+function formatSongTime(seconds: number) {
+  const total = Math.floor(Math.max(0, seconds))
+  const minutes = Math.floor(total / 60)
+  const remaining = String(total % 60).padStart(2, '0')
+  return minutes >= 60
+    ? `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${remaining}`
+    : `${minutes}:${remaining}`
+}
+
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, canSeekForward = false, canRewind = false, canSeek = true, backgrounded = false }: Props) {
+  const itemUrl = item?.url
+  const itemId = item?.id
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<PlayerAdapter | null>(null)
   const readyRef = useRef(false)
@@ -33,16 +45,19 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const backgroundResumeAttempted = useRef(false)
   const [needsClickForItem, setNeedsClickForItem] = useState<string | null>(null)
   const [playerError, setPlayerError] = useState<{ itemId: string; message: string } | null>(null)
+  const [songPosition, setSongPosition] = useState(playback.position)
+  const [songDuration, setSongDuration] = useState(0)
+  const [seekDraft, setSeekDraft] = useState<number | null>(null)
+  const [songProgressItemId, setSongProgressItemId] = useState(itemId)
+  const songProgressItemRef = useRef(itemId)
   const playerErrorRef = useRef<string | null>(null)
   const extensionAvailable = useExtensionAvailable()
-  const itemUrl = item?.url
-  const itemId = item?.id
   const media = useMemo(() => (itemUrl ? detectMedia(itemUrl) : null), [itemUrl])
-  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, canRewind, canSeek, backgrounded })
+  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, backgrounded })
   const playerItemId = media?.kind === 'youtube' ? null : itemId
 
   useEffect(() => {
-    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, canRewind, canSeek, backgrounded }
+    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, backgrounded }
     playerErrorRef.current = playerError && playerError.itemId === itemId ? playerError.message : null
   })
 
@@ -197,6 +212,17 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     const timer = window.setInterval(() => {
       const adapter = adapterRef.current
       if (!adapter || !readyRef.current) return
+      if (latest.current.songMode) {
+        if (songProgressItemRef.current !== latest.current.itemId) {
+          songProgressItemRef.current = latest.current.itemId
+          setSeekDraft(null)
+        }
+        const duration = adapter.duration?.() ?? 0
+        setSongProgressItemId(latest.current.itemId)
+        setSongDuration(Number.isFinite(duration) && duration > 0 ? duration : 0)
+        const position = adapter.time()
+        setSongPosition(Number.isFinite(position) ? Math.max(0, position) : 0)
+      }
       if (maintainBackgroundPlayback()) return
       const now = Date.now()
       const time = adapter.time()
@@ -240,9 +266,88 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const isExternal = media.kind === 'external'
   const needsClick = Boolean(itemId && needsClickForItem === itemId)
   const currentPlayerError = playerError && playerError.itemId === itemId ? playerError.message : null
+  const showSongMode = songMode && media.kind === 'youtube'
+  const progressIsCurrent = songProgressItemId === itemId
+  const activeSongPosition = progressIsCurrent ? songPosition : playback.position
+  const activeSongDuration = progressIsCurrent ? songDuration : 0
+  const displayedSongPosition = progressIsCurrent ? seekDraft ?? songPosition : playback.position
+  const seekMin = canRewind ? 0 : Math.min(activeSongDuration, Math.floor(activeSongPosition))
+  const seekMax = canSeekForward ? activeSongDuration : Math.min(activeSongDuration, Math.ceil(activeSongPosition))
+  const seekSong = (requestedPosition: number) => {
+    const adapter = adapterRef.current
+    if (!adapter || !readyRef.current || activeSongDuration <= 0) return
+    const target = Math.max(0, Math.min(activeSongDuration, requestedPosition))
+    const delta = target - expected()
+    const allowed = latest.current.queueOnly
+      ? (delta >= -SEEK_TOLERANCE || latest.current.canRewind) &&
+        (delta <= SEEK_TOLERANCE || latest.current.canSeekForward)
+      : latest.current.canSeek
+    if (!allowed || rejectDisallowedSeek(target)) {
+      setSeekDraft(null)
+      return
+    }
+    settled.current = false
+    suppressUntil.current = Date.now() + 1500
+    adapter.seek(target)
+    songProgressItemRef.current = itemId
+    setSongProgressItemId(itemId)
+    setSongPosition(target)
+    setSeekDraft(null)
+    latest.current.onLocalChange(!adapter.paused(), target)
+  }
+  const toggleSongPlayback = () => {
+    const adapter = adapterRef.current
+    if (!adapter || !readyRef.current) return
+    if (adapter.paused()) adapter.play()
+    else adapter.pause()
+  }
   return (
-    <div className={`player-stage ${media.kind} ${media.audioOnly ? 'audio' : ''}`}>
+    <div className={`player-stage ${media.kind} ${media.audioOnly ? 'audio' : ''}${showSongMode ? ' song-mode' : ''}`}>
       <div ref={hostRef} className="player-host" />
+      {showSongMode && (
+        <div className="song-mode-overlay" role="group" aria-label="Şarkı oynatıcısı">
+          <div className="song-mode-cover" aria-hidden="true">
+            <img
+              src={item.thumbnailUrl || `https://i.ytimg.com/vi/${media.id}/hqdefault.jpg`}
+              alt=""
+              onError={(event) => { event.currentTarget.style.display = 'none' }}
+            />
+            <span>♪</span>
+          </div>
+          <div className="song-mode-content">
+            <span className="song-mode-label">ŞARKI DİNLE</span>
+            <h2 title={item.title}>{item.title}</h2>
+            <p>{item.author || 'YouTube'}</p>
+            <div className="song-mode-progress">
+              <input
+                type="range"
+                aria-label="Şarkı konumu"
+                aria-valuetext={`${formatSongTime(displayedSongPosition)} / ${activeSongDuration > 0 ? formatSongTime(activeSongDuration) : '--:--'}`}
+                min={seekMin}
+                max={seekMax}
+                step={1}
+                value={Math.max(seekMin, Math.min(seekMax, displayedSongPosition))}
+                disabled={activeSongDuration <= 0 || (!canSeekForward && !canRewind)}
+                onChange={(event) => setSeekDraft(Number(event.currentTarget.value))}
+                onPointerUp={(event) => seekSong(Number(event.currentTarget.value))}
+                onKeyUp={(event) => seekSong(Number(event.currentTarget.value))}
+              />
+              <div className="song-mode-time">
+                <span>{formatSongTime(displayedSongPosition)}</span>
+                <span>{activeSongDuration > 0 ? formatSongTime(activeSongDuration) : '--:--'}</span>
+              </div>
+            </div>
+            <div className="song-mode-controls">
+              <button type="button" className="song-mode-skip" aria-label="10 saniye geri sar" title="10 saniye geri sar"
+                disabled={!canRewind || activeSongDuration <= 0} onClick={() => seekSong(activeSongPosition - 10)}>−10</button>
+              <button type="button" className="song-mode-play" aria-label={playback.playing ? 'Duraklat' : 'Oynat'}
+                onClick={toggleSongPlayback}>{playback.playing ? 'Ⅱ' : '▶'}</button>
+              <button type="button" className="song-mode-skip" aria-label="10 saniye ileri sar" title="10 saniye ileri sar"
+                disabled={!canSeekForward || activeSongDuration <= 0} onClick={() => seekSong(activeSongPosition + 10)}>+10</button>
+            </div>
+          </div>
+        </div>
+      )}
       {currentPlayerError && (
         <div className="player-error">
           <TransientError message={currentPlayerError}><div role="alert"><strong>Bu video burada oynatılamadı</strong>
