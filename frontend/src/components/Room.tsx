@@ -242,6 +242,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
   const [flagStatus, setFlagStatus] = useState<{ roomId: string; game: string; active: boolean; postedBy: string | null } | null>(null)
+  const [cinemaFlagBusy, setCinemaFlagBusy] = useState(false)
   const [gifts, setGifts] = useState<GiftTariff[] | null>(null)
   const [giftError, setGiftError] = useState<string | null>(null)
   const [giftRetry, setGiftRetry] = useState(0)
@@ -271,18 +272,17 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
-  const hasFlagContext = Boolean(state?.roomId && state.isPublic && (state.ownerAccountId || state.activeGame === 'pisti') &&
-    (state.activeGame === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)))
-  const okeyFlagActive = Boolean(hasFlagContext && state?.roomId && state.activeGame &&
+  const flagGame = state && !state.isOneToOne
+    ? state.isPublic && (state.ownerAccountId || state.cardKind === 0) && state.cinemaMode && state.canUseYouTube ? 'cinema'
+      : !state.isPublic && state.ownerAccountId && (state.activeGame === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)) ? state.activeGame : null
+    : null
+  const okeyFlagActive = Boolean(flagGame && state?.roomId && state.activeGame &&
     flagStatus?.roomId === state.roomId && flagStatus.game === state.activeGame && flagStatus.active)
 
   useEffect(() => {
     const roomId = state?.roomId
-    const game = state?.activeGame
-    if (!roomId || !game || !state?.isPublic || (!state.ownerAccountId && game !== 'pisti') ||
-        !(game === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(game as PrivateTeamGameId))) {
-      return
-    }
+    const game = flagGame
+    if (!roomId || !game) return
     let active = true
     const refresh = () => {
       void getOkey101Flags()
@@ -296,7 +296,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     const timer = window.setInterval(refresh, 10000)
     window.addEventListener('togetherly:okey101-flags-changed', refresh)
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:okey101-flags-changed', refresh) }
-  }, [state?.roomId, state?.activeGame, state?.isPublic, state?.ownerAccountId])
+  }, [state?.roomId, flagGame])
 
   useEffect(() => {
     const accountId = me?.accountId
@@ -1644,13 +1644,28 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               {state.cinemaMode ? 'Şarkı moduna geç' : 'Film moduna geç'}
             </button>
           )}
+          {state.cinemaMode && flagGame === 'cinema' && (me?.isRoomOwner || me?.canKick) && (
+            <button type="button" className="secondary-button" disabled={cinemaFlagBusy || status !== 'online' ||
+              flagStatus?.roomId !== state.roomId || flagStatus.game !== 'cinema' ||
+              (!flagStatus.active && (state.isLocked || !current))}
+              onClick={() => {
+                const active = flagStatus?.active === true
+                setCinemaFlagBusy(true)
+                setSocialError(null)
+                void (active ? room.cancelCinemaFlag() : room.postCinemaFlag())
+                  .then(() => setFlagStatus({ roomId: state.roomId, game: 'cinema', active: !active, postedBy: me?.accountId ?? null }))
+                  .catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Sinema bayrağı değiştirilemedi.'))
+                  .finally(() => setCinemaFlagBusy(false))
+              }}>
+              {flagStatus?.active && flagStatus.game === 'cinema' ? 'Sinema bayrağını kaldır' : 'Sinema bayrağı gönder · Ücretsiz'}
+            </button>
+          )}
           {state.cinemaMode && <CinemaSeats members={cameraMembers} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}
             currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} founderCannotLeave={isOwner}
             hideVoiceTimers={state.cardKind === 0}
             onSelectSeat={room.selectCinemaSeat}
             onAddSeat={canManageSeats && state.ownerAccountId ? room.addCinemaSeat : undefined}
             onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeCinemaSeat : undefined}
-            onShuffle={isOwner || pairManager ? room.shuffleCinemaSeats : undefined}
             onSelectMember={setSelectedMemberId} videoStreams={cameraEnabled ? call.streams : undefined}
               localStream={cameraEnabled && call.cam ? call.localStream : null} speakingMembers={call.speakingMembers}
               roomGiftEffects={room.roomGiftEffects} />}

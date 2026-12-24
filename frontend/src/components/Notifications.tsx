@@ -62,6 +62,7 @@ import { MessageActionIcons } from './MessageActionIcons'
 import { MessageReplyQuote } from './MessageReplyQuote'
 import { GAMES } from '../lib/games'
 import { DeletedMessageMarker } from './DeletedMessageMarker'
+import { CinemaFlagCard } from './CinemaFlagCard'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { useMessageOutbox } from '../lib/useMessageOutbox'
 import { refreshProfileLikesForSession, setMemberLikesTransport, updateProfileLikes, updateWatchedMemberLikes, type WatchedLikes } from '../lib/roomLikes'
@@ -1440,7 +1441,7 @@ function FlagNotifications({ onEnterRoom, flags, setFlags, open, setOpen, seenId
     setActionError(null)
     try {
       const account = await getCurrentAccount()
-      if (account.isGuest) throw new Error('Oyun eşleşmesi için üye hesabı gerekli.')
+      if (account.isGuest) throw new Error('Bayrağa katılmak için üye hesabı gerekli.')
       if (!account.usernameUnique) throw new Error('Odaya katılmak için benzersiz bir kullanıcı adı seç.')
       const room = await joinOkey101Flag(flag.id)
       const entered = await onEnterRoom(room.joinCode, account.displayName, async () => {
@@ -1459,7 +1460,7 @@ function FlagNotifications({ onEnterRoom, flags, setFlags, open, setOpen, seenId
   return (
     <div className="notification-widget flag-notification">
       <button type="button" className={`notification-bell${unreadCount > 0 ? ' has-unread' : ''}`}
-        aria-label={loading ? 'Oyun bayrakları yükleniyor' : !hasLoaded ? 'Oyun bayrakları alınamadı' : `Oyun bayrakları, ${flags.length} aktif bayrak${seenLoaded ? `, ${unreadCount} yeni` : ''}${fetchError ? ', güncellenemedi' : ''}`} aria-expanded={open}
+        aria-label={loading ? 'Bayraklar yükleniyor' : !hasLoaded ? 'Bayraklar alınamadı' : `Bayraklar, ${flags.length} aktif bayrak${seenLoaded ? `, ${unreadCount} yeni` : ''}${fetchError ? ', güncellenemedi' : ''}`} aria-expanded={open}
         aria-controls="flag-notification-panel" onClick={() => {
           if (!open) window.dispatchEvent(new Event('togetherly:okey101-flags-changed'))
           setOpen((value) => !value)
@@ -1467,10 +1468,10 @@ function FlagNotifications({ onEnterRoom, flags, setFlags, open, setOpen, seenId
         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 22V3m0 1c5-3 9 3 14 0v11c-5 3-9-3-14 0" /></svg>
         {unreadCount > 0 && <span className="notification-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
       </button>
-      <section className="notification-panel" id="flag-notification-panel" aria-label="Oyun bayrakları" hidden={!open}
+      <section className="notification-panel" id="flag-notification-panel" aria-label="Bayraklar" hidden={!open}
         onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}>
         <header className="notification-heading">
-          <h2>Oyun bayrakları</h2>
+          <h2>Bayraklar</h2>
           <button type="button" className="notification-dismiss" aria-label="Bayrakları kapat" onClick={() => setOpen(false)}>×</button>
         </header>
         {hasLoaded && <p className="account-empty" aria-live="polite">{flags.length} aktif bayrak{fetchError ? ' (son alınan)' : ''}</p>}
@@ -1483,6 +1484,8 @@ function FlagNotifications({ onEnterRoom, flags, setFlags, open, setOpen, seenId
         ) : (
           <div className="notification-list">
             {flags.map((flag) => {
+              if (flag.game === 'cinema') return <CinemaFlagCard key={flag.id} flag={flag}
+                joining={joining === flag.id} disabled={joining !== null} onJoin={() => void join(flag)} />
               const seatedCount = flag.players?.length ?? 0
               const tableCount = Math.min(seatedCount, 4)
               const game = GAMES.find((item) => item.id === flag.game)

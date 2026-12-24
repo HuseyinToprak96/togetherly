@@ -36,7 +36,10 @@ public sealed class Okey101MatchmakingController(
                 continue;
             }
             if (matchmaking.GetFlag(flag.Id) is not null)
-                result.Add(flag with { Players = presence.GetGameFlagPlayers(flag.RoomId) });
+            {
+                var (title, author) = flag.Game == "cinema" ? presence.GetCinemaFlagVideo(flag.RoomId) : (null, null);
+                result.Add(flag with { Players = presence.GetGameFlagPlayers(flag.RoomId), VideoTitle = title, VideoAuthor = author });
+            }
         }
         if (removed) await roomHub.Clients.All.SendAsync("okey101FlagsChanged");
         return Ok(result);
@@ -52,7 +55,7 @@ public sealed class Okey101MatchmakingController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        if (request.Game != "okey101" && !PrivateTeamGame.IsKnown(request.Game))
+        if (request.Game != "cinema" && request.Game != "okey101" && !PrivateTeamGame.IsKnown(request.Game))
             return BadRequest(new { detail = "Bu oyun için eşleşme bayrağı kullanılamıyor." });
         var room = await rooms.GetAsync(request.RoomId, accountId);
         if (room is null || room.IsOneToOne)
@@ -67,13 +70,14 @@ public sealed class Okey101MatchmakingController(
             await matchmaking.FlagChange.WaitAsync(cancellationToken);
             try
             {
-                if (!live.IsPrivateGroupRoom || live.IsAdminControlRoom || !isManager) return Forbid();
+                if (!(request.Game == "cinema" ? live.IsGroupRoom && !live.IsOneToOne : live.IsPrivateGroupRoom) ||
+                    live.IsAdminControlRoom || !isManager) return Forbid();
                 if (!presence.IsGameFlagAvailable(room.Id, request.Game))
                     return Conflict(new { detail = "Oda kapalı, dolu veya bu oyun odada açık değil." });
                 if (matchmaking.HasFlag(request.RoomId))
                     return Conflict(new { detail = "Bu oda için bayrak zaten açık." });
                 var tariffs = await features.GetEffectiveOperationTariffsAsync(cancellationToken);
-                var price = moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
+                var price = request.Game == "cinema" || moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
                 if (request.ExpectedPrice != price)
                     return Conflict(new { detail = "Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene." });
                 if (price > 0)
@@ -101,7 +105,8 @@ public sealed class Okey101MatchmakingController(
         if (flag is null) return NotFound();
         var isManager = await rooms.CanKickAsync(flag.RoomId, accountId);
         var live = presence.ForRoom(flag.RoomId);
-        if (live is null || !live.IsPrivateGroupRoom || live.IsAdminControlRoom || !isManager)
+        if (live is null || !(flag.Game == "cinema" ? live.IsGroupRoom && !live.IsOneToOne : live.IsPrivateGroupRoom) ||
+            live.IsAdminControlRoom || !isManager)
             return Forbid();
         await matchmaking.FlagChange.WaitAsync(HttpContext.RequestAborted);
         try
@@ -136,7 +141,8 @@ public sealed class Okey101MatchmakingController(
         }
         if (matchmaking.GetFlag(flagId) is null)
             return Conflict(new { detail = "Oda kapandı veya doldu; bayrak artık kullanılamıyor." });
-        presence.TrackTaskFlagJoin(room.Id, accountId, flag.Game, flag.ExpiresAt);
+        if (flag.Game != "cinema")
+            presence.TrackTaskFlagJoin(room.Id, accountId, flag.Game, flag.ExpiresAt);
         return Ok(new Okey101FlagJoinResponse(flag.Id, room.Id, room.Name, room.JoinCode));
     }
 }

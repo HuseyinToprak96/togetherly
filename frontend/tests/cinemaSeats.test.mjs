@@ -35,9 +35,9 @@ test('cinema renders selectable numbered seats independently of voice seats', ()
   assert.doesNotMatch(markup, /Koltuklara rastgele dağıt/)
 })
 
-test('owner can shuffle, and controls are disabled when disconnected', () => {
-  const markup = renderToStaticMarkup(createElement(CinemaSeats, { ...props, disabled: true, onShuffle: async () => {} }))
-  assert.match(markup, /aria-label="Koltuklara rastgele dağıt"[^>]*disabled/)
+test('cinema controls are disabled when disconnected and random seating is absent', () => {
+  const markup = renderToStaticMarkup(createElement(CinemaSeats, { ...props, disabled: true }))
+  assert.doesNotMatch(markup, /Koltuklara rastgele dağıt/)
   assert.match(markup, /aria-label="A1 koltuğa otur"[^>]*disabled|disabled[^>]*aria-label="A1 koltuğa otur"/)
   assert.match(markup, /disabled="">Koltuktan kalk/)
 })

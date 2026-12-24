@@ -281,6 +281,8 @@ export type Okey101Flag = {
   createdAt: number
   expiresAt: number
   game: string
+  videoTitle?: string | null
+  videoAuthor?: string | null
   players?: { displayName: string; avatarId: string | null; seatIndex: number }[] | null
 }
 export type Okey101PairQueue = {

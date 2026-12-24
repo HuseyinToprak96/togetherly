@@ -2,12 +2,31 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import ts from 'typescript'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 const source = await readFile(new URL('../src/lib/notificationStatus.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const { latestNotifications, notificationTime, unreadFlagNotificationIds, unreadNotificationIds } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+
+test('cinema flag shows the current video and a join action', async () => {
+  const component = await readFile(new URL('../src/components/CinemaFlagCard.tsx', import.meta.url), 'utf8')
+  const output = ts.transpileModule(component, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText.replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
+  const { CinemaFlagCard } = await import(`data:text/javascript;base64,${Buffer.from(output).toString('base64')}`)
+  const markup = renderToStaticMarkup(createElement(CinemaFlagCard, {
+    flag: { roomName: 'Sinema odası', ownerName: 'Deniz', videoTitle: 'Bir film', videoAuthor: 'Kanal' },
+    joining: false, disabled: false, onJoin() {},
+  }))
+  assert.match(markup, /Sinema odası/)
+  assert.match(markup, /Şu an izleniyor/)
+  assert.match(markup, /Bir film/)
+  assert.match(markup, /Kanal/)
+  assert.match(markup, />Katıl</)
+})
 
 test('only active unseen flags contribute to the badge, including newly posted flags', () => {
   const seen = new Set(['flag:first', 'friend:second'])

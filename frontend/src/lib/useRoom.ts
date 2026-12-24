@@ -666,10 +666,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         const price = needsVoice ? await confirmVoicePrice() : null
         await invokeCinema('SelectCinemaSeat', index, price)
       },
-      shuffleCinemaSeats: () => invokeCinema('ShuffleCinemaSeats'),
       addCinemaSeat: () => invokeCinema('AddCinemaSeat'),
       removeCinemaSeat: (index: number) => invokeCinema('RemoveCinemaSeat', index),
       setCinemaMode: (enabled: boolean) => invokeCinema('SetCinemaMode', enabled),
+      postCinemaFlag: () => invokeCinema('PostTeamGameFlag', 'cinema', 0),
+      cancelCinemaFlag: () => invokeCinema('CancelOkey101Flag'),
       setMicrophoneLocked: (locked: boolean) => invoke('SetMicrophoneLocked', locked),
       setMicrophonePermission: (accountId: string, allowed: boolean) => invoke('SetMicrophonePermission', accountId, allowed),
       setCameraLocked: (locked: boolean) => invoke('SetCameraLocked', locked),

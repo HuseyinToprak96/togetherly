@@ -4437,6 +4437,51 @@ Check(await flagController.JoinFlag(privateFlag.Id) is OkObjectResult,
 await privateFlagHub.CancelOkey101Flag();
 Check(!okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == privateFlagRoom.Id),
     "private group room owner can remove its game flag");
+var previousTeamGame = publicTeamLive.ActiveGame;
+var previousTeamYouTube = publicTeamLive.CanUseYouTube;
+var previousTeamCardKind = publicTeamLive.CardKind;
+publicTeamLive.CanUseYouTube = true;
+publicTeamLive.CinemaMode = true;
+publicTeamLive.CurrentItem = new QueueItemDto(Guid.NewGuid(), "https://www.youtube.com/watch?v=abcdefghijk",
+    "İlk video", "İlk kanal", null, "YouTube", 0, "Flag owner", false);
+var previousFlagTariffs = await socialFeatures.GetOperationTariffsAsync();
+await socialFeatures.SetOperationTariffsAsync(previousFlagTariffs with { Okey101Flag = 5 });
+var cinemaFlagBalance = await wallet.GetBalanceAsync(privateTeamGameOwner);
+foreach (var cardKind in new[] { RoomCardKind.Daily, RoomCardKind.Unlimited })
+{
+    publicTeamLive.CardKind = cardKind;
+    Check(presence.IsGameFlagAvailable(publicTeamLive.Id, "cinema") &&
+          !presence.IsGameFlagAvailable(privateFlagRoom.Id, "cinema"),
+        $"{cardKind} card open group room supports cinema flags without exposing other rooms");
+    await publicTeamGameHub.PostTeamGameFlag("cinema", 0);
+    Check(await wallet.GetBalanceAsync(privateTeamGameOwner) == cinemaFlagBalance,
+        $"{cardKind} cinema flag remains free when game flags have a fee");
+    await publicTeamGameHub.CancelOkey101Flag();
+}
+await socialFeatures.SetOperationTariffsAsync(previousFlagTariffs);
+await publicTeamGameHub.PostTeamGameFlag("cinema", 0);
+var cinemaFlag = okey101Matchmaking.GetFlags().Single(flag => flag.RoomId == publicTeamLive.Id);
+var listedCinema = ((OkObjectResult)(await flagController.GetFlags()).Result!).Value as IReadOnlyList<Okey101Flag>;
+Check(listedCinema?.Single(flag => flag.Id == cinemaFlag.Id) is { VideoTitle: "İlk video", VideoAuthor: "İlk kanal" },
+    "cinema flag exposes the current video title and author");
+publicTeamLive.CurrentItem = publicTeamLive.CurrentItem with { Title = "Sonraki video", Author = "Başka kanal" };
+listedCinema = ((OkObjectResult)(await flagController.GetFlags()).Result!).Value as IReadOnlyList<Okey101Flag>;
+Check(listedCinema?.Single(flag => flag.Id == cinemaFlag.Id) is { VideoTitle: "Sonraki video", VideoAuthor: "Başka kanal" } &&
+      await flagController.JoinFlag(cinemaFlag.Id) is OkObjectResult,
+    "cinema flag updates its video and lets an eligible member join the room");
+publicTeamLive.IsLocked = true;
+Check(await flagController.JoinFlag(cinemaFlag.Id) is ConflictObjectResult &&
+      okey101Matchmaking.GetFlag(cinemaFlag.Id) is null,
+    "locking a room invalidates its cinema flag and prevents joining");
+publicTeamLive.IsLocked = false;
+await publicTeamGameHub.PostTeamGameFlag("cinema", 0);
+await publicTeamGameHub.SetCinemaMode(false);
+Check(!okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == publicTeamLive.Id),
+    "leaving cinema mode removes the cinema flag");
+publicTeamLive.ActiveGame = previousTeamGame;
+publicTeamLive.CanUseYouTube = previousTeamYouTube;
+publicTeamLive.CardKind = previousTeamCardKind;
+publicTeamLive.CurrentItem = null;
 await publicTeamGameHub.SetActiveGameWithPrice("pisti", 0);
 lock (publicTeamLive.Sync)
 {

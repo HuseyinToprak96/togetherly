@@ -144,8 +144,8 @@ test('game flags are offered only in private group rooms and private room contro
   assert.match(admin, /ÖZEL ODA · \$\{selectedRoom\.isOneToOne \? 'İKİLİ' : 'GRUP'\}/)
   assert.match(api, /getAdminPrivateRooms[\s\S]*private-rooms/)
   assert.match(room, /onPostFlag=\{!state\.isPublic && !state\.isOneToOne/)
-  assert.match(hub, /if \(!live\.IsPrivateGroupRoom \|\| live\.IsAdminControlRoom/)
-  assert.match(presence, /room\.IsPrivateGroupRoom && !room\.IsAdminControlRoom/)
+  assert.match(hub, /game == "cinema" \? live\.IsGroupRoom && !live\.IsOneToOne : live\.IsPrivateGroupRoom/)
+  assert.match(presence, /room\.IsPrivateGroupRoom && IsTeamFlagGame\(game\)/)
 })
 
 test('the room action rejects missing or invalid hub replies rather than claiming the ban succeeded', async () => {

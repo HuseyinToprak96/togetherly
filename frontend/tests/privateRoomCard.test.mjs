@@ -23,6 +23,11 @@ const compiled = ts.transpileModule(source, {
   .replace("from './RoomLockIcon'", `from '${lock}'`)
   .replace("from './RoomVoiceCount'", `from '${counts}'`)
 const { PrivateRoomCard } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const seatsSource = await readFile(new URL('../src/lib/roomCardSeats.ts', import.meta.url), 'utf8')
+const seatsCompiled = ts.transpileModule(seatsSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const { privateRoomSeatPreview } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
 
 function elements(node) {
   if (Array.isArray(node)) return node.flatMap(elements)
@@ -34,6 +39,16 @@ const room = {
   id: 'one', name: 'Oda', voiceCount: 1, listenerCount: 0,
   participants: [{ displayName: 'Deniz', avatarId: 'dj-woman', isOwner: true }],
 }
+
+test('daily and unlimited card rooms show the founder only in the portrait, not among other speakers', () => {
+  const other = { displayName: 'Ege', avatarId: null, isOwner: false }
+  for (const cardKind of [0, 1]) {
+    const preview = privateRoomSeatPreview({ ...room, cardKind, voiceCapacity: 3, participants: [...room.participants, other] })
+    assert.deepEqual(preview.members, [other])
+    assert.equal(preview.capacity, 2)
+    assert.equal(privateRoomSeatPreview({ ...room, cardKind, voiceCapacity: 3, participants: [other] }).capacity, 3)
+  }
+})
 
 test('open room card uses the founder portrait and provides a full-card entry control', () => {
   let joined = 0

@@ -453,7 +453,10 @@ public sealed class RoomPresence
         if (!_rooms.TryGetValue(roomId, out var room)) return false;
         lock (room.Sync)
         {
-            if (room.IsClosed || !CanUseGameFlag(room, game) || room.ActiveGame != game) return false;
+            if (room.IsClosed || !CanUseGameFlag(room, game)) return false;
+            if (game == "cinema")
+                return !room.IsLocked && room.CanUseYouTube && room.CinemaMode && room.CurrentItem is not null;
+            if (room.ActiveGame != game) return false;
             if (game == "pisti" && room.TeamGame is { IsFinished: false }) return false;
             var members = room.Members.Values;
             var players = members.Where(member => member.AccountId is not null &&
@@ -469,7 +472,15 @@ public sealed class RoomPresence
 
     private static bool IsTeamFlagGame(string? game) => game == "okey101" || PrivateTeamGame.IsKnown(game);
     private static bool CanUseGameFlag(LiveRoom room, string? game) =>
-        room.IsPrivateGroupRoom && !room.IsAdminControlRoom && IsTeamFlagGame(game);
+        !room.IsAdminControlRoom && (game == "cinema"
+            ? room.IsGroupRoom && !room.IsOneToOne
+            : room.IsPrivateGroupRoom && IsTeamFlagGame(game));
+
+    public (string? Title, string? Author) GetCinemaFlagVideo(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return (null, null);
+        lock (room.Sync) return (room.CurrentItem?.Title, room.CurrentItem?.Author);
+    }
 
     public bool RemoveUnavailableOkey101Flag(Okey101Flag flag, Okey101MatchmakingService matchmaking)
     {

@@ -68,6 +68,7 @@ import { Avatar } from '../lib/Avatar'
 import { DEFAULT_AVATAR_ID, avatarIdForDisplay, avatarGroupTabs, groupAvatars, useAvatarSettings } from '../lib/avatars'
 import { useSocialFeatures } from '../lib/socialFeatures'
 import { PrivateRoomCard } from './PrivateRoomCard'
+import { privateRoomSeatPreview } from '../lib/roomCardSeats'
 import { AvatarPackagePreview } from './AvatarPackagePreview'
 import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCount'
 import { RoomMembersCarousel } from './RoomMembersCarousel'
@@ -1837,17 +1838,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               ) : (
                 <div className="private-room-list">
                   {visiblePrivateRooms.map((room) => {
-                    const participants = room.participants ?? []
-                    const seatMembers = room.voiceCapacity != null && room.voiceCapacity > 0
-                      ? participants : participants.filter((member) => !member.isOwner)
+                    const { members: seatMembers, capacity: seatCapacity } = privateRoomSeatPreview(room)
                     const canJoin = room.canEnter !== false && !room.isLocked && (!account || account.usernameUnique) && roomAction === null && !accountLoading && !busy
                     const themeIsDark = roomThemes?.themes.find((theme) => theme.id === room.themeId)?.isDark ?? true
                     const join = () => requestRoomJoin(room)
                     return <PrivateRoomCard key={room.id} room={room} canJoin={canJoin} roomAction={roomAction}
                       style={roomThemeStyle(room.themeId, roomThemes)} themeIsDark={themeIsDark} onJoin={join}
                       onUnlock={() => void unlockRoom(room)} onRemove={(beforeRemove) => void removeRoom(room, beforeRemove)}>
-                      {!room.isOneToOne && (seatMembers.length > 0 || (room.voiceCapacity ?? 0) > 0) &&
-                        <RoomMembersCarousel members={seatMembers} capacity={room.voiceCapacity} onJoin={canJoin ? join : undefined} />}
+                      {!room.isOneToOne && (seatMembers.length > 0 || (seatCapacity ?? 0) > 0) &&
+                        <RoomMembersCarousel members={seatMembers} capacity={seatCapacity} onJoin={canJoin ? join : undefined} />}
                     </PrivateRoomCard>
                   })}
                 </div>

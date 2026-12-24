@@ -1527,11 +1527,11 @@ public sealed class RoomHub(
     public async Task PostTeamGameFlag(string game, int expectedPrice)
     {
         var (live, me) = Current();
-        if (game != "okey101" && !PrivateTeamGame.IsKnown(game))
+        if (game != "cinema" && game != "okey101" && !PrivateTeamGame.IsKnown(game))
             throw new HubException("Bu oyun için eşleşme bayrağı kullanılamıyor.");
         if (me.AccountId is not { } accountId)
             throw new HubException("Bayrak göndermek için üye hesabı gerekli.");
-        if (!live.IsPrivateGroupRoom || live.IsAdminControlRoom ||
+        if (!(game == "cinema" ? live.IsGroupRoom && !live.IsOneToOne : live.IsPrivateGroupRoom) || live.IsAdminControlRoom ||
             !me.IsRoomOwner && !me.CanKick)
             throw new HubException("Bayrağı yalnızca oda sahibi veya moderatörü gönderebilir.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -1546,7 +1546,7 @@ public sealed class RoomHub(
                 if (okey101Matchmaking.HasFlag(live.Id))
                     throw new HubException("Bu oda için bayrak zaten açık.");
                 var tariffs = await socialFeatures.GetEffectiveOperationTariffsAsync(Context.ConnectionAborted);
-                var price = moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
+                var price = game == "cinema" || moderation.IsAdmin(accountId) ? 0 : tariffs.Okey101Flag;
                 if (price != expectedPrice)
                     throw new HubException("Bayrak ücreti değişti; güncel ücreti onaylayıp tekrar dene.");
                 if (price > 0)
@@ -1574,7 +1574,8 @@ public sealed class RoomHub(
         {
             EnsureCurrentMember(live, me);
             var isManager = me.IsRoomOwner || me.CanKick;
-            if (!isManager || !live.IsPrivateGroupRoom || live.IsAdminControlRoom)
+            var cinemaFlag = okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == live.Id && flag.Game == "cinema");
+            if (!isManager || !(cinemaFlag ? live.IsGroupRoom && !live.IsOneToOne : live.IsPrivateGroupRoom) || live.IsAdminControlRoom)
                 throw new HubException("Bayrağı yalnızca oda sahibi veya moderatörü kaldırabilir.");
             if (!okey101Matchmaking.CancelFlag(live.Id, accountId, isRoomManager: isManager))
                 throw new HubException("Bu odanın bayrağı bulunamadı.");
@@ -3015,6 +3016,7 @@ public sealed class RoomHub(
                     throw new HubException("Oda kilidi değiştirilemedi.");
                 lock (live.Sync) live.IsLocked = locked;
                 await Clients.Group(Group(live.Id)).SendAsync("roomLockChanged", locked);
+                if (locked) await RemoveUnavailableOkey101FlagsAsync(live);
             }
             finally { live.ActivityChange.Release(); }
         }
@@ -3839,6 +3841,7 @@ public sealed class RoomHub(
             if (cinemaSeats is not null)
                 await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
             await Clients.Group(Group(live.Id)).SendAsync("cinemaModeChanged", enabled);
+            if (!enabled) await RemoveUnavailableOkey101FlagsAsync(live);
         }
         finally { live.ActivityChange.Release(); }
     }
@@ -4935,7 +4938,15 @@ public sealed class RoomHub(
 
     private Task BroadcastPlayback(LiveRoom live) => Clients.Group(Group(live.Id)).SendAsync("playback", live.Playback);
 
-    private Task BroadcastCurrentItem(LiveRoom live) => Clients.Group(Group(live.Id)).SendAsync("currentItem", live.CurrentItem);
+    private async Task BroadcastCurrentItem(LiveRoom live)
+    {
+        await Clients.Group(Group(live.Id)).SendAsync("currentItem", live.CurrentItem);
+        if (okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == live.Id && flag.Game == "cinema"))
+        {
+            await RemoveUnavailableOkey101FlagsAsync(live);
+            await Clients.All.SendAsync("okey101FlagsChanged");
+        }
+    }
 
     private static void PausePlayback(LiveRoom live)
     {

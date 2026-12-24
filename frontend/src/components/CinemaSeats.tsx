@@ -14,7 +14,6 @@ type Props = {
   onSelectSeat: (index: number | null) => Promise<void | undefined>
   onAddSeat?: () => Promise<void | undefined>
   onRemoveSeat?: (index: number) => Promise<void | undefined>
-  onShuffle?: () => Promise<void | undefined>
   onSelectMember: (connectionId: string) => void
   videoStreams?: Record<string, MediaStream>
   localStream?: MediaStream | null
@@ -23,7 +22,7 @@ type Props = {
   roomGiftEffects?: RoomGiftEffect[]
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onShuffle, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [] }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [] }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -43,13 +42,6 @@ export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabl
             : seats[me] != null && <button type="button" className="ghost-button" disabled={disabled || busy} onClick={() => void run(() => onSelectSeat(null))}>Koltuktan kalk</button>}
           {onAddSeat && <button type="button" className="seat-manage-add" aria-label="Sinema koltuğu ekle" title="Sinema koltuğu ekle"
             disabled={disabled || busy || seatCount >= 20} onClick={() => void run(onAddSeat)}>＋</button>}
-          {onShuffle && (
-            <button type="button" className="cinema-shuffle" aria-label="Koltuklara rastgele dağıt" title="Koltuklara rastgele dağıt" disabled={disabled || busy} onClick={() => void run(onShuffle)}>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 6h3c5 0 5 12 10 12h5m-3-3 3 3-3 3M3 18h3c2 0 3-2 4-4m3-4c1-2 2-4 5-4h3m-3-3 3 3-3 3" />
-              </svg>
-            </button>
-          )}
         </div>
       </div>
       <div className="cinema-seat-grid">

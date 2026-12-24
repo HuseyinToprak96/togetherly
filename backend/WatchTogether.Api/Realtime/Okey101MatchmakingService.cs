@@ -13,7 +13,9 @@ public sealed record Okey101Flag(
     long CreatedAt,
     long ExpiresAt,
     IReadOnlyList<Okey101FlagPlayer>? Players = null,
-    string Game = "okey101");
+    string Game = "okey101",
+    string? VideoTitle = null,
+    string? VideoAuthor = null);
 
 public sealed record Okey101FlagPlayer(string DisplayName, string? AvatarId, int SeatIndex);
 
