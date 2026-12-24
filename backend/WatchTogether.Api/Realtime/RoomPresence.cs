@@ -88,6 +88,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool ListenerOnly => IsPublic && OwnerAccountId is null && IsListenerOnlyRoom(Id);
     public bool UsesVoiceSeats => IsPublic && SeatsRequired;
     public int MicrophoneSeats { get; set; } = microphoneSeats;
+    public int? MicrophoneSeatsBeforeCinema { get; set; }
     public bool SeatsRequired { get; set; } = seatsRequired;
     public bool OwnerInitialSeatPending { get; set; } = isPublic && ownerAccountId is not null;
     public int CinemaSeatCount { get; set; } = isOneToOne ? 2 : 20;
@@ -143,7 +144,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
         !ListenerOnly && (IsOneToOne ||
         (UsesVoiceSeats
             ? (member.SeatIndex is not null || member.InTabooVoice && ActiveGame == "taboo" ||
-               CanUseYouTube && CinemaMode && CinemaSeats.ContainsKey(member.ConnectionId) && member.ExpiresAt is not null) &&
+               CanUseYouTube && CinemaMode && CinemaSeats.ContainsKey(member.ConnectionId)) &&
               (member.ExpiresAt is null || member.ExpiresAt > now)
             : member.ExpiresAt is { } expiry && expiry > now));
 

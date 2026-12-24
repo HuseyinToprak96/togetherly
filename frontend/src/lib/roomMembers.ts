@@ -13,7 +13,7 @@ type PresenceRoom = Pick<RoomSnapshot, 'members' | 'additionalListeners' | 'list
 
 export function hasActiveCinemaSeat(room: PresenceRoom, member: Member, now: number) {
   return room.canUseYouTube && room.cinemaMode && room.cinemaSeats[member.connectionId] != null &&
-    member.expiresAt != null && member.expiresAt > now
+    (member.expiresAt == null || member.expiresAt > now)
 }
 
 export function isVoiceMember(room: PresenceRoom, member: Member, now: number) {

@@ -248,8 +248,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [walletError, setWalletError] = useState<string | null>(null)
   const [walletRetry, setWalletRetry] = useState(0)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  const shouldLoadRoomRights = Boolean(state && !state.isOneToOne && state.cardKind !== 0 &&
+    (state.cardKind != null || state.isPublic))
   useEffect(() => {
-    if (status !== 'online' || !me?.accountId || !state?.cardKind || state.isOneToOne) return
+    if (status !== 'online' || !me?.accountId || !shouldLoadRoomRights) return
     let active = true
     const refresh = () => {
       void getRoomRights().then((rights) => { if (active) setRoomRights(rights) })
@@ -263,7 +265,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     refresh()
     const timer = window.setInterval(refresh, 30000)
     return () => { active = false; window.clearInterval(timer) }
-  }, [status, me?.accountId, me?.extensionsUsedToday, state?.cardKind, state?.isOneToOne])
+  }, [status, me?.accountId, me?.extensionsUsedToday, shouldLoadRoomRights])
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null)
   const [showGuests, setShowGuests] = useState(false)
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
@@ -1740,7 +1742,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
         connected={status === 'online'}
       />
-      {state.isPublic && state.seatsRequired && !state.listenerOnly && (
+      {state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={cameraMembers}

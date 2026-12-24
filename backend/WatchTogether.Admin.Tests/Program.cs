@@ -5832,8 +5832,62 @@ catch (HubException exception) when (exception.Message.Contains("kurucu ve moder
 try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("guest changed cinema mode"); }
 catch (HubException) { }
 await cinemaOwnerHub.SetCinemaMode(true);
-Check(cinemaRoom.CinemaSeats["cinema-0"] == 0 && cinemaRoom.Members["cinema-0"].SeatIndex == 0,
-    "entering cinema mode mirrors occupied microphone seats without moving the member");
+Check(cinemaRoom.CinemaSeats["cinema-0"] == 0 && cinemaRoom.Members["cinema-0"].SeatIndex is null &&
+      cinemaRoom.MicrophoneSeats == 2,
+    "entering cinema mode moves the speaker to a cinema seat while retaining voice-seat capacity");
+var pairCinemaOwner = Guid.NewGuid();
+var pairCinemaGuest = Guid.NewGuid();
+var pairCinemaRoom = presence.GetOrCreate(Guid.NewGuid(), false, true, pairCinemaOwner, true, 2, false);
+pairCinemaRoom.Members["pair-cinema-owner"] = new LiveMember("pair-cinema-owner", "Pair owner", false, false, true,
+    pairCinemaOwner, IsRoomOwner: true);
+pairCinemaRoom.Members["pair-cinema-guest"] = new LiveMember("pair-cinema-guest", "Pair guest", false, false, false,
+    pairCinemaGuest);
+presence.Track("pair-cinema-owner", pairCinemaRoom.Id);
+presence.Track("pair-cinema-guest", pairCinemaRoom.Id);
+var pairCinemaHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+    socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
+{
+    Context = new TestContext("pair-cinema-owner"),
+    Clients = new TestCallerClients(hub.Proxy),
+};
+await pairCinemaHub.SetCinemaMode(true);
+Check(pairCinemaRoom.CinemaSeats.Count == 2 &&
+      pairCinemaRoom.CinemaSeats.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(["pair-cinema-owner", "pair-cinema-guest"]) &&
+      pairCinemaRoom.CinemaSeats.Values.Distinct().Count() == 2 &&
+      pairCinemaRoom.Members.Values.All(member => member.SeatIndex is null),
+    "entering one-to-one cinema mode seats both voice participants without changing their voice state");
+foreach (var cardKind in new[] { RoomCardKind.Daily, RoomCardKind.Unlimited })
+{
+    var cinemaCardOwner = Guid.NewGuid();
+    var cardRoom = presence.GetOrCreate(Guid.NewGuid(), true, true,
+        cardKind == RoomCardKind.Daily ? null : cinemaCardOwner, false, 3, true);
+    cardRoom.CardKind = cardKind;
+    cardRoom.Members["card-cinema-owner"] = new LiveMember("card-cinema-owner", "Card owner", false, false, true,
+        cinemaCardOwner, IsRoomOwner: true, SeatIndex: 0);
+    var cardGuest = Guid.NewGuid();
+    cardRoom.Members["card-cinema-guest"] = new LiveMember("card-cinema-guest", "Card guest", false, false, true,
+        cardGuest, SeatIndex: 1, ExpiresAt: LiveRoom.Now() + 300_000);
+    presence.Track("card-cinema-owner", cardRoom.Id);
+    presence.Track("card-cinema-guest", cardRoom.Id);
+    var cardHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+        socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
+    {
+        Context = new TestContext("card-cinema-owner"),
+        Clients = new TestCallerClients(hub.Proxy),
+    };
+    await cardHub.SetCinemaMode(true);
+    Check(cardRoom.CinemaSeats.Count == 2 && cardRoom.MicrophoneSeats == 3 &&
+          cardRoom.Members.Values.All(member => member.SeatIndex is null),
+        $"{cardKind} card cinema seating moves every speaker and disables voice seats");
+    try { await cardHub.TakeSeat(2); throw new Exception($"{cardKind} card allowed voice seating during cinema"); }
+    catch (HubException) { }
+    await cardHub.SetCinemaMode(false);
+    Check(cardRoom.CinemaSeats.Count == 0 && cardRoom.MicrophoneSeats == 3 &&
+          cardRoom.Members.Values.Count(member => member.SeatIndex is not null) == 2,
+        $"{cardKind} card song mode restores voice seats and their previous capacity");
+    presence.Untrack("card-cinema-owner");
+    presence.Untrack("card-cinema-guest");
+}
 await cinemaGuestHub.SelectCinemaSeat(7);
 Check(cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"] is { SeatIndex: null, ExpiresAt: not null } &&
       cinemaRoom.IsInVoice(cinemaRoom.Members["cinema-1"], LiveRoom.Now()),
@@ -5861,7 +5915,7 @@ Check(cinemaRoom.CinemaSeats.Count == 3 &&
       cinemaRoom.CinemaSeats.Values.Distinct().Count() == 3 &&
       cinemaRoom.CinemaSeats.Values.All(seat => seat is >= 0 and < 20) &&
       cinemaRoom.CinemaSeats["cinema-2"] == 9 &&
-      cinemaRoom.Members["cinema-0"].SeatIndex == 0,
+      cinemaRoom.Members["cinema-0"].SeatIndex is null,
     "founder shuffles only speakers and preserves listeners' manually selected seats");
 Check(cinemaRoom.CinemaSeatCount == 20, "cinema mode starts with twenty seats");
 try { await cinemaGuestHub.RemoveCinemaSeat(19); throw new Exception("guest closed a cinema seat"); }

@@ -160,13 +160,23 @@ test('cinema-seat participants with an active voice session count as speakers', 
   assert.deepEqual(roomPresenceCounts({ ...room, cinemaMode: false }, 99), { voiceCount: 0, listenerCount: 2 })
 })
 
-test('cinema-seat participants without an active voice session remain listeners', () => {
+test('cinema-seat participants with no personal expiry remain active voice members', () => {
   const room = {
     members: [{ connectionId: 'cinema-listener', expiresAt: null }],
     additionalListeners: [], listenerOnly: false, isOneToOne: false, isPublic: true, seatsRequired: true,
     activeGame: null, canUseYouTube: true, cinemaMode: true, cinemaSeats: { 'cinema-listener': 4 },
   }
-  assert.deepEqual(roomPresenceCounts(room, 99), { voiceCount: 0, listenerCount: 1 })
+  assert.deepEqual(roomPresenceCounts(room, 99), { voiceCount: 1, listenerCount: 0 })
+})
+
+test('voice seats are hidden and disabled while cinema mode is active', () => {
+  assert.match(roomSource, /state\.isPublic && state\.seatsRequired && !state\.listenerOnly && !state\.cinemaMode/)
+})
+
+test('public non-card rooms load time-extension rights', () => {
+  assert.match(roomSource, /state\.cardKind !== 0 &&\s*\(state\.cardKind != null \|\| state\.isPublic\)/)
+  assert.match(roomSource, /const extensionPrice = roomRights === null \? undefined/)
+  assert.match(roomSource, /!canPayForExtension/)
 })
 
 test('minimized room displays the name, own avatar, live counts and unread messages', () => {

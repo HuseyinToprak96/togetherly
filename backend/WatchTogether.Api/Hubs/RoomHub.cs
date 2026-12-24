@@ -3706,6 +3706,7 @@ public sealed class RoomHub(
         try
         {
             Dictionary<string, int>? cinemaSeats = null;
+            LiveMember[] movedFromVoiceSeats = [];
             LiveMember[] returnedToVoiceSeats = [];
             int? microphoneSeatCount = null;
             int currentMicrophoneSeatCount = 0;
@@ -3722,18 +3723,37 @@ public sealed class RoomHub(
                 if (enabled && !live.CinemaMode)
                 {
                     var occupiedSeats = live.CinemaSeats.Values.ToHashSet();
-                    foreach (var member in live.Members.Values
-                                 .Where(member => member.SeatIndex is not null)
-                                 .OrderBy(member => member.SeatIndex))
+                    var now = LiveRoom.Now();
+                    var membersInVoice = live.Members.Values
+                        .Where(member => (live.UsesVoiceSeats || live.IsOneToOne) && live.IsInVoice(member, now))
+                        .OrderBy(member => member.SeatIndex is null ? 1 : 0)
+                        .ThenBy(member => member.SeatIndex)
+                        .ThenBy(member => member.IsRoomOwner ? 0 : 1)
+                        .ThenBy(member => member.ConnectionId, StringComparer.Ordinal)
+                        .ToArray();
+                    var reservedCinemaSeats = ReservedCinemaSeatIndexes(live, now);
+                    var availableCinemaSeats = new SortedSet<int>(Enumerable.Range(0, live.CinemaSeatCount)
+                        .Where(seat => !occupiedSeats.Contains(seat) && !reservedCinemaSeats.Contains(seat)));
+                    if (membersInVoice.Count(member => !live.CinemaSeats.ContainsKey(member.ConnectionId)) > availableCinemaSeats.Count)
+                        throw new HubException("Sesteki herkes için yeterli sinema koltuğu yok.");
+                    live.MicrophoneSeatsBeforeCinema = live.UsesVoiceSeats ? live.MicrophoneSeats : null;
+                    foreach (var member in membersInVoice)
                     {
                         if (live.CinemaSeats.ContainsKey(member.ConnectionId)) continue;
-                        var preferredSeat = member.SeatIndex!.Value;
-                        var cinemaSeat = preferredSeat < live.CinemaSeatCount && !occupiedSeats.Contains(preferredSeat)
-                            ? preferredSeat
-                            : Enumerable.Range(0, live.CinemaSeatCount).FirstOrDefault(seat => !occupiedSeats.Contains(seat), -1);
-                        if (cinemaSeat < 0) continue;
+                        var preferredSeat = member.SeatIndex;
+                        var cinemaSeat = preferredSeat is { } seat && availableCinemaSeats.Contains(seat)
+                            ? seat : availableCinemaSeats.Min;
+                        availableCinemaSeats.Remove(cinemaSeat);
                         live.CinemaSeats[member.ConnectionId] = cinemaSeat;
                         occupiedSeats.Add(cinemaSeat);
+                    }
+                    if (live.UsesVoiceSeats)
+                    {
+                        movedFromVoiceSeats = membersInVoice
+                            .Where(member => member.SeatIndex is not null)
+                            .Select(member => member with { SeatIndex = null })
+                            .ToArray();
+                        foreach (var member in movedFromVoiceSeats) live.Members[member.ConnectionId] = member;
                     }
                     cinemaSeats = new Dictionary<string, int>(live.CinemaSeats);
                     live.CinemaMode = true;
@@ -3773,7 +3793,9 @@ public sealed class RoomHub(
                             returnedToVoiceSeats = membersToSeat
                                 .Select((member, index) => member with { SeatIndex = assignedSeats[index], SeatCooldownUntil = null })
                                 .ToArray();
-                            microphoneSeatCount = Math.Max(1, reservedSeats.Concat(assignedSeats).Max() + 1);
+                            microphoneSeatCount = Math.Max(
+                                live.MicrophoneSeatsBeforeCinema ?? 1,
+                                Math.Max(1, reservedSeats.Concat(assignedSeats).Max() + 1));
                             currentMicrophoneSeatCount = live.MicrophoneSeats;
                             if (currentMicrophoneSeatCount != microphoneSeatCount &&
                                 live.OwnerAccountId is not null &&
@@ -3805,12 +3827,15 @@ public sealed class RoomHub(
                     }
                     live.CinemaSeats.Clear();
                     live.CinemaMode = false;
+                    live.MicrophoneSeatsBeforeCinema = null;
                 }
                 foreach (var member in returnedToVoiceSeats)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 if (microphoneSeatCount is { } updatedSeatCount && updatedSeatCount != currentMicrophoneSeatCount)
                     await Clients.Group(Group(live.Id)).SendAsync("seatCountChanged", updatedSeatCount);
             }
+            foreach (var member in movedFromVoiceSeats)
+                await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
             if (cinemaSeats is not null)
                 await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
             await Clients.Group(Group(live.Id)).SendAsync("cinemaModeChanged", enabled);
@@ -4229,6 +4254,7 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
+                if (live.CinemaMode) throw new HubException("Film modunda ses koltukları kapalı.");
                 if (current.SeatBlocked)
                     throw new HubException("Ses süren dolduğu için tekrar koltuğa oturamazsın.");
                 if (!live.SeatsRequired)
@@ -4298,6 +4324,7 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
+                if (live.CinemaMode) throw new HubException("Film modunda ses koltukları kapalı.");
                 if (current.SeatIndex is null) throw new HubException("Bir koltukta değilsin.");
                 updated = current with { SeatIndex = null, Mic = false, ExpiresAt = null };
                 live.Members[me.ConnectionId] = updated;
@@ -4328,6 +4355,7 @@ public sealed class RoomHub(
             {
                 if (live.IsClosed || !live.SeatsRequired || !live.Members.ContainsKey(me.ConnectionId))
                     throw new HubException("Koltuklar kullanılamıyor.");
+                if (live.CinemaMode) throw new HubException("Film modunda ses koltukları kapalı.");
                 if (removedIndex is int index && (index < 0 || index >= live.MicrophoneSeats))
                     throw new HubException("Koltuk bulunamadı.");
                 if (removedIndex is int ownerSeat && (live.Members.Values.Any(member => member.IsRoomOwner && member.SeatIndex == ownerSeat) ||
