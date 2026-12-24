@@ -162,7 +162,8 @@ export const completeDailyGame = (game: DailyGameEntry['type'], result: {
 export type AdminDailyGamePuzzle = { type: 'zip' | 'sudoku'; zipCheckpoints: number[] | null; sudokuPuzzle: string | null; sudokuSolution: string | null }
 export type AdminDailyGameDraft = { puzzle: AdminDailyGamePuzzle; difficulty: 'easy' | 'medium' | 'hard' | 'custom'; approved: boolean; frozen: boolean; revision: number }
 export type AdminDailyGameReview = { period: string; games: Record<'zip' | 'sudoku', AdminDailyGameDraft> }
-export const getAdminDailyGames = () => request<{ review: AdminDailyGameReview | null }>('/api/admin/daily-games', { cache: 'no-store' })
+export const getAdminDailyGames = (period?: string) => request<{ review: AdminDailyGameReview; nextPeriod: string }>(
+  `/api/admin/daily-games${period ? `?${new URLSearchParams({ period })}` : ''}`, { cache: 'no-store' })
 export const updateAdminDailyGame = (game: 'zip' | 'sudoku', body: {
   period: string; revision: number; puzzle?: AdminDailyGamePuzzle; difficulty?: 'easy' | 'medium' | 'hard'; approve?: boolean
 }) => request<AdminDailyGameDraft>(`/api/admin/daily-games/${game}`, { method: 'PUT', body: JSON.stringify(body) })

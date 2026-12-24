@@ -124,6 +124,7 @@ public sealed class RoomHub(
 
     private static string Group(Guid roomId) => $"room:{roomId}";
     public static string AccountGroup(Guid accountId) => $"account:{accountId:N}";
+    private static string MemberLikesGroup(Guid accountId) => $"member-likes:{accountId:N}";
 
     public override async Task OnConnectedAsync()
     {
@@ -970,7 +971,35 @@ public sealed class RoomHub(
                 await Clients.Group(Group(room.Id)).SendAsync("roomLike", like, Context.ConnectionAborted);
             }
         }
+        if (added)
+        {
+            await Clients.Group(AccountGroup(targetAccount)).SendAsync("memberLikeCountChanged",
+                targetAccount, record.Likers.Count, record.Revision, Context.ConnectionAborted);
+            await Clients.Group(MemberLikesGroup(targetAccount)).SendAsync("watchedMemberLikesChanged",
+                targetAccount, record.Likers.Count, record.Revision, Context.ConnectionAborted);
+            await Clients.Group(AccountGroup(likerAccount)).SendAsync("memberLikedByYou",
+                targetAccount, record.Likers.Count, record.Revision, Context.ConnectionAborted);
+        }
         return new MemberLikeState(targetConnectionId, record.Likers.Count, true, record.Revision);
+    }
+
+    public async Task<WatchedMemberLikeState> WatchMemberLikes(Guid targetAccount)
+    {
+        if (!Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var viewer))
+            throw new HubException("Beğenileri görmek için giriş yapmalısın.");
+        var sharesRoom = false;
+        foreach (var room in presence.Rooms)
+        {
+            lock (room.Sync)
+                sharesRoom = room.Members.Values.Any(member => member.AccountId == viewer) &&
+                    room.Members.Values.Any(member => member.AccountId == targetAccount);
+            if (sharesRoom) break;
+        }
+        if (!sharesRoom) throw new HubException("Bu kişiyle aynı odada bulunmalısın.");
+        await Groups.AddToGroupAsync(Context.ConnectionId, MemberLikesGroup(targetAccount), Context.ConnectionAborted);
+        var likes = new MemberLikes(database ?? throw new InvalidOperationException("Beğeni veritabanı yapılandırılmadı."));
+        var record = await likes.GetAsync(targetAccount, Context.ConnectionAborted);
+        return new WatchedMemberLikeState(record.Likers.Count, record.Likers.ContainsKey(viewer.ToString("N")), record.Revision);
     }
 
     public async Task<MemberLikeState[]> GetMemberLikeStates(string? targetConnectionId)

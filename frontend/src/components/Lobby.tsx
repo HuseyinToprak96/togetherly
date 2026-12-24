@@ -24,6 +24,7 @@ import {
   getGroupMessageSummaries,
   getMessageAccess,
   getModerationAccess,
+  getMyLikeCount,
   getMyRooms,
   getOperationTariffs,
   getOwnedAvatars,
@@ -83,6 +84,7 @@ import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
 import { DailyTasks } from './DailyTasks'
 import { ProfileLikeCount } from './ProfileLikeCount'
+import { loadProfileLikes } from '../lib/roomLikes'
 import { clearRoomCreation, reserveRoomCreation, type PendingRoomCreation } from '../lib/roomCreationOperation'
 
 type Props = {
@@ -345,6 +347,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [account, setAccount] = useState<Account | null>(null)
+  useEffect(() => {
+    const token = localStorage.getItem(AUTH_TOKEN_KEY)
+    if (account?.id && token) void loadProfileLikes(account.id, token, getMyLikeCount)
+  }, [account?.id])
   const [taskStatus, setTaskStatus] = useState<{ accountId: string; enabled: boolean; isNew: boolean } | null>(null)
   const [taskStatusError, setTaskStatusError] = useState<string | null>(null)
   const [gameStatus, setGameStatus] = useState<{ accountId: string; isNew: boolean } | null>(null)

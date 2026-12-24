@@ -26,6 +26,7 @@ import {
   getMessageAccess,
   getWallet,
   getModerationAccess,
+  getMyLikeCount,
   getNotifications,
   getRoomRights,
   getOkey101Flags,
@@ -63,6 +64,7 @@ import { GAMES } from '../lib/games'
 import { DeletedMessageMarker } from './DeletedMessageMarker'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { useMessageOutbox } from '../lib/useMessageOutbox'
+import { refreshProfileLikesForSession, setMemberLikesTransport, updateProfileLikes, updateWatchedMemberLikes, type WatchedLikes } from '../lib/roomLikes'
 
 type Props = {
   host: HTMLElement | null
@@ -610,7 +612,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   }, [sessionToken])
 
   useEffect(() => {
-    if (!hasSession) {
+    if (!hasSession || !sessionToken) {
       return
     }
 
@@ -620,6 +622,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     let pollTimer = 0
     let reconnectTimer = 0
     let connection: HubConnection | null = null
+    let hasConnected = false
     let unreadRefreshing = false
     let unreadRefreshRequested = false
 
@@ -717,8 +720,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Error)
       .build()
+    const likeConnection = connection
+    const likeTransport = {
+      token: sessionToken,
+      load: (accountId: string) => likeConnection.invoke<WatchedLikes>('WatchMemberLikes', accountId),
+    }
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
+    connection.on('memberLikeCountChanged', (accountId: string, count: number, revision: number) => {
+      updateProfileLikes(accountId, sessionToken, count, revision)
+    })
+    connection.on('watchedMemberLikesChanged', (accountId: string, count: number, revision: number) =>
+      updateWatchedMemberLikes(accountId, sessionToken, count, revision))
+    connection.on('memberLikedByYou', (accountId: string, count: number, revision: number) =>
+      updateWatchedMemberLikes(accountId, sessionToken, count, revision, true))
     connection.on('avatarSettingsChanged', () => window.dispatchEvent(new Event('togetherly:avatar-settings-refresh')))
     connection.on('friendRequestReceived', () => { void refresh() })
     connection.on('friendPokeReceived', () => { void refresh() })
@@ -808,9 +823,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     })
     connection.on('friendshipUpdated', () => { void refresh(); void refreshUnread() })
     connection.on('socialFeaturesChanged', () => { window.dispatchEvent(new Event('togetherly:social-features-changed')) })
-    connection.onreconnecting(() => undefined)
+    connection.onreconnecting(() => setMemberLikesTransport(null))
     connection.onreconnected(() => {
       if (cancelled) return
+      refreshProfileLikesForSession(sessionToken, getMyLikeCount)
+      setMemberLikesTransport(likeTransport)
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
       window.dispatchEvent(new Event('togetherly:okey101-flags-changed'))
       void refresh()
@@ -822,6 +839,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       void connection.start()
         .then(() => {
           if (cancelled) return
+          if (hasConnected) refreshProfileLikesForSession(sessionToken, getMyLikeCount)
+          hasConnected = true
+          setMemberLikesTransport(likeTransport)
           window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
           void refresh()
         })
@@ -833,6 +853,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
     connection.onclose(() => {
       if (cancelled) return
+      setMemberLikesTransport(null)
       reconnectTimer = window.setTimeout(startConnection, 5000)
     })
     startConnection()
@@ -841,6 +862,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     return () => {
       refreshUnreadRef.current = null
       cancelled = true
+      setMemberLikesTransport(null)
       window.clearTimeout(pollTimer)
       window.clearTimeout(reconnectTimer)
       refreshRef.current = null

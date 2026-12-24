@@ -4,8 +4,10 @@ import { getAdminDailyGames, updateAdminDailyGame, type AdminDailyGameDraft, typ
 type Game = 'zip' | 'sudoku'
 type Difficulty = 'easy' | 'medium' | 'hard'
 
-export function DraftEditor({ game, draft, period, onUpdated }: {
+export function DraftEditor({ game, draft, period, onUpdated, onDirtyChange, onBusyChange }: {
   game: Game; draft: AdminDailyGameDraft; period: string; onUpdated: (game: Game, draft: AdminDailyGameDraft) => void
+  onDirtyChange?: (game: Game, dirty: boolean) => void
+  onBusyChange?: (game: Game, busy: boolean) => void
 }) {
   const [cells, setCells] = useState(() => game === 'zip'
     ? (draft.puzzle.zipCheckpoints ?? []).map((value) => value ? String(value) : '')
@@ -16,7 +18,7 @@ export function DraftEditor({ game, draft, period, onUpdated }: {
   const [error, setError] = useState<string | null>(null)
   const width = game === 'zip' ? Math.sqrt(cells.length) : 6
   const perform = async (action: 'save' | 'generate' | 'approve') => {
-    setBusy(true); setError(null)
+    setBusy(true); onBusyChange?.(game, true); setError(null)
     try {
       const puzzle = game === 'zip'
         ? { type: game, zipCheckpoints: cells.map((value) => value === '' ? 0 : Number(value)), sudokuPuzzle: null, sudokuSolution: null }
@@ -27,7 +29,7 @@ export function DraftEditor({ game, draft, period, onUpdated }: {
       })
       onUpdated(game, result)
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Bulmaca kaydedilemedi.') }
-    finally { setBusy(false) }
+    finally { setBusy(false); onBusyChange?.(game, false) }
   }
   return <fieldset className="admin-daily-task">
     <legend>{game === 'zip' ? 'İz Rotası' : 'Sayı Örgüsü'}</legend>
@@ -43,6 +45,7 @@ export function DraftEditor({ game, draft, period, onUpdated }: {
         onChange={(event) => {
           setCells((previous) => previous.map((value, position) => position === index ? event.target.value : value))
           setDirty(true)
+          onDirtyChange?.(game, true)
         }} />)}
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -56,7 +59,7 @@ export function DraftEditor({ game, draft, period, onUpdated }: {
         <option value="easy">Kolay</option><option value="medium">Orta</option><option value="hard">Zor</option>
       </select>
     </label>
-    <button type="button" className="secondary-button" disabled={busy || dirty} onClick={() => void perform('generate')}>Yeniden üret</button>
+    <button type="button" className="secondary-button" disabled={busy || dirty} onClick={() => void perform('generate')}>Üret ve kaydet</button>
   </fieldset>
 }
 
@@ -64,38 +67,57 @@ export function AdminDailyGames() {
   const [review, setReview] = useState<AdminDailyGameReview | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const load = async () => {
-    try {
-      const result = await getAdminDailyGames()
-      setReview(result.review); setLoaded(true); setError(null)
-    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Günlük oyunlar alınamadı.') }
-  }
+  const [period, setPeriod] = useState('')
+  const [nextPeriod, setNextPeriod] = useState('')
+  const [reload, setReload] = useState(0)
+  const [dirtyGames, setDirtyGames] = useState<Record<Game, boolean>>({ zip: false, sudoku: false })
+  const [busyGames, setBusyGames] = useState<Record<Game, boolean>>({ zip: false, sudoku: false })
+  const busy = Object.values(busyGames).some(Boolean)
+  const mayDiscard = () => !Object.values(dirtyGames).some(Boolean) ||
+    window.confirm('Kaydedilmemiş değişiklikler kaybolacak. Devam edilsin mi?')
   useEffect(() => {
     let active = true
-    const refresh = () => {
-      void getAdminDailyGames().then((result) => {
-        if (!active) return
-        setReview((current) => current && current.period === result.review?.period ? current : result.review)
-        setLoaded(true); setError(null)
-      }).catch((failure: unknown) => {
-        if (active) setError(failure instanceof Error ? failure.message : 'Günlük oyunlar alınamadı.')
-      })
-    }
-    refresh()
-    const timer = window.setInterval(refresh, 30_000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [])
+    void getAdminDailyGames(period || undefined).then((result) => {
+      if (!active) return
+      setReview(result.review); setNextPeriod(result.nextPeriod)
+      setLoaded(true); setError(null)
+    }).catch((failure: unknown) => {
+      if (active) { setLoaded(true); setError(failure instanceof Error ? failure.message : 'Günlük oyunlar alınamadı.') }
+    })
+    return () => { active = false }
+  }, [period, reload])
+  const dateValue = (value: string) => value ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}` : ''
   return <section className="admin-section admin-daily-tasks">
-    <h2>Günlük oyun onayı</h2>
-    <p className="account-empty">Bulmacalar Türkiye saatiyle 10.00–12.00 arasında düzenlenebilir. Onaylanmasa da 12.00'de yayınlanır. Düzenleme onayı kaldırır.</p>
+    <h2>Günlük oyun planlama</h2>
+    <p className="account-empty">Bir yayın tarihi seçip oyunları önceden üret ve kaydet. Kaydedilen oyunlar o gün Türkiye saatiyle 12.00'de, onaylanmasa da yayınlanır.</p>
+    <label>Yayın tarihi
+      <input type="date" value={dateValue(period || review?.period || '')} min={dateValue(nextPeriod)} disabled={busy}
+        onChange={(event) => {
+          if (!event.target.value) return
+          if (event.target.value.replaceAll('-', '') === (period || review?.period) || !mayDiscard()) return
+          setDirtyGames({ zip: false, sudoku: false })
+          setReview(null); setLoaded(false); setError(null)
+          setPeriod(event.target.value.replaceAll('-', ''))
+        }} />
+    </label>
     {error && <p className="form-error" role="alert">{error}</p>}
     {!review && <p className="account-empty">{loaded ? 'Şu anda incelenecek bulmaca yok.' : 'Bulmacalar yükleniyor…'}</p>}
     {review && <>
-      <p>Yayın dönemi: {review.period}</p>
-      {(['zip', 'sudoku'] as const).map((game) => <DraftEditor key={`${review.period}-${game}-${review.games[game].revision}`}
+      <p>Yayın tarihi: {dateValue(review.period)}</p>
+      {(['zip', 'sudoku'] as const).map((game) => <DraftEditor key={`${review.period}-${game}-${review.games[game].revision}-${reload}`}
         game={game} draft={review.games[game]} period={review.period}
-        onUpdated={(key, draft) => setReview((current) => current && ({ ...current, games: { ...current.games, [key]: draft } }))} />)}
+        onDirtyChange={(key, dirty) => setDirtyGames((current) => ({ ...current, [key]: dirty }))}
+        onBusyChange={(key, value) => setBusyGames((current) => ({ ...current, [key]: value }))}
+        onUpdated={(key, draft) => {
+          setDirtyGames((current) => ({ ...current, [key]: false }))
+          setReview((current) => current?.period === review.period ? ({ ...current, games: { ...current.games, [key]: draft } }) : current)
+        }} />)}
     </>}
-    <button type="button" className="secondary-button" onClick={() => void load()}>Listeyi yenile</button>
+    <button type="button" className="secondary-button" disabled={busy} onClick={() => {
+      if (!mayDiscard()) return
+      setDirtyGames({ zip: false, sudoku: false })
+      setReview(null); setLoaded(false); setError(null)
+      setReload((value) => value + 1)
+    }}>Listeyi yenile</button>
   </section>
 }

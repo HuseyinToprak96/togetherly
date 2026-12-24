@@ -4,100 +4,64 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const moduleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const react = moduleUrl(`
-  export const useState = (...args) => globalThis.profileLikeHooks.useState(...args)
-  export const useEffect = (...args) => globalThis.profileLikeHooks.useEffect(...args)
-`)
+const options = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX }
+const likesSource = await readFile(new URL('../src/lib/roomLikes.ts', import.meta.url), 'utf8')
+const likesUrl = moduleUrl(ts.transpileModule(likesSource, { compilerOptions: options }).outputText)
+const { getCachedProfileLikes, loadProfileLikes, refreshProfileLikesForSession, updateProfileLikes } = await import(likesUrl)
+const react = moduleUrl('export const useSyncExternalStore = (subscribe, get) => get()')
 const jsx = moduleUrl('export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx')
-const api = moduleUrl('export const getMyLikeCount = (...args) => globalThis.profileLikeRequest(...args)')
+const api = moduleUrl("export const AUTH_TOKEN_KEY = 'token'; export const getMyLikeCount = () => globalThis.profileLikeRequest()")
 const source = await readFile(new URL('../src/components/ProfileLikeCount.tsx', import.meta.url), 'utf8')
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-}).outputText.replaceAll('"react/jsx-runtime"', JSON.stringify(jsx))
+const compiled = ts.transpileModule(source, { compilerOptions: options }).outputText
+  .replaceAll('"react/jsx-runtime"', JSON.stringify(jsx))
   .replace("from 'react'", `from '${react}'`)
   .replace("from '../lib/api'", `from '${api}'`)
+  .replace("from '../lib/roomLikes'", `from '${likesUrl}'`)
 const { ProfileLikeCount } = await import(moduleUrl(compiled))
 
-function harness() {
-  const slots = []
-  const requests = []
-  const timers = new Map()
-  let timerId = 0
-  let index = 0
-  let effects = []
-  let accountId = 'first'
-  globalThis.window = Object.assign(new EventTarget(), {
-    setInterval(callback) { timers.set(++timerId, callback); return timerId },
-    clearInterval(id) { timers.delete(id) },
-  })
-  globalThis.profileLikeRequest = (signal) => new Promise((resolve, reject) => {
-    requests.push({ signal, resolve, reject })
-  })
-  globalThis.profileLikeHooks = {
-    useState(initial) {
-      const current = index++
-      if (!(current in slots)) slots[current] = initial
-      return [slots[current], (value) => { slots[current] = typeof value === 'function' ? value(slots[current]) : value }]
-    },
-    useEffect(effect, dependencies) {
-      const current = index++
-      if (!slots[current] || dependencies.some((value, i) => value !== slots[current].dependencies[i])) {
-        effects.push(() => {
-          slots[current]?.cleanup()
-          slots[current] = { dependencies, cleanup: effect() }
-        })
-      }
-    },
-  }
-  const render = () => {
-    index = 0
-    effects = []
-    const tree = ProfileLikeCount({ accountId })
-    effects.forEach((effect) => effect())
-    return tree
-  }
-  render()
-  return {
-    requests, timers, render,
-    setAccount(value) { accountId = value },
-    cleanup() { slots.forEach((slot) => slot?.cleanup?.()); delete globalThis.window },
-  }
-}
-
-test('profile shows count, refreshes on focus and ignores outdated responses', async () => {
-  const app = harness()
-  try {
-    assert.match(app.render().props.children, /yükleniyor/)
-    app.requests[0].resolve({ count: 2 })
-    await Promise.resolve()
-    assert.equal(app.render().props['aria-label'], '2 beğeni')
-    window.dispatchEvent(new Event('focus'))
-    app.timers.values().next().value()
-    app.requests[2].resolve({ count: 3 })
-    await Promise.resolve()
-    app.requests[1].resolve({ count: 99 })
-    await Promise.resolve()
-    assert.equal(app.render().props['aria-label'], '3 beğeni')
-    app.setAccount('second')
-    assert.match(app.render().props.children, /yükleniyor/)
-    assert.equal(app.requests[0].signal.aborted, true)
-    app.requests[3].resolve({ count: 0 })
-    await Promise.resolve()
-    assert.equal(app.render().props['aria-label'], '0 beğeni')
-  } finally { app.cleanup() }
+test('startup loads once and reopening the profile uses the cached count', async () => {
+  let requests = 0
+  globalThis.localStorage = { getItem: () => 'session-a' }
+  globalThis.profileLikeRequest = async () => { requests++; return { count: 7 } }
+  await loadProfileLikes('alice', 'session-a', globalThis.profileLikeRequest)
+  await loadProfileLikes('alice', 'session-a', globalThis.profileLikeRequest)
+  assert.equal(ProfileLikeCount({ accountId: 'alice' }).props['aria-label'], '7 beğeni')
+  assert.equal(ProfileLikeCount({ accountId: 'alice' }).props['aria-label'], '7 beğeni')
+  assert.equal(requests, 1)
+  delete globalThis.localStorage
 })
 
-test('profile displays an error and retry loads the count', async () => {
-  const app = harness()
-  try {
-    app.requests[0].reject(new Error('unavailable'))
-    await Promise.resolve()
-    const error = app.render()
-    assert.match(error.props.children[0], /alınamadı/)
-    error.props.children[1].props.onClick()
-    app.render()
-    app.requests[1].resolve({ count: 1 })
-    await Promise.resolve()
-    assert.equal(app.render().props['aria-label'], '1 beğeni')
-  } finally { app.cleanup() }
+test('newer like events win over startup responses and other sessions remain isolated', async () => {
+  let resolve
+  const pending = loadProfileLikes('bob', 'session-b', () => new Promise((done) => { resolve = done }))
+  updateProfileLikes('bob', 'session-b', 9, 4)
+  resolve({ count: 3 })
+  await pending
+  updateProfileLikes('bob', 'session-b', 1, 3)
+  assert.equal(getCachedProfileLikes('bob', 'session-b').count, 9)
+  assert.equal(getCachedProfileLikes('bob', 'other-session'), null)
+  assert.equal(getCachedProfileLikes('other', 'session-b'), null)
+})
+
+test('failed startup is visible and explicit retry can recover', async () => {
+  globalThis.localStorage = { getItem: () => 'session-c' }
+  await loadProfileLikes('carol', 'session-c', async () => { throw new Error('offline') })
+  const error = ProfileLikeCount({ accountId: 'carol' })
+  assert.match(error.props.children[0], /alınamadı/)
+  globalThis.profileLikeRequest = async () => ({ count: 2 })
+  error.props.children[1].props.onClick()
+  await Promise.resolve()
+  assert.equal(ProfileLikeCount({ accountId: 'carol' }).props['aria-label'], '2 beğeni')
+  delete globalThis.localStorage
+})
+
+test('reconnection refreshes only the current session without hiding the cached value', async () => {
+  await loadProfileLikes('dave', 'session-d', async () => ({ count: 3 }))
+  let resolve
+  refreshProfileLikesForSession('session-d', () => new Promise((done) => { resolve = done }))
+  assert.equal(getCachedProfileLikes('dave', 'session-d').count, 3)
+  updateProfileLikes('dave', 'session-d', 5, 2)
+  resolve({ count: 4 })
+  await Promise.resolve()
+  assert.equal(getCachedProfileLikes('dave', 'session-d').count, 5)
 })

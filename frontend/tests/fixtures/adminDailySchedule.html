@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { AdminDailyGames } from '/src/components/AdminDailyGames.tsx'
+
+    const records = new Map()
+    const make = (period) => ({
+      period, games: {
+        zip: { puzzle: { type: 'zip', zipCheckpoints: Array(25).fill(0), sudokuPuzzle: null, sudokuSolution: null }, difficulty: 'easy', approved: false, frozen: false, revision: 0 },
+        sudoku: { puzzle: { type: 'sudoku', zipCheckpoints: null, sudokuPuzzle: '0'.repeat(36), sudokuSolution: null }, difficulty: 'medium', approved: false, frozen: false, revision: 0 },
+      },
+    })
+    window.fetch = async (input, init) => {
+      const url = new URL(input, location.href)
+      const body = init?.body ? JSON.parse(init.body) : null
+      const period = body?.period ?? url.searchParams.get('period') ?? '20420602'
+      if (!records.has(period)) records.set(period, make(period))
+      const review = records.get(period)
+      if (init?.method === 'PUT') {
+        const game = url.pathname.split('/').at(-1)
+        const draft = review.games[game]
+        review.games[game] = { ...draft, difficulty: body.difficulty, revision: draft.revision + 1 }
+        return Response.json(review.games[game])
+      }
+      return Response.json({ review, nextPeriod: '20420602' })
+    }
+    createRoot(document.getElementById('root')).render(React.createElement(AdminDailyGames))
+    const wait = async (condition) => {
+      for (let attempt = 0; attempt < 150; attempt++) {
+        if (condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      throw new Error('Expected screen did not appear')
+    }
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      await wait(() => document.querySelector('input[type=date]')?.value === '2042-06-02')
+      const date = document.querySelector('input[type=date]')
+      const selectDate = (value) => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(date, value)
+        date.dispatchEvent(new Event('input', { bubbles: true }))
+        date.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      const chooseDifficulty = (value) => {
+        const select = document.querySelector('fieldset select')
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      const generate = () => [...document.querySelectorAll('fieldset button')].find((button) => button.textContent === 'Üret ve kaydet').click()
+      chooseDifficulty('hard')
+      generate()
+      await wait(() => records.get('20420602').games.zip.difficulty === 'hard')
+      await wait(() => !date.disabled)
+      selectDate('2042-06-03')
+      await wait(() => document.querySelector('p')?.textContent && records.has('20420603') &&
+        document.querySelector('fieldset')?.textContent.includes('Mevcut zorluk: Kolay'))
+      chooseDifficulty('medium')
+      generate()
+      await wait(() => records.get('20420603').games.zip.difficulty === 'medium')
+      await wait(() => !date.disabled)
+      selectDate('2042-06-02')
+      await wait(() => document.querySelector('fieldset')?.textContent.includes('Mevcut zorluk: Zor'))
+      check(date.min === '2042-06-02', 'Incorrect minimum date')
+      check(records.get('20420603').games.zip.difficulty === 'medium', 'Different dates were not kept separate')
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

@@ -28,6 +28,7 @@ const api = moduleUrl(`
   export const errorMessage = String
   export class ApiError extends Error { constructor(status) { super(String(status)); this.status = status } }
   export async function getCurrentAccount() {}
+  export async function getMyLikeCount() { return { count: 0 } }
   export async function getGameVisibility() {}
   export async function getOperationTariffs() {}
 `)

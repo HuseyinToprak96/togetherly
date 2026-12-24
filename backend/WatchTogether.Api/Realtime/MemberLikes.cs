@@ -9,6 +9,7 @@ public sealed class MemberLikeRecord
 }
 
 public sealed record MemberLikeState(string ConnectionId, int LikeCount, bool IsLiked, long Revision);
+public sealed record WatchedMemberLikeState(int LikeCount, bool IsLiked, long Revision);
 
 public sealed class MemberLikes(FirebaseRealtimeDatabase database)
 {

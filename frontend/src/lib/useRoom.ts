@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getOperationTariffs } from './api'
+import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getMyLikeCount, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
-import { applyMemberLikeState, sendLikeOnce, type MemberLikeState } from './roomLikes'
+import { applyMemberLikeState, getCachedProfileLikes, getWatchedMemberLikes, hasMemberLikesTransport, loadProfileLikes,
+  sendLikeOnce, subscribeProfileLikes, updateProfileLikes, updateWatchedMemberLikes, type MemberLikeState, type WatchedLikes } from './roomLikes'
 import { applyRoomGift } from './roomGifts'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
@@ -92,6 +93,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let cameraLockDuringJoin: boolean | null = null
     let ownerReturnDuringJoin: number | null | undefined
     let giftsDuringJoin: RoomGiftEffect[] = []
+    const memberAccounts = new Map<string, string>()
+    let myConnectionId: string | null = null
     let pollVersion = 0
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
@@ -111,16 +114,57 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connection.on('roomPollSettingsChanged', () => window.dispatchEvent(new Event('togetherly:room-poll-settings-changed')))
     const refreshLikes = async (targetConnectionId: string | null = null) => {
       try {
-        const states = await connection.invoke<MemberLikeState[]>('GetMemberLikeStates', targetConnectionId)
+        let states: MemberLikeState[]
+        if (sessionToken && hasMemberLikesTransport(sessionToken)) {
+          const results = await Promise.allSettled([...memberAccounts.entries()]
+            .filter(([id]) => id !== myConnectionId && (targetConnectionId === null || id === targetConnectionId))
+            .map(async ([connectionId, accountId]) => {
+              const state = await getWatchedMemberLikes(accountId, sessionToken)
+              return state ? { ...state, connectionId } : null
+            }))
+          const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+          if (failed && canReconnect()) setError(errorMessage(failed.reason))
+          states = results.flatMap((result) => result.status === 'fulfilled' && result.value ? [result.value] : [])
+        } else {
+          states = await connection.invoke<MemberLikeState[]>('GetMemberLikeStates', targetConnectionId)
+        }
         if (!canReconnect()) return
+        if (sessionToken) for (const state of states) {
+          const accountId = memberAccounts.get(state.connectionId)
+          if (accountId) updateProfileLikes(accountId, sessionToken, state.likeCount, state.revision)
+        }
         update((room) => states.reduce(applyMemberLikeState, room))
       } catch (e) {
         if (canReconnect()) setError(errorMessage(e))
       }
     }
+    const applyMyProfileLikes = () => {
+      if (!sessionToken || !myConnectionId) return
+      const accountId = memberAccounts.get(myConnectionId)
+      const cached = accountId ? getCachedProfileLikes(accountId, sessionToken) : null
+      if (cached?.count == null) return
+      const count = cached.count
+      const connectionId = myConnectionId
+      update((room) => applyMemberLikeState(room, {
+        connectionId, likeCount: count, revision: cached.revision, isLiked: false,
+      }))
+    }
+    const unsubscribeProfileLikes = subscribeProfileLikes(applyMyProfileLikes)
+    const onLikesReady = () => { if (hasJoined && !joining) void refreshLikes() }
+    const onWatchedLikes = (event: Event) => {
+      const { accountId, ...state } = (event as CustomEvent<WatchedLikes & { accountId: string }>).detail
+      update((room) => room.members.filter((member) => member.accountId?.toLowerCase() === accountId.toLowerCase())
+        .reduce((current, member) => applyMemberLikeState(current, {
+          ...state, connectionId: member.connectionId,
+          isLiked: state.isLiked || current.likedMemberConnectionIds.includes(member.connectionId),
+        }), room))
+    }
+    window.addEventListener('togetherly:member-likes-ready', onLikesReady)
+    window.addEventListener('togetherly:member-likes-changed', onWatchedLikes)
     const announceSetting = (message: string) => setNotice({ kind: 'setting', message })
     connection.on('roomSettingChanged', (message: string) => announceSetting(message))
     connection.on('memberJoined', (m: Member) => {
+      if (m.accountId) memberAccounts.set(m.connectionId, m.accountId)
       update((r) => ({ ...r, members: [...r.members.filter((x) => x.connectionId !== m.connectionId), m] }))
       if (hasJoined && !joining) void refreshLikes(m.connectionId)
     })
@@ -157,6 +201,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       ...(r.cardKind === 0 && m.connectionId === r.you ? { canInvite: Boolean(m.canInvite), canKick: Boolean(m.canKick) } : {}),
     })))
     connection.on('memberLeft', (id: string) => {
+      memberAccounts.delete(id)
       hiddenPeersDuringJoin.delete(id)
       giftsDuringJoin = giftsDuringJoin.filter((gift) => gift.targetConnectionId !== id)
       setRoomGiftEffects((gifts) => gifts.filter((gift) => gift.targetConnectionId !== id))
@@ -287,6 +332,13 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
     connection.on('roomLike', (like: RoomLikeEffect) => {
+      const targetAccountId = memberAccounts.get(like.targetConnectionId)
+      if (targetAccountId && sessionToken) {
+        updateProfileLikes(targetAccountId, sessionToken, like.likeCount, like.revision)
+        const myAccountId = myConnectionId ? memberAccounts.get(myConnectionId) : undefined
+        updateWatchedMemberLikes(targetAccountId, sessionToken, like.likeCount, like.revision,
+          Boolean(myAccountId && myAccountId.toLowerCase() === like.likerAccountId?.toLowerCase()))
+      }
       setRoomLikes((current) => [...current, like])
       update((r) => {
         const liker = r.members.find((member) => member.connectionId === r.you)
@@ -298,7 +350,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           isLiked: isCurrentMember ? like.isLiked : r.likedMemberConnectionIds.includes(like.targetConnectionId),
         })
       })
-      if (hasJoined && !joining) void refreshLikes(like.targetConnectionId)
+      if (hasJoined && !joining && (!sessionToken || !hasMemberLikesTransport(sessionToken))) void refreshLikes(like.targetConnectionId)
       window.setTimeout(() => setRoomLikes((current) => current.filter((item) => item.id !== like.id)), 2000)
     })
     connection.on('roomGiftReceived', (gift: RoomGiftEffect) => {
@@ -370,6 +422,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setRoomPoll(null)
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
+      memberAccounts.clear()
+      for (const member of snapshot.members) if (member.accountId) memberAccounts.set(member.connectionId, member.accountId)
+      myConnectionId = snapshot.you
+      const myAccountId = memberAccounts.get(snapshot.you)
+      if (myAccountId && sessionToken) void loadProfileLikes(myAccountId, sessionToken, getMyLikeCount)
       hasJoined = true
       const memberIds = new Set(snapshot.members.map((member) => member.connectionId))
       const snapshotGifts = snapshot.members.flatMap((member) => member.lastGift ? [member.lastGift] : [])
@@ -401,6 +458,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setStatus('online')
       setError(snapshot.voiceEntryError ?? null)
       joining = false
+      applyMyProfileLikes()
       window.dispatchEvent(new Event('togetherly:room-poll-settings-changed'))
       const loadPoll = async () => {
         const version = pollVersion
@@ -493,6 +551,9 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('pageshow', resume)
       window.removeEventListener('online', restart)
+      window.removeEventListener('togetherly:member-likes-ready', onLikesReady)
+      window.removeEventListener('togetherly:member-likes-changed', onWatchedLikes)
+      unsubscribeProfileLikes()
       visibilityRef.current++
       connectionRef.current = null
       void connection.stop()

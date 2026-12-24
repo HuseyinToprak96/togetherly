@@ -1,10 +1,12 @@
 using System.Security.Cryptography;
+using System.Globalization;
 
 namespace WatchTogether.Api.Realtime;
 
 public sealed partial class DailyGameService
 {
     private DateTimeOffset CurrentTime => (timeProvider ?? TimeProvider.System).GetUtcNow();
+    public DateTimeOffset UtcNow => CurrentTime;
     private static string DraftPath(string period, string game) => $"dailyGameDrafts/{period}/{game}";
 
     public static string? ReviewPeriod(DateTimeOffset now)
@@ -13,10 +15,26 @@ public sealed partial class DailyGameService
         return local.Hour is >= 10 and < 12 ? local.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture) : null;
     }
 
+    public static string NextEditablePeriod(DateTimeOffset now) =>
+        DailyTaskRules.Period(now).AddDays(1).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+
+    private static void EnsureEditablePeriod(string period, DateTimeOffset now)
+    {
+        if (!DateOnly.TryParseExact(period, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ||
+            string.CompareOrdinal(period, PeriodKey(now)) <= 0)
+            throw new DailyGameDraftConflictException("Yayınlanmamış geçerli bir tarih seç.");
+    }
+
     public async Task PrepareDraftsAsync(DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var period = ReviewPeriod(now);
         if (period is null) return;
+        await PrepareDraftsForPeriodAsync(period, cancellationToken);
+    }
+
+    private async Task PrepareDraftsForPeriodAsync(string period, CancellationToken cancellationToken)
+    {
+        EnsureEditablePeriod(period, CurrentTime);
         foreach (var game in GameTypes)
         {
             var path = DraftPath(period, game);
@@ -24,7 +42,7 @@ public sealed partial class DailyGameService
             {
                 var difficulty = game == "zip" ? DailyZipDifficulty(period) : "medium";
                 var puzzle = GenerateDraft(game, difficulty);
-                if (ReviewPeriod(CurrentTime) != period) return;
+                EnsureEditablePeriod(period, CurrentTime);
                 await database.TryCreateAsync(path, new DailyGameDraft(puzzle, difficulty, false, false, 0), cancellationToken);
             }
         }
@@ -44,12 +62,23 @@ public sealed partial class DailyGameService
         return new DailyGameReview(period, result);
     }
 
+    public async Task<DailyGameReview> GetScheduledDraftsAsync(string period, CancellationToken cancellationToken = default)
+    {
+        EnsureEditablePeriod(period, CurrentTime);
+        await PrepareDraftsForPeriodAsync(period, cancellationToken);
+        var result = new Dictionary<string, DailyGameDraft>();
+        foreach (var game in GameTypes)
+            result[game] = await database.GetAsync<DailyGameDraft>(DraftPath(period, game), cancellationToken)
+                ?? throw new InvalidOperationException("Günlük bulmaca taslağı bulunamadı.");
+        EnsureEditablePeriod(period, CurrentTime);
+        return new DailyGameReview(period, result);
+    }
+
     public async Task<DailyGameDraft> UpdateDraftAsync(string period, string game, int revision,
         DailyGamePuzzleRecord? puzzle, string? difficulty, bool approve, CancellationToken cancellationToken = default)
     {
         EnsureGame(game);
-        if (ReviewPeriod(CurrentTime) != period)
-            throw new DailyGameDraftConflictException("Düzenleme süresi sona erdi; listeyi yenile.");
+        EnsureEditablePeriod(period, CurrentTime);
         if (puzzle is not null) puzzle = ValidateDraft(game, puzzle);
         if (difficulty is not null)
         {
@@ -60,7 +89,8 @@ public sealed partial class DailyGameService
         if (puzzle is null && !approve) throw new ArgumentException("Bulmaca veya onay gerekli.");
         return await database.UpdateAsync<DailyGameDraft>(DraftPath(period, game), current =>
         {
-            if (ReviewPeriod(CurrentTime) != period || current.Frozen)
+            EnsureEditablePeriod(period, CurrentTime);
+            if (current.Frozen)
                 throw new DailyGameDraftConflictException("Düzenleme süresi sona erdi; listeyi yenile.");
             if (current.Revision != revision)
                 throw new DailyGameDraftConflictException("Bulmaca başka bir yönetici tarafından değiştirildi; listeyi yenile.");
@@ -118,6 +148,19 @@ public sealed partial class DailyGameService
             if (value != 0) next++;
             visited |= 1UL << cell;
             if (length == clues.Length) return value == finalClue && next == finalClue + 1;
+            for (var remaining = 0; remaining < clues.Length; remaining++)
+            {
+                if ((visited & (1UL << remaining)) != 0) continue;
+                var remainingRow = remaining / size;
+                var remainingColumn = remaining % size;
+                var degree = 0;
+                foreach (var neighbor in new[] { remainingRow > 0 ? remaining - size : -1,
+                             remainingRow < size - 1 ? remaining + size : -1,
+                             remainingColumn > 0 ? remaining - 1 : -1,
+                             remainingColumn < size - 1 ? remaining + 1 : -1 })
+                    if (neighbor >= 0 && (neighbor == cell || (visited & (1UL << neighbor)) == 0)) degree++;
+                if (degree < (clues[remaining] == finalClue ? 1 : 2)) return false;
+            }
             int row = cell / size, column = cell % size;
             foreach (var candidate in new[] { row > 0 ? cell - size : -1, row < size - 1 ? cell + size : -1,
                          column > 0 ? cell - 1 : -1, column < size - 1 ? cell + 1 : -1 })

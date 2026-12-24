@@ -4,6 +4,7 @@ import { AdminAnalytics } from './AdminAnalytics'
 import { AdminMembers } from './AdminMembers'
 import { AdminGames } from './AdminGames'
 import { AdminSocialFeatures } from './AdminSocialFeatures'
+import { AdminDailyGames } from './AdminDailyGames'
 import { AdminAvatars } from './AdminAvatars'
 import { AdminRoomThemes } from './AdminRoomThemes'
 import { AdminBotSettings, AdminPublicRooms } from './AdminPublicRooms'
@@ -339,6 +340,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             {access.isPrimaryAdmin && section === 'activity' && <AdminActivity />}
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
+            {access.isAdmin && section === 'daily-games' && <AdminDailyGames />}
             {access.isAdmin && section === 'social' && <AdminSocialFeatures />}
             {access.isAdmin && section === 'buttons' && <AdminButtons
               accountName={currentAccount?.displayName ?? 'Admin'}

@@ -39,3 +39,9 @@ test('bot settings use the existing public rooms permission', () => {
   assert.equal(canAccessAdminSection({ ...delegated, menus: ['bot-settings'] }, 'bot-settings'), false)
   assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'bot-settings'), false)
 })
+
+test('daily games have a separate menu using the existing social permission', () => {
+  assert.ok(ADMIN_SECTIONS.some(([key, label]) => key === 'daily-games' && label === 'Günlük oyunlar'))
+  assert.equal(canAccessAdminSection({ ...delegated, menus: ['social'] }, 'daily-games'), true)
+  assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'daily-games'), false)
+})

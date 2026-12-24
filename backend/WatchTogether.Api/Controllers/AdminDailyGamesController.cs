@@ -12,11 +12,16 @@ namespace WatchTogether.Api.Controllers;
 public sealed class AdminDailyGamesController(DailyGameService games, ModerationService moderation) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> Get(CancellationToken cancellationToken)
+    public async Task<IActionResult> Get(CancellationToken cancellationToken, [FromQuery] string? period = null)
     {
         if (!await CanManage(cancellationToken)) return Forbid();
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { review = await games.GetReviewDraftsAsync(cancellationToken) });
+        var nextPeriod = DailyGameService.NextEditablePeriod(games.UtcNow);
+        try
+        {
+            return Ok(new { review = await games.GetScheduledDraftsAsync(period ?? nextPeriod, cancellationToken), nextPeriod });
+        }
+        catch (DailyGameDraftConflictException exception) { return Conflict(new { detail = exception.Message }); }
     }
 
     [HttpPut("{game}")]

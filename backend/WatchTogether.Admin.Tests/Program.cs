@@ -847,6 +847,45 @@ foreach (var invalid in new[]
 }
 var reviewClock = new TestClock { Now = DateTimeOffset.Parse("2041-03-20T07:00:00Z") };
 var reviewGames = new DailyGameService(database, roomCards, wallet, reviewClock);
+Check(DailyGameService.NextEditablePeriod(DateTimeOffset.Parse("2041-03-20T08:59:59Z")) == "20410320" &&
+      DailyGameService.NextEditablePeriod(DateTimeOffset.Parse("2041-03-20T09:00:00Z")) == "20410321",
+    "next editable daily game date changes at noon in Turkey");
+reviewClock.Now = DateTimeOffset.Parse("2042-06-01T10:00:00Z");
+var tomorrow = await reviewGames.GetScheduledDraftsAsync("20420602");
+var later = await reviewGames.GetScheduledDraftsAsync("20420603");
+var tomorrowSaved = await reviewGames.UpdateDraftAsync(tomorrow.Period, "zip", tomorrow.Games["zip"].Revision, null, "easy", false);
+var laterSaved = await reviewGames.UpdateDraftAsync(later.Period, "zip", later.Games["zip"].Revision, null, "hard", false);
+var reloadedTomorrow = await reviewGames.GetScheduledDraftsAsync("20420602");
+var reloadedLater = await reviewGames.GetScheduledDraftsAsync("20420603");
+Check(reloadedTomorrow.Games["zip"].Puzzle.ZipCheckpoints!.SequenceEqual(tomorrowSaved.Puzzle.ZipCheckpoints!) &&
+      reloadedLater.Games["zip"].Puzzle.ZipCheckpoints!.SequenceEqual(laterSaved.Puzzle.ZipCheckpoints!) &&
+      reloadedTomorrow.Games["zip"].Puzzle.ZipCheckpoints!.Length == 25 &&
+      reloadedLater.Games["zip"].Puzzle.ZipCheckpoints!.Length == 49,
+    "different future dates retain their independently generated games");
+foreach (var invalidPeriod in new[] { "20420601", "20420531", "20420230", "2042/06/02", "../zip" })
+{
+    try { await reviewGames.GetScheduledDraftsAsync(invalidPeriod); throw new Exception("invalid scheduled date accepted"); }
+    catch (DailyGameDraftConflictException) { }
+}
+reviewClock.Now = DateTimeOffset.Parse("2042-06-02T08:59:59Z");
+await reviewGames.PrepareDraftsAsync(reviewClock.Now);
+Check((await reviewGames.GetScheduledDraftsAsync("20420602")).Games["zip"].Revision == tomorrowSaved.Revision,
+    "automatic preparation preserves a previously scheduled game");
+reviewClock.Now = DateTimeOffset.Parse("2042-06-02T09:00:00Z");
+try
+{
+    await reviewGames.UpdateDraftAsync("20420602", "zip", tomorrowSaved.Revision, null, "medium", false);
+    throw new Exception("published scheduled draft changed");
+}
+catch (DailyGameDraftConflictException) { }
+var tomorrowPublished = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
+Check(tomorrowPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(tomorrowSaved.Puzzle.ZipCheckpoints!) &&
+      tomorrowPublished.Games.Single(game => game.Type == "sudoku").SudokuPuzzle == tomorrow.Games["sudoku"].Puzzle.SudokuPuzzle,
+    "scheduled games publish unchanged at their date and cannot be edited after noon");
+reviewClock.Now = DateTimeOffset.Parse("2042-06-03T09:00:00Z");
+var laterPublished = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
+Check(laterPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(laterSaved.Puzzle.ZipCheckpoints!),
+    "a later date publishes its own scheduled game");
 var autoSizes = new HashSet<int>();
 for (var day = 0; day < 15; day++)
 {
@@ -3552,10 +3591,29 @@ async Task<int> ProfileLikes() =>
     ((MemberLikeCount)((OkObjectResult)await likeCountController.Me(default)).Value!).Count;
 Check(await ProfileLikes() == 0 && likeCountController.Response.Headers.CacheControl == "no-store",
     "profile starts at zero likes and prevents caching");
+var likeWatcher = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+    socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
+{
+    Context = new TestContext("like-watcher", new ClaimsPrincipal(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, spectatorAccount.ToString())], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups,
+};
+Check(await likeWatcher.WatchMemberLikes(publicPlayerTwo) is { LikeCount: 0, IsLiked: false, Revision: 0 } &&
+      hub.GroupsAdded.Contains(("like-watcher", $"member-likes:{publicPlayerTwo:N}")),
+    "a shared room permits a personal like-count subscription");
+try { await likeWatcher.WatchMemberLikes(Guid.NewGuid()); throw new Exception("unrelated like subscription accepted"); }
+catch (HubException) { }
 await spectatorHub.LikeMember("public-player-two");
 Check((await new MemberLikes(database).GetAsync(publicPlayerTwo, default)).Likers.Count == 1 &&
-      hub.Proxy.Arguments.Last() is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 1, IsLiked: true }] },
+      hub.Proxy.Arguments.Any(item => item is { Method: "roomLike", Args: [RoomLikeEvent { TargetConnectionId: "public-player-two", LikerConnectionId: "public-spectator", LikeCount: 1, IsLiked: true }] }),
     "a listener can like a person in voice and the change is broadcast");
+Check(hub.Proxy.Arguments.Any(item => item.Method == "memberLikeCountChanged" &&
+      item.Args is [Guid target, int count, long revision] && target == publicPlayerTwo && count == 1 && revision == 1),
+    "the liked account receives its count and revision for profile updates");
+Check(((TestCallerClients)spectatorHub.Clients).GroupEvents.Contains(($"member-likes:{publicPlayerTwo:N}", "watchedMemberLikesChanged")) &&
+      ((TestCallerClients)spectatorHub.Clients).GroupEvents.Contains((RoomHub.AccountGroup(spectatorAccount), "memberLikedByYou")),
+    "a like updates authorized watchers and the liker's other sessions");
 Check(await ProfileLikes() == 1, "profile count reflects a new like");
 As(likeCountController, publicPlayerOne);
 Check(await ProfileLikes() == 0, "profile count is restricted to the authenticated account");
@@ -7851,10 +7909,15 @@ sealed class TestHubContext : IHubContext<RoomHub>, IGroupManager
 {
     public TestProxy Proxy { get; } = new();
     public List<string> GroupsRemoved { get; } = [];
+    public List<(string Connection, string Group)> GroupsAdded { get; } = [];
     public List<(string Group, string Method)> GroupEvents { get; } = [];
     public IHubClients Clients => new TestClients(Proxy, GroupEvents);
     public IGroupManager Groups => this;
-    public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    public Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
+    {
+        GroupsAdded.Add((connectionId, groupName));
+        return Task.CompletedTask;
+    }
     public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
     {
         GroupsRemoved.Add(connectionId);

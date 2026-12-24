@@ -23,7 +23,7 @@ const signalr = moduleUrl(`
 const { HttpError } = await import(signalr)
 const api = moduleUrl(`
   export const API_BASE='',AUTH_TOKEN_KEY='token',errorMessage=e=>e.message,
-    getCurrentAccount=()=>globalThis.authProbe(),
+    getCurrentAccount=()=>globalThis.authProbe(),getMyLikeCount=async()=>({count:0}),
     getGameVisibility=async()=>({}),getOperationTariffs=async()=>({})
   export class ApiError extends Error {constructor(message,status){super(message);this.status=status}}
 `)
@@ -48,6 +48,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './roomLikes'", `from '${likes}'`)
   .replace("from './roomGifts'", `from '${gifts}'`)
 const { useRoom } = await import(moduleUrl(compiled))
+const { setMemberLikesTransport, updateWatchedMemberLikes } = await import(likes)
 
 function harness({ failStart = false } = {}) {
   const slots = []
@@ -228,6 +229,36 @@ test('like totals and own like status load on join and for later arrivals', asyn
   assert.equal(room.memberLikeCounts['new-target'], 2)
   assert.deepEqual(room.likedMemberConnectionIds, ['target'])
   h.dispose()
+})
+
+test('room reuses watched member likes and applies live updates without another request', async () => {
+  const h = harness()
+  h.hub.snapshot = { members: [
+    { connectionId: 'me-1', accountId: 'mine' },
+    { connectionId: 'target', accountId: 'other' },
+  ] }
+  let calls = 0
+  setMemberLikesTransport({ token: 'session', load: async () => {
+    calls++
+    return { likeCount: 4, isLiked: false, revision: 1 }
+  } })
+  try {
+    let room = (await h.settle()).room
+    assert.equal(room.memberLikeCounts.target, 4)
+    h.hub.event('memberLeft', 'target')
+    h.hub.event('memberJoined', { connectionId: 'target-again', accountId: 'other' })
+    room = (await h.settle()).room
+    assert.equal(room.memberLikeCounts['target-again'], 4)
+    assert.equal(calls, 1)
+    updateWatchedMemberLikes('other', 'session', 5, 2)
+    room = h.render().room
+    assert.equal(room.memberLikeCounts['target-again'], 5)
+    assert.equal(calls, 1)
+    assert.equal(h.hub.invocations.filter(([method]) => method === 'GetMemberLikeStates').length, 0)
+  } finally {
+    setMemberLikesTransport(null)
+    h.dispose()
+  }
 })
 
 test('private group team games quote and confirm the server price before starting', async () => {
