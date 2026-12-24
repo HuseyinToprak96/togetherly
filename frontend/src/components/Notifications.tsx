@@ -855,8 +855,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       try {
         const access = await createAdminRoomJoinAccess(item.adminRoomRequest.id)
         if (!await onEnterRoom(access.joinCode, localStorage.getItem(DISPLAY_NAME_KEY)?.trim() || 'Admin')) return
-        await deleteAdminRoomJoinRequest(item.adminRoomRequest.id)
-        setAdminRoomRequests((current) => current.filter((request) => request.id !== item.id))
         setOpen(false)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Odaya katılma çağrısı işlenemedi.')

@@ -3860,6 +3860,11 @@ Check(delegatedJoinSnapshot.IsOneToOne && delegatedJoinSnapshot.IsLocked &&
       !(await database.GetAsync<FirebaseRoomRecord>($"rooms/{privatePreviewRoom.Id:N}"))!.MemberAccountIds.Contains(admin),
     "a called administrator can join a locked two-person room without becoming a room participant");
 await delegatedRoomJoinHub.LeaveRoom();
+var delegatedRejoinSnapshot = await delegatedRoomJoinHub.JoinRoom(adminRoomAccess.JoinCode, "Admin");
+Check(delegatedRejoinSnapshot.IsLocked &&
+      await adminRoomJoinRequests.HasValidGrantAsync(buttonAdmin, privatePreviewRoom.Id),
+    "a called administrator can rejoin the private room after leaving");
+await delegatedRoomJoinHub.LeaveRoom();
 var notificationsController = new NotificationsController(database, hub, adminRoomJoinRequests);
 var repeatedArrivalAccount = Guid.NewGuid();
 var repeatedArrivalRoom = Guid.NewGuid();

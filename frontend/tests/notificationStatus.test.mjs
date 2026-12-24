@@ -50,3 +50,12 @@ test('orders equal timestamps deterministically and rejects invalid timestamps',
   assert.deepEqual(latestNotifications([{ id: 'b', createdAt: 1 }, { id: 'a', createdAt: 1 }]).map((item) => item.id), ['a', 'b'])
   assert.throws(() => notificationTime('not-a-date'), /Bildirim tarihi geçersiz/)
 })
+
+test('admin room calls remain available after a successful entry until explicitly closed', async () => {
+  const source = await readFile(new URL('../src/components/Notifications.tsx', import.meta.url), 'utf8')
+  const handler = source.match(/if \(item\.kind === 'admin-room'\) \{[\s\S]*?return\s*\n\s*\}/)?.[0]
+  assert.ok(handler)
+  assert.match(handler, /createAdminRoomJoinAccess/)
+  assert.match(handler, /onEnterRoom/)
+  assert.doesNotMatch(handler, /deleteAdminRoomJoinRequest/)
+})
