@@ -1182,7 +1182,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-gift-effect .room-gift-art { width: 100%; height: 100%; }
 .room-gift-effect-gold { display: grid; width: 100%; height: 100%; place-items: center; font-size: 85cqw; line-height: 1; }
 @keyframes room-gift-settle {
-  0% { opacity: .65; transform: translate(-50%, -50%) scale(1.5); }
+  0% { opacity: .65; transform: translate(-50%, -50%) scale(2.5); }
   35% { opacity: 1; transform: translate(-50%, -50%) scale(1.16); }
   100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
