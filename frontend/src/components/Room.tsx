@@ -509,6 +509,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const minimizedListenerCount = counts?.listenerCount
   const cameraCount = state?.members.filter((member) => member.cam && !member.isHiddenFromListeners).length ?? 0
   const minimizedThemeId = previewTheme ? previewTheme.id : state?.themeId ?? null
+  const minimizedTheme = roomThemes?.themes.find((theme) => theme.id === minimizedThemeId)
+  const minimizedThemeTone = minimizedTheme ? minimizedTheme.isDark ? 'dark' : 'light' : undefined
   const minimizedGame = gamesEnabled ? state?.activeGame ?? null : null
   const minimizedYouTube = canUseYouTube
   useEffect(() => {
@@ -517,8 +519,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount, cameraCount,
       activeGame: minimizedGame, canUseYouTube: minimizedYouTube,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
+      themeTone: minimizedThemeTone,
     })
-  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, cameraCount, minimizedGame, minimizedYouTube, minimizedThemeId, roomThemes, onRoomSummaryChange])
+  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, cameraCount, minimizedGame, minimizedYouTube, minimizedThemeId, minimizedThemeTone, roomThemes, onRoomSummaryChange])
 
   const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
   const isOwner = me?.isRoomOwner === true
@@ -659,6 +662,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount, cameraCount,
       activeGame: gamesEnabled ? state.activeGame : null, canUseYouTube,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
+      themeTone: minimizedThemeTone,
     })
   }
   const applyRoomTheme = async (themeId: string | null) => {
@@ -1587,12 +1591,19 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               onCountdown={room.startCountdown}
               queueOnly={state.listenerOnly}
               canSeekForward={me?.accountId != null && current?.addedByAccountId === me.accountId}
+              canRewind={adminAccess?.isAdmin === true}
+              canSeek={Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema))}
               backgrounded={backgrounded}
             />
             {state.listenerOnly && current && <p className="playback-permissions">
-              {me?.accountId != null && current.addedByAccountId === me.accountId
-                ? 'Bu şarkıyı yalnızca ileri sarabilirsin. Geri sarma kapalıdır.'
-                : 'Şarkıyı yalnızca listeye ekleyen kişi ileri sarabilir. Geri sarma kapalıdır.'}
+              {adminAccess?.isAdmin
+                ? 'Yönetici olarak şarkıyı geri sarabilirsin. İleri sarma şarkıyı listeye ekleyen kişiye açıktır.'
+                : me?.accountId != null && current.addedByAccountId === me.accountId
+                  ? 'Bu şarkıyı yalnızca ileri sarabilirsin. Geri sarma yalnızca yöneticilere açıktır.'
+                  : 'Şarkıyı yalnızca listeye ekleyen kişi ileri, yöneticiler geri sarabilir.'}
+            </p>}
+            {!state.listenerOnly && current && <p className="playback-permissions">
+              İleri ve geri sarmayı yalnızca kurucu ve moderatörler yapabilir.
             </p>}
             {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
           </div>

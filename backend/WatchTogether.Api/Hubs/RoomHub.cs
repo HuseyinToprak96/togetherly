@@ -3461,24 +3461,35 @@ public sealed class RoomHub(
     {
         var (live, me) = Current();
         EnsureMediaEnabled(live);
+        var canRewindMusic = live.ListenerOnly && me.AccountId is { } adminId &&
+            await moderation.IsAdministratorAsync(adminId, Context.ConnectionAborted);
         PlaybackState playback;
         lock (live.Sync)
         {
             if (update.ItemId != live.Playback.ItemId) return;
+            if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var currentMember))
+                throw new HubException("Önce odaya katılmalısın.");
+            if (!double.IsFinite(update.Position) || update.Position < 0)
+                throw new HubException("Şarkı konumu geçersiz.");
             var position = Math.Max(0, update.Position);
+            var currentPosition = live.CurrentPosition();
+            var difference = position - currentPosition;
             if (live.ListenerOnly)
             {
-                if (!double.IsFinite(update.Position) || update.Position < 0)
-                    throw new HubException("Şarkı konumu geçersiz.");
-                var currentPosition = live.CurrentPosition();
-                var difference = position - currentPosition;
-                if (difference < -PlaybackPositionTolerance)
+                if (difference < -PlaybackPositionTolerance && !canRewindMusic)
                     throw new HubException("Şarkı Dinle odasında geri sarılamaz.");
                 if (difference > PlaybackPositionTolerance &&
                     (me.AccountId is null || live.CurrentItem?.AddedByAccountId != me.AccountId))
                     throw new HubException("Şarkıyı yalnızca sıraya ekleyen kişi ileri sarabilir.");
                 // Clock drift and network delay must not turn play/pause updates into small seeks.
-                if (difference <= PlaybackPositionTolerance) position = currentPosition;
+                if (Math.Abs(difference) <= PlaybackPositionTolerance) position = currentPosition;
+            }
+            else if (!currentMember.IsRoomOwner && !currentMember.CanInvite && !currentMember.CanKick &&
+                     !(live.OwnerAccountId is null && currentMember.AccountId is { } id && moderation.IsAdmin(id)))
+            {
+                if (Math.Abs(difference) > PlaybackPositionTolerance)
+                    throw new HubException("İleri ve geri sarmayı yalnızca kurucu ve moderatörler yapabilir.");
+                position = currentPosition;
             }
             playback = live.Playback = new PlaybackState(update.ItemId, update.Playing, position, LiveRoom.Now());
         }

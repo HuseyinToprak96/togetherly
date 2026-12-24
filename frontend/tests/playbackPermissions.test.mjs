@@ -125,6 +125,24 @@ test('only the song contributor can seek forward; even the contributor cannot re
   assert.equal(player.adapter.position, 140)
 })
 
+test('a music room administrator may rewind but cannot seek forward unless they added the song', (t) => {
+  const player = harness(t, { canRewind: true })
+  player.adapter.position = 40
+  player.events.seek()
+  assert.deepEqual(player.changes, [[true, 40]])
+  player.render({ playback: { itemId: 'song', playing: true, position: 40, updatedAt: 100000 } })
+  player.events.play()
+  player.adapter.position = 80
+  player.events.seek()
+  assert.equal(player.adapter.position, 40)
+  assert.equal(player.changes.length, 1)
+  player.render({ canRewind: false })
+  player.events.play()
+  player.adapter.position = 10
+  player.events.seek()
+  assert.equal(player.adapter.position, 40)
+})
+
 test('other listeners cannot seek through player events, heartbeat detection, or an early ended event', (t) => {
   const player = harness(t)
   player.adapter.position = 140
@@ -167,13 +185,47 @@ test('music play/pause and natural completion remain available, and contributor 
   assert.equal(player.created, 1)
 })
 
-test('seeking in both directions remains unrestricted outside the music room', (t) => {
-  const player = harness(t, { queueOnly: false })
+test('room founder and moderators can seek in both directions outside the music room', (t) => {
+  const player = harness(t, { queueOnly: false, canSeek: true })
   player.adapter.position = 140
   player.events.seek()
   player.adapter.position = 20
   player.events.seek()
   assert.deepEqual(player.changes, [[true, 140], [true, 20]])
+})
+
+test('other room participants cannot seek, even while paused or at the end, but can pause', (t) => {
+  const player = harness(t, { queueOnly: false, canSeek: false })
+  player.adapter.position = 140
+  player.events.seek()
+  assert.equal(player.adapter.position, 100)
+  player.events.play()
+  player.adapter.isPaused = true
+  player.events.pause()
+  assert.deepEqual(player.changes, [[false, 100]])
+  player.render({ playback: { itemId: 'song', playing: false, position: 100, updatedAt: 100000 } })
+  player.advance(2000)
+  player.adapter.position = 20
+  player.heartbeat()
+  assert.equal(player.adapter.position, 100)
+  player.adapter.position = 200
+  player.events.ended()
+  assert.equal(player.adapter.position, 100)
+  assert.deepEqual(player.ended, [])
+})
+
+test('seek permissions change immediately without recreating the player', (t) => {
+  const player = harness(t, { queueOnly: false, canSeek: false })
+  player.render({ canSeek: true })
+  player.adapter.position = 130
+  player.events.seek()
+  assert.deepEqual(player.changes, [[true, 130]])
+  player.render({ canSeek: false, playback: { itemId: 'song', playing: true, position: 130, updatedAt: 100000 } })
+  player.events.play()
+  player.adapter.position = 50
+  player.events.seek()
+  assert.equal(player.adapter.position, 130)
+  assert.equal(player.created, 1)
 })
 
 test('a background browser pause is resumed locally, never shared, and is retried only once if blocked', (t) => {

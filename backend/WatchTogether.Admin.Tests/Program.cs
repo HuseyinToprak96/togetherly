@@ -1702,6 +1702,28 @@ using (var botServices = new ServiceCollection()
     Check(musicLive.Playback == beforeBlockedSeek && musicLive.Playback.Position == 60 &&
           !musicLive.Playback.Playing,
         "only the contributor can seek forward and rejected backwards, unauthorized or invalid seeks leave playback unchanged");
+    var delegatedMusicAdmin = Guid.NewGuid();
+    await database.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"moderation/admins/{delegatedMusicAdmin:N}"] = new FirebaseDelegatedAdminRecord(delegatedMusicAdmin, admin, 0, [])
+    });
+    var musicAdminHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
+    {
+        Context = new TestContext("music-admin"),
+        Clients = new TestCallerClients(botHubContext.Proxy),
+        Groups = botHubContext.Groups
+    };
+    musicLive.Members["music-admin"] = new LiveMember("music-admin", "Admin", false, false, false, admin);
+    botPresence.Track("music-admin", musicSnapshot.RoomId);
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 40));
+    musicLive.Members["music-admin"] = musicLive.Members["music-admin"] with { AccountId = delegatedMusicAdmin };
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 20));
+    Check(musicLive.Playback.Position == 20, "primary and delegated administrators may rewind the music room");
+    try { await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 60)); throw new Exception("admin sought forward without adding song"); }
+    catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
+    await realJoin.UpdatePlayback(new(firstSong.Id, false, 60));
+    botPresence.Untrack("music-admin");
+    musicLive.Members.Remove("music-admin");
     await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 60.75));
     await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 59.25));
     Check(musicLive.Playback.Position == 60,
@@ -5530,6 +5552,26 @@ var cinemaOwnerHub = ManagedHub("cinema-0", cinemaOwner);
 var cinemaGuestHub = ManagedHub("cinema-1", cinemaRoom.Members["cinema-1"].AccountId);
 var cinemaListenerHub = ManagedHub("cinema-2", cinemaRoom.Members["cinema-2"].AccountId);
 var cinemaUnseatedHub = ManagedHub("cinema-3", cinemaRoom.Members["cinema-3"].AccountId);
+var permissionTrack = Guid.NewGuid();
+cinemaRoom.Playback = new PlaybackState(permissionTrack, false, 60, LiveRoom.Now());
+foreach (var target in new[] { 30d, 90d })
+{
+    try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, target)); throw new Exception("ordinary member sought playback"); }
+    catch (HubException exception) when (exception.Message.Contains("kurucu ve moderatörler")) { }
+}
+await cinemaGuestHub.UpdatePlayback(new(permissionTrack, true, 60.5));
+await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, cinemaRoom.CurrentPosition()));
+Check(cinemaRoom.Playback.Position is >= 60 and < 60.5 && !cinemaRoom.Playback.Playing,
+    "ordinary room members may play or pause but cannot change playback position, including through small drift");
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = true };
+await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 25));
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = false, CanKick = true };
+await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 80));
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanKick = false };
+await cinemaOwnerHub.UpdatePlayback(new(permissionTrack, false, 15));
+Check(cinemaRoom.Playback.Position == 15, "founder and both kinds of room moderator can seek in either direction");
+try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 90)); throw new Exception("revoked moderator sought playback"); }
+catch (HubException exception) when (exception.Message.Contains("kurucu ve moderatörler")) { }
 try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("guest changed cinema mode"); }
 catch (HubException) { }
 await cinemaOwnerHub.SetCinemaMode(true);

@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/RoomSeatAvatars.tsx', import.meta.url), 'utf8')
+const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const lobbySource = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -34,6 +36,12 @@ test('seat previews show occupied avatars and the remaining empty seats', () => 
     assert.equal((markup.match(/aria-label="Boş koltuk"/g) ?? []).length, empty)
     if (members.length) assert.match(markup, new RegExp(members[0].displayName))
   }
+})
+
+test('room seat previews have no edge shadows and room counts stay at the card top right', () => {
+  assert.doesNotMatch(styles, /\.private-room-members-wrap\.is-auto-scrolling::(?:before|after)/)
+  assert.match(styles, /\.public-room-counts\s*\{[^}]*position:\s*absolute;[^}]*top:\s*14px;[^}]*right:\s*14px;/)
+  assert.match(lobbySource, /className="public-room-counts"><RoomCardCounts/)
 })
 
 test('overflowing seat carousel moves in both directions and respects reduced motion', () => {

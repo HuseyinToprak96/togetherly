@@ -20,6 +20,7 @@ const voiceModule = `data:text/javascript;base64,${Buffer.from(compiled).toStrin
 const { RoomVoiceCount, RoomCardCounts } = await import(voiceModule)
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
 const appStyles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const themeTextStyles = await readFile(new URL('../src/themeText.css', import.meta.url), 'utf8')
 const membersSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
 const membersCompiled = ts.transpileModule(membersSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -167,14 +168,21 @@ test('cinema-seat participants without an active voice session remain listeners'
 
 test('minimized room displays the name, own avatar, live counts and unread messages', () => {
   const markup = renderToStaticMarkup(createElement(MinimizedRoomBar, {
-    summary: { name: 'Sohbet odası', displayName: 'Ben', avatarId: 'cat', voiceCount: 2, voiceCapacity: 4, listenerCount: 3 },
+    summary: { name: 'Sohbet odası', displayName: 'Ben', avatarId: 'cat', voiceCount: 2, voiceCapacity: 4, listenerCount: 3, themeTone: 'light' },
     unreadCount: 5, onRestore() {},
   }))
+  const unreadPosition = markup.indexOf('class="minimized-room-unread"')
+  const countsPosition = markup.indexOf('class="minimized-room-counts"')
   assert.match(markup, /Sohbet odası/)
   assert.match(markup, /Ben/)
+  assert.match(markup, /data-room-theme-tone="light"/)
   assert.match(markup, /aria-label="2\/4 seste"/)
   assert.match(markup, /aria-label="3 dinleyici"/)
   assert.match(markup, /aria-label="5 okunmamış mesaj"/)
+  assert.ok(unreadPosition >= 0 && unreadPosition < countsPosition)
+  assert.match(appStyles, /\.minimized-room-heading\s*\{[^}]*display:\s*flex/)
+  assert.match(themeTextStyles, /minimized-room-bar\[data-room-theme-tone="dark"\][^}]*color:\s*#f7f5f0/)
+  assert.match(themeTextStyles, /minimized-room-bar\[data-room-theme-tone="light"\][^}]*color:\s*#243247/)
 })
 
 test('minimized room shows active game and enabled YouTube icons only when present', () => {

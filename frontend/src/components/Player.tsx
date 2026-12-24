@@ -14,13 +14,15 @@ type Props = {
   onCountdown: () => void
   queueOnly?: boolean
   canSeekForward?: boolean
+  canRewind?: boolean
+  canSeek?: boolean
   backgrounded?: boolean
 }
 
 const SEEK_TOLERANCE = 1.5
 const DRIFT_TOLERANCE = 2.5
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, canSeekForward = false, backgrounded = false }: Props) {
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, canSeekForward = false, canRewind = false, canSeek = true, backgrounded = false }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<PlayerAdapter | null>(null)
   const readyRef = useRef(false)
@@ -36,11 +38,11 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const itemUrl = item?.url
   const itemId = item?.id
   const media = useMemo(() => (itemUrl ? detectMedia(itemUrl) : null), [itemUrl])
-  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, backgrounded })
+  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, canRewind, canSeek, backgrounded })
   const playerItemId = media?.kind === 'youtube' ? null : itemId
 
   useEffect(() => {
-    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, backgrounded }
+    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, canSeekForward, canRewind, canSeek, backgrounded }
     playerErrorRef.current = playerError && playerError.itemId === itemId ? playerError.message : null
   })
 
@@ -81,9 +83,12 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   }
 
   const rejectDisallowedSeek = (time: number, ended = false) => {
-    if (!latest.current.queueOnly) return false
     const difference = time - expected()
-    if ((!ended && difference < -SEEK_TOLERANCE) || (difference > SEEK_TOLERANCE && !latest.current.canSeekForward)) {
+    const disallowed = latest.current.queueOnly
+      ? (!ended && difference < -SEEK_TOLERANCE && !latest.current.canRewind) ||
+        (difference > SEEK_TOLERANCE && !latest.current.canSeekForward)
+      : !latest.current.canSeek && (difference > SEEK_TOLERANCE || !ended && difference < -SEEK_TOLERANCE)
+    if (disallowed) {
       applyRoomState()
       return true
     }
@@ -205,6 +210,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
         applyRoomState()
         return
       }
+      if ((!latest.current.queueOnly && !latest.current.canSeek) && rejectDisallowedSeek(time)) return
       if (previous) {
         const predicted = previous.t + (previous.paused ? 0 : (now - previous.at) / 1000)
         if (Math.abs(time - predicted) > DRIFT_TOLERANCE && Math.abs(time - expected()) > SEEK_TOLERANCE) return reportLocal()
