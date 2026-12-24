@@ -1193,7 +1193,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               <Avatar avatarId={friendAvatars[conversation.friendId]} name={conversation.friendName} />
               <div>
                 <p className="eyebrow">ÖZEL MESAJ</p>
-                <h2>{conversation.friendName}</h2>
+                <h2 title={conversation.friendName}>{conversation.friendName}</h2>
                 <small className={`message-presence${friendPresence[conversation.friendId] === true ? ' is-online' : friendPresence[conversation.friendId] === false ? ' is-offline' : ''}`}>
                   <span className="message-presence-dot" aria-hidden="true" />
                   {!friendPresenceLoaded ? 'Çevrim içi durumu yükleniyor…'

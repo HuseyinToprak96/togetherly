@@ -22,3 +22,11 @@ test('open direct conversation shows live friend presence from refreshed friend 
   assert.match(notifications, /Çevrim içi durumu yükleniyor/)
   assert.match(css, /\.direct-message-heading \.message-presence \{ margin-top: 4px; \}/)
 })
+
+test('long direct-message names cannot push header actions outside the dialog', () => {
+  assert.match(notifications, /<h2 title=\{conversation\.friendName\}>\{conversation\.friendName\}<\/h2>/)
+  assert.match(css, /\.direct-message-dialog \{[^}]*min-width:\s*0/)
+  assert.match(css, /\.direct-message-dialog:not\(\.group-message-dialog\) > \.direct-message-heading > div \{[^}]*min-width:\s*0/)
+  assert.match(css, /\.direct-message-dialog:not\(\.group-message-dialog\) > \.direct-message-heading h2 \{[^}]*text-overflow:\s*ellipsis/)
+  assert.match(css, /\.direct-message-dialog:not\(\.group-message-dialog\) > \.direct-message-heading > \.notification-dismiss \{[^}]*flex:\s*none/)
+})

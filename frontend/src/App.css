@@ -761,13 +761,21 @@ textarea::placeholder { color: #5f5e66; }
 .direct-message-toast-open { grid-column: 2; justify-self: start; padding: 2px 0; border: 0; color: var(--muted); background: transparent; font-size: 11px; cursor: pointer; }
 .direct-message-toast-dismiss { grid-column: 3; grid-row: 1; align-self: start; }
 .direct-message-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.68); }
-.direct-message-dialog { display: flex; flex-direction: column; width: min(480px, 100%); max-height: min(680px, calc(100dvh - 32px)); padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #17181d; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
+.direct-message-dialog { display: flex; flex-direction: column; width: min(480px, 100%); min-width: 0; max-height: min(680px, calc(100dvh - 32px)); padding: 18px; border: 1px solid var(--line); border-radius: 16px; background: #17181d; box-shadow: 0 24px 80px rgba(0,0,0,.55); }
 .direct-message-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .direct-message-heading h2 { font-size: 20px; }
 .direct-message-heading > div { flex: 1; }
+.direct-message-dialog:not(.group-message-dialog) > .direct-message-heading > div { min-width: 0; }
+.direct-message-dialog:not(.group-message-dialog) > .direct-message-heading h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.direct-message-dialog:not(.group-message-dialog) > .direct-message-heading > .notification-dismiss { flex: none; }
 .direct-room-card-gift-button { display: inline-flex; flex: none; min-height: 40px; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid rgba(var(--accent-rgb),.55); border-radius: 10px; color: #17212b; background: var(--lime); font-size: 12px; font-weight: 750; box-shadow: 0 3px 12px rgba(var(--accent-rgb),.2); }
 .direct-room-card-gift-button:hover { filter: brightness(1.08); }
 .direct-room-card-gift-button:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+@media (max-width: 360px) {
+  .direct-message-dialog:not(.group-message-dialog) > .direct-message-heading { gap: 6px; }
+  .direct-message-dialog:not(.group-message-dialog) > .direct-message-heading > .avatar-art { width: 40px; height: 40px; }
+  .direct-room-card-gift-button { padding: 8px; }
+}
 .direct-room-card-gift-panel { position: relative; flex: none; display: grid; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
 .direct-room-card-gift-panel > header { display: flex; align-items: center; justify-content: space-between; }
 .direct-room-card-gift-panel .social-message { margin: 0; color: var(--lime); font-size: 12px; }
