@@ -127,7 +127,7 @@ public sealed class DailyTasksController(DailyTaskService tasks, FirebaseRealtim
 
     private static object View(FirebaseDailyTaskProgress progress) =>
         new { progress.Completed, progress.Current, progress.VoiceJoins, progress.TimeExtensions,
-            progress.FriendRequests, progress.PairMatchRights };
+            progress.FriendRequests, progress.PairMatchRights, progress.Gold };
 }
 
 public sealed record DailyTaskStatusRequest(bool? Enabled);

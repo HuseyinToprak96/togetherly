@@ -13,8 +13,6 @@ const taskTypes = [
   ['word-chain', 'Kelime Zinciri oyna'], ['element-parkour', 'İkili Element Parkuru oyna'],
 ] as const
 const isDuration = (type: string) => type.endsWith('-room')
-const matchRewardTypes = ['okey101', 'pair-okey101', 'flag-game']
-
 export function AdminDailyTasks() {
   const [tasks, setTasks] = useState<DailyTaskDefinition[] | null>(null)
   const [nextAt, setNextAt] = useState<number | null>(null)
@@ -45,18 +43,17 @@ export function AdminDailyTasks() {
       const target = index + direction
       if (target < 0 || target >= next.length) return current
       ;[next[index], next[target]] = [next[target], next[index]]
-      return next
+      return next.map((task, position) => ({ ...task, reward: 'gold', rewardAmount: position + 1 }))
     })
   }
   const save = async () => {
     if (!tasks) return
-    if (tasks.length !== 10 || tasks.some((task) =>
+    if (tasks.length !== 10 || tasks.some((task, index) =>
       !Number.isInteger(task.target) || task.target < 1 || task.target > (isDuration(task.type) ? 86400 : 10000) ||
       isDuration(task.type) && (task.target < 60 || task.target % 60 !== 0) ||
-      !Number.isInteger(task.rewardAmount) || task.rewardAmount < 1 || task.rewardAmount > 10000 ||
-      task.reward === 'pair-match' && !matchRewardTypes.includes(task.type) ||
+      task.reward !== 'gold' || task.rewardAmount !== index + 1 ||
       task.type === 'friend-call' && (!Number.isInteger(task.callMinutes) || task.callMinutes < 1 || task.callMinutes > 1440))) {
-      setError('Süre hedefi 1–1440 dakika; diğer hedefler ve ödüller 1–10000 arasında olmalı.')
+      setError('Görev ödülleri 1–10 altın olarak sırayla verilmelidir. Süre hedefi 1–1440 dakika olmalı.')
       return
     }
     setBusy(true); setError(null); setSaved(false)
@@ -81,7 +78,7 @@ export function AdminDailyTasks() {
   }
   return <section className="admin-section admin-daily-tasks">
     <h2>Günlük görevler</h2>
-    <p className="account-empty">On görevi ve ödüllerini sırayla belirle. Değişiklikler sonraki Türkiye saatiyle 12.00'de başlar; değiştirilmezse liste tekrarlanır.</p>
+    <p className="account-empty">On görevin hedeflerini sırayla belirle. Ödüller 1. görevden 10. göreve kadar 1–10 altındır. Değişiklikler sonraki Türkiye saatiyle 12.00'de başlar; değiştirilmezse liste tekrarlanır.</p>
     <button className="secondary-button" type="button" disabled={busy || enabled === null} onClick={() => void toggle()}>
       {enabled ? 'Görevleri kapat' : 'Görevleri aç'}
     </button>
@@ -95,8 +92,7 @@ export function AdminDailyTasks() {
         <label>Görev türü
           <select value={task.type} onChange={(event) => {
             const type = event.target.value
-            update(index, { type, target: isDuration(type) ? 900 : 1, callMinutes: type === 'friend-call' ? 5 : 0,
-              ...(task.reward === 'pair-match' && !matchRewardTypes.includes(type) ? { reward: 'voice' } : {}) })
+            update(index, { type, target: isDuration(type) ? 900 : 1, callMinutes: type === 'friend-call' ? 5 : 0 })
           }}>
             {taskTypes.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
           </select>
@@ -110,18 +106,7 @@ export function AdminDailyTasks() {
           <input type="number" min="1" max="1440" step="1" value={task.callMinutes}
             onChange={(event) => update(index, { callMinutes: Number(event.target.value) })} />
         </label>}
-        <label>Ödül
-          <select value={task.reward} onChange={(event) => update(index, { reward: event.target.value })}>
-            <option value="friend">Arkadaş ekleme hakkı</option>
-            <option value="extension">Süre uzatma hakkı</option>
-            <option value="voice">Sese çıkma hakkı</option>
-            <option value="pair-match" disabled={!matchRewardTypes.includes(task.type)}>Ücretsiz eşleştirme hakkı</option>
-          </select>
-        </label>
-        <label>Ödül adedi
-          <input type="number" min="1" max="10000" step="1" value={task.rewardAmount}
-            onChange={(event) => update(index, { rewardAmount: Number(event.target.value) })} />
-        </label>
+        <p className="account-empty">Ödül: <strong>{index + 1} altın</strong></p>
         <div className="admin-daily-task-order">
           <button type="button" className="secondary-button" disabled={index === 0} onClick={() => move(index, -1)} aria-label={`${index + 1}. görevi yukarı taşı`}>↑</button>
           <button type="button" className="secondary-button" disabled={index === tasks.length - 1} onClick={() => move(index, 1)} aria-label={`${index + 1}. görevi aşağı taşı`}>↓</button>

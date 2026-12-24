@@ -1263,6 +1263,11 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-actions .action-friend.is-pending { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); opacity: 1; }
 .room-person-actions .action-gift { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
 .room-person-actions .action-gift svg { width: 18px; height: 18px; flex: none; }
+.room-person-actions .action-gold-tip { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
+.room-person-actions .action-gold-tip.is-sent { color: #8de2b5; border-color: rgba(141,226,181,.35); background: rgba(141,226,181,.1); opacity: 1; }
+.gold-tip-spinner { display: inline-flex; animation: gold-tip-spin .65s linear infinite; }
+@keyframes gold-tip-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .gold-tip-spinner { animation-duration: 1.5s; } }
 .room-person-actions .action-moderator { color: #b7a5ff; border-color: rgba(183,165,255,.35); background: rgba(183,165,255,.1); }
 .room-person-actions .action-camera { color: #80d5f1; border-color: rgba(128,213,241,.35); background: rgba(128,213,241,.1); }
 .room-person-actions .action-microphone { color: #8de2b5; border-color: rgba(141,226,181,.35); background: rgba(141,226,181,.1); }

@@ -64,15 +64,22 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         return wallet.Balance;
     }
 
-    public async Task<int> DebitAsync(Guid accountId, int amount, string transactionId, string description, string? giftRecipientName = null)
+    public async Task<int> DebitAsync(Guid accountId, int amount, string transactionId, string description,
+        string? giftRecipientName = null, Guid? giftRecipientAccountId = null)
     {
         if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount));
         await EnsureWalletAsync(accountId);
         var wallet = await database.UpdateAsync<FirebaseWalletRecord>(WalletPath(accountId), current =>
         {
+            current.GiftRecipientAccounts ??= new();
             if (current.Transactions.TryGetValue(transactionId, out var existing))
             {
                 EnsureSameTransaction(existing, "debit", -amount);
+                Guid? existingRecipientAccountId = current.GiftRecipientAccounts.TryGetValue(transactionId, out var recipientAccountId)
+                    ? recipientAccountId
+                    : null;
+                if (existingRecipientAccountId != giftRecipientAccountId)
+                    throw new GoldTransactionConflictException("Hediye işlem kimliği başka bir alıcı için kullanılmış.");
                 return current;
             }
 
@@ -80,7 +87,15 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                 throw new GoldWalletInsufficientFundsException($"Bu işlem için {amount} altın gerekli; bakiyen yetersiz.");
 
             current.Balance = checked(current.Balance - amount);
-            current.Transactions[transactionId] = NewTransaction("debit", -amount, description) with { GiftRecipientName = giftRecipientName };
+            current.Transactions[transactionId] = NewTransaction("debit", -amount, description) with
+            {
+                GiftRecipientName = giftRecipientName
+            };
+            if (giftRecipientAccountId is { } recipientId)
+            {
+                current.GiftRecipientAccounts ??= new();
+                current.GiftRecipientAccounts[transactionId] = recipientId;
+            }
             return current;
         });
         return wallet.Balance;
@@ -450,16 +465,20 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
         });
     }
 
-    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount, int fee, string recipientName)
+    public async Task<GoldGiftTransferResult> SendGiftAsync(Guid senderId, Guid recipientId, int amount, int fee,
+        string recipientName, Guid? operationId = null)
     {
         if (senderId == recipientId)
             throw new InvalidOperationException("Kendine hediye gönderemezsin.");
+        if (operationId == Guid.Empty)
+            throw new InvalidOperationException("Hediye işlem kimliği geçersiz.");
         if (amount is < 1 or > 1000000 || fee < 0 || fee >= amount)
             throw new InvalidOperationException("Hediye tutarı veya kesintisi geçersiz.");
         var recipientAmount = amount - fee;
-        var giftId = Guid.NewGuid().ToString("N");
+        var giftId = operationId?.ToString("N") ?? Guid.NewGuid().ToString("N");
         var senderTransactionId = $"gift-send:{giftId}";
-        var recipientTransactionId = $"gift-receive:{giftId}";
+        var senderScope = senderId.ToString("N");
+        var recipientTransactionId = $"gift-receive:{giftId}:{senderScope}";
         int senderBalance;
         try
         {
@@ -468,7 +487,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                 amount,
                 senderTransactionId,
                 $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)",
-                recipientName);
+                recipientName,
+                recipientId);
         }
         catch (Exception exception) when (IsWalletPersistenceFailure(exception))
         {
@@ -479,7 +499,8 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                     amount,
                     senderTransactionId,
                     $"Hediye gönderimi ({recipientAmount} altın alıcıya, {fee} altın kesinti)",
-                    recipientName);
+                    recipientName,
+                    recipientId);
             }
             catch (Exception retryException) when (IsWalletPersistenceFailure(retryException))
             {
@@ -526,7 +547,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
                 if (recipientWallet?.Transactions.ContainsKey(recipientTransactionId) == true)
                     return new GoldGiftTransferResult(senderBalance, recipientWallet.Balance, amount, fee, recipientAmount);
 
-                var refundTransactionId = $"gift-refund:{giftId}";
+                var refundTransactionId = $"gift-refund:{giftId}:{senderScope}";
                 try
                 {
                     await CreditAsync(
@@ -844,7 +865,6 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
             or KeyNotFoundException
             or JsonException
             or OperationCanceledException
-            or GoldTransactionConflictException
             or OverflowException;
 
     public static string TurkeyDay(DateTimeOffset? instant = null)

@@ -248,9 +248,9 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         })}
       </div>
       <div className="daily-game-prize">
-        <span aria-hidden="true">🎟️</span>
-        <div><strong>Her oyunun birincisine oda kartı</strong>
-          <p>Eşit en iyi sürede bitirenler kartı paylaşır. Günlük kartın varsa ödüller kalıcı; iki oyunda da birinciysen günlük kartın yoksa 1 günlük + 1 kalıcı kart kazanırsın.</p></div>
+        <span aria-hidden="true">🏆</span>
+        <div><strong>Oyuna katılana 1, birinciye ekstra 50 altın</strong>
+          <p>Her iki günlük oyunda da ödül ayrı verilir. Eşit en iyi sürede tamamlayanların her biri katılım altınıyla toplam 51 altın alır; oda kartı ödülleri de devam eder.</p></div>
       </div>
       <div className="daily-games-leaderboards">
         {overview.games.map((game) => <Leaderboard key={game.type} game={game}

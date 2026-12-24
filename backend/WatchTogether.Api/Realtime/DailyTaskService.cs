@@ -51,16 +51,16 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
 
     public static readonly DailyTaskDefinition[] Defaults =
     [
-        new("public-room", 3600, "friend", 1),
-        new("group-room", 1800, "extension", 1),
-        new("music-room", 900, "voice", 3),
-        new("friend-call", 3, "friend", 4, 5),
-        new("friend-message", 3, "extension", 5),
-        new("taboo", 1, "voice", 6),
-        new("okey101", 1, "friend", 7),
-        new("pisti", 1, "extension", 8),
-        new("memory-match", 1, "voice", 9),
-        new("pair-okey101", 1, "friend", 10)
+        new("public-room", 3600, "gold", 1),
+        new("group-room", 1800, "gold", 2),
+        new("music-room", 900, "gold", 3),
+        new("friend-call", 3, "gold", 4, 5),
+        new("friend-message", 3, "gold", 5),
+        new("taboo", 1, "gold", 6),
+        new("okey101", 1, "gold", 7),
+        new("pisti", 1, "gold", 8),
+        new("memory-match", 1, "gold", 9),
+        new("pair-okey101", 1, "gold", 10)
     ];
 
     public async Task<DailyTaskDefinition[]> DefinitionsAsync(DateOnly period, CancellationToken cancellationToken = default)
@@ -70,7 +70,7 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
         var selected = settings.Versions
             .Where(item => string.CompareOrdinal(item.Key, key) <= 0)
             .OrderByDescending(item => item.Key, StringComparer.Ordinal).FirstOrDefault().Value;
-        var tasks = selected ?? Defaults;
+        var tasks = DailyTaskRules.NormalizeGoldRewards(selected ?? Defaults);
         if (!DailyTaskRules.Valid(tasks))
             throw new InvalidOperationException("Günlük görev ayarları geçersiz.");
         return tasks;
@@ -178,7 +178,25 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
                     current.DailyTasks ??= new();
                     if (!current.DailyTasks.TryGetValue(Key(period), out var progress))
                         current.DailyTasks[Key(period)] = progress = NewProgress(period);
+                    var completedBefore = progress.Completed;
                     DailyTaskRules.Apply(progress, tasks, activity, settings);
+                    if (progress.Completed > completedBefore)
+                    {
+                        var reward = tasks[completedBefore];
+                        var transactionId = $"daily-task:{Key(period)}:{completedBefore + 1}";
+                        if (current.Transactions.TryGetValue(transactionId, out var existing))
+                        {
+                            if (existing.Type != "credit" || existing.Amount != reward.RewardAmount)
+                                throw new GoldTransactionConflictException("Günlük görev altın işlemi çakıştı.");
+                        }
+                        else
+                        {
+                            current.Balance = checked(current.Balance + reward.RewardAmount);
+                            current.Transactions[transactionId] = new("credit", reward.RewardAmount,
+                                $"Günlük {completedBefore + 1}. görev ödülü",
+                                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                        }
+                    }
                 }
                 current.DailyTaskEvents.Remove(next.Key);
                 applied = true;

@@ -7,6 +7,7 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+const roomHubSource = await readFile(new URL('../../backend/WatchTogether.Api/Hubs/RoomHub.cs', import.meta.url), 'utf8')
 const avatarStub = 'data:text/javascript,export const DEFAULT_AVATAR_ID="default";export function Avatar(){return null};export function isPhotoAvatarId(){return false};export function avatarIdForDisplay(id){return id};export function useAvatarSettings(){return {removed:{},options:{}}}'
 const themeStub = 'data:text/javascript,export function roomThemeStyle(){return undefined};export function useRoomThemes(){return {catalog:null}}'
 const memberSource = await readFile(new URL('../src/lib/roomMembers.ts', import.meta.url), 'utf8')
@@ -53,6 +54,14 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null}'")
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
 const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
+
+test('profile gold tip is one gold, reuses an operation on retry, and confirms without hiding the profile', () => {
+  assert.match(source, /canSendGoldTip = canSendGifts[\s\S]*members\.some/)
+  assert.match(source, /await onSendGoldTip\(connectionId\)[\s\S]*1500[\s\S]*500/)
+  assert.match(source, /1 altın gönderildi/)
+  assert.match(roomSource, /togetherly:gold-tip:[\s\S]*sessionStorage\.getItem\(operationKey\) \?\? crypto\.randomUUID\(\)/)
+  assert.match(roomHubSource, /SendGoldTip\(string targetConnectionId, Guid operationId\)[\s\S]*SendGiftAsync\(senderId, target\.AccountId!\.Value, 1, 0/)
+})
 
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
 const other = { connectionId: 'other', displayName: 'Diğer', accountId: 'two', mic: false, cam: false, isHost: false }

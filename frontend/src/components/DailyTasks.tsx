@@ -34,6 +34,7 @@ function taskTitle(task: DailyTaskDefinition) {
 }
 
 function rewardTitle(task: DailyTaskDefinition) {
+  if (task.reward === 'gold') return `+${task.rewardAmount} altın`
   const name = task.reward === 'friend' ? 'arkadaş ekleme' : task.reward === 'extension' ? 'süre uzatma' :
     task.reward === 'pair-match' ? 'ücretsiz eşleştirme' : 'sese çıkma'
   return `+${task.rewardAmount} ${name} hakkı`
@@ -55,7 +56,7 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
       <div className="daily-tasks-hero-copy">
         <span className="daily-tasks-eyebrow">HER GÜN YENİ BİR FIRSAT ✨</span>
         <h1 id="daily-tasks-title">Günlük görevler</h1>
-        <p>Görevleri sırayla tamamla, haklarını kazan.</p>
+        <p>Görevleri sırayla tamamla, altın kazan.</p>
         <span className="daily-tasks-reset">◷ Her gün 12.00'de yenilenir</span>
       </div>
       <div className="daily-tasks-total" aria-label={`${done} / ${definitions.length} görev tamamlandı`}>
@@ -88,7 +89,7 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
       })}
     </ol>
     <p className="daily-tasks-note">
-      Kazandığın haklar bir sonraki yenilenmeye kadar geçerlidir.
+      Altınlar cüzdanına eklenir ve görevler her gün yenilenir.
       {progress.pairMatchRights > 0 && ` Ücretsiz eşleştirme hakkın: ${progress.pairMatchRights}.`}
     </p>
   </section>

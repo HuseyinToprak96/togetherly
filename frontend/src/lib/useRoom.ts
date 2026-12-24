@@ -781,6 +781,9 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           gift.amount,
           gift.fee,
         ),
+      sendGoldTip: (targetConnectionId: string, operationId: string) =>
+        invoke<{ senderBalance: number; recipientBalance: number }>(
+          'SendGoldTip', targetConnectionId, operationId),
       updateWalletBalance: (balance: number) => setWalletBalance(balance),
       signal: async (to: string, payload: SignalPayload) => {
         const connection = connectionRef.current

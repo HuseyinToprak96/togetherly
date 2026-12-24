@@ -2749,6 +2749,49 @@ public sealed class RoomHub(
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
+    public async Task<object> SendGoldTip(string targetConnectionId, Guid operationId)
+    {
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
+                throw new HubException("Altın özelliği kapalı.");
+            if (operationId == Guid.Empty) throw new HubException("Altın gönderme işlemi geçersiz.");
+            var (live, me) = Current();
+            if (me.AccountId is not { } senderId || me.IsGuest)
+                throw new HubException("Altın göndermek için üye hesabı gerekli.");
+
+            LiveMember target;
+            lock (live.Sync)
+            {
+                if (live.Bots.Concat(live.BotSpeakers).Any(bot => bot.Id == targetConnectionId))
+                    throw new HubException("Bu hesaba altın gönderilemiyor.");
+                if (live.IsClosed || !live.Members.TryGetValue(targetConnectionId, out var current))
+                    throw new HubException("Bu kişi artık odada değil.");
+                if (current.AccountId is not { } recipientId || current.IsGuest)
+                    throw new HubException("Altın yalnızca üye hesabına gönderilebilir.");
+                if (recipientId == senderId) throw new HubException("Kendine altın gönderemezsin.");
+                target = current;
+            }
+
+            GoldGiftTransferResult transfer;
+            try
+            {
+                transfer = await wallet.SendGiftAsync(senderId, target.AccountId!.Value, 1, 0,
+                    target.DisplayName, operationId);
+            }
+            catch (GoldWalletInsufficientFundsException exception) { throw new HubException(exception.Message); }
+            catch (GoldGiftTransferException exception) { throw new HubException(exception.Message); }
+            catch (GoldTransactionConflictException exception) { throw new HubException(exception.Message); }
+            catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+
+            await Clients.Group(AccountGroup(senderId)).SendAsync("walletBalanceChanged", transfer.SenderBalance);
+            await Clients.Group(AccountGroup(target.AccountId.Value)).SendAsync("walletBalanceChanged", transfer.RecipientBalance);
+            return new { transfer.SenderBalance, transfer.RecipientBalance };
+        }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
     private async Task<object> SendGiftCore(string targetConnectionId, string giftId, int expectedAmount, int expectedFee)
     {
         if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))

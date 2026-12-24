@@ -27,13 +27,16 @@ public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSo
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution);
 public sealed record DailyGameDraft(DailyGamePuzzleRecord Puzzle, string Difficulty, bool Approved, bool Frozen, int Revision);
 public sealed record DailyGamePrizeAward(Guid AccountId, string Game, bool Permanent);
+public sealed record DailyGameGoldAward(Guid AccountId, string Game, int Amount, bool FirstPlace);
 public sealed class DailyGamePrizeSettlement
 {
     public Dictionary<string, DailyGamePrizeAward> Awards { get; set; } = new();
+    public Dictionary<string, DailyGameGoldAward> GoldAwards { get; set; } = new();
     public bool Completed { get; set; }
 }
 
-public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, RoomCardService roomCards, TimeProvider? timeProvider = null)
+public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, RoomCardService roomCards,
+    GoldWalletService wallet, TimeProvider? timeProvider = null)
 {
     private const int BoardSize = 5;
     private const int MiniSudokuSize = 6;
@@ -97,13 +100,16 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         var path = AttemptPath(period, game, accountId);
         var attempt = new DailyGameAttempt(accountId, displayName,
             now.ToUnixTimeMilliseconds());
-        if (await database.TryCreateAsync(path, attempt, cancellationToken))
-            return attempt;
-        var existing = await database.GetAsync<DailyGameAttempt>(path, cancellationToken)
-            ?? throw new InvalidOperationException("Günlük oyun denemesi bulunamadı.");
-        if (existing.AccountId != accountId)
-            throw new InvalidOperationException("Günlük oyun denemesi doğrulanamadı.");
-        return existing;
+        if (!await database.TryCreateAsync(path, attempt, cancellationToken))
+        {
+            attempt = await database.GetAsync<DailyGameAttempt>(path, cancellationToken)
+                ?? throw new InvalidOperationException("Günlük oyun denemesi bulunamadı.");
+            if (attempt.AccountId != accountId)
+                throw new InvalidOperationException("Günlük oyun denemesi doğrulanamadı.");
+        }
+        await wallet.CreditAsync(accountId, 1, ParticipationTransactionId(period, game),
+            $"{game} günlük oyun katılım ödülü");
+        return attempt;
     }
 
     public async Task<DailyGameAttempt> CompleteAsync(Guid accountId, string game, DailyGameCompletion completion,
@@ -116,7 +122,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         var path = AttemptPath(period, game, accountId);
         try
         {
-            return await database.UpdateAsync<DailyGameAttempt>(path, attempt =>
+            var completed = await database.UpdateAsync<DailyGameAttempt>(path, attempt =>
             {
                 if (attempt.AccountId != accountId)
                     throw new InvalidOperationException("Günlük oyun denemesi doğrulanamadı.");
@@ -124,6 +130,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
                 var elapsed = Math.Max(1, now.ToUnixTimeMilliseconds() - attempt.StartedAt);
                 return attempt with { CompletedAt = now.ToUnixTimeMilliseconds(), ElapsedMilliseconds = elapsed };
             }, cancellationToken);
+            return completed;
         }
         catch (KeyNotFoundException)
         {
@@ -139,10 +146,12 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         if (settlement is null)
         {
             var winnersByGame = new Dictionary<string, HashSet<Guid>>(StringComparer.Ordinal);
+            var attemptsByGame = new Dictionary<string, DailyGameAttempt[]>(StringComparer.Ordinal);
             foreach (var game in GameTypes)
             {
                 var attempts = await database.GetAsync<Dictionary<string, DailyGameAttempt>>(
                     AttemptsPath(day, game), cancellationToken) ?? [];
+                attemptsByGame[game] = attempts.Values.ToArray();
                 var completed = attempts.Values
                     .Where(attempt => attempt.CompletedAt is not null && attempt.ElapsedMilliseconds is > 0)
                     .ToArray();
@@ -159,6 +168,18 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
                 .GroupBy(item => item.accountId)
                 .ToDictionary(group => group.Key, group => group.Select(item => item.game).ToArray());
             var planned = new DailyGamePrizeSettlement();
+            foreach (var (game, attempts) in attemptsByGame)
+            {
+                var winners = winnersByGame.GetValueOrDefault(game, []);
+                foreach (var attempt in attempts)
+                {
+                    planned.GoldAwards[$"{attempt.AccountId:N}_{game}_participation"] =
+                        new(attempt.AccountId, game, 1, false);
+                    if (winners.Contains(attempt.AccountId))
+                        planned.GoldAwards[$"{attempt.AccountId:N}_{game}_first"] =
+                            new(attempt.AccountId, game, 50, true);
+                }
+            }
             foreach (var (accountId, wonGames) in wonGamesByAccount)
             {
                 var alreadyHasDailyCard = await roomCards.HasActiveDailyRoomCardAsync(accountId, cancellationToken);
@@ -179,6 +200,16 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
             throw new InvalidOperationException("Günlük oyun ödül dağıtım planı kaydedilemedi.");
         if (settlement.Completed) return;
 
+        foreach (var award in settlement.GoldAwards.Values)
+        {
+            var transactionId = award.FirstPlace
+                ? FirstPlaceTransactionId(day, award.Game)
+                : ParticipationTransactionId(day, award.Game);
+            var description = award.FirstPlace
+                ? $"{award.Game} günlük oyun birincilik ödülü"
+                : $"{award.Game} günlük oyun katılım ödülü";
+            await wallet.CreditAsync(award.AccountId, award.Amount, transactionId, description);
+        }
         foreach (var award in settlement.Awards.Values)
         {
             var operationId = PrizeOperationId(day, award.Game, award.AccountId);
@@ -202,6 +233,12 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"daily-game-prize:{period}:{game}:{accountId:N}"));
         return new Guid(bytes.AsSpan(0, 16));
     }
+
+    public static string ParticipationTransactionId(string period, string game) =>
+        $"daily-game-participation:{period}:{game}";
+
+    public static string FirstPlaceTransactionId(string period, string game) =>
+        $"daily-game-first-place:{period}:{game}";
 
     private static void EnsureGame(string game)
     {

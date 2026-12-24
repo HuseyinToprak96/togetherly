@@ -41,9 +41,10 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-export function MemberActionIcon({ name }: { name: 'gift' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'mute' | 'unmute' | 'time-extension' | 'listener' }) {
+export function MemberActionIcon({ name }: { name: 'gift' | 'gold' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'mute' | 'unmute' | 'time-extension' | 'listener' }) {
   const paths = {
     gift: <><path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18M7 4l2 5 3-5 3 5 2-5M9 9l3 11 3-11" /></>,
+    gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
     moderator: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="M12 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4 9c.4-2 1.8-3 4-3s3.6 1 4 3" /></>,
     camera: <><path d="M14 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Z" /><path d="m16 10 5-3v10l-5-3" /></>,
     'camera-off': <><path d="M10 5h4a2 2 0 0 1 2 2v3l5-3v10l-3-1.8M16 17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7c0-.6.3-1.2.7-1.6M2 2l20 20" /></>,
@@ -285,6 +286,7 @@ export function RoomPeopleGrid({
   onRetryWallet,
   onSendGift,
   sendingGiftTo,
+  onSendGoldTip,
   roomCards,
   onSendRoomCard,
   sendingRoomCardTo,
@@ -350,6 +352,7 @@ export function RoomPeopleGrid({
   onRetryWallet: () => void
   onSendGift: (connectionId: string, gift: GiftTariff, displayName: string) => void
   sendingGiftTo: string | null
+  onSendGoldTip: (connectionId: string) => Promise<void>
   roomCards?: RoomRights['cards']
   onSendRoomCard?: (connectionId: string, displayName: string, day: string) => void
   sendingRoomCardTo: string | null
@@ -376,6 +379,8 @@ export function RoomPeopleGrid({
   const { catalog: roomThemes } = useRoomThemes()
   const [giftMemberId, setGiftMemberId] = useState<string | null>(null)
   const [roomCardMemberId, setRoomCardMemberId] = useState<string | null>(null)
+  const [goldTipState, setGoldTipState] = useState<{ connectionId: string; state: 'sending' | 'sent' } | null>(null)
+  const goldTipTimer = useRef<number | null>(null)
   const guestsDialogRef = useRef<HTMLElement>(null)
   const additionalMembers: Member[] = (additionalGuests ?? []).map((guest) => ({
     connectionId: guest.id, accountId: listenerAccountId(guest.id), displayName: guest.displayName, avatarId: guest.avatarId,
@@ -409,6 +414,30 @@ export function RoomPeopleGrid({
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [selectedMember, onSelectMember])
+
+  useEffect(() => () => {
+    if (goldTipTimer.current !== null) window.clearTimeout(goldTipTimer.current)
+  }, [])
+
+  const sendOneGold = async (connectionId: string) => {
+    setGoldTipState({ connectionId, state: 'sending' })
+    const startedAt = Date.now()
+    try {
+      await onSendGoldTip(connectionId)
+      await new Promise<void>((resolve) => {
+        goldTipTimer.current = window.setTimeout(resolve, Math.max(0, 1500 - (Date.now() - startedAt)))
+      })
+      setGoldTipState({ connectionId, state: 'sent' })
+      goldTipTimer.current = window.setTimeout(() => {
+        setGoldTipState((current) => current?.connectionId === connectionId ? null : current)
+        goldTipTimer.current = null
+      }, 500)
+    } catch {
+      if (goldTipTimer.current !== null) window.clearTimeout(goldTipTimer.current)
+      goldTipTimer.current = null
+      setGoldTipState(null)
+    }
+  }
 
   const cards = (people: Member[], publicStyle = false) => (
       <div className={`room-people-grid${publicStyle ? ' public-listener-grid' : ''}`}>
@@ -555,6 +584,8 @@ export function RoomPeopleGrid({
                   const canShowFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && friendsLoaded
                   const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
+                  const canSendGoldTip = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) &&
+                    !selectedMember.isGuest && members.some((member) => member.connectionId === selectedMember.connectionId)
                   const canSendRoomCard = Boolean(onSendRoomCard && roomCards?.length && !isMe && !sameAccount &&
                     Boolean(selectedMember.accountId) && !selectedMember.isGuest)
                   const canChangeModerator = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
@@ -575,7 +606,7 @@ export function RoomPeopleGrid({
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canShowFriend || canSendGift || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowFriend || canSendGift || canSendGoldTip || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
@@ -608,6 +639,23 @@ export function RoomPeopleGrid({
                         >
                           <MemberActionIcon name="gift" />
                           <span>Hediye gönder</span>
+                        </button>
+                      )}
+                      {canSendGoldTip && (
+                        <button type="button" className={`member-action icon-only action-gold-tip${goldTipState?.state === 'sent' && goldTipState.connectionId === selectedMember.connectionId ? ' is-sent' : ''}`}
+                          aria-label={goldTipState?.connectionId === selectedMember.connectionId
+                            ? goldTipState.state === 'sending' ? '1 altın gönderiliyor' : '1 altın gönderildi'
+                            : '1 altın gönder'}
+                          title={walletBalance === null ? 'Altın bakiyesi yükleniyor.' : walletBalance < 1 ? 'En az 1 altın gerekli.' : '1 altın gönder'}
+                          disabled={walletBalance === null || walletBalance < 1 ||
+                            goldTipState?.state === 'sending' && goldTipState.connectionId === selectedMember.connectionId ||
+                            goldTipState?.state === 'sent' && goldTipState.connectionId === selectedMember.connectionId}
+                          onClick={() => void sendOneGold(selectedMember.connectionId)}>
+                          {goldTipState?.connectionId === selectedMember.connectionId
+                            ? goldTipState.state === 'sending'
+                              ? <span className="gold-tip-spinner"><MemberActionIcon name="gold" /></span>
+                              : <span aria-hidden="true">✅</span>
+                            : <MemberActionIcon name="gold" />}
                         </button>
                       )}
                       {canSendGift && giftMemberId === selectedMember.connectionId && (

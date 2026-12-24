@@ -32,9 +32,10 @@ var admin = Guid.NewGuid();
 var other = Guid.NewGuid();
 var taskDefinitions = new[]
 {
-    new DailyTaskDefinition("friend-call", 2, "friend", 1, 5),
-    new DailyTaskDefinition("friend-message", 2, "extension", 1),
-}.Concat(Enumerable.Repeat(new DailyTaskDefinition("public-room", 60, "voice", 3), 8)).ToArray();
+    new DailyTaskDefinition("friend-call", 2, "gold", 1, 5),
+    new DailyTaskDefinition("friend-message", 2, "gold", 2),
+}.Concat(Enumerable.Range(2, 8).Select(index =>
+    new DailyTaskDefinition("public-room", 60, "gold", index + 1))).ToArray();
 Check(DailyTaskRules.Valid(taskDefinitions) &&
       !DailyTaskRules.Valid(taskDefinitions[..9]) &&
       !DailyTaskRules.Valid(taskDefinitions.Select((item, index) =>
@@ -42,16 +43,13 @@ Check(DailyTaskRules.Valid(taskDefinitions) &&
     "daily tasks require ten valid definitions and a minimum call duration");
 var gameTaskTypes = new[] { "backgammon", "batak", "draw-guess", "team-quiz", "team-ludo", "word-chain", "element-parkour" };
 Check(gameTaskTypes.All(type => DailyTaskRules.Valid(
-          Enumerable.Repeat(new DailyTaskDefinition(type, 1, "voice", 1), 10).ToArray())),
+          Enumerable.Range(1, 10).Select(amount => new DailyTaskDefinition(type, 1, "gold", amount)).ToArray())),
     "daily tasks accept every supported game type");
-var pairMatchTasks = taskDefinitions[..9]
-    .Append(new DailyTaskDefinition("pair-okey101", 1, "pair-match", 1)).ToArray();
-var pairMatchProgress = new FirebaseDailyTaskProgress { Completed = 9, ActiveSince = 100 };
-DailyTaskRules.Apply(pairMatchProgress, pairMatchTasks,
-    new("pair-okey101", "pair-table", 110));
-Check(DailyTaskRules.Valid(pairMatchTasks) && pairMatchProgress is { Completed: 10, PairMatchRights: 1 } &&
-      !DailyTaskRules.Valid(taskDefinitions[..9].Append(new DailyTaskDefinition("public-room", 60, "pair-match", 1)).ToArray()),
-    "only matchmaking tasks can award a free match right");
+var legacyTaskDefinitions = taskDefinitions.Select(task => task with { Reward = "voice", RewardAmount = 1 }).ToArray();
+var normalizedTaskDefinitions = DailyTaskRules.NormalizeGoldRewards(legacyTaskDefinitions);
+Check(DailyTaskRules.Valid(normalizedTaskDefinitions) &&
+      normalizedTaskDefinitions.Select(task => task.RewardAmount).SequenceEqual(Enumerable.Range(1, 10)),
+    "legacy daily task settings keep their goals but normalize rewards to 1 through 10 gold");
 Check(DailyTaskRules.PeriodKey(DateTimeOffset.Parse("2026-12-22T08:59:59Z")) == "20261221" &&
       DailyTaskRules.PeriodKey(DateTimeOffset.Parse("2026-12-22T09:00:00Z")) == "20261222",
     "daily task period changes at noon in Turkey");
@@ -75,13 +73,13 @@ Check(taskProgress.Current == 1 && taskProgress.Completed == 0,
     "call tasks count distinct people only after a single call reaches the minimum");
 DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-call", "second-person", 123, 300, personTwo, thirdCall));
 DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "stale-message", 122, PersonId: personOne));
-Check(taskProgress.Completed == 1 && taskProgress.Current == 0 && taskProgress.FriendRequests == 1,
-    "completing a task grants its reward and does not count earlier activity");
+Check(taskProgress.Completed == 1 && taskProgress.Current == 0 && taskProgress.Gold == 1,
+    "completing a task grants its ordered gold reward and does not count earlier activity");
 DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "message-one", 124, PersonId: personOne));
 DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "message-one", 124, PersonId: personTwo));
 DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "message-two", 125, PersonId: personTwo));
-Check(taskProgress.Completed == 2 && taskProgress.TimeExtensions == 1 && taskProgress.Current == 0,
-    "message tasks count each person and event once and award only once");
+Check(taskProgress.Completed == 2 && taskProgress.Gold == 3 && taskProgress.Current == 0,
+    "message tasks count each person and event once and award ordered gold only once");
 Check(UsernameRegistry.IsValidNewUsername("Ayşe123"), "new usernames accept Unicode letters and digits");
 Check(UsernameRegistry.IsValidNewUsername("Abcdefghijk1234"), "new usernames allow exactly 15 characters");
 Check(!UsernameRegistry.IsValidNewUsername("Abcdefghijk12345"), "new usernames reject more than 15 characters");
@@ -437,6 +435,32 @@ async Task CheckDailyTasks()
           outboxWallet.DailyTaskEvents.Count == 0 &&
           !(await service.PendingAccountsAsync()).Contains(outboxAccount),
         "outbox processing counts the latest session sample once and removes the durable pending marker");
+    var rewardAccount = Guid.NewGuid();
+    var currentTasks = await service.DefinitionsAsync(period);
+    var rewardTasks = Enumerable.Range(1, 10)
+        .Select(amount => new DailyTaskDefinition("taboo", 1, "gold", amount)).ToArray();
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{rewardAccount:N}"] = new FirebaseAccountRecord(rewardAccount, "", "", "Ödül üyesi", "", 0)
+    });
+    await isolatedDatabase.UpdateAsync<DailyTaskSettings>("settings/dailyTasks", settings =>
+    {
+        settings.Versions[current] = rewardTasks;
+        return settings;
+    });
+    var taskRewardEvent = new DailyTaskEvent("taboo", "task-gold-reward", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    await service.RecordAsync(rewardAccount, taskRewardEvent);
+    await service.RecordAsync(rewardAccount, taskRewardEvent);
+    var taskRewardWallet = await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{rewardAccount:N}");
+    Check(taskRewardWallet is { Balance: 1 } &&
+          taskRewardWallet.DailyTasks.GetValueOrDefault(current) is { Completed: 1, Gold: 1 } &&
+          taskRewardWallet.Transactions["daily-task:" + current + ":1"].Amount == 1,
+        "daily task gold is credited with its progress once and retries cannot duplicate the balance");
+    await isolatedDatabase.UpdateAsync<DailyTaskSettings>("settings/dailyTasks", settings =>
+    {
+        settings.Versions[current] = currentTasks;
+        return settings;
+    });
     var orphanAccount = Guid.NewGuid();
     await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
     {
@@ -686,7 +710,7 @@ Check(await moderation.CanAccessAdminMenuAsync(admin, "buttons") &&
 var usage = new RoomUsageService(database, wallet, socialFeatures, moderation);
 var activityPayments = new RoomActivityPayments(database, wallet, socialFeatures, new RoomThemeService(database));
 var roomCards = new RoomCardService(database, socialFeatures, NullLogger<RoomCardService>.Instance);
-var dailyGames = new DailyGameService(database, roomCards);
+var dailyGames = new DailyGameService(database, roomCards, wallet);
 var zipRoute = Enumerable.Range(0, 5).SelectMany(row =>
     row % 2 == 0 ? Enumerable.Range(row * 5, 5) : Enumerable.Range(row * 5, 5).Reverse()).ToArray();
 var zipCheckpoints = new int[25];
@@ -731,7 +755,7 @@ foreach (var invalid in new[]
     catch (ArgumentException) { }
 }
 var reviewClock = new TestClock { Now = DateTimeOffset.Parse("2041-03-20T07:00:00Z") };
-var reviewGames = new DailyGameService(database, roomCards, reviewClock);
+var reviewGames = new DailyGameService(database, roomCards, wallet, reviewClock);
 var review = (await reviewGames.GetReviewDraftsAsync())!;
 var approvedDraft = await reviewGames.UpdateDraftAsync(review.Period, "zip", review.Games["zip"].Revision, null, null, true);
 Check(approvedDraft.Approved, "approval marks the current draft");
@@ -818,8 +842,9 @@ bool SolveDailySudoku()
     }
     return false;
 }
-Check(firstRun.StartedAt == retriedRun.StartedAt && SolveDailySudoku(),
-    "starting a daily attempt is idempotent and generated Mini Sudoku has a solution");
+Check(firstRun.StartedAt == retriedRun.StartedAt && SolveDailySudoku() &&
+      await wallet.GetBalanceAsync(dailyPlayer) == 1,
+    "starting a daily attempt awards one participation gold idempotently and generated Mini Sudoku has a solution");
 try
 {
     await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
@@ -834,8 +859,9 @@ var duplicateCompletion = await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
 var completedOverview = await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddSeconds(20));
 Check(completedRun.ElapsedMilliseconds == 20_000 && duplicateCompletion.ElapsedMilliseconds == 20_000 &&
       completedOverview.Games.Single(game => game.Type == "sudoku").Leaders.Length == 1 &&
-      completedOverview.Games.Single(game => game.Type == "zip").Leaders.Length == 0,
-    "only a correct submission completes the one-try run and retries preserve its original time");
+      completedOverview.Games.Single(game => game.Type == "zip").Leaders.Length == 0 &&
+      await wallet.GetBalanceAsync(dailyPlayer) == 1,
+    "only a correct submission completes the one-try run and retries preserve its original time and participation reward");
 var leaderboardDate = dailyPuzzleDate.AddDays(10);
 var leaderboardPeriod = DailyGameService.PeriodKey(leaderboardDate);
 var leaderboardPlayers = Enumerable.Range(0, 13).Select(_ => Guid.NewGuid()).ToArray();
@@ -861,6 +887,7 @@ var prizeWinner = Guid.NewGuid();
 var tiedWinner = Guid.NewGuid();
 var existingCardWinner = Guid.NewGuid();
 var slowerPlayer = Guid.NewGuid();
+var uncompletedParticipant = Guid.NewGuid();
 await roomCards.GrantAsync(existingCardWinner, Guid.NewGuid(), false, default);
 await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", prizeWinner),
     new DailyGameAttempt(prizeWinner, "Winner", 100, 5100, 5000));
@@ -870,6 +897,8 @@ await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", exis
     new DailyGameAttempt(existingCardWinner, "Existing card winner", 100, 5100, 5000));
 await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", slowerPlayer),
     new DailyGameAttempt(slowerPlayer, "Slower", 100, 6100, 6000));
+await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "zip", uncompletedParticipant),
+    new DailyGameAttempt(uncompletedParticipant, "Still playing", 100));
 await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "sudoku", prizeWinner),
     new DailyGameAttempt(prizeWinner, "Winner", 100, 4100, 4000));
 await database.TryCreateAsync(DailyGameService.AttemptPath(prizeDay, "sudoku", existingCardWinner),
@@ -885,8 +914,13 @@ Check(prizeWinnerCards.Count(card => card.ExpiresAt is not null) == 1 &&
       tiedWinnerCards.Count(card => card.ExpiresAt is null) == 0 &&
       existingWinnerCards.Count(card => card.ExpiresAt is not null) == 1 &&
       existingWinnerCards.Count(card => card.ExpiresAt is null) == 2 &&
-      (await roomCards.AvailableAsync(slowerPlayer)).Length == 0,
-    "daily prize plans give double winners one temporary and one permanent card, or two permanent cards when they already had a daily card");
+      (await roomCards.AvailableAsync(slowerPlayer)).Length == 0 &&
+      await wallet.GetBalanceAsync(prizeWinner) == 102 &&
+      await wallet.GetBalanceAsync(tiedWinner) == 51 &&
+      await wallet.GetBalanceAsync(existingCardWinner) == 102 &&
+      await wallet.GetBalanceAsync(slowerPlayer) == 1 &&
+      await wallet.GetBalanceAsync(uncompletedParticipant) == 1,
+    "daily prize plans award 1 gold for entering and 50 more to each tied first-place finisher alongside room cards");
 var creationPayments = new RoomCreationPayments(database, wallet, rooms, roomCards);
 await CheckRoomCardDistribution(false, 5);
 await CheckRoomCardDistribution(true, 2);
@@ -2016,13 +2050,22 @@ Check(walletHistory[1].Amount == -500 &&
     "gift history shows the full debit while retaining the stored transaction details");
 var giftSender = Guid.NewGuid();
 var giftRecipient = Guid.NewGuid();
+var giftOperationId = Guid.NewGuid();
 await wallet.CreditAsync(giftSender, 500, "gift-test-funds", "Test bakiyesi");
-var giftResult = await wallet.SendGiftAsync(giftSender, giftRecipient, 500, 25, "Deniz");
+var giftResult = await wallet.SendGiftAsync(giftSender, giftRecipient, 500, 25, "Deniz", giftOperationId);
+var giftRetry = await wallet.SendGiftAsync(giftSender, giftRecipient, 500, 25, "Deniz", giftOperationId);
+var reusedGiftOperationRejected = false;
+try { await wallet.SendGiftAsync(giftSender, Guid.NewGuid(), 500, 25, "Başka üye", giftOperationId); }
+catch (GoldTransactionConflictException) { reusedGiftOperationRejected = true; }
+var secondGiftSender = Guid.NewGuid();
+await wallet.CreditAsync(secondGiftSender, 500, "second-gift-test-funds", "Test bakiyesi");
+await wallet.SendGiftAsync(secondGiftSender, giftRecipient, 500, 25, "Deniz", giftOperationId);
 As(paymentsController, giftSender);
 walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
 Check(walletHistory.Any(entry => entry.Description == "Deniz kişisine hediye" && entry.Amount == -500) &&
-      giftResult.RecipientAmount == 475 && await wallet.GetBalanceAsync(giftRecipient) == 475,
-    "gift history names the recipient and shows the full amount without changing the transfer");
+      giftResult.RecipientAmount == 475 && giftRetry.SenderBalance == giftResult.SenderBalance &&
+      await wallet.GetBalanceAsync(giftRecipient) == 950 && reusedGiftOperationRejected,
+    "gift retries transfer once and operation IDs stay bound to sender and recipient");
 As(paymentsController, Guid.NewGuid());
 walletHistory = (FirebaseWalletTransactionRecord[])((OkObjectResult)(await paymentsController.GetWalletHistory()).Result!).Value!;
 Check(walletHistory.Length == 0, "wallet history only returns the signed-in account's transactions");
@@ -2262,7 +2305,7 @@ Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalan
 await socialFeatures.SetGiftsAsync(defaultGifts);
 As(socialController, other);
 var defaultFeatures = await socialFeatures.GetAsync();
-Check(defaultFeatures.Where(item => item.Key is not (SocialFeatureSettings.ScreenShare or SocialFeatureSettings.ModernAppearance)).All(item => item.Value) &&
+Check(defaultFeatures.Where(item => item.Key is not (SocialFeatureSettings.ScreenShare or SocialFeatureSettings.ModernAppearance or SocialFeatureSettings.GoldPurchase)).All(item => item.Value) &&
       !defaultFeatures[SocialFeatureSettings.ScreenShare] &&
       !defaultFeatures[SocialFeatureSettings.ModernAppearance] &&
       await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomLock) &&

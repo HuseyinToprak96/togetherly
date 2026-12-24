@@ -786,6 +786,25 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     }
   }
 
+  const sendGoldTip = async (connectionId: string) => {
+    const target = state?.members.find((member) => member.connectionId === connectionId)
+    if (!target?.accountId || target.isGuest) throw new Error('Altın yalnızca üye hesabına gönderilebilir.')
+    const operationKey = `togetherly:gold-tip:${state?.roomId}:${target.accountId}`
+    const operationId = sessionStorage.getItem(operationKey) ?? crypto.randomUUID()
+    sessionStorage.setItem(operationKey, operationId)
+    setSocialError(null)
+    try {
+      const result = await room.sendGoldTip(connectionId, operationId)
+      if (!result) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+      sessionStorage.removeItem(operationKey)
+      updateWalletBalance(result.senderBalance)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Altın gönderilemedi.'
+      setSocialError(message)
+      throw error
+    }
+  }
+
   const sendRoomCardGift = async (connectionId: string, displayName: string, day: string) => {
     const target = state?.members.find((member) => member.connectionId === connectionId)
     if (!target?.accountId) {
@@ -1693,6 +1712,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onRetryWallet={() => setWalletRetry((retry) => retry + 1)}
         onSendGift={(connectionId, gift, displayName) => void sendGift(connectionId, gift, displayName)}
         sendingGiftTo={sendingGiftTo}
+        onSendGoldTip={(connectionId) => sendGoldTip(connectionId)}
         roomCards={roomRights?.cards}
         onSendRoomCard={(connectionId, displayName, day) => void sendRoomCardGift(connectionId, displayName, day)}
         sendingRoomCardTo={sendingRoomCardTo}

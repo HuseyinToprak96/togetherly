@@ -18,15 +18,20 @@ public static class DailyTaskRules
     ];
 
     public static bool Valid(IReadOnlyList<DailyTaskDefinition>? tasks) =>
-        tasks is { Count: 10 } && tasks.All(task =>
-            task is not null && Types.Contains(task.Type, StringComparer.Ordinal) &&
-            (task.Type is "public-room" or "group-room" or "music-room"
-                ? task.Target is >= 60 and <= 86400 && task.Target % 60 == 0
-                : task.Target is >= 1 and <= 10000) &&
-            task.Reward is "voice" or "extension" or "friend" or "pair-match" &&
-            (task.Reward != "pair-match" || task.Type is "okey101" or "pair-okey101" or "flag-game") &&
-            task.RewardAmount is >= 1 and <= 10000 &&
-            (task.Type == "friend-call" ? task.CallMinutes is >= 1 and <= 1440 : task.CallMinutes == 0));
+        tasks is { Count: 10 } && tasks.Select((task, index) => (task, index)).All(item =>
+            item.task is not null && Types.Contains(item.task.Type, StringComparer.Ordinal) &&
+            (item.task.Type is "public-room" or "group-room" or "music-room"
+                ? item.task.Target is >= 60 and <= 86400 && item.task.Target % 60 == 0
+                : item.task.Target is >= 1 and <= 10000) &&
+            item.task.Reward == "gold" && item.task.RewardAmount == item.index + 1 &&
+            (item.task.Type == "friend-call" ? item.task.CallMinutes is >= 1 and <= 1440 : item.task.CallMinutes == 0));
+
+    public static DailyTaskDefinition[] NormalizeGoldRewards(IReadOnlyList<DailyTaskDefinition>? tasks)
+    {
+        if (tasks is not { Count: 10 } || tasks.Any(task => task is null))
+            throw new InvalidOperationException("Günlük görev ayarları geçersiz.");
+        return tasks.Select((task, index) => task with { Reward = "gold", RewardAmount = index + 1 }).ToArray();
+    }
 
     public static DateOnly Period(DateTimeOffset now)
     {
@@ -93,6 +98,7 @@ public static class DailyTaskRules
         if (progress.Current < task.Target) return;
         switch (task.Reward)
         {
+            case "gold": progress.Gold = checked(progress.Gold + task.RewardAmount); break;
             case "voice": progress.VoiceJoins = checked(progress.VoiceJoins + task.RewardAmount); break;
             case "extension": progress.TimeExtensions = checked(progress.TimeExtensions + task.RewardAmount); break;
             case "friend": progress.FriendRequests = checked(progress.FriendRequests + task.RewardAmount); break;

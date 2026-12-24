@@ -218,6 +218,7 @@ public sealed class FirebaseDailyTaskProgress
     public int TimeExtensions { get; set; }
     public int FriendRequests { get; set; }
     public int PairMatchRights { get; set; }
+    public int Gold { get; set; }
     public Dictionary<string, int> PairMatchUses { get; set; } = new();
 }
 
@@ -233,6 +234,7 @@ public sealed class FirebaseWalletRecord
     public Dictionary<string, FirebaseBulkRightsReceipt> BulkRightsReceipts { get; set; } = new();
     public Dictionary<string, FirebaseDailyTaskProgress> DailyTasks { get; set; } = new();
     public Dictionary<string, FirebaseDailyTaskEvent> DailyTaskEvents { get; set; } = new();
+    public Dictionary<string, Guid> GiftRecipientAccounts { get; set; } = new();
     public Dictionary<string, FirebaseMatchPayment> MatchPayments { get; set; } = new();
     public string? DailyTasksSeenPeriod { get; set; }
     public string? DailyGamesSeenPeriod { get; set; }
