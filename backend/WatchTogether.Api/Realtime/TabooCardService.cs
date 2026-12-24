@@ -16,7 +16,8 @@ public sealed class TabooCardService(FirebaseRealtimeDatabase database)
     private const int OriginalDefaultCardCount = 60;
     private const int FirstExpansionCardCount = 260;
     private const int SecondExpansionCardCount = 460;
-    private const int CurrentDefaultsVersion = 3;
+    private const int ThirdExpansionCardCount = 700;
+    private const int CurrentDefaultsVersion = 4;
     private static readonly StringComparer WordComparer = StringComparer.Create(new CultureInfo("tr-TR"), true);
 
     private static TabooCardCollection Defaults() => new()
@@ -40,7 +41,8 @@ public sealed class TabooCardService(FirebaseRealtimeDatabase database)
                     {
                         0 => OriginalDefaultCardCount,
                         1 => FirstExpansionCardCount,
-                        _ => SecondExpansionCardCount
+                        2 => SecondExpansionCardCount,
+                        _ => ThirdExpansionCardCount
                     };
                     var words = new HashSet<string>(current.Cards.Values.Select(card => card.Word), WordComparer);
                     for (var index = firstNewIndex; index < TabooGame.DefaultCards.Length; index++)
