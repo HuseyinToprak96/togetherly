@@ -72,9 +72,10 @@ function harness(t, initial = {}) {
   let created = 0
   let events
   const adapter = {
-    canSeek: true, position: 100, isPaused: false, seeks: [], loads: [], plays: 0, blocked: false,
+    canSeek: true, position: 100, length: 300, currentVideo: true, isPaused: false, seeks: [], loads: [], plays: 0, blocked: false,
     time() { return this.position },
-    duration() { return 300 },
+    duration() { return this.length },
+    isCurrentVideo() { return this.currentVideo },
     paused() { return this.isPaused },
     seek(time) { this.seeks.push(time); this.position = time },
     play() { this.plays++; if (!this.blocked) this.isPaused = false },
@@ -139,6 +140,50 @@ test('public song mode renders its own controls and seeks only in the permitted 
 
   player.render({ songMode: false })
   assert.doesNotMatch(player.tree.props.className, /song-mode/)
+})
+
+test('song progress covers the full duration for listeners with any seek permission', (t) => {
+  const player = harness(t, { songMode: true })
+  player.heartbeat()
+  for (const permissions of [
+    { canSeekForward: false, canRewind: false },
+    { canSeekForward: true, canRewind: false },
+    { canSeekForward: false, canRewind: true },
+    { canSeekForward: true, canRewind: true },
+  ]) {
+    player.render(permissions)
+    const [range] = findNodes(player.tree, (node) => node.type === 'input' && node.props.type === 'range')
+    assert.equal(range.props.min, 0)
+    assert.equal(range.props.max, 300)
+    assert.equal(range.props.value, 100)
+    assert.equal(range.props.disabled, !permissions.canSeekForward && !permissions.canRewind)
+  }
+})
+
+test('next song does not display previous song progress while YouTube loads', (t) => {
+  const player = harness(t, { songMode: true })
+  player.heartbeat()
+  player.render()
+  player.adapter.currentVideo = false
+  player.render({
+    item: { id: 'next', url: 'next-video', title: 'Next song' },
+    playback: { itemId: 'next', playing: true, position: 0, updatedAt: 100000 },
+  })
+  player.adapter.position = 215
+  player.heartbeat()
+  player.render()
+  let [range] = findNodes(player.tree, (node) => node.type === 'input' && node.props.type === 'range')
+  assert.equal(range.props.max, 0)
+  assert.equal(range.props.value, 0)
+
+  player.adapter.currentVideo = true
+  player.adapter.position = 12
+  player.adapter.length = 180
+  player.heartbeat()
+  player.render()
+  ;[range] = findNodes(player.tree, (node) => node.type === 'input' && node.props.type === 'range')
+  assert.equal(range.props.max, 180)
+  assert.equal(range.props.value, 12)
 })
 
 test('only the song contributor can seek forward; even the contributor cannot rewind', (t) => {

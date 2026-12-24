@@ -1,5 +1,5 @@
 import { extensionBridge } from './extension'
-import type { MediaInfo } from './media'
+import { detectMedia, type MediaInfo } from './media'
 
 export type PlayerEvents = {
   ready(): void
@@ -21,6 +21,7 @@ export interface PlayerAdapter {
   time(): number
   paused(): boolean
   duration?(): number
+  isCurrentVideo?(): boolean
   destroy(): void
 }
 
@@ -149,6 +150,10 @@ function youtube(media: MediaInfo, host: HTMLElement, ev: PlayerEvents): PlayerA
     },
     time: () => player?.getCurrentTime() ?? 0,
     duration: () => player?.getDuration() ?? 0,
+    isCurrentVideo: () => {
+      const currentUrl = player?.getVideoUrl()
+      return !!currentUrl && detectMedia(currentUrl)?.id === requestedVideoId
+    },
     paused: () => {
       const state = player?.getPlayerState()
       return state !== 1 && state !== 3

@@ -4,9 +4,14 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/players.ts', import.meta.url), 'utf8')
+const mediaSource = await readFile(new URL('../src/lib/media.ts', import.meta.url), 'utf8')
+const mediaCompiled = ts.transpileModule(mediaSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const mediaModule = `data:text/javascript;base64,${Buffer.from(mediaCompiled).toString('base64')}`
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText.replace(
+}).outputText.replace("from './media'", `from '${mediaModule}'`).replace(
   /import \{ extensionBridge \} from ['"]\.\/extension['"];?/,
   'const extensionBridge = { onPlayback: () => () => {}, send: () => {} };',
 )
@@ -33,6 +38,7 @@ test('reuses the YouTube player when loading the next synchronized video', async
     pauseVideo() {}
     seekTo() {}
     getCurrentTime() { return 0 }
+    getVideoUrl() { return this.currentUrl ?? 'https://www.youtube.com/watch?v=video-one' }
     getPlayerState() { return 2 }
     destroy() {}
   }
@@ -52,7 +58,13 @@ test('reuses the YouTube player when loading the next synchronized video', async
 
     adapter.loadVideo('video-two', 0, true)
     await ready
+    assert.equal(adapter.isCurrentVideo(), false)
+    instances[0].currentUrl = 'https://www.youtube.com/watch?v=video-two'
+    assert.equal(adapter.isCurrentVideo(), true)
     adapter.loadVideo('video-three', 12, false)
+    assert.equal(adapter.isCurrentVideo(), false)
+    instances[0].currentUrl = 'https://youtu.be/video-three'
+    assert.equal(adapter.isCurrentVideo(), true)
 
     assert.equal(instances.length, 1)
     assert.equal(instances[0].options.videoId, 'video-one')

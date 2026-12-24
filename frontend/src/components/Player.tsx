@@ -212,7 +212,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     const timer = window.setInterval(() => {
       const adapter = adapterRef.current
       if (!adapter || !readyRef.current) return
-      if (latest.current.songMode) {
+      if (latest.current.songMode && (adapter.isCurrentVideo?.() ?? true)) {
         if (songProgressItemRef.current !== latest.current.itemId) {
           songProgressItemRef.current = latest.current.itemId
           setSeekDraft(null)
@@ -271,8 +271,6 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const activeSongPosition = progressIsCurrent ? songPosition : playback.position
   const activeSongDuration = progressIsCurrent ? songDuration : 0
   const displayedSongPosition = progressIsCurrent ? seekDraft ?? songPosition : playback.position
-  const seekMin = canRewind ? 0 : Math.min(activeSongDuration, Math.floor(activeSongPosition))
-  const seekMax = canSeekForward ? activeSongDuration : Math.min(activeSongDuration, Math.ceil(activeSongPosition))
   const seekSong = (requestedPosition: number) => {
     const adapter = adapterRef.current
     if (!adapter || !readyRef.current || activeSongDuration <= 0) return
@@ -323,10 +321,10 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
                 type="range"
                 aria-label="Şarkı konumu"
                 aria-valuetext={`${formatSongTime(displayedSongPosition)} / ${activeSongDuration > 0 ? formatSongTime(activeSongDuration) : '--:--'}`}
-                min={seekMin}
-                max={seekMax}
+                min={0}
+                max={activeSongDuration}
                 step={1}
-                value={Math.max(seekMin, Math.min(seekMax, displayedSongPosition))}
+                value={Math.max(0, Math.min(activeSongDuration, displayedSongPosition))}
                 disabled={activeSongDuration <= 0 || (!canSeekForward && !canRewind)}
                 onChange={(event) => setSeekDraft(Number(event.currentTarget.value))}
                 onPointerUp={(event) => seekSong(Number(event.currentTarget.value))}
