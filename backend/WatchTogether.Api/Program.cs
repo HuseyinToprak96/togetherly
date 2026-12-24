@@ -227,7 +227,8 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseDefaultFiles();
-app.UseStaticFiles();
+var staticFileOptions = WatchTogether.Api.StaticFileCaching.CreateOptions();
+app.UseStaticFiles(staticFileOptions);
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "watch-together-api" }));
 
@@ -241,7 +242,7 @@ app.MapGet("/api/config/ice", (IConfiguration config) =>
 app.MapControllers();
 app.MapHub<WatchTogether.Api.Hubs.RoomHub>("/hubs/room");
 app.MapHub<WatchTogether.Api.Hubs.PrivateCallHub>("/hubs/private-call");
-app.MapFallbackToFile("index.html");
+app.MapFallbackToFile("index.html", staticFileOptions);
 app.Run();
 
 public sealed record IceServer(string[] Urls, string? Username, string? Credential);

@@ -87,6 +87,7 @@ public sealed class AvatarVisibilityController(
         var name = request.Name?.Trim();
         if (name is null || name.Length is < 2 or > 30)
             return BadRequest(new { detail = "Grup adı 2-30 karakter olmalı." });
+        var hidden = request.Hidden ?? false;
         await features.ChangeGate.WaitAsync(cancellationToken);
         try
         {
@@ -95,11 +96,11 @@ public sealed class AvatarVisibilityController(
             if (groups.Any(group => group.Key != id && string.Equals(group.Value, name, StringComparison.OrdinalIgnoreCase)))
                 return Conflict(new { detail = "Bu isimde bir avatar grubu zaten var." });
             await avatars.SaveGroupAsync(id, name, cancellationToken);
-            var hidden = request.Hidden ?? false;
             await avatars.SaveGroupHiddenAsync(id, hidden, cancellationToken);
-            return Ok(new { id, name, hidden });
         }
         finally { features.ChangeGate.Release(); }
+        await hub.Clients.All.SendAsync("avatarSettingsChanged", cancellationToken);
+        return Ok(new { id, name, hidden });
     }
 
     [Authorize]
@@ -120,9 +121,10 @@ public sealed class AvatarVisibilityController(
             if (request.ThemeId is not null && !(await themes.GetAsync(cancellationToken)).Themes.Any(theme => theme.Id == request.ThemeId))
                 return BadRequest(new { detail = "Geçerli bir oda teması seç." });
             await avatars.SaveOptionsAsync(avatarId, request, cancellationToken);
-            return Ok(request);
         }
         finally { features.ChangeGate.Release(); }
+        await hub.Clients.All.SendAsync("avatarSettingsChanged", cancellationToken);
+        return Ok(request);
     }
 
     [HttpGet("api/avatars/custom/{avatarId}/image")]
@@ -176,6 +178,7 @@ public sealed class AvatarVisibilityController(
             return BadRequest(new { detail = e.Message });
         }
 
+        await hub.Clients.All.SendAsync("avatarSettingsChanged", cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return CreatedAtAction(nameof(GetCustomAvatarImage), new { avatarId = metadata.Id }, new { metadata.Id, metadata.Name });
     }

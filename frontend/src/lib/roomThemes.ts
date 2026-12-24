@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { API_BASE, getRoomThemes, type RoomThemeCatalog } from './api'
+import { API_BASE, getRoomThemes, invalidateRoomThemeCatalogCache, type RoomThemeCatalog } from './api'
 
 const backgrounds: Record<string, string> = {
   aurora: 'repeating-linear-gradient(118deg, transparent 0 42px, #93ffe42e 43px 45px, transparent 46px 86px), radial-gradient(ellipse at 18% 12%, #20d4ad 0%, transparent 48%), radial-gradient(ellipse at 78% 12%, #7462d1 0%, transparent 48%), linear-gradient(145deg, #102641, #101c30)',
@@ -50,18 +50,22 @@ export function useRoomThemes() {
       if (request === revision.current) setError(e instanceof Error ? e.message : 'Oda temaları alınamadı.')
     })
   }, [])
+  const onCatalogChanged = useCallback(() => {
+    invalidateRoomThemeCatalogCache()
+    refresh()
+  }, [refresh])
   useEffect(() => {
     const revisionRef = revision
     refresh()
     const timer = window.setInterval(refresh, 30000)
     window.addEventListener('focus', refresh)
-    window.addEventListener('togetherly:room-themes-changed', refresh)
+    window.addEventListener('togetherly:room-themes-changed', onCatalogChanged)
     return () => {
       revisionRef.current++
       window.clearInterval(timer)
       window.removeEventListener('focus', refresh)
-      window.removeEventListener('togetherly:room-themes-changed', refresh)
+      window.removeEventListener('togetherly:room-themes-changed', onCatalogChanged)
     }
-  }, [refresh])
+  }, [refresh, onCatalogChanged])
   return { catalog, error, refresh }
 }

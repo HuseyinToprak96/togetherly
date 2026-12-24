@@ -6,9 +6,13 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using Google.Apis.Auth.OAuth2;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -27,6 +31,51 @@ using WatchTogether.Application.Contracts;
 using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
+
+var staticTestRoot = Path.Combine(Path.GetTempPath(), $"togetherly-static-{Guid.NewGuid():N}");
+Directory.CreateDirectory(Path.Combine(staticTestRoot, "assets"));
+try
+{
+    await File.WriteAllTextAsync(Path.Combine(staticTestRoot, "index.html"), "index");
+    await File.WriteAllTextAsync(Path.Combine(staticTestRoot, "assets", "app-abc_def-.js"), "hashed");
+    await File.WriteAllTextAsync(Path.Combine(staticTestRoot, "assets", "app.js"), "unversioned");
+    var staticBuilder = WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        WebRootPath = staticTestRoot,
+        EnvironmentName = "Production"
+    });
+    staticBuilder.Logging.ClearProviders();
+    staticBuilder.WebHost.UseUrls("http://127.0.0.1:0");
+    await using var staticApp = staticBuilder.Build();
+    var staticOptions = WatchTogether.Api.StaticFileCaching.CreateOptions();
+    staticApp.UseDefaultFiles();
+    staticApp.UseStaticFiles(staticOptions);
+    staticApp.MapFallbackToFile("index.html", staticOptions);
+    await staticApp.StartAsync();
+    var address = staticApp.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+    using var client = new HttpClient { BaseAddress = new Uri(address) };
+    using var root = await client.GetAsync("/");
+    using var fallback = await client.GetAsync("/room/abc");
+    using var direct = await client.GetAsync("/index.html");
+    using var versioned = await client.GetAsync("/assets/app-abc_def-.js");
+    using var unversioned = await client.GetAsync("/assets/app.js");
+    using var conditional = new HttpRequestMessage(HttpMethod.Get, "/room/abc");
+    conditional.Headers.IfNoneMatch.Add(fallback.Headers.ETag!);
+    using var notModified = await client.SendAsync(conditional);
+    Check(root.Headers.CacheControl?.NoCache == true && fallback.Headers.CacheControl?.NoCache == true &&
+          direct.Headers.CacheControl?.NoCache == true && notModified.StatusCode == HttpStatusCode.NotModified &&
+          notModified.Headers.CacheControl?.NoCache == true,
+        "index is revalidated for root, direct and client-side routes");
+    Check(versioned.Headers.CacheControl?.MaxAge == TimeSpan.FromDays(365) &&
+          versioned.Headers.CacheControl.Extensions.Any(extension => extension.Name == "immutable") &&
+          unversioned.Headers.CacheControl is null,
+        "only fingerprinted assets get immutable caching, including hashes containing dashes and underscores");
+    await staticApp.StopAsync();
+}
+finally
+{
+    Directory.Delete(staticTestRoot, recursive: true);
+}
 
 var admin = Guid.NewGuid();
 var other = Guid.NewGuid();

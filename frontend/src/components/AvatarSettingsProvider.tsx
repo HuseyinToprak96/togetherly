@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { API_BASE, getAvatarCatalog, type AvatarCatalog, type AvatarGroup, type AvatarPresentationOptions } from '../lib/api'
+import { API_BASE, getAvatarCatalog, invalidateAvatarCatalogCache, type AvatarCatalog, type AvatarGroup, type AvatarPresentationOptions } from '../lib/api'
 import { AvatarSettingsContext, type UploadedAvatar } from '../lib/avatars'
 
 export function AvatarSettingsProvider({ children }: { children: ReactNode }) {
@@ -39,17 +39,22 @@ export function AvatarSettingsProvider({ children }: { children: ReactNode }) {
     const onRemoved = (event: Event) => {
       const id: unknown = (event as CustomEvent<unknown>).detail
       if (typeof id === 'string') setRemoved((current) => current ? { ...current, [id]: true } : current)
+      invalidateAvatarCatalogCache()
       void refresh()
     }
-    const onRefresh = () => { void refresh() }
+    const onRefresh = () => {
+      invalidateAvatarCatalogCache()
+      void refresh()
+    }
+    const onFocus = () => { void refresh() }
     window.addEventListener('togetherly:avatar-removed', onRemoved)
     window.addEventListener('togetherly:avatar-settings-refresh', onRefresh)
-    window.addEventListener('focus', onRefresh)
+    window.addEventListener('focus', onFocus)
     return () => {
       activeRequest.current++
       window.removeEventListener('togetherly:avatar-removed', onRemoved)
       window.removeEventListener('togetherly:avatar-settings-refresh', onRefresh)
-      window.removeEventListener('focus', onRefresh)
+      window.removeEventListener('focus', onFocus)
     }
   }, [refresh, applyCatalog, rejectCatalog])
 

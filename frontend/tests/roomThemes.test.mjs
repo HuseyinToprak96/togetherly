@@ -9,7 +9,7 @@ const compile = (source, jsx = false) => ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: jsx ? ts.JsxEmit.ReactJSX : undefined },
 }).outputText
 const dataModule = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
-const api = dataModule('export const API_BASE = ""; export async function getRoomThemes() {} export async function getRoomThemePrice() {} export async function selectRoomTheme() {}')
+const api = dataModule('export const API_BASE = ""; export async function getRoomThemes() {} export function invalidateRoomThemeCatalogCache() {} export async function getRoomThemePrice() {} export async function selectRoomTheme() {}')
 const themeSource = await readFile(new URL('../src/lib/roomThemes.ts', import.meta.url), 'utf8')
 const themeModule = dataModule(compile(themeSource)
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)

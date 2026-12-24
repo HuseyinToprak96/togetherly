@@ -4,6 +4,43 @@ import type { RoomIconId } from './roomIcons'
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
 
+function createCatalogCache<T>(load: () => Promise<T>) {
+  let cached: { value: T; expiresAt: number } | undefined
+  let pending: Promise<T> | undefined
+
+  return {
+    get() {
+      if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
+      if (pending) return pending
+
+      const request = load()
+      pending = request
+      return request.then((value) => {
+        if (pending === request) {
+          cached = { value, expiresAt: Date.now() + 15_000 }
+          pending = undefined
+        }
+        return value
+      }, (error: unknown) => {
+        if (pending === request) pending = undefined
+        throw error
+      })
+    },
+    invalidate() {
+      cached = undefined
+      pending = undefined
+    },
+  }
+}
+
+const roomThemeCatalogCache = createCatalogCache(() =>
+  request<RoomThemeCatalog>('/api/room-themes', { cache: 'no-store' }))
+const avatarCatalogCache = createCatalogCache(() =>
+  request<AvatarCatalog>('/api/avatars/catalog', { cache: 'no-store' }))
+
+export const invalidateRoomThemeCatalogCache = () => roomThemeCatalogCache.invalidate()
+export const invalidateAvatarCatalogCache = () => avatarCatalogCache.invalidate()
+
 export type RoomInfo = {
   id: string
   name: string
@@ -465,40 +502,63 @@ export const removeTrackFromRoomPlaylist = (roomId: string, playlistId: string, 
   request<Playlist>(`/api/playlists/rooms/${encodeURIComponent(roomId)}/${encodeURIComponent(playlistId)}/tracks/${encodeURIComponent(trackId)}`, { method: 'DELETE' })
 
 export const getRoom = (code: string) => request<RoomInfo>(`/api/rooms/by-code/${encodeURIComponent(code)}`)
-export const getRoomThemes = () => request<RoomThemeCatalog>('/api/room-themes', { cache: 'no-store' })
+export const getRoomThemes = () => roomThemeCatalogCache.get()
 export const getRoomThemePrice = (roomId: string, themeId: string) =>
   request<{ price: number }>(`/api/rooms/${encodeURIComponent(roomId)}/theme-price/${encodeURIComponent(themeId)}`, { cache: 'no-store' })
 export const selectRoomTheme = (roomId: string, themeId: string | null, expectedPrice: number) =>
   request<{ themeId: string | null }>(`/api/rooms/${encodeURIComponent(roomId)}/theme`, { method: 'PUT', body: JSON.stringify({ themeId, expectedPrice }) })
-export const setRoomThemesEnabled = (enabled: boolean) =>
-  request<RoomThemeCatalog>('/api/admin/room-themes/enabled', { method: 'PUT', body: JSON.stringify({ enabled }) })
-export const removeRoomTheme = (id: string) =>
-  request<void>(`/api/admin/room-themes/${encodeURIComponent(id)}`, { method: 'DELETE' })
-export const setRoomThemeOptions = (id: string, price: number, order: number, isDark: boolean) =>
-  request<RoomThemeCatalog>(`/api/admin/room-themes/${encodeURIComponent(id)}/settings`, { method: 'PUT', body: JSON.stringify({ price, order, isDark }) })
-export const uploadRoomTheme = (name: string, image: File) => {
+export const setRoomThemesEnabled = async (enabled: boolean) => {
+  const result = await request<RoomThemeCatalog>('/api/admin/room-themes/enabled', { method: 'PUT', body: JSON.stringify({ enabled }) })
+  invalidateRoomThemeCatalogCache()
+  return result
+}
+export const removeRoomTheme = async (id: string) => {
+  await request<void>(`/api/admin/room-themes/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  invalidateRoomThemeCatalogCache()
+}
+export const setRoomThemeOptions = async (id: string, price: number, order: number, isDark: boolean) => {
+  const result = await request<RoomThemeCatalog>(`/api/admin/room-themes/${encodeURIComponent(id)}/settings`, { method: 'PUT', body: JSON.stringify({ price, order, isDark }) })
+  invalidateRoomThemeCatalogCache()
+  return result
+}
+export const uploadRoomTheme = async (name: string, image: File) => {
   const form = new FormData()
   form.append('name', name)
   form.append('image', image)
-  return request<RoomTheme>('/api/admin/room-themes', { method: 'POST', body: form })
+  const result = await request<RoomTheme>('/api/admin/room-themes', { method: 'POST', body: form })
+  invalidateRoomThemeCatalogCache()
+  return result
 }
 export const getRemovedAvatars = () => request<Record<string, boolean>>('/api/avatars/removed')
-export const getAvatarCatalog = () => request<AvatarCatalog>('/api/avatars/catalog', { cache: 'no-store' })
-export const saveAvatarGroup = (name: string, id?: string, hidden = false) =>
-  request<AvatarGroup>(id ? `/api/admin/avatar-groups/${encodeURIComponent(id)}` : '/api/admin/avatar-groups',
-  { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name, hidden }) })
-export const setAvatarGroupOrder = (ids: string[]) =>
-  request<void>('/api/admin/avatar-groups/order', { method: 'PUT', body: JSON.stringify({ ids }) })
-export const setAvatarOptions = (avatarId: string, groupId: string, price: number, themeId: string | null) =>
-  request<AvatarPresentationOptions>(`/api/admin/avatars/${encodeURIComponent(avatarId)}/settings`,
+export const getAvatarCatalog = () => avatarCatalogCache.get()
+export const saveAvatarGroup = async (name: string, id?: string, hidden = false) => {
+  const result = await request<AvatarGroup>(id ? `/api/admin/avatar-groups/${encodeURIComponent(id)}` : '/api/admin/avatar-groups',
+    { method: id ? 'PUT' : 'POST', body: JSON.stringify({ name, hidden }) })
+  invalidateAvatarCatalogCache()
+  return result
+}
+export const setAvatarGroupOrder = async (ids: string[]) => {
+  await request<void>('/api/admin/avatar-groups/order', { method: 'PUT', body: JSON.stringify({ ids }) })
+  invalidateAvatarCatalogCache()
+}
+export const setAvatarOptions = async (avatarId: string, groupId: string, price: number, themeId: string | null) => {
+  const result = await request<AvatarPresentationOptions>(`/api/admin/avatars/${encodeURIComponent(avatarId)}/settings`,
     { method: 'PUT', body: JSON.stringify({ groupId, price, themeId }) })
-export const removeAdminAvatar = (avatarId: string) =>
-  request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
-export const uploadAdminAvatar = (name: string, image: File) => {
+  invalidateAvatarCatalogCache()
+  return result
+}
+export const removeAdminAvatar = async (avatarId: string) => {
+  const result = await request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
+  invalidateAvatarCatalogCache()
+  return result
+}
+export const uploadAdminAvatar = async (name: string, image: File) => {
   const form = new FormData()
   form.append('name', name)
   form.append('image', image)
-  return request<{ id: `upload-${string}`; name: string }>('/api/admin/avatars', { method: 'POST', body: form })
+  const result = await request<{ id: `upload-${string}`; name: string }>('/api/admin/avatars', { method: 'POST', body: form })
+  invalidateAvatarCatalogCache()
+  return result
 }
 export const getCurrentAccount = (signal?: AbortSignal) => request<Account>('/api/auth/me', { signal })
 export const getMyLikeCount = (signal?: AbortSignal) =>
