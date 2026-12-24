@@ -132,14 +132,44 @@ test('public song mode renders its own controls and seeks only in the permitted 
   assert.match(player.tree.props.className, /song-mode/)
   const ranges = findNodes(player.tree, (node) => node.type === 'input' && node.props.type === 'range')
   assert.equal(ranges.length, 1)
-  ranges[0].props.onPointerUp({ currentTarget: { value: '140' } })
+  ranges[0].props.onPointerDown()
+  ranges[0].props.onChange({ currentTarget: { value: '140' } })
+  ranges[0].props.onPointerUp()
   assert.deepEqual(player.changes.at(-1), [true, 140])
-  ranges[0].props.onPointerUp({ currentTarget: { value: '80' } })
+  ranges[0].props.onChange({ currentTarget: { value: '80' } })
   assert.equal(player.adapter.position, 140)
   assert.equal(player.changes.length, 1)
 
   player.render({ songMode: false })
   assert.doesNotMatch(player.tree.props.className, /song-mode/)
+})
+
+test('touch and keyboard seeking do not leave a stale progress preview', (t) => {
+  const player = harness(t, { songMode: true, canSeekForward: true, canRewind: true })
+  player.heartbeat()
+  player.render()
+  const range = () => findNodes(player.tree, (node) => node.type === 'input' && node.props.type === 'range')[0]
+  range().props.onPointerDown()
+  range().props.onChange({ currentTarget: { value: '140' } })
+  player.render()
+  assert.equal(range().props.value, 140)
+  range().props.onPointerUp()
+  player.render({ playback: { itemId: 'song', playing: true, position: 140, updatedAt: 100000, source: 'local' } })
+  player.adapter.position = 145
+  player.heartbeat()
+  player.render()
+  assert.equal(range().props.value, 145)
+  range().props.onChange({ currentTarget: { value: '160' } })
+  assert.deepEqual(player.changes.at(-1), [true, 160])
+  player.render()
+  assert.equal(range().props.value, 160)
+
+  range().props.onPointerDown()
+  range().props.onChange({ currentTarget: { value: '200' } })
+  range().props.onPointerCancel()
+  player.render()
+  assert.equal(range().props.value, 160)
+  assert.equal(player.changes.length, 2)
 })
 
 test('song progress covers the full duration for listeners with any seek permission', (t) => {

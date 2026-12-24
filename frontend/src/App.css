@@ -1391,11 +1391,11 @@ select:focus { outline: 1px solid #6f7450; }
 .song-mode-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .song-mode-cover span { color: rgba(255,255,255,.72); font-size: 56px; }
 .song-mode-content { min-width: 0; }
-.song-mode-label { color: var(--lime); font-size: 11px; font-weight: 800; letter-spacing: .16em; }
-.song-mode-content h2 { display: -webkit-box; overflow: hidden; margin: 8px 0 5px; font-size: clamp(20px, 3vw, 32px); line-height: 1.15; text-overflow: ellipsis; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.song-mode-label { color: #d3f5a7; font-size: 11px; font-weight: 800; letter-spacing: .16em; }
+.song-mode-content h2 { display: -webkit-box; overflow: hidden; margin: 8px 0 5px; color: #f7f7fa; font-size: clamp(20px, 3vw, 32px); line-height: 1.15; text-overflow: ellipsis; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .song-mode-content > p { overflow: hidden; margin: 0 0 22px; color: rgba(255,255,255,.72); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .song-mode-progress { display: grid; gap: 7px; }
-.song-mode-progress input { width: 100%; height: 16px; margin: 0; accent-color: var(--lime); cursor: pointer; }
+.song-mode-progress input, :root[data-app-theme] .song-mode-progress input[type="range"], :root[data-appearance="modern"][data-app-theme] .song-mode-overlay .song-mode-progress input[type="range"] { box-sizing: border-box; width: 100%; height: 24px; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; accent-color: var(--lime); cursor: pointer; }
 .song-mode-progress input:disabled { cursor: default; opacity: .68; }
 .song-mode-progress input:focus-visible, .song-mode-controls button:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 .song-mode-time { display: flex; justify-content: space-between; color: rgba(255,255,255,.72); font-size: 11px; font-variant-numeric: tabular-nums; }

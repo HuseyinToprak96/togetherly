@@ -47,7 +47,8 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const [playerError, setPlayerError] = useState<{ itemId: string; message: string } | null>(null)
   const [songPosition, setSongPosition] = useState(playback.position)
   const [songDuration, setSongDuration] = useState(0)
-  const [seekDraft, setSeekDraft] = useState<number | null>(null)
+  const [seekDraft, setSeekDraft] = useState<{ itemId: string | undefined; value: number } | null>(null)
+  const seekGesture = useRef<{ itemId: string | undefined; value: number | null } | null>(null)
   const [songProgressItemId, setSongProgressItemId] = useState(itemId)
   const songProgressItemRef = useRef(itemId)
   const playerErrorRef = useRef<string | null>(null)
@@ -215,6 +216,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       if (latest.current.songMode && (adapter.isCurrentVideo?.() ?? true)) {
         if (songProgressItemRef.current !== latest.current.itemId) {
           songProgressItemRef.current = latest.current.itemId
+          seekGesture.current = null
           setSeekDraft(null)
         }
         const duration = adapter.duration?.() ?? 0
@@ -270,7 +272,9 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const progressIsCurrent = songProgressItemId === itemId
   const activeSongPosition = progressIsCurrent ? songPosition : playback.position
   const activeSongDuration = progressIsCurrent ? songDuration : 0
-  const displayedSongPosition = progressIsCurrent ? seekDraft ?? songPosition : playback.position
+  const displayedSongPosition = progressIsCurrent && seekDraft && seekDraft.itemId === itemId
+    ? seekDraft.value
+    : activeSongPosition
   const seekSong = (requestedPosition: number) => {
     const adapter = adapterRef.current
     if (!adapter || !readyRef.current || activeSongDuration <= 0) return
@@ -292,6 +296,12 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     setSongPosition(target)
     setSeekDraft(null)
     latest.current.onLocalChange(!adapter.paused(), target)
+  }
+  const finishSeekGesture = (commit: boolean) => {
+    const gesture = seekGesture.current
+    seekGesture.current = null
+    setSeekDraft(null)
+    if (commit && gesture && gesture.itemId === itemId && gesture.value !== null) seekSong(gesture.value)
   }
   const toggleSongPlayback = () => {
     const adapter = adapterRef.current
@@ -326,9 +336,18 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
                 step={1}
                 value={Math.max(0, Math.min(activeSongDuration, displayedSongPosition))}
                 disabled={activeSongDuration <= 0 || (!canSeekForward && !canRewind)}
-                onChange={(event) => setSeekDraft(Number(event.currentTarget.value))}
-                onPointerUp={(event) => seekSong(Number(event.currentTarget.value))}
-                onKeyUp={(event) => seekSong(Number(event.currentTarget.value))}
+                onPointerDown={() => { seekGesture.current = { itemId, value: null } }}
+                onChange={(event) => {
+                  const value = Number(event.currentTarget.value)
+                  const gesture = seekGesture.current
+                  if (gesture && gesture.itemId === itemId) {
+                    gesture.value = value
+                    setSeekDraft({ itemId, value })
+                  } else seekSong(value)
+                }}
+                onPointerUp={() => finishSeekGesture(true)}
+                onPointerCancel={() => finishSeekGesture(false)}
+                onBlur={() => finishSeekGesture(true)}
               />
               <div className="song-mode-time">
                 <span>{formatSongTime(displayedSongPosition)}</span>

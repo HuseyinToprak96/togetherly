@@ -36,6 +36,7 @@ test('day and night themes keep representative text readable on its actual surfa
       <div class="batak-game"><h2>Batak</h2><div class="batak-arena"><div class="batak-player"><strong>Player</strong></div></div></div>
       <div class="teamludo-game"><h2>Ludo</h2></div><div class="wordchain-game"><h2>Words</h2><div class="wordchain-prompt"><strong>Word</strong></div></div>
       <details class="game-info"><summary>Help</summary></details><div class="admin-control-room"><div class="admin-control-room-dialog"><strong>Admin</strong></div></div>
+      <div class="player-stage song-mode"><div class="song-mode-overlay"><div class="song-mode-content"><span class="song-mode-label">ŞARKI DİNLE</span><h2>Şarkı</h2><div class="song-mode-progress"><input type="range" min="0" max="200" value="100"></div></div></div></div>
       <pre id="result"></pre><script>
         const samples = [
           ['.chat-message p', '.conversation-room-panel'], ['.chat-sender-name', '.conversation-room-panel'],
@@ -57,7 +58,8 @@ test('day and night themes keep representative text readable on its actual surfa
           ['.pisti-player strong', '.pisti-player'], ['.batak-game h2', '.batak-game'],
           ['.batak-player strong', '.batak-player'], ['.teamludo-game h2', '.teamludo-game'],
           ['.wordchain-game h2', '.wordchain-game'], ['.wordchain-prompt strong', '.wordchain-prompt'],
-          ['.game-info summary', '.game-info summary'], ['.admin-control-room-dialog strong', '.admin-control-room-dialog']
+          ['.game-info summary', '.game-info summary'], ['.admin-control-room-dialog strong', '.admin-control-room-dialog'],
+          ['.song-mode-content h2', '.player-stage.song-mode'], ['.song-mode-label', '.player-stage.song-mode']
         ];
         const rgba = value => {
           const channels = (value.match(/[\\d.]+/g) || []).map(Number);
@@ -78,11 +80,13 @@ test('day and night themes keep representative text readable on its actual surfa
         };
         const luminance = value => value.map(x => { x /= 255; return x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4 })
           .reduce((sum, channel, index) => sum + channel * [.2126, .7152, .0722][index], 0);
-        const checks = [];
+        const checks = [], sliders = [];
         for (const mode of ['day', 'night']) for (const appearance of ['classic', 'modern']) for (const season of ['spring', 'summer', 'autumn', 'winter']) {
           document.documentElement.dataset.appTheme = mode;
           document.documentElement.dataset.appearance = appearance;
           document.documentElement.dataset.season = season;
+          const slider = getComputedStyle(document.querySelector('.song-mode-progress input'));
+          sliders.push({ mode, appearance, season, padding: slider.padding, border: slider.borderWidth, background: slider.backgroundColor });
           for (const [text, surface] of samples) {
             const element = document.querySelector(text);
             const fg = rgba(getComputedStyle(element).color).slice(0, 3);
@@ -94,7 +98,7 @@ test('day and night themes keep representative text readable on its actual surfa
             checks.push({ mode, appearance, season, text, ratio: Math.min(...ratios), opacity: getComputedStyle(element).opacity, background: getComputedStyle(element).backgroundColor });
           }
         }
-        document.querySelector('#result').textContent = btoa(JSON.stringify(checks));
+        document.querySelector('#result').textContent = btoa(JSON.stringify({ checks, sliders }));
       </script>`
     const file = join(dir, 'contrast.html')
     await writeFile(file, html)
@@ -103,9 +107,10 @@ test('day and night themes keep representative text readable on its actual surfa
     assert.equal(result.status, 0, result.stderr)
     const encoded = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1]
     assert.ok(encoded, 'browser did not return contrast measurements')
-    const checks = JSON.parse(Buffer.from(encoded, 'base64').toString())
+    const { checks, sliders } = JSON.parse(Buffer.from(encoded, 'base64').toString())
     const failures = checks.filter((check) => check.ratio < 4.5 || Number(check.opacity) < 1)
     assert.deepEqual(failures, [], JSON.stringify(failures, null, 2))
+    assert.deepEqual(sliders.filter((slider) => slider.padding !== '0px' || slider.border !== '0px' || slider.background !== 'rgba(0, 0, 0, 0)'), [])
     for (const selector of ['.notification-widget:not(.flag-notification) .notification-count', '.flag-notification .notification-count']) {
       for (const appearance of ['classic', 'modern']) for (const season of ['spring', 'summer', 'autumn', 'winter']) {
         const colors = checks.filter((check) => check.text === selector && check.appearance === appearance && check.season === season)
