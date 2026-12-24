@@ -29,7 +29,10 @@ public sealed class PaymentsController(
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
-        return Ok(new WalletOverview(await wallet.GetBalanceAsync(accountId), GoldWalletService.Packages));
+        var packages = await features.IsEnabledAsync(SocialFeatureSettings.GoldPurchase)
+            ? GoldWalletService.Packages
+            : [];
+        return Ok(new WalletOverview(await wallet.GetBalanceAsync(accountId), packages));
     }
 
     [Authorize]
@@ -57,6 +60,8 @@ public sealed class PaymentsController(
             return Unauthorized();
         if (!await features.IsEnabledAsync(SocialFeatureSettings.Gold))
             return Conflict(new { detail = "Altın özelliği kapalı." });
+        if (!await features.IsEnabledAsync(SocialFeatureSettings.GoldPurchase))
+            return Conflict(new { detail = "Altın satın alma özelliği kapalı." });
         var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (account is null) return Unauthorized();
         if (account.IsGuest)

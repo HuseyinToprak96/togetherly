@@ -330,6 +330,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
+  const goldPurchaseEnabled = socialFeatures?.['gold-purchase'] === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'tasks' | 'games' | 'profile'>(
     () => localStorage.getItem(AUTH_TOKEN_KEY) ? 'rooms' : 'profile',
@@ -1512,7 +1513,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             {accountLoading ? (
               <button type="button" className="secondary-button lobby-gold-action" disabled>…</button>
             ) : account && !account.isGuest ? (
-              <button type="button" className="secondary-button lobby-gold-action" onClick={openGoldWallet}>Altın al</button>
+              goldPurchaseEnabled ? <button type="button" className="secondary-button lobby-gold-action" onClick={openGoldWallet}>Altın al</button> : null
             ) : (
               <button type="button" className="secondary-button lobby-gold-action" onClick={() => openAuthDialog(account?.isGuest ? 'register' : 'login')}>
                 {account?.isGuest ? 'Üye ol' : 'Giriş / Üye ol'}
@@ -2264,6 +2265,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 <p className="account-empty">Altın kazanmak ve satın almak için ücretsiz üyelik oluştur.</p>
               ) : (
                 <>
+                  {!goldPurchaseEnabled && <p className="account-empty">Altın satın alma şu anda kapalı. Mevcut bakiyeni kullanabilirsin.</p>}
+                  {goldPurchaseEnabled && <>
                   <div className="gold-package-list">
                     {(walletOverview?.packages ?? []).map((pack) => (
                       <button
@@ -2297,6 +2300,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     </form>
                   )}
                   {paymentNotice && <p className="social-message">{paymentNotice}</p>}
+                  </>}
                   {walletError && <TransientError message={walletError}><p className="form-error">{walletError}</p></TransientError>}
                 </>
               )}

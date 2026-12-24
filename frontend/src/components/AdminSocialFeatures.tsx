@@ -522,7 +522,7 @@ export function AdminSocialFeatures() {
   const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [durations, setDurations] = useState<Partial<Record<SocialFeatureId, string>>>({})
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | NotificationFeatureId | 'gold' | null>(null)
+  const [busy, setBusy] = useState<SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | NotificationFeatureId | 'gold' | 'gold-purchase' | null>(null)
   const setDrafts = (tariffs: SocialTariffs) => {
     setPrices(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, String(tariffs[id].price)])))
     setDurations(Object.fromEntries(SOCIAL_FEATURES.map(({ id }) => [id, tariffs[id].durationMinutes?.toString() ?? ''])))
@@ -547,7 +547,7 @@ export function AdminSocialFeatures() {
       .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'Sosyal ayarlar alınamadı.') })
     return () => { active = false }
   }, [])
-  const toggle = async (id: SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | NotificationFeatureId | 'gold', enabled: boolean) => {
+  const toggle = async (id: SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | NotificationFeatureId | 'gold' | 'gold-purchase', enabled: boolean) => {
     setBusy(id)
     setError(null)
     try {
@@ -586,6 +586,14 @@ export function AdminSocialFeatures() {
         onClick={() => void toggle('gold', !features.gold)}>
         {busy === 'gold' ? 'Kaydediliyor…' : features.gold ? 'Altını kapat' : 'Altını aç'}
       </button>}
+      {features && <div className="admin-item">
+        <div className="owned-room-info"><strong>Altın satın alma</strong><small>{features['gold-purchase'] ? 'Açık' : 'Kapalı'}</small></div>
+        <button type="button" className="secondary-button" disabled={busy !== null}
+          aria-label={`Altın satın alma ${features['gold-purchase'] ? 'kapat' : 'aç'}`}
+          onClick={() => void toggle('gold-purchase', !features['gold-purchase'])}>
+          {busy === 'gold-purchase' ? 'Kaydediliyor…' : features['gold-purchase'] ? 'Kapat' : 'Aç'}
+        </button>
+      </div>}
     </section>
     <FriendRequestLimitSettings />
     <DailyRoomUsageLimitSettings />
