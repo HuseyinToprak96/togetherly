@@ -71,7 +71,7 @@ test('profile gold tip is one gold, reuses an operation on retry, and confirms w
 
 test('gift stays on the hair and is broadcast for the recipient', () => {
   assert.match(source, /room-gift-effect/)
-  assert.match(stylesSource, /\.room-gift-effect \{[^}]*top:\s*15%;\s*left:\s*61%/)
+  assert.match(stylesSource, /\.room-gift-effect \{[^}]*top:\s*15%;\s*left:\s*50%;\s*width:\s*min\(36px,\s*26%\)/)
   assert.doesNotMatch(stylesSource, /animation:\s*room-gift-face/)
   assert.match(roomHubSource, /SetMemberGift\(targetConnectionId, target\.AccountId!\.Value, gift\.Id\)/)
   assert.match(roomSource, /roomGiftEffects/)
