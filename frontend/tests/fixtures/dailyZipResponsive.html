@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { DailyGames } from '/src/components/DailyGames.tsx'
+
+    const size = Number(new URL(location.href).searchParams.get('size'))
+    const width = Number(new URL(location.href).searchParams.get('width'))
+    document.getElementById('root').style.width = `${width}px`
+    document.getElementById('root').style.maxWidth = '100%'
+    const route = Array.from({ length: size }, (_, row) =>
+      Array.from({ length: size }, (_, column) => row * size + (row % 2 ? size - 1 - column : column))).flat()
+    const clues = Array(size * size).fill(0)
+    clues[route[0]] = 1
+    clues[route.at(-1)] = 2
+    let submitted
+    window.fetch = async (input, init) => {
+      const url = new URL(input, location.href)
+      if (url.pathname.endsWith('/complete')) {
+        submitted = JSON.parse(init.body).zipPath
+        return Response.json({ elapsedMilliseconds: 5000 })
+      }
+      if (url.pathname.endsWith('/seen')) return new Response(null, { status: 204 })
+      return Response.json({
+        period: 'seed', resetAt: Date.now() + 3600000, canReplay: false,
+        games: [
+          { type: 'zip', zipCheckpoints: clues, startedAt: Date.now() - 1000, elapsedMilliseconds: null, leaders: [], hasMoreLeaders: false },
+          { type: 'sudoku', sudokuPuzzle: '0'.repeat(36), startedAt: null, elapsedMilliseconds: null, leaders: [], hasMoreLeaders: false },
+        ],
+      })
+    }
+    createRoot(document.getElementById('root')).render(React.createElement(DailyGames, {
+      accountId: 'seed', isMember: true, onSignIn() {},
+    }))
+    const wait = async (condition) => {
+      for (let attempt = 0; attempt < 120; attempt++) {
+        if (condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      throw new Error('Beklenen ekran açılmadı')
+    }
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      await wait(() => document.querySelector('.daily-game-card-zip'))
+      document.querySelector('.daily-game-card-zip').click()
+      await wait(() => document.querySelector('.daily-zip-board'))
+      const board = document.querySelector('.daily-zip-board')
+      const bounds = board.getBoundingClientRect()
+      const container = document.getElementById('root').getBoundingClientRect()
+      check(Math.abs(bounds.width - bounds.height) < 1 && bounds.left >= 0 &&
+        bounds.right <= container.right && bounds.right <= document.documentElement.clientWidth, 'Board overflows the viewport')
+      check(board.querySelectorAll('[data-zip-cell]').length === size * size, 'Wrong cell count')
+      board.setPointerCapture = () => {}
+      const pointer = (type, cell) => {
+        const element = board.querySelector(`[data-zip-cell="${cell}"]`)
+        const rect = element.getBoundingClientRect()
+        element.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch',
+          clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }))
+      }
+      pointer('pointerdown', route[0])
+      for (const [index, cell] of route.slice(1).entries()) {
+        pointer('pointermove', cell)
+        await wait(() => board.querySelectorAll('.daily-zip-cell.selected').length === index + 2)
+      }
+      pointer('pointerup', route.at(-1))
+      try { await wait(() => submitted) }
+      catch { throw new Error(`Path not submitted: ${document.querySelector('.daily-game-progress')?.textContent}`) }
+      check(JSON.stringify(submitted) === JSON.stringify(route), 'Path was not submitted correctly')
+      check(board.querySelector('polyline'), 'Path was not rendered')
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

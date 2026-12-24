@@ -128,8 +128,9 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         catch { if (key) localStorage.removeItem(key) }
       }
       if (type === 'zip') {
+        const cellCount = entry.zipCheckpoints?.length ?? 0
         const validPath = Array.isArray(saved) && saved.every((cell) =>
-          Number.isInteger(cell) && cell >= 0 && cell < 25)
+          Number.isInteger(cell) && cell >= 0 && cell < cellCount)
         setZipPath(validPath ? saved as number[] : [])
       } else {
         const values = entry.sudokuPuzzle?.split('') ?? []
@@ -324,6 +325,8 @@ function DailyGameScreen({
   const clues = useMemo(() => new Map((game.zipCheckpoints ?? []).flatMap((value, cell) =>
     value > 0 ? [[cell, value] as const] : [])), [game.zipCheckpoints])
   const finalClue = Math.max(0, ...clues.values())
+  const zipCellCount = game.zipCheckpoints?.length ?? 0
+  const zipSize = Math.sqrt(zipCellCount)
 
   const selectZipCell = (cell: number) => {
     if (busy || completed || !started) return
@@ -338,8 +341,8 @@ function DailyGameScreen({
       next = current.slice(0, current.indexOf(cell) + 1)
     } else {
       const previous = current[current.length - 1]
-      if (Math.abs(Math.floor(previous / 5) - Math.floor(cell / 5)) +
-          Math.abs(previous % 5 - cell % 5) !== 1) return
+      if (Math.abs(Math.floor(previous / zipSize) - Math.floor(cell / zipSize)) +
+          Math.abs(previous % zipSize - cell % zipSize) !== 1) return
       const lastClue = Math.max(0, ...current.map((visitedCell) => clues.get(visitedCell) ?? 0))
       const clue = clues.get(cell)
       if (clue !== undefined && clue !== lastClue + 1) return
@@ -348,7 +351,7 @@ function DailyGameScreen({
 
     zipPathRef.current = next
     setZipPath(next)
-    if (next.length === 25 && clues.get(next.at(-1)!) === finalClue)
+    if (next.length === zipCellCount && clues.get(next.at(-1)!) === finalClue)
       void onFinish({ zipPath: next })
   }
 
@@ -416,11 +419,15 @@ function DailyGameScreen({
       {!completed && !isMember && <p className="form-error" role="alert">Bu deneme üye hesabına bağlı değil; üye hesabıyla giriş yap.</p>}
       {game.type === 'zip' ? (
         <div className="daily-zip-board" role="grid" aria-label="İz Rotası bulmacası"
+          style={{ gridTemplateColumns: `repeat(${zipSize}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${zipSize}, minmax(0, 1fr))` }}
           onPointerDown={beginZipDrawing} onPointerMove={continueZipDrawing}
           onPointerUp={endZipDrawing} onPointerCancel={endZipDrawing}>
-          <svg className="daily-zip-path" viewBox="0 0 500 500" aria-hidden="true" focusable="false">
+          <svg className="daily-zip-path" viewBox={`0 0 ${zipSize * 100} ${zipSize * 100}`} aria-hidden="true" focusable="false">
+            <defs><linearGradient id="daily-zip-gradient" x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0%" stopColor="#9850cc" /><stop offset="100%" stopColor="#ed607a" />
+            </linearGradient></defs>
             {zipPath.length > 1 && <polyline points={zipPath.map((cell) =>
-              `${(cell % 5 + 0.5) * 100},${(Math.floor(cell / 5) + 0.5) * 100}`).join(' ')} />}
+              `${(cell % zipSize + 0.5) * 100},${(Math.floor(cell / zipSize) + 0.5) * 100}`).join(' ')} />}
           </svg>
           {(game.zipCheckpoints ?? []).map((clue, cell) => {
             const position = zipPath.indexOf(cell)
@@ -462,7 +469,7 @@ function DailyGameScreen({
       </div> : <>
         <div className="daily-game-progress">
           {game.type === 'zip'
-            ? <span>İlerleme <strong>{zipPath.length} / 25 kare</strong></span>
+            ? <span>İlerleme <strong>{zipPath.length} / {zipCellCount} kare</strong></span>
             : <span>Dolu kare <strong>{sudokuValues.filter((value) => value !== '0').length} / 36</strong></span>}
           {game.type === 'zip' && <button type="button" disabled={busy || zipPath.length === 0}
             onClick={undoZipStep}>↶ Geri al</button>}

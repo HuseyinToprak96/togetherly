@@ -143,8 +143,12 @@ export const getDailyGamesStatus = () => request<{ isNew: boolean }>('/api/daily
 export const markDailyGamesSeen = (period: string) => request<void>('/api/daily-games/seen',
   { method: 'POST', body: JSON.stringify({ period }) })
 export const getDailyGames = (limits?: { zip: number; sudoku: number }) => {
-  const query = limits ? `?${new URLSearchParams({ zipLeaderLimit: String(limits.zip), sudokuLeaderLimit: String(limits.sudoku) })}` : ''
-  return request<DailyGamesOverview>(`/api/daily-games${query}`, { cache: 'no-store' })
+  const query = new URLSearchParams({ zipBoardVersion: '2' })
+  if (limits) {
+    query.set('zipLeaderLimit', String(limits.zip))
+    query.set('sudokuLeaderLimit', String(limits.sudoku))
+  }
+  return request<DailyGamesOverview>(`/api/daily-games?${query}`, { cache: 'no-store' })
 }
 export const startDailyGame = (game: DailyGameEntry['type']) =>
   request<{ startedAt: number; completed: boolean; elapsedMilliseconds: number | null }>(

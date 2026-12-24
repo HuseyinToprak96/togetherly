@@ -87,11 +87,12 @@ test('Zip draws a path by dragging and submits when the final clue completes all
   assert.match(games, /onPointerDown={beginZipDrawing}/)
   assert.match(games, /onPointerMove={continueZipDrawing}/)
   assert.match(games, /setPointerCapture\(event\.pointerId\)/)
-  assert.match(games, /next\.length === 25 && clues\.get\(next\.at\(-1\)!\) === finalClue/)
+  assert.match(games, /next\.length === zipCellCount && clues\.get\(next\.at\(-1\)!\) === finalClue/)
   assert.match(games, /<polyline points=/)
   assert.doesNotMatch(games, /daily-zip-step/)
   assert.match(games, /game\.type === 'sudoku' &&\s*<p className="daily-game-note"/)
-  assert.match(styles, /\.daily-zip-board \{[^}]*grid-template-rows:\s*repeat\(5,\s*minmax\(0,1fr\)\)/)
+  assert.match(games, /gridTemplateRows: `repeat\(\$\{zipSize\}, minmax\(0, 1fr\)\)`/)
+  assert.match(styles, /\.daily-zip-board \{[^}]*aspect-ratio:\s*1/)
 })
 
 test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the official result', async () => {

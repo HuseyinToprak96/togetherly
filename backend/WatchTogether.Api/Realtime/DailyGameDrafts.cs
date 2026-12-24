@@ -22,9 +22,10 @@ public sealed partial class DailyGameService
             var path = DraftPath(period, game);
             if (await database.GetAsync<DailyGameDraft>(path, cancellationToken) is null)
             {
-                var puzzle = GenerateDraft(game, "medium");
+                var difficulty = game == "zip" ? DailyZipDifficulty(period) : "medium";
+                var puzzle = GenerateDraft(game, difficulty);
                 if (ReviewPeriod(CurrentTime) != period) return;
-                await database.TryCreateAsync(path, new DailyGameDraft(puzzle, "medium", false, false, 0), cancellationToken);
+                await database.TryCreateAsync(path, new DailyGameDraft(puzzle, difficulty, false, false, 0), cancellationToken);
             }
         }
     }
@@ -85,8 +86,8 @@ public sealed partial class DailyGameService
         if (game == "zip")
         {
             var clues = input.ZipCheckpoints;
-            if (clues is null || clues.Length != 25 || clues.Any(value => value < 0 || value > 25))
-                throw new ArgumentException("İz Rotası için 25 geçerli kare gerekli.");
+            if (clues is null || ZipBoardSize(clues.Length) == 0 || clues.Any(value => value < 0 || value > clues.Length))
+                throw new ArgumentException("İz Rotası için 5×5, 6×6 veya 7×7 geçerli kare gerekli.");
             var ordered = clues.Where(value => value > 0).Order().ToArray();
             if (ordered.Length < 2 || !ordered.SequenceEqual(Enumerable.Range(1, ordered.Length)) || !HasZipSolution(clues))
                 throw new ArgumentException("İpuçları sıralı ve bulmaca çözülebilir olmalı.");
@@ -105,18 +106,22 @@ public sealed partial class DailyGameService
         var start = Array.IndexOf(clues, 1);
         if (start < 0) return false;
         var finalClue = clues.Max();
-        bool Search(int cell, uint visited, int next, int length)
+        var size = ZipBoardSize(clues.Length);
+        var remainingSearch = 1_000_000;
+        bool Search(int cell, ulong visited, int next, int length)
         {
+            if (--remainingSearch < 0)
+                throw new ArgumentException("Bulmaca doğrulaması çok uzun sürdü; daha fazla ipucu ekle.");
             var value = clues[cell];
             if (value != 0 && value != next) return false;
-            if (value == finalClue && length != 25) return false;
+            if (value == finalClue && length != clues.Length) return false;
             if (value != 0) next++;
-            visited |= 1u << cell;
-            if (length == 25) return value == finalClue && next == finalClue + 1;
-            int row = cell / 5, column = cell % 5;
-            foreach (var candidate in new[] { row > 0 ? cell - 5 : -1, row < 4 ? cell + 5 : -1,
-                         column > 0 ? cell - 1 : -1, column < 4 ? cell + 1 : -1 })
-                if (candidate >= 0 && (visited & (1u << candidate)) == 0 &&
+            visited |= 1UL << cell;
+            if (length == clues.Length) return value == finalClue && next == finalClue + 1;
+            int row = cell / size, column = cell % size;
+            foreach (var candidate in new[] { row > 0 ? cell - size : -1, row < size - 1 ? cell + size : -1,
+                         column > 0 ? cell - 1 : -1, column < size - 1 ? cell + 1 : -1 })
+                if (candidate >= 0 && (visited & (1UL << candidate)) == 0 &&
                     Search(candidate, visited, next, length + 1)) return true;
             return false;
         }
@@ -177,18 +182,7 @@ public sealed partial class DailyGameService
         if (difficulty is not ("easy" or "medium" or "hard")) throw new ArgumentException("Geçerli bir zorluk seç.");
         var random = new StableRandom(BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4)));
         if (game == "zip")
-        {
-            var path = new List<int> { 0 };
-            var visited = new bool[25];
-            visited[0] = true;
-            if (!FindZipPath(0, visited, path, random)) throw new InvalidOperationException("Bulmaca üretilemedi.");
-            var clues = new int[25];
-            var step = difficulty == "easy" ? 2 : difficulty == "medium" ? 4 : 6;
-            var number = 1;
-            for (var index = 0; index < 24; index += step) clues[path[index]] = number++;
-            clues[path[^1]] = number;
-            return new DailyGamePuzzleRecord("zip", clues, null, null);
-        }
+            return CreateZip(random, difficulty);
         var hidden = difficulty == "easy" ? 8 : difficulty == "medium" ? 14 : 18;
         for (var attempt = 0; attempt < 30; attempt++)
         {

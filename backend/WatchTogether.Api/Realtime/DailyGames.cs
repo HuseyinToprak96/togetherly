@@ -38,7 +38,6 @@ public sealed class DailyGamePrizeSettlement
 public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, RoomCardService roomCards,
     GoldWalletService wallet, TimeProvider? timeProvider = null)
 {
-    private const int BoardSize = 5;
     private const int MiniSudokuSize = 6;
     private const long DayMilliseconds = 86_400_000;
     private static readonly string[] GameTypes = ["zip", "sudoku"];
@@ -261,9 +260,10 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
 
     public static bool IsValidZipPath(IReadOnlyList<int> checkpoints, IReadOnlyList<int> path)
     {
-        if (checkpoints.Count != BoardSize * BoardSize || path.Count != BoardSize * BoardSize) return false;
+        var size = ZipBoardSize(checkpoints.Count);
+        if (size == 0 || path.Count != checkpoints.Count) return false;
         if (path[0] < 0 || path[0] >= checkpoints.Count || checkpoints[path[0]] != 1) return false;
-        var visited = new bool[BoardSize * BoardSize];
+        var visited = new bool[checkpoints.Count];
         var nextCheckpoint = 1;
         for (var index = 0; index < path.Count; index++)
         {
@@ -273,15 +273,18 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
             if (index > 0)
             {
                 var previous = path[index - 1];
-                var rowDistance = Math.Abs(cell / BoardSize - previous / BoardSize);
-                var columnDistance = Math.Abs(cell % BoardSize - previous % BoardSize);
+                var rowDistance = Math.Abs(cell / size - previous / size);
+                var columnDistance = Math.Abs(cell % size - previous % size);
                 if (rowDistance + columnDistance != 1) return false;
             }
             var clue = checkpoints[cell];
             if (clue != 0 && clue != nextCheckpoint++) return false;
         }
-        return nextCheckpoint == checkpoints.Count(value => value > 0) + 1;
+        return nextCheckpoint == checkpoints.Count(value => value > 0) + 1 &&
+            checkpoints[path[^1]] == nextCheckpoint - 1;
     }
+
+    private static int ZipBoardSize(int count) => count switch { 25 => 5, 36 => 6, 49 => 7, _ => 0 };
 
     public static bool IsValidSudokuSolution(string puzzle, string solution)
     {
@@ -331,50 +334,39 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
     {
         var seedBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"togetherly-daily:{period}:{game}"));
         var random = new StableRandom(BitConverter.ToUInt32(seedBytes, 0));
-        return game == "zip" ? CreateZip(random) : CreateMiniSudoku(random);
+        return game == "zip" ? CreateZip(random, DailyZipDifficulty(period)) : CreateMiniSudoku(random);
     }
 
-    private static DailyGamePuzzleRecord CreateZip(StableRandom random)
+    private static string DailyZipDifficulty(string period)
     {
-        var path = new List<int>(BoardSize * BoardSize) { 0 };
-        var visited = new bool[BoardSize * BoardSize];
-        visited[0] = true;
-        if (!FindZipPath(0, visited, path, random))
-            throw new InvalidOperationException("Günlük İz Rotası bulmacası üretilemedi.");
-        var checkpoints = new int[BoardSize * BoardSize];
-        for (var index = 0; index < path.Count; index += 4)
-            checkpoints[path[index]] = index / 4 + 1;
-        checkpoints[path[^1]] = (path.Count - 1) / 4 + 1;
-        return new DailyGamePuzzleRecord("zip", checkpoints, null, null);
+        var seed = SHA256.HashData(Encoding.UTF8.GetBytes($"togetherly-daily-zip-difficulty:{period}"));
+        return new StableRandom(BitConverter.ToUInt32(seed, 0)).Next(3) switch
+        {
+            0 => "easy",
+            1 => "medium",
+            _ => "hard"
+        };
     }
 
-    private static bool FindZipPath(int cell, bool[] visited, List<int> path, StableRandom random)
+    private static DailyGamePuzzleRecord CreateZip(StableRandom random, string difficulty)
     {
-        if (path.Count == visited.Length) return true;
-        var row = cell / BoardSize;
-        var column = cell % BoardSize;
-        Span<int> neighbors = stackalloc int[4];
-        var count = 0;
-        if (row > 0) neighbors[count++] = cell - BoardSize;
-        if (row < BoardSize - 1) neighbors[count++] = cell + BoardSize;
-        if (column > 0) neighbors[count++] = cell - 1;
-        if (column < BoardSize - 1) neighbors[count++] = cell + 1;
-        for (var index = count - 1; index > 0; index--)
+        var size = difficulty == "easy" ? 5 : difficulty == "medium" ? 6 : 7;
+        var path = Enumerable.Range(0, size).SelectMany(row =>
+            row % 2 == 0 ? Enumerable.Range(row * size, size) : Enumerable.Range(row * size, size).Reverse()).ToList();
+        for (var attempt = 0; attempt < size * size * 12; attempt++)
         {
-            var swap = random.Next(index + 1);
-            (neighbors[index], neighbors[swap]) = (neighbors[swap], neighbors[index]);
+            if (random.Next(2) == 0) path.Reverse();
+            var first = path[0];
+            var candidates = Enumerable.Range(2, path.Count - 2).Where(index =>
+                Math.Abs(first / size - path[index] / size) + Math.Abs(first % size - path[index] % size) == 1).ToArray();
+            if (candidates.Length > 0) path.Reverse(0, candidates[random.Next(candidates.Length)]);
         }
-        for (var index = 0; index < count; index++)
-        {
-            var next = neighbors[index];
-            if (visited[next]) continue;
-            visited[next] = true;
-            path.Add(next);
-            if (FindZipPath(next, visited, path, random)) return true;
-            path.RemoveAt(path.Count - 1);
-            visited[next] = false;
-        }
-        return false;
+        var clues = new int[size * size];
+        var step = difficulty == "easy" ? 2 : difficulty == "medium" ? 3 : 4;
+        var number = 1;
+        for (var index = 0; index < path.Count - 1; index += step) clues[path[index]] = number++;
+        clues[path[^1]] = number;
+        return new DailyGamePuzzleRecord("zip", clues, null, null);
     }
 
     private static DailyGamePuzzleRecord CreateMiniSudoku(StableRandom random)

@@ -14,7 +14,7 @@ export function DraftEditor({ game, draft, period, onUpdated }: {
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const width = game === 'zip' ? 5 : 6
+  const width = game === 'zip' ? Math.sqrt(cells.length) : 6
   const perform = async (action: 'save' | 'generate' | 'approve') => {
     setBusy(true); setError(null)
     try {
@@ -38,7 +38,7 @@ export function DraftEditor({ game, draft, period, onUpdated }: {
       : 'Başlangıç sayılarını 1–6 arasında gir; boş kareleri boş bırak.'}</p>
     <div style={{ display: 'grid', gridTemplateColumns: `repeat(${width}, minmax(0, 1fr))`, gap: 4, maxWidth: 360 }}>
       {cells.map((cell, index) => <input key={index} aria-label={`${Math.floor(index / width) + 1}. satır ${index % width + 1}. sütun`}
-        type="number" min="1" max={game === 'zip' ? 25 : 6} step="1" value={cell} disabled={busy}
+        type="number" min="1" max={game === 'zip' ? cells.length : 6} step="1" value={cell} disabled={busy}
         style={{ width: '100%', minWidth: 0 }}
         onChange={(event) => {
           setCells((previous) => previous.map((value, position) => position === index ? event.target.value : value))

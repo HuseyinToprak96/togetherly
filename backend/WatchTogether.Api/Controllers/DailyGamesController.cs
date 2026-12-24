@@ -17,7 +17,7 @@ public sealed class DailyGamesController(
     [AllowAnonymous]
     [HttpGet("api/daily-games")]
     public async Task<IActionResult> Get([FromQuery] int zipLeaderLimit = 5, [FromQuery] int sudokuLeaderLimit = 5,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, [FromQuery] int zipBoardVersion = 1)
     {
         Guid? accountId = null;
         if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var signedInId))
@@ -28,8 +28,11 @@ public sealed class DailyGamesController(
         var canReplay = accountId is { } memberId &&
             await moderation.IsAdministratorAsync(memberId, cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok(await games.GetOverviewAsync(accountId, DateTimeOffset.UtcNow, cancellationToken, canReplay,
-            zipLeaderLimit, sudokuLeaderLimit));
+        var overview = await games.GetOverviewAsync(accountId, DateTimeOffset.UtcNow, cancellationToken, canReplay,
+            zipLeaderLimit, sudokuLeaderLimit);
+        if (zipBoardVersion < 2 && overview.Games.Any(game => game.Type == "zip" && game.ZipCheckpoints?.Length > 25))
+            return Conflict(new { detail = "Günlük oyunu açmak için uygulamayı güncelle veya sayfayı yenile." });
+        return Ok(overview);
     }
 
     [HttpGet("api/daily-games/status")]

@@ -805,10 +805,34 @@ foreach (var difficulty in new[] { "easy", "medium", "hard" })
     var zipDraft = DailyGameService.GenerateDraft("zip", difficulty);
     var sudokuDraft = DailyGameService.GenerateDraft("sudoku", difficulty);
     Check(DailyGameService.ValidateDraft("zip", zipDraft).ZipCheckpoints!.Count(x => x > 0) ==
-          (difficulty == "easy" ? 13 : difficulty == "medium" ? 7 : 5) &&
+          13 &&
+          zipDraft.ZipCheckpoints!.Length == (difficulty == "easy" ? 25 : difficulty == "medium" ? 36 : 49) &&
           DailyGameService.ValidateDraft("sudoku", sudokuDraft).SudokuSolution == sudokuDraft.SudokuSolution &&
           sudokuDraft.SudokuPuzzle!.Count(x => x == '0') == (difficulty == "easy" ? 8 : difficulty == "medium" ? 14 : 18),
         $"{difficulty} daily games are solvable with distinct clue counts");
+}
+foreach (var size in new[] { 5, 6, 7 })
+{
+    var route = Enumerable.Range(0, size).SelectMany(row =>
+        row % 2 == 0 ? Enumerable.Range(row * size, size) : Enumerable.Range(row * size, size).Reverse()).ToArray();
+    var clues = new int[size * size];
+    clues[route[0]] = 1;
+    clues[route[^1]] = 2;
+    Check(DailyGameService.IsValidZipPath(clues, route) &&
+          !DailyGameService.IsValidZipPath(clues, route[..^1]) &&
+          !DailyGameService.IsValidZipPath(clues, route.Select((cell, index) => index == 1 ? route[0] : cell).ToArray()),
+        $"{size}×{size} Zip checks complete non-repeating paths");
+    clues[route[^1]] = 0;
+    clues[route[^2]] = 2;
+    Check(!DailyGameService.IsValidZipPath(clues, route), $"{size}×{size} Zip must end at the last clue");
+}
+foreach (var difficulty in new[] { "easy", "medium", "hard" })
+{
+    for (var attempt = 0; attempt < 10; attempt++)
+    {
+        var puzzle = DailyGameService.GenerateDraft("zip", difficulty);
+        DailyGameService.ValidateDraft("zip", puzzle);
+    }
 }
 foreach (var invalid in new[]
 {
@@ -823,7 +847,27 @@ foreach (var invalid in new[]
 }
 var reviewClock = new TestClock { Now = DateTimeOffset.Parse("2041-03-20T07:00:00Z") };
 var reviewGames = new DailyGameService(database, roomCards, wallet, reviewClock);
+var autoSizes = new HashSet<int>();
+for (var day = 0; day < 15; day++)
+{
+    reviewClock.Now = DateTimeOffset.Parse("2044-04-01T07:00:00Z").AddDays(day);
+    var fallback = await reviewGames.GetOverviewAsync(null, reviewClock.Now.AddHours(2));
+    var fallbackZip = fallback.Games.Single(game => game.Type == "zip").ZipCheckpoints!;
+    var automaticDraft = (await reviewGames.GetReviewDraftsAsync())!.Games["zip"];
+    var expectedSize = automaticDraft.Difficulty switch { "easy" => 25, "medium" => 36, "hard" => 49, _ => 0 };
+    Check(fallbackZip.Length == expectedSize && automaticDraft.Puzzle.ZipCheckpoints!.Length == expectedSize &&
+          DailyGameService.ValidateDraft("zip", automaticDraft.Puzzle).ZipCheckpoints!.Length == expectedSize &&
+          DailyGameService.ValidateDraft("zip", new DailyGamePuzzleRecord("zip", fallbackZip, null, null)).ZipCheckpoints!.Length == expectedSize,
+        "automatic daily Zip difficulty matches the draft and no-draft fallback");
+    autoSizes.Add(expectedSize);
+}
+Check(autoSizes.SetEquals(new[] { 25, 36, 49 }), "automatic Zip difficulty can select all three board sizes");
+reviewClock.Now = DateTimeOffset.Parse("2041-03-20T07:00:00Z");
 var review = (await reviewGames.GetReviewDraftsAsync())!;
+var repeatedReview = (await reviewGames.GetReviewDraftsAsync())!;
+Check(review.Games["zip"].Difficulty == repeatedReview.Games["zip"].Difficulty &&
+      review.Games["zip"].Puzzle.ZipCheckpoints!.SequenceEqual(repeatedReview.Games["zip"].Puzzle.ZipCheckpoints!),
+    "automatic daily Zip selection remains unchanged on repeated preparation");
 var approvedDraft = await reviewGames.UpdateDraftAsync(review.Period, "zip", review.Games["zip"].Revision, null, null, true);
 Check(approvedDraft.Approved, "approval marks the current draft");
 var changedDraft = await reviewGames.UpdateDraftAsync(review.Period, "zip", approvedDraft.Revision, null, "hard", false);
@@ -872,6 +916,14 @@ reviewClock.Now = reviewClock.Now.AddHours(2);
 var existingPublished = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
 Check(existingPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(zipCheckpoints),
     "an existing published puzzle is never replaced by a review draft");
+var compatibilityPeriod = DailyGameService.PeriodKey(DateTimeOffset.UtcNow);
+await database.TryCreateAsync($"dailyGamePuzzles/{compatibilityPeriod}/zip",
+    DailyGameService.GenerateDraft("zip", "hard"));
+var compatibilityController = new DailyGamesController(dailyGames, database, moderation);
+As(compatibilityController, Guid.Empty);
+Check(await compatibilityController.Get() is ConflictObjectResult &&
+      await compatibilityController.Get(zipBoardVersion: 2) is OkObjectResult,
+    "legacy clients get an update message instead of an unsupported Zip board");
 var dailyPuzzleDate = DateTimeOffset.Parse("2026-12-23T09:00:00Z");
 var dailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate);
 var sameDailyPuzzle = await dailyGames.GetOverviewAsync(null, dailyPuzzleDate.AddHours(1));
