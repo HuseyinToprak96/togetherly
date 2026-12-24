@@ -245,7 +245,6 @@ textarea::placeholder { color: #5f5e66; }
 .profile-section-tabs button.active span { color: #24261e; background: rgba(0,0,0,.12); }
 .profile-section-tabs button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .profile-section-tabs button b { font-size: inherit; font-weight: inherit; }
-.lobby-page-title { position: absolute; left: 50%; max-width: 35%; overflow: hidden; color: var(--ink); font-size: 22px; text-overflow: ellipsis; transform: translateX(-50%); white-space: nowrap; }
 .profile-lobby .lobby-topbar-actions { margin-left: auto; }
 .profile-lobby .lobby-content { margin-top: 0; }
 .profile-hero { --profile-text: var(--ink); --profile-muted: var(--muted); position: relative; margin: -4px 0 18px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; color: var(--profile-text); background-color: var(--season-surface); }

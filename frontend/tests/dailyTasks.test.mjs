@@ -32,6 +32,8 @@ test('daily tasks show completed, active and locked progress in order', async ()
 
 test('task tab is icon-only, toggles closed and displays a new badge only for unseen tasks', async () => {
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(source, /lobby-page-title/)
+  assert.match(source, /aria-label="Odalar"/)
   const tab = source.match(/id="tasks-tab"[\s\S]*?<\/button>/)?.[0]
   assert.ok(tab)
   assert.match(tab, /<ActionIcon name="tasks" \/>/)
