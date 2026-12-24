@@ -46,7 +46,8 @@ public record RoomDto(
     RoomCardKind? CardKind = null,
     long? CardRoomExpiresAt = null,
     long? DailyOwnerReturnUntil = null,
-    bool DailyOwnerPresent = false);
+    bool DailyOwnerPresent = false,
+    string[]? TestGameIds = null);
 public record RoomSummaryDto(
     Guid Id,
     string Name,

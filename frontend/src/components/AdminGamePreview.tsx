@@ -89,18 +89,35 @@ const initialWordChain: WordChainView = {
   turn: ids[0], teamScores: scores, currentWord: 'kitap', requiredLetter: 'P',
   recentWords: [{ word: 'kitap', accountId: ids[1], valid: true }], phase: 'playing',
 }
-const initialTiles: Okey101State['round']['myTiles'] = Array.from({ length: 14 }, (_, index) => ({
-  id: index + 1, color: (index % 4) as Okey101Color, number: index % 13 + 1,
+const initialTiles: Okey101State['round']['myTiles'] = Array.from({ length: 22 }, (_, index) => ({
+  id: index + 1,
+  color: (index % 4) as Okey101Color,
+  number: (index % 13) + 1,
   isJoker: false, isFalseJoker: false,
 }))
+const previewMeld = (ownerIndex: number, colorsAndNumbers: { color: Okey101Color; number: number }[], firstId: number) => ({
+  owner: ids[ownerIndex],
+  isPair: false,
+  tiles: colorsAndNumbers.map((placement, index) => ({
+    tile: { id: firstId + index, ...placement, isJoker: false, isFalseJoker: false },
+    ...placement,
+  })),
+})
 const initialOkey: Okey101State = {
   roundNumber: 1, completedRounds: 0, finished: false, playerScores: [0, 0, 0, 0], teamScores: [0, 0],
   round: {
     indicator: { id: 100, color: 0, number: 5, isJoker: false, isFalseJoker: false },
-    players: ids.map((accountId) => ({ accountId, tileCount: 14, opened: false })),
-    myTiles: initialTiles, melds: [],
+    players: ids.map((accountId, index) => ({ accountId, tileCount: index === 0 ? 22 : 21, opened: index > 0 })),
+    myTiles: initialTiles, melds: [
+      previewMeld(1, [0, 1, 2].map((number) => ({ color: 0, number: number + 2 })), 201),
+      previewMeld(2, [0, 1, 2, 3].map((number) => ({ color: 1, number: number + 5 })), 204),
+      previewMeld(3, [0, 1, 2, 3, 4].map((number) => ({ color: 2, number: number + 7 })), 208),
+      previewMeld(1, [0, 1, 2].map((color) => ({ color: color as Okey101Color, number: 11 })), 213),
+    ],
     lastDiscard: { id: 101, color: 3, number: 8, isJoker: false, isFalseJoker: false },
-    stockCount: 45, turn: ids[0], mustDraw: true,
+    discardHistory: [{ owner: ids[1], tile: { id: 100, color: 1, number: 12, isJoker: false, isFalseJoker: false } },
+      { owner: ids[2], tile: { id: 101, color: 3, number: 8, isJoker: false, isFalseJoker: false } }],
+    stockCount: 45, turn: ids[0], mustDraw: true, openingPoints: 101, openingPairs: 5,
     finished: false, winner: null, stockExhausted: false, playerScores: null, teamScores: null,
   },
 }
@@ -289,6 +306,7 @@ export function AdminGamePreview({ game }: { game: GameId }) {
       onDiscard={async (tileId) => { setOkey((current) => {
         const discarded = current.round.myTiles.find((tile) => tile.id === tileId) ?? null
         return { ...current, round: { ...current.round, mustDraw: true, lastDiscard: discarded,
+          discardHistory: discarded ? [...current.round.discardHistory, { owner: me, tile: discarded }] : current.round.discardHistory,
           players: current.round.players.map((player) => player.accountId === me
             ? { ...player, tileCount: Math.max(0, player.tileCount - 1) } : player),
           myTiles: current.round.myTiles.filter((tile) => tile.id !== tileId) } }

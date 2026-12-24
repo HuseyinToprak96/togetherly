@@ -274,6 +274,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       }))
       announceSetting(activity.canUseYouTube ? 'YouTube açıldı.' : activity.activeGame ? 'Oda oyunu değiştirildi.' : 'Oda etkinliği kapatıldı.')
     })
+    connection.on('roomTestGamesChanged', (testGameIds: RoomSnapshot['testGameIds']) =>
+      update((r) => ({ ...r, testGameIds: testGameIds ?? [] })))
     connection.on('roomLockChanged', (isLocked: boolean) => {
       update((r) => ({ ...r, isLocked }))
       announceSetting(isLocked ? 'Oda kilitlendi.' : 'Oda kilidi açıldı.')

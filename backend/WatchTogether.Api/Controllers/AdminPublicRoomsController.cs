@@ -32,43 +32,23 @@ public sealed class AdminPublicRoomsController(
             .OrderBy(room => room.Name)
             .Select(ProjectRoom)
             .ToArray());
+    }
 
-        AdminPublicRoom ProjectRoom(FirebaseRoomRecord record)
-        {
-            var live = presence.ForRoom(record.Id);
-            var participants = Array.Empty<AdminPublicRoomParticipant>();
-            if (live is not null)
-            {
-                lock (live.Sync)
-                {
-                    if (!live.IsClosed)
-                    {
-                        var now = LiveRoom.Now();
-                        participants = live.Members.Values.Where(member => !member.IsHiddenFromListeners)
-                            .Select(member => new AdminPublicRoomParticipant(member.DisplayName, member.AvatarId,
-                                member.Mic, member.Cam, member.SeatIndex, live.IsInVoice(member, now)))
-                            .ToArray();
-                    }
-                }
-            }
+    [HttpGet("private-rooms")]
+    public async Task<IActionResult> ListPrivateRooms(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !moderation.IsAdmin(accountId))
+            return Forbid();
 
-            var isClosed = record.IsClosed || live?.IsClosed == true;
-            var preview = presence.GetVoicePreview(record.Id);
-            return new AdminPublicRoom(record.Id, record.Name, record.JoinCode, isClosed,
-                isClosed ? 0 : participants.Length, record.MicrophoneSeats,
-                isClosed ? 0 : participants.Count(member => member.SeatIndex is not null), record.SeatsRequired,
-                live?.ActiveGame ?? record.ActiveGame,
-                live?.CanUseYouTube == true || record.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(record.Id),
-                LiveRoom.IsListenerOnlyRoom(record.Id), record.Category, CanManage: record.OwnerAccountId is null,
-                OwnerAccountId: record.OwnerAccountId, Participants: participants,
-                VoiceCount: isClosed ? 0 : preview.VoiceCount,
-                VoiceCapacity: record.SeatsRequired && !LiveRoom.IsListenerOnlyRoom(record.Id) ? record.MicrophoneSeats : null,
-                ListenerCount: isClosed ? 0 : preview.ListenerCount,
-                CameraCount: isClosed ? 0 : preview.CameraCount,
-                VoiceMembers: isClosed ? [] : preview.VoiceMembers.ToArray(),
-                Activity: isClosed ? null : preview.Activity,
-                CurrentTrackTitle: isClosed ? null : preview.CurrentTrackTitle);
-        }
+        var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok((records?.Values.AsEnumerable() ?? [])
+            .Where(record => !record.IsAdminControlRoom && !record.IsPublic && record.OwnerAccountId is not null && !record.IsClosed)
+            .Where(record => presence.ForRoom(record.Id) is { IsClosed: false })
+            .OrderBy(record => record.Name)
+            .Select(ProjectRoom)
+            .ToArray());
     }
 
     [HttpGet("control-room")]
@@ -134,7 +114,7 @@ public sealed class AdminPublicRoomsController(
         if (request.Activity is not ("chat" or "game" or "youtube"))
             return BadRequest(new { detail = "Oda etkinliği sohbet, oyun veya YouTube olmalı." });
         if (request.Activity == "game" &&
-            (request.Game is not ("backgammon" or "memory-match" or "taboo" or "pisti") || request.SeatsRequired != true))
+            (request.Game is not ("backgammon" or "memory-match" or "taboo" or "pisti" or "okey101") || request.SeatsRequired != true))
             return BadRequest(new { detail = "Oyun odası için görünür bir oyun ve koltuk modu seçilmeli." });
         if (request.Activity == "game" && request.Game == "taboo" && request.SeatCount.Value < TabooGame.MinimumPlayers)
             return BadRequest(new { detail = "Tabu odası en az dört koltuk gerektirir." });
@@ -150,6 +130,162 @@ public sealed class AdminPublicRoomsController(
             ActiveGame: activeGame, PublicYouTubeEnabled: canUseYouTube, PublicCategory: request.Category));
         return Ok(new AdminPublicRoom(room.Id, room.Name, room.JoinCode, false, 0,
             room.MicrophoneSeats, 0, room.SeatsRequired, room.ActiveGame, room.CanUseYouTube, Category: room.Category));
+    }
+
+    [HttpPut("{roomId:guid}/active-game")]
+    public async Task<IActionResult> SetActiveGame(Guid roomId, SetAdminPublicRoomActiveGameRequest request, CancellationToken cancellationToken)
+    {
+        if (!await IsAdmin(cancellationToken)) return Forbid();
+        var isPrimaryAdmin = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+            moderation.IsAdmin(accountId);
+        var knownGames = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "element-parkour", "backgammon", "memory-match", "okey101", "taboo",
+            "batak", "pisti", "draw-guess", "team-quiz", "team-ludo", "word-chain"
+        };
+        if (request.ActiveGame is not null && !knownGames.Contains(request.ActiveGame))
+            return BadRequest(new { detail = "Geçerli bir oyun veya kapatma seçimi belirtilmeli." });
+
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        LiveRoom? lockedRoom = null;
+        try
+        {
+            var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+            if (record is null || record.IsAdminControlRoom ||
+                !(record.IsPublic || record.IsOneToOne || record.OwnerAccountId is not null) ||
+                (record.IsClosed && !record.ClosedByAdmin))
+                return NotFound();
+            if (!record.IsPublic && !isPrimaryAdmin) return Forbid();
+            if (LiveRoom.IsListenerOnlyRoom(roomId))
+                return Conflict(new { detail = "Bu odada yalnızca dinleyiciler bulunabilir." });
+            var live = presence.ForRoom(roomId);
+            if (!record.IsPublic && (record.IsClosed || live is null || live.IsClosed))
+                return NotFound();
+            if (!record.IsClosed && live is null)
+            {
+                var room = await rooms.GetAsync(roomId);
+                if (room is null) return Conflict(new { detail = "Oda durumu değişti; tekrar dene." });
+                live = presence.GetOrCreate(roomId, record.IsPublic, room.CanUseYouTube, room.OwnerAccountId, record.IsOneToOne,
+                    room.MicrophoneSeats, room.SeatsRequired);
+            }
+            if (live is not null)
+            {
+                await live.ActivityChange.WaitAsync(cancellationToken);
+                lockedRoom = live;
+            }
+
+            await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
+            {
+                if (!(current.IsPublic || current.IsOneToOne || current.OwnerAccountId is not null) || current.IsAdminControlRoom ||
+                    current.IsClosed != record.IsClosed || (current.IsClosed && !current.ClosedByAdmin))
+                    throw new InvalidOperationException("Oda durumu değişti; tekrar dene.");
+                current.ActiveGame = request.ActiveGame;
+                if (request.ActiveGame is not null)
+                    current.YouTubeEnabled = false;
+                return current;
+            }, cancellationToken);
+
+            if (live is not null)
+            {
+                LiveMember[] restoredMembers;
+                RoomActivity activity;
+                lock (live.Sync)
+                {
+                    if (live.IsClosed != record.IsClosed)
+                        throw new InvalidOperationException("Oda durumu değişti; tekrar dene.");
+                    var previousActiveGame = live.ActiveGame;
+                    restoredMembers = previousActiveGame == "taboo" && request.ActiveGame != "taboo"
+                        ? live.RestoreTabooVoiceSeats()
+                        : [];
+                    if (request.ActiveGame is not null)
+                    {
+                        if (live.CanUseYouTube)
+                            live.Playback = new PlaybackState(live.Playback.ItemId, false, live.CurrentPosition(), LiveRoom.Now());
+                        live.CanUseYouTube = false;
+                        live.RoomYouTubeEnabled = false;
+                        live.CinemaMode = false;
+                        live.CinemaSeats.Clear();
+                    }
+                    if (live.ActiveGame != request.ActiveGame)
+                    {
+                        live.Backgammon = null;
+                        live.MemoryMatch = null;
+                        live.RoomPairGame = null;
+                        live.Okey101 = null;
+                        live.TabooGame = null;
+                        live.TeamGame = null;
+                        live.TabooSelections.Clear();
+                        live.PublicGameParticipants.Clear();
+                    }
+                    live.ActiveGame = request.ActiveGame;
+                    activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback,
+                        live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
+                }
+                if (!record.IsClosed)
+                    await database.DeleteAsync($"roomGameCheckpoints/{roomId:N}", cancellationToken);
+                foreach (var member in restoredMembers)
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("memberUpdated", member, cancellationToken);
+                await hub.Clients.Group($"room:{roomId}").SendAsync("roomActivityChanged", activity, cancellationToken);
+            }
+            return NoContent();
+        }
+        finally
+        {
+            lockedRoom?.ActivityChange.Release();
+            presence.AdminRoomChange.Release();
+        }
+    }
+
+    [HttpPut("{roomId:guid}/test-games")]
+    public async Task<IActionResult> SetTestGames(
+        Guid roomId, SetAdminPrivateRoomTestGamesRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !moderation.IsAdmin(accountId))
+            return Forbid();
+        var gameIds = request.GameIds;
+        if (gameIds is null || gameIds.Distinct(StringComparer.Ordinal).Count() != gameIds.Length ||
+            gameIds.Any(game => game is null || !GameVisibilityService.IsKnown(game)))
+            return BadRequest(new { detail = "Yalnızca listelenen oyunlar eklenebilir." });
+
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        LiveRoom? live = null;
+        try
+        {
+            var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+            if (record is null || record.IsAdminControlRoom || record.IsPublic || record.OwnerAccountId is null ||
+                record.IsClosed)
+                return NotFound();
+            if (gameIds.Any(game => !record.IsOneToOne && game == "element-parkour"))
+                return BadRequest(new { detail = "İkili Element Parkuru yalnızca ikili odalara eklenebilir." });
+            live = presence.ForRoom(roomId);
+            if (live is null || live.IsClosed) return NotFound();
+
+            await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                lock (live.Sync)
+                    if (live.IsClosed) return NotFound();
+                await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", current =>
+                {
+                    if (current.IsAdminControlRoom || current.IsPublic || current.OwnerAccountId is null || current.IsClosed)
+                        throw new InvalidOperationException("Oda durumu değişti; tekrar dene.");
+                    current.TestGameIds = gameIds.ToList();
+                    return current;
+                }, cancellationToken);
+
+                lock (live.Sync)
+                {
+                    live.TestGameIds.Clear();
+                    live.TestGameIds.UnionWith(gameIds);
+                }
+                await hub.Clients.Group($"room:{roomId}").SendAsync(
+                    "roomTestGamesChanged", gameIds, cancellationToken);
+                return NoContent();
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+        finally { presence.AdminRoomChange.Release(); }
     }
 
     [HttpPut("{roomId:guid}/details")]
@@ -195,7 +331,7 @@ public sealed class AdminPublicRoomsController(
             if (record is null || !record.IsPublic || record.OwnerAccountId is not null || (record.IsClosed && !record.ClosedByAdmin)) return NotFound();
             if (LiveRoom.IsListenerOnlyRoom(roomId))
                 return Conflict(new { detail = "Bu odada yalnızca dinleyiciler bulunabilir." });
-            if (record.ActiveGame is not null && !request.SeatsRequired.Value)
+            if (record.ActiveGame is not null && record.ActiveGame != "okey101" && !request.SeatsRequired.Value)
                 return Conflict(new { detail = "Oyun odalarında koltuk modu açık kalmalı." });
             var live = presence.ForRoom(roomId);
             if (!record.IsClosed && live is null)
@@ -394,12 +530,53 @@ public sealed class AdminPublicRoomsController(
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
         await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
 
+    private AdminPublicRoom ProjectRoom(FirebaseRoomRecord record)
+    {
+        var live = presence.ForRoom(record.Id);
+        var participants = Array.Empty<AdminPublicRoomParticipant>();
+        if (live is not null)
+        {
+            lock (live.Sync)
+            {
+                if (!live.IsClosed)
+                {
+                    var now = LiveRoom.Now();
+                    participants = live.Members.Values.Where(member => !member.IsHiddenFromListeners)
+                        .Select(member => new AdminPublicRoomParticipant(member.DisplayName, member.AvatarId,
+                            member.Mic, member.Cam, member.SeatIndex, live.IsInVoice(member, now)))
+                        .ToArray();
+                }
+            }
+        }
+
+        var isClosed = record.IsClosed || live?.IsClosed == true;
+        var preview = presence.GetVoicePreview(record.Id);
+        return new AdminPublicRoom(record.Id, record.Name, record.JoinCode, isClosed,
+            isClosed ? 0 : participants.Length, record.IsOneToOne ? 2 : record.MicrophoneSeats,
+            isClosed ? 0 : record.IsOneToOne ? participants.Length : participants.Count(member => member.SeatIndex is not null),
+            record.SeatsRequired, live?.ActiveGame ?? record.ActiveGame,
+            live?.CanUseYouTube == true || record.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(record.Id),
+            LiveRoom.IsListenerOnlyRoom(record.Id), record.Category, CanManage: record.OwnerAccountId is null,
+            OwnerAccountId: record.OwnerAccountId, Participants: participants,
+            VoiceCount: isClosed ? 0 : preview.VoiceCount,
+            VoiceCapacity: record.SeatsRequired && !LiveRoom.IsListenerOnlyRoom(record.Id) ? record.MicrophoneSeats : null,
+            ListenerCount: isClosed ? 0 : preview.ListenerCount,
+            CameraCount: isClosed ? 0 : preview.CameraCount,
+            VoiceMembers: isClosed ? [] : preview.VoiceMembers.ToArray(),
+            Activity: isClosed ? null : preview.Activity,
+            CurrentTrackTitle: isClosed ? null : preview.CurrentTrackTitle,
+            IsPublic: record.IsPublic, IsOneToOne: record.IsOneToOne,
+            TestGameIds: record.TestGameIds.ToArray());
+    }
+
     private static bool IsCategoryValid(string? category) =>
         category is null or "Dertleşme" or "İlişkiler" or "Müzik" or "Dinleme" or "Sohbet";
 }
 
 public sealed record CreateAdminPublicRoomRequest(
     string? Name, int? SeatCount, bool? SeatsRequired = null, string? Activity = "chat", string? Game = null, string? Category = null);
+public sealed record SetAdminPublicRoomActiveGameRequest(string? ActiveGame);
+public sealed record SetAdminPrivateRoomTestGamesRequest(string[]? GameIds);
 public sealed record SetAdminPublicRoomDetailsRequest(string? Name, string? Category);
 public sealed record SetMicrophoneModeRequest(bool? SeatsRequired);
 public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
@@ -410,7 +587,8 @@ public sealed record AdminPublicRoom(
     bool IsAdminControlRoom = false, bool CanManage = true, Guid? OwnerAccountId = null,
     AdminPublicRoomParticipant[]? Participants = null, int VoiceCount = 0, int? VoiceCapacity = null,
     int ListenerCount = 0, RoomVoiceMemberDto[]? VoiceMembers = null, string? Activity = null,
-    string? CurrentTrackTitle = null, int CameraCount = 0);
+    string? CurrentTrackTitle = null, int CameraCount = 0, bool IsPublic = true, bool IsOneToOne = false,
+    string[]? TestGameIds = null);
 public sealed record AdminPublicRoomParticipant(
     string DisplayName, string? AvatarId, bool Mic, bool Cam, int? SeatIndex, bool IsInVoice);
 public sealed record PublicRoomReportSummary(Guid RoomId, int ParticipantCount, PublicRoomReportedMember[] Targets);

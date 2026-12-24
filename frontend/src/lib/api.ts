@@ -334,6 +334,8 @@ export type AdminPublicRoom = {
   id: string; name: string; joinCode: string; isClosed: boolean; memberCount: number; seatCount: number
   occupiedSeats: number; seatsRequired: boolean; activeGame?: string | null; canUseYouTube?: boolean
   listenerOnly?: boolean; category?: string | null; isAdminControlRoom?: boolean; canManage?: boolean
+  isPublic?: boolean; isOneToOne?: boolean
+  testGameIds?: GameId[]
   ownerAccountId?: string | null; participants?: AdminPublicRoomParticipant[] | null
   voiceCount?: number; voiceCapacity?: number | null; listenerCount?: number; cameraCount?: number
   voiceMembers?: { displayName: string; avatarId?: string | null }[] | null
@@ -842,6 +844,7 @@ export const getActivityAudit = (date: string, accountId: string, roomId: string
   return request<ActivityAuditPage>(`/api/admin/activity?${query}`, { cache: 'no-store' })
 }
 export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })
+export const getAdminPrivateRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms/private-rooms', { cache: 'no-store' })
 export const getAdminControlRoom = () => request<AdminPublicRoom>('/api/admin/public-rooms/control-room', { cache: 'no-store' })
 export const getPublicRoomReportAlerts = () => request<PublicRoomReportSummary[]>('/api/admin/public-rooms/report-alerts', { cache: 'no-store' })
 export const getAdminRooms = () => request<AdminManagedRoom[]>('/api/admin/rooms', { cache: 'no-store' })
@@ -857,6 +860,10 @@ export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/seats`, { method: 'PUT', body: JSON.stringify({ seatCount }) })
 export const setAdminPublicRoomClosed = (id: string, closed: boolean) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/closed`, { method: 'PUT', body: JSON.stringify({ closed }) })
+export const setAdminPublicRoomActiveGame = (id: string, activeGame: string | null) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/active-game`, { method: 'PUT', body: JSON.stringify({ activeGame }) })
+export const setAdminPrivateRoomTestGames = (id: string, gameIds: GameId[]) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/test-games`, { method: 'PUT', body: JSON.stringify({ gameIds }) })
 export const getPublicRoomBots = () => request<PublicRoomBotOverview>('/api/admin/public-room-bots', { cache: 'no-store' })
 export const setPublicRoomBots = (enabled: boolean, count: number) =>
   request<PublicRoomBotOverview>('/api/admin/public-room-bots', { method: 'PUT', body: JSON.stringify({ enabled, count }) })

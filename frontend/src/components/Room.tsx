@@ -191,6 +191,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [publicBanBusy, setPublicBanBusy] = useState(false)
   const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
+  const [showSeatPrompt, setShowSeatPrompt] = useState(false)
+  const [seatPromptBusy, setSeatPromptBusy] = useState(false)
+  const seatPromptRef = useRef<HTMLDialogElement>(null)
   const [previewTheme, setPreviewTheme] = useState<{ id: string | null } | null>(null)
   const [themeApplyBusy, setThemeApplyBusy] = useState(false)
   const [roomNameDraft, setRoomNameDraft] = useState(name)
@@ -361,6 +364,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     if (showGames) gamesDialogRef.current?.showModal()
   }, [showGames])
 
+  useLayoutEffect(() => {
+    if (showSeatPrompt) seatPromptRef.current?.showModal()
+  }, [showSeatPrompt])
+
+  useEffect(() => {
+    if (!state?.isPublic || state.isOneToOne || !state.activeGame || state.activeGame === 'taboo' || state.activeGame === 'element-parkour') return
+    if (me?.accountId && state.publicGameParticipantAccountIds.includes(me.accountId)) return
+    setShowSeatPrompt(true)
+  }, [state?.activeGame, state?.isPublic, state?.isOneToOne, state?.publicGameParticipantAccountIds, me?.accountId])
+
   useEffect(() => {
     if (showGames && privateRoom) void refreshGameVisibility()
   }, [showGames, privateRoom, refreshGameVisibility])
@@ -513,12 +526,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
     me?.accountId && me.seatIndex != null)
-  const canManagePistiFlag = Boolean(me?.isRoomOwner || me?.canKick ||
-    publicPistiPlayer && (!okeyFlagActive || flagStatus?.postedBy === me?.accountId))
   const availableRoomGames = state ? GAMES.filter((game) => PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId)
     ? game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
     : game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
       game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
+  const displayedRoomGames = availableRoomGames.filter((game) =>
+    room.gameVisibility?.[game.id] || state?.testGameIds?.includes(game.id))
   const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
     ? state.activeGame as PrivateTeamGameId : null
   const drawGuessActive = Boolean(gamesEnabled && state?.teamGame?.game === 'draw-guess')
@@ -920,6 +933,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setSocialError(null)
     try {
       await room.setActiveGame(game)
+      if (game && state.isPublic && !state.isOneToOne)
+        setShowSeatPrompt(true)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Oyun değiştirilemedi.')
     } finally {
@@ -1414,16 +1429,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </button>
           </header>
-          {room.gameVisibilityError ? (
-            <div>
-              <TransientError message={room.gameVisibilityError}><p className="form-error" role="alert">{room.gameVisibilityError}</p></TransientError>
-              <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
-            </div>
-          ) : !room.gameVisibility ? (
+          {room.gameVisibilityError && <div>
+            <TransientError message={room.gameVisibilityError}><p className="form-error" role="alert">{room.gameVisibilityError}</p></TransientError>
+            <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
+          </div>}
+          {!room.gameVisibility && displayedRoomGames.length === 0 ? (
             <p className="room-settings-description">Oyunlar yükleniyor…</p>
-          ) : availableRoomGames.every((game) => !room.gameVisibility?.[game.id]) ? (
+          ) : displayedRoomGames.length === 0 ? (
             <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
-          ) : availableRoomGames.filter((game) => room.gameVisibility?.[game.id]).map((game) => (
+          ) : displayedRoomGames.map((game) => (
             <button
               key={game.id}
               className="room-settings-choice"
@@ -1438,6 +1452,45 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           {canUseYouTube && !canManageRoom && (
             <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
           )}
+        </dialog>
+      )}
+      {showSeatPrompt && state.isPublic && state.activeGame && !state.isOneToOne && (
+        <dialog ref={seatPromptRef} className="room-settings-panel public-seat-prompt" id="public-seat-prompt"
+          aria-labelledby="public-seat-prompt-title"
+          onClose={() => setShowSeatPrompt(false)}
+          onClick={(event) => {
+            if (event.target !== event.currentTarget) return
+            setShowSeatPrompt(false)
+          }}>
+          <header className="room-settings-heading">
+            <h2 id="public-seat-prompt-title">Oyuncu koltuğu</h2>
+            <button type="button" className="ghost-button" onClick={() => setShowSeatPrompt(false)} aria-label="Oturumu kapat">Kapat</button>
+          </header>
+          <p>{GAMES.find((game) => game.id === state.activeGame)?.name ?? 'Oyun'} başladı. 4 oyunculuk koltuklardan birine oturabilir veya izleyici olarak kalabilirsin.</p>
+          <p className="room-settings-description">
+            {state.publicGameParticipantAccountIds.length}/4 koltuk dolu.
+            {state.publicGameParticipantAccountIds.length >= 4 ? ' Koltuklar dolu; tüm sesli oyuncular izleyici olarak oyunu takip edebilir.' : ''}
+          </p>
+          <div className="public-seat-prompt-actions">
+            {!me?.accountId || state.publicGameParticipantAccountIds.includes(me.accountId) ? (
+              <button type="button" className="secondary-button" disabled={seatPromptBusy || status !== 'online'}
+                onClick={() => void (async () => {
+                  if (!me?.accountId) return
+                  setSeatPromptBusy(true)
+                  try { await room.setPublicGameParticipation(false); setShowSeatPrompt(false) }
+                  finally { setSeatPromptBusy(false) }
+                })()}>Koltuktan ayrıl</button>
+            ) : (
+              <button type="button" className="primary-button"
+                disabled={seatPromptBusy || status !== 'online' || state.publicGameParticipantAccountIds.length >= 4}
+                onClick={() => void (async () => {
+                  setSeatPromptBusy(true)
+                  try { await room.setPublicGameParticipation(true); setShowSeatPrompt(false) }
+                  finally { setSeatPromptBusy(false) }
+                })()}>{state.publicGameParticipantAccountIds.length >= 4 ? 'Koltuklar dolu' : 'Otur'}</button>
+            )}
+            <button type="button" className="secondary-button" onClick={() => setShowSeatPrompt(false)}>İzle</button>
+          </div>
         </dialog>
       )}
       {status === 'reconnecting' && <div className="banner" role="status" aria-live="polite">Bağlantı koptu, yeniden bağlanılıyor…</div>}
@@ -1723,9 +1776,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 onPairConsent={(consent) => room.setPrivateTeamGamePairConsent(privateTeamGame, consent)}
                 flagActive={okeyFlagActive}
                 flagFee={operationTariffs?.okey101Flag ?? null}
-                onPostFlag={state.isPublic && (privateTeamGame === 'pisti' ? canManagePistiFlag : me?.isRoomOwner || me?.canKick)
+                onPostFlag={!state.isPublic && !state.isOneToOne && (me?.isRoomOwner || me?.canKick)
                   ? (fee) => room.postTeamGameFlag(privateTeamGame, fee) : undefined}
-                onCancelFlag={state.isPublic && (privateTeamGame === 'pisti' ? canManagePistiFlag : me?.isRoomOwner || me?.canKick) ? room.cancelOkey101Flag : undefined}
+                onCancelFlag={!state.isPublic && !state.isOneToOne && (me?.isRoomOwner || me?.canKick) ? room.cancelOkey101Flag : undefined}
                 onClose={canModerate ? () => void selectGame(null) : undefined} />
             ) : state.teamGame.game === 'batak' ? (
               <BatakTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
@@ -1772,7 +1825,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             table={state.pairGameTable?.game === state.activeGame ? state.pairGameTable : null}
             waitingPlayers={state.pairGameWaitingPlayers ?? {}}
             availableGames={(['backgammon', 'memory-match'] as const).filter((game) =>
-              room.gameVisibility?.[game] || state.activeGame === game)}
+              room.gameVisibility?.[game] || state.testGameIds?.includes(game) || state.activeGame === game)}
             connected={status === 'online'}
             onSelectGame={async (game) => selectGame(game)}
             onJoinSeat={room.setPublicGameParticipation}
@@ -1845,7 +1898,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}
-        {gamesEnabled && state.activeGame === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne && (
+        {gamesEnabled && state.activeGame === 'okey101' && Boolean(state.ownerAccountId || state.isPublic) && !state.isOneToOne && (
           <Okey101Game
             game={state.okey101}
             members={state.members}
@@ -1864,8 +1917,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onAddToMeld={room.addOkey101ToMeld}
             onDiscard={room.discardOkey101}
             onAdvance={room.advanceOkey101Round}
-            onPostFlag={me?.isRoomOwner || me?.canKick ? (fee) => room.postTeamGameFlag('okey101', fee) : undefined}
-            onCancelFlag={me?.isRoomOwner || me?.canKick ? room.cancelOkey101Flag : undefined}
+            onPostFlag={!state.isPublic && !state.isOneToOne && (me?.isRoomOwner || me?.canKick)
+              ? (fee) => room.postTeamGameFlag('okey101', fee) : undefined}
+            onCancelFlag={!state.isPublic && !state.isOneToOne && (me?.isRoomOwner || me?.canKick)
+              ? room.cancelOkey101Flag : undefined}
             flagFee={operationTariffs?.okey101Flag ?? null}
             flagActive={okeyFlagActive}
             onClose={!state.isPublic && Boolean(me?.isHost || me?.isRoomOwner || me?.canKick) ? () => void selectGame(null) : undefined}

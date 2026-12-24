@@ -5,12 +5,14 @@ namespace WatchTogether.Api.Realtime;
 public sealed record Okey101MoveTile(int TileId, Okey101Color Color, int Number);
 public sealed record Okey101PlayerView(Guid AccountId, int TileCount, bool Opened);
 public sealed record Okey101MeldView(Guid Owner, bool IsPair, Okey101Placement[] Tiles);
+public sealed record Okey101DiscardView(Guid Owner, Okey101Tile Tile);
 public sealed record Okey101RoundView(
     Okey101Tile Indicator,
     Okey101PlayerView[] Players,
     Okey101Tile[] MyTiles,
     Okey101MeldView[] Melds,
     Okey101Tile? LastDiscard,
+    Okey101DiscardView[] DiscardHistory,
     int StockCount,
     Guid Turn,
     bool MustDraw,
@@ -18,7 +20,9 @@ public sealed record Okey101RoundView(
     Guid? Winner,
     bool StockExhausted,
     int[]? PlayerScores,
-    int[]? TeamScores);
+    int[]? TeamScores,
+    int OpeningPoints,
+    int OpeningPairs);
 
 public sealed record Okey101Ruleset(
     int OpeningPoints = 101,
@@ -36,6 +40,7 @@ public sealed class Okey101Round
     private readonly List<Okey101Tile>[] _hands = [[], [], [], []];
     private readonly List<Okey101Tile> _stock;
     private readonly List<Okey101Tile> _discards = [];
+    private readonly List<Okey101DiscardView> _discardHistory = [];
     private readonly List<(Guid Owner, bool IsPair, Okey101Placement[] Tiles)> _melds = [];
     private readonly bool[] _opened = new bool[4];
     private readonly bool[] _openedAsPairs = new bool[4];
@@ -116,8 +121,9 @@ public sealed class Okey101Round
             _players.Select((player, index) => new Okey101PlayerView(player, _hands[index].Count, _opened[index])).ToArray(),
             seat is { } playerSeat ? _hands[playerSeat].ToArray() : [],
             _melds.Select(meld => new Okey101MeldView(meld.Owner, meld.IsPair, meld.Tiles.ToArray())).ToArray(),
-            _discards.LastOrDefault(), _stock.Count, _players[_turn], _mustDraw, _finished, _winner, _stockExhausted,
-            scores, scores is null ? null : [scores[0] + scores[2], scores[1] + scores[3]]);
+            _discards.LastOrDefault(), _discardHistory.ToArray(), _stock.Count, _players[_turn], _mustDraw, _finished, _winner, _stockExhausted,
+            scores, scores is null ? null : [scores[0] + scores[2], scores[1] + scores[3]],
+            _rules.OpeningPoints, _rules.OpeningPairs);
     }
 
     public void DrawFromStock(Guid accountId)
@@ -219,6 +225,7 @@ public sealed class Okey101Round
             var tile = _hands[seat][index];
             _hands[seat].RemoveAt(index);
             _discards.Add(tile);
+            _discardHistory.Add(new Okey101DiscardView(accountId, tile));
             if (_hands[seat].Count == 0)
             {
                 _finished = true;

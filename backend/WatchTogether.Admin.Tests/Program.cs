@@ -881,6 +881,17 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+var falseJokerPlacement = new Okey101Placement(
+    new Okey101Tile(1, Okey101Color.Red, 11, IsFalseJoker: true), Okey101Color.Red, 11);
+Check(Okey101Rules.IsValidMeld([
+        new(new Okey101Tile(2, Okey101Color.Red, 9), Okey101Color.Red, 9),
+        new(new Okey101Tile(3, Okey101Color.Red, 10), Okey101Color.Red, 10),
+        falseJokerPlacement]) &&
+      !Okey101Rules.IsValidMeld([
+        new(new Okey101Tile(2, Okey101Color.Red, 9), Okey101Color.Red, 9),
+        new(new Okey101Tile(3, Okey101Color.Red, 10), Okey101Color.Red, 10),
+        falseJokerPlacement with { Number = 12 }]),
+    "false jokers represent only their exact tile value");
 await CheckBulkRights();
 await CheckGroupMessages();
 async Task CheckBulkRights()
@@ -1123,6 +1134,21 @@ var groupPublicRoomId = Guid.NewGuid();
 var groupPublicRoom = reportTestPresence.GetOrCreate(groupPublicRoomId, true, false, Guid.NewGuid(), false);
 groupPublicRoom.Members.Add("g1", new LiveMember("g1", "Raporlayan", false, false, false, reporter));
 groupPublicRoom.Members.Add("g2", new LiveMember("g2", "Raporlanan", false, false, false, reported));
+var privateGameRoomId = Guid.NewGuid();
+var privateGameOwner = Guid.NewGuid();
+await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"rooms/{privateGameRoomId:N}"] = new FirebaseRoomRecord
+    {
+        Id = privateGameRoomId, Name = "Private game test", JoinCode = "PRIVATE1",
+        OwnerAccountId = privateGameOwner, IsPublic = false, ActiveGame = "taboo", YouTubeEnabled = true
+    }
+});
+var privateGameRoom = reportTestPresence.GetOrCreate(privateGameRoomId, false, true, privateGameOwner, false);
+privateGameRoom.ActiveGame = "taboo";
+privateGameRoom.Members.Add("private-game-owner", new LiveMember("private-game-owner", "Owner",
+    false, false, false, privateGameOwner, IsRoomOwner: true, InTabooVoice: true));
+reportRoom.ActiveGame = "okey101";
 var reportRecords = new[]
 {
     new FirebaseModerationReportRecord(Guid.NewGuid(), reporter, "r1", reported, "r2", reportRoomId, "reason", 1, "open"),
@@ -1185,7 +1211,43 @@ var listedPublicRooms = (AdminPublicRoom[])((OkObjectResult)
 Check(listedPublicRooms.Single(room => room.Id == groupPublicRoomId) is
       { CanManage: false, OwnerAccountId: not null, MemberCount: 2, Participants.Length: 2 },
     "admin public-room listings include active user-created groups without granting platform controls");
+As(reportRoomsController, admin);
+var listedPrivateRooms = (AdminPublicRoom[])((OkObjectResult)
+    await reportRoomsController.ListPrivateRooms(default)).Value!;
+Check(listedPrivateRooms is [{ Id: var privateRoomId, IsPublic: false, IsOneToOne: false }] &&
+      privateRoomId == privateGameRoomId,
+    "only primary admins can list currently open private rooms for game testing");
+Check(await reportRoomsController.SetActiveGame(privateGameRoomId,
+        new SetAdminPublicRoomActiveGameRequest("okey101"), default) is NoContentResult &&
+      privateGameRoom.ActiveGame == "okey101" && !privateGameRoom.CanUseYouTube &&
+      privateGameRoom.Members["private-game-owner"] is { InTabooVoice: false, SeatIndex: 0 } &&
+      (await reportTestDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{privateGameRoomId:N}")) is
+          { ActiveGame: "okey101", YouTubeEnabled: false },
+    "admin game assignment disables YouTube and restores a departing Taboo seat");
+var activeGameBeforeTestList = privateGameRoom.ActiveGame;
+var roomEventsBeforeTestList = hub.GroupEvents.Count;
+Check(await reportRoomsController.SetTestGames(privateGameRoomId,
+        new SetAdminPrivateRoomTestGamesRequest(["backgammon"]), default) is NoContentResult &&
+      privateGameRoom.ActiveGame == activeGameBeforeTestList &&
+      privateGameRoom.TestGameIds.SetEquals(["backgammon"]) &&
+      (await reportTestDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{privateGameRoomId:N}")) is
+          { ActiveGame: "okey101", TestGameIds: ["backgammon"] } &&
+      hub.GroupEvents.Skip(roomEventsBeforeTestList).Contains(($"room:{privateGameRoomId}", "roomTestGamesChanged")),
+    "adding a private-room test game changes only its game list and broadcasts it to current occupants");
+Check(await reportRoomsController.SetTestGames(privateGameRoomId,
+        new SetAdminPrivateRoomTestGamesRequest(["unknown"]), default) is BadRequestObjectResult &&
+      privateGameRoom.TestGameIds.SetEquals(["backgammon"]),
+    "private room test lists reject unknown games without changing the saved list");
 As(reportRoomsController, roomsOnlyAdmin);
+Check(await reportRoomsController.SetTestGames(privateGameRoomId,
+        new SetAdminPrivateRoomTestGamesRequest(["taboo"]), default) is ForbidResult,
+    "delegated public-room admins cannot change private-room test games");
+Check(!reportTestPresence.IsGameFlagAvailable(reportRoomId, "okey101") &&
+      reportTestPresence.IsGameFlagAvailable(privateGameRoomId, "okey101"),
+    "game flags are unavailable in public rooms and available in open private group rooms");
+As(reportRoomsController, roomsOnlyAdmin);
+Check(await reportRoomsController.ListPrivateRooms(default) is ForbidResult,
+    "public-room delegated admins cannot view private room metadata");
 var managedControlRoom = (AdminPublicRoom)((OkObjectResult)
     await reportRoomsController.ControlRoom(default)).Value!;
 Check(managedControlRoom.IsAdminControlRoom && managedControlRoom.Name == "Yönetim odası",
@@ -2778,6 +2840,10 @@ try
     throw new Exception("hidden game was selectable");
 }
 catch (HubException) { Console.WriteLine("PASS hidden game cannot be selected"); }
+live.TestGameIds.Add("element-parkour");
+await roomHub.SetActiveGame("element-parkour");
+Check(live.ActiveGame == "element-parkour",
+    "a game hidden globally can be selected in a room where the primary admin added it for testing");
 
 As(roomsController, other);
 Check(AvatarCatalog.IsSelectable("dj-woman") && AvatarCatalog.IsSelectable("dj-man") &&
@@ -3897,18 +3963,12 @@ var platformPistiHubs = Enumerable.Range(0, 4).Select(index => new RoomHub(rooms
     Context = new TestContext($"platform-pisti-{index}"),
     Clients = new TestCallerClients(hub.Proxy),
 }).ToArray();
-try { await platformPistiHubs[2].PostTeamGameFlag("pisti", 0); throw new Exception("spectator posted a pişti flag"); }
-catch (HubException) { Console.WriteLine("PASS public pişti flag requires a seat"); }
-await platformPistiHubs[0].PostTeamGameFlag("pisti", 0);
-var platformFlag = okey101Matchmaking.GetFlags().Single(flag => flag.RoomId == platformPisti.Id);
-var flagController = new Okey101MatchmakingController(okey101Matchmaking, rooms, socialFeatures, moderation, wallet, presence, hub);
-As(flagController, platformPistiIds[1]);
-Check(await flagController.JoinFlag(platformFlag.Id) is OkObjectResult,
-    "a public pişti flag directs players to the correct room");
-try { await platformPistiHubs[1].CancelOkey101Flag(); throw new Exception("another player removed the flag"); }
-catch (HubException) { Console.WriteLine("PASS only the flag sender can remove a public pişti flag"); }
-await platformPistiHubs[0].CancelOkey101Flag();
-await platformPistiHubs[0].PostTeamGameFlag("pisti", 0);
+try { await platformPistiHubs[2].PostTeamGameFlag("pisti", 0); throw new Exception("public spectator posted a pişti flag"); }
+catch (HubException) { Console.WriteLine("PASS public pişti flags are disabled"); }
+try { await platformPistiHubs[0].PostTeamGameFlag("pisti", 0); throw new Exception("public owner posted a pişti flag"); }
+catch (HubException) { Console.WriteLine("PASS public room owners cannot post pişti flags"); }
+Check(!okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == platformPisti.Id),
+    "public rooms cannot publish game flags");
 await platformPistiHubs[0].SetPublicGameParticipation(true);
 await platformPistiHubs[1].SetPublicGameParticipation(true);
 try { await platformPistiHubs[2].StartPrivateTeamGame(); throw new Exception("spectator started public pişti"); }
@@ -3932,6 +3992,28 @@ await platformPistiHubs[3].SetPublicGameParticipation(true);
 await platformPistiHubs[3].StartPrivateTeamGame();
 Check(((PistiMatchView)platformPisti.TeamGame!.Snapshot(platformPistiIds[3]).State).Players.Length == 4,
     "a seated participant can start four-player pişti in a platform public room");
+var privateFlagOwner = privateTeamGameOwner;
+var privateFlagRoom = await rooms.CreateAsync(new CreateRoomRequest("Private flag room", "Flag owner", privateFlagOwner));
+var privateFlagLive = presence.GetOrCreate(privateFlagRoom.Id, false, false, privateFlagOwner, false);
+privateFlagLive.Name = privateFlagRoom.Name;
+privateFlagLive.JoinCode = privateFlagRoom.JoinCode;
+privateFlagLive.ActiveGame = "pisti";
+privateFlagLive.Members.Add("private-flag-owner",
+    new LiveMember("private-flag-owner", "Flag owner", false, false, false, privateFlagOwner,
+        IsRoomOwner: true, SeatIndex: 0));
+presence.Track("private-flag-owner", privateFlagRoom.Id);
+var privateFlagHub = PrivateLeaveHub("private-flag-owner", privateFlagOwner);
+Check(presence.IsGameFlagAvailable(privateFlagRoom.Id, "pisti"),
+    "an open private group room can publish a pişti flag");
+await privateFlagHub.PostTeamGameFlag("pisti", 0);
+var privateFlag = okey101Matchmaking.GetFlags().Single(flag => flag.RoomId == privateFlagRoom.Id);
+var flagController = new Okey101MatchmakingController(okey101Matchmaking, rooms, socialFeatures, moderation, wallet, presence, hub);
+As(flagController, other);
+Check(await flagController.JoinFlag(privateFlag.Id) is OkObjectResult,
+    "a private group flag directs players to the flagged room");
+await privateFlagHub.CancelOkey101Flag();
+Check(!okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == privateFlagRoom.Id),
+    "private group room owner can remove its game flag");
 await publicTeamGameHub.SetActiveGameWithPrice("pisti", 0);
 lock (publicTeamLive.Sync)
 {
@@ -3940,10 +4022,8 @@ lock (publicTeamLive.Sync)
     for (var index = 4; index < 6; index++)
         publicTeamLive.Members[$"team-waiter-{index}"] = publicTeamLive.Members[$"team-waiter-{index}"] with { SeatIndex = null };
 }
-await publicTeamGameHub.PostTeamGameFlag("pisti", 0);
-Check(okey101Matchmaking.GetFlags().Any(flag => flag.RoomId == publicTeamLive.Id && flag.Game == "pisti"),
-    "public pişti offers a flag to find players for either game size");
-await publicTeamGameHub.CancelOkey101Flag();
+Check(!presence.IsGameFlagAvailable(publicTeamLive.Id, "pisti"),
+    "public group rooms cannot expose pişti flags even when their seats are open");
 await publicTeamGameHub.SetPublicGameParticipation(true);
 var pistiPublicHubs = Enumerable.Range(0, 3).Select(index => new RoomHub(rooms, presence, usage, wallet, moderation,
     games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)

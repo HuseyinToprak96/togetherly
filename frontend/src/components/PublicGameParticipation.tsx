@@ -13,7 +13,7 @@ export function PublicGameParticipation({
   const full = participantAccountIds.length >= maxPlayers
   return (
     <div className="public-game-participation">
-      <p>{participantAccountIds.length}/{maxPlayers} oyuncu seçildi. Diğerleri sesli sohbette kalır.</p>
+      <p>{participantAccountIds.length}/{maxPlayers} oyuncu seçildi. Diğerleri sesli sohbette izleyici olarak kalır.</p>
       {myAccountId && (
         <button
           type="button"
@@ -21,7 +21,7 @@ export function PublicGameParticipation({
           disabled={!connected || (!participating && full)}
           onClick={() => void onChange(!participating)}
         >
-          {participating ? 'Oyuncu seçiminden ayrıl' : 'Oyuna katıl'}
+          {participating ? 'Oyuncu seçiminden ayrıl' : full ? 'İzleyici olarak kal' : 'Oyuna katıl'}
         </button>
       )}
     </div>

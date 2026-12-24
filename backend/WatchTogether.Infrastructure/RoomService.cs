@@ -1322,7 +1322,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             room.IsAdminControlRoom || isOwner || isPairParticipant || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
             room.IsLocked, !isPairParticipant && accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId),
             room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled, room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
-            room.DailyOwnerReturnUntil, room.DailyOwnerPresent);
+            room.DailyOwnerReturnUntil, room.DailyOwnerPresent, room.TestGameIds.ToArray());
     }
 
     private static bool CardRoomExpired(FirebaseRoomRecord room) =>

@@ -55,6 +55,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsAdminControlRoom { get; } = isAdminControlRoom;
     public bool IsPublic { get; } = isPublic;
     public bool IsGroupRoom => IsPublic && (OwnerAccountId is not null || CardKind == RoomCardKind.Daily);
+    public bool IsPrivateGroupRoom => !IsPublic && !IsOneToOne && OwnerAccountId is not null;
     public RoomCardKind? CardKind { get; set; }
     public long? CardRoomExpiresAt { get; set; }
     public bool IsDailyCardRoom => CardKind == RoomCardKind.Daily;
@@ -65,6 +66,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool MicrophoneLocked { get; set; }
     public bool CameraLocked { get; set; }
     public string? ActiveGame { get; set; }
+    public HashSet<string> TestGameIds { get; } = new(StringComparer.Ordinal);
     public List<Guid> PublicGameParticipants { get; } = [];
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
@@ -86,6 +88,11 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool OwnerInitialSeatPending { get; set; } = isPublic && ownerAccountId is not null;
     public int CinemaSeatCount { get; set; } = isOneToOne ? 2 : 20;
     public object Sync { get; } = new();
+    public bool IsTestGameEnabled(string? game)
+    {
+        lock (Sync) return game is not null && TestGameIds.Contains(game);
+    }
+
     public SemaphoreSlim ActivityChange { get; } = new(1, 1);
     public SemaphoreSlim QueueChange { get; } = new(1, 1);
     public Dictionary<string, LiveMember> Members { get; } = new();
@@ -408,7 +415,9 @@ public sealed class RoomPresence
             if (room.IsClosed || !CanUseGameFlag(room, room.ActiveGame)) return [];
             return room.Members.Values
                 .Where(member => !member.IsHiddenFromListeners && member.AccountId is not null &&
-                    (!room.SeatsRequired || member.SeatIndex is not null))
+                    (room.ActiveGame == "okey101" && room.IsInVoice(member, LiveRoom.Now()) ||
+                     room.SeatsRequired && member.SeatIndex is not null ||
+                     !room.SeatsRequired && room.ActiveGame != "okey101"))
                 .OrderBy(member => member.SeatIndex ?? int.MaxValue)
                 .Select((member, index) => new Okey101FlagPlayer(member.DisplayName, member.AvatarId, member.SeatIndex ?? index))
                 .ToArray();
@@ -427,7 +436,9 @@ public sealed class RoomPresence
             if (game == "pisti" && room.TeamGame is { IsFinished: false }) return false;
             var members = room.Members.Values;
             var players = members.Where(member => member.AccountId is not null &&
-                    (!room.SeatsRequired || member.SeatIndex is not null))
+                    (room.ActiveGame == "okey101" && room.IsInVoice(member, LiveRoom.Now()) ||
+                     room.SeatsRequired && member.SeatIndex is not null ||
+                     !room.SeatsRequired && room.ActiveGame != "okey101"))
                 .Select(member => member.AccountId!.Value).Distinct().Take(4).Count();
             if (players >= 4) return false;
             return !room.SeatsRequired || members.Where(member => member.SeatIndex is not null)
@@ -437,7 +448,7 @@ public sealed class RoomPresence
 
     private static bool IsTeamFlagGame(string? game) => game == "okey101" || PrivateTeamGame.IsKnown(game);
     private static bool CanUseGameFlag(LiveRoom room, string? game) =>
-        room.IsGroupRoom && IsTeamFlagGame(game) || room.IsPublic && !room.IsAdminControlRoom && game == "pisti";
+        room.IsPrivateGroupRoom && !room.IsAdminControlRoom && IsTeamFlagGame(game);
 
     public bool RemoveUnavailableOkey101Flag(Okey101Flag flag, Okey101MatchmakingService matchmaking)
     {

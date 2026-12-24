@@ -111,12 +111,14 @@ export type RoomPairGameView = {
 export type Okey101Color = 0 | 1 | 2 | 3
 export type Okey101Tile = { id: number; color: Okey101Color; number: number; isJoker: boolean; isFalseJoker: boolean }
 export type Okey101Placement = { tile: Okey101Tile; color: Okey101Color; number: number }
+export type Okey101Discard = { owner: string; tile: Okey101Tile }
 export type Okey101RoundState = {
   indicator: Okey101Tile
   players: { accountId: string; tileCount: number; opened: boolean }[]
   myTiles: Okey101Tile[]
   melds: { owner: string; isPair: boolean; tiles: Okey101Placement[] }[]
   lastDiscard: Okey101Tile | null
+  discardHistory: Okey101Discard[]
   stockCount: number
   turn: string
   mustDraw: boolean
@@ -125,6 +127,8 @@ export type Okey101RoundState = {
   stockExhausted: boolean
   playerScores: number[] | null
   teamScores: number[] | null
+  openingPoints: number
+  openingPairs: number
 }
 export type Okey101State = {
   roundNumber: number
@@ -264,6 +268,7 @@ export type RoomSnapshot = {
   cameraLocked: boolean
   themeId?: string | null
   activeGame: GameId | null
+  testGameIds?: GameId[]
   publicGameParticipantAccountIds: string[]
   memberLikeCounts: Record<string, number>
   likedMemberConnectionIds: string[]

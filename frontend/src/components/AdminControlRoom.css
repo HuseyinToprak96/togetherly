@@ -1,4 +1,9 @@
 .admin-control-room {
+  --surface: var(--panel, #171820);
+  --border: var(--line, #333541);
+  --text-secondary: var(--muted, #aaaab8);
+  --text-primary: var(--ink, #fff);
+  color: var(--ink, #f7f5f0);
   display: grid;
   gap: 1.25rem;
   margin-bottom: 1.5rem;
@@ -148,6 +153,47 @@
   color: var(--danger, #ff8088);
   font-size: .75rem;
   font-weight: 700;
+}
+
+.admin-control-room-game-control {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: .75rem;
+  padding: .8rem;
+  border: 1px solid var(--line, #333541);
+  border-radius: .8rem;
+  background: color-mix(in srgb, var(--panel, #171820) 82%, transparent);
+}
+.admin-control-room-game-control h4 { margin: 0; color: var(--ink, #f7f5f0); }
+.admin-control-room-game-control p { margin: .25rem 0 0; color: var(--muted, #aeb3c2); font-size: .75rem; }
+.admin-control-room-game-control > div:first-child { flex: 0 0 12rem; }
+.admin-control-room-test-games {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .45rem;
+  flex: 1;
+}
+.admin-control-room-test-games label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-width: 0;
+  padding: .5rem;
+  border: 1px solid var(--line, #333541);
+  border-radius: .6rem;
+  color: var(--ink, #f7f5f0);
+  background: color-mix(in srgb, var(--panel, #171820) 82%, transparent);
+  cursor: pointer;
+}
+.admin-control-room-test-games input { flex: 0 0 auto; accent-color: var(--lime, #c9ef9a); }
+.admin-control-room-test-games label > span { display: grid; min-width: 0; gap: .15rem; }
+.admin-control-room-test-games strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
+.admin-control-room-test-games small { color: var(--muted, #aeb3c2); font-size: .68rem; }
+@media (max-width: 600px) {
+  .admin-control-room-game-control { align-items: stretch; flex-direction: column; }
+  .admin-control-room-game-control > div:first-child { flex-basis: auto; }
+  .admin-control-room-test-games { grid-template-columns: 1fr; }
 }
 
 .admin-control-room-card-avatar {
@@ -398,11 +444,14 @@
   max-height: min(85vh, 52rem);
   overflow: auto;
   padding: clamp(1rem, 4vw, 1.5rem);
-  border: 1px solid var(--border, #3a3b49);
+  border: 1px solid var(--line, #3a3b49);
   border-radius: 1.2rem;
-  background: var(--surface, #171820);
+  color: var(--ink, #f7f5f0);
+  background: var(--panel, #171820);
   box-shadow: 0 1.5rem 5rem #0008;
 }
+
+.admin-control-room-dialog h4 { color: var(--ink, #f7f5f0); }
 
 .admin-control-room-dialog.monitoring {
   width: min(100%, 64rem);
@@ -525,8 +574,9 @@
   gap: .45rem;
   min-width: 0;
   padding: .5rem;
-  border: 1px solid var(--border, #333541);
+  border: 1px solid var(--line, #333541);
   border-radius: .6rem;
+  background: color-mix(in srgb, var(--panel, #171820) 82%, transparent);
 }
 
 .admin-control-room-dialog-participants article strong,
@@ -552,20 +602,20 @@
 
 .admin-control-room-dialog-stats span {
   padding: .45rem .65rem;
-  border: 1px solid var(--border, #333541);
+  border: 1px solid var(--line, #333541);
   border-radius: 999px;
-  color: var(--text-secondary, #c2c2d0);
+  color: var(--muted, #c2c2d0);
   font-size: .82rem;
 }
 
 .admin-control-room-dialog-stats strong {
-  color: var(--text-primary, #fff);
+  color: var(--ink, #fff);
 }
 
 .admin-control-room-dialog-activity,
 .admin-control-room-visible-note {
   margin: 0;
-  color: var(--text-secondary, #c2c2d0);
+  color: var(--muted, #c2c2d0);
 }
 
 .admin-control-room-visible-note {

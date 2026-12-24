@@ -11,6 +11,9 @@ static Okey101Placement Tile(int id, Okey101Color color, int number) =>
 static Okey101Placement Joker(int id, Okey101Color color, int number) =>
     new(new Okey101Tile(id, Okey101Color.Red, 1, true), color, number);
 
+static Okey101Placement FalseJoker(int id, Okey101Color color, int number) =>
+    new(new Okey101Tile(id, color, number, IsFalseJoker: true), color, number);
+
 static void Reject(Action action, string message)
 {
     try { action(); }
@@ -49,6 +52,8 @@ var yellow = Okey101Color.Yellow;
 
 Check(Okey101Rules.IsValidMeld([Tile(1, red, 10), Joker(2, red, 11), Tile(3, red, 12)]), "Okey seri boşluğunu tamamlamalı.");
 Check(Okey101Rules.IsValidMeld([Tile(1, red, 9), Tile(2, blue, 9), Joker(3, black, 9)]), "Okey farklı renkli aynı sayı perini tamamlamalı.");
+Check(Okey101Rules.IsValidMeld([Tile(1, red, 9), Tile(2, red, 10), FalseJoker(3, red, 11)]), "Sahte okey kendi taş değerinde kullanılabilmeli.");
+Check(!Okey101Rules.IsValidMeld([Tile(1, red, 9), Tile(2, red, 10), FalseJoker(3, red, 12)]), "Sahte okey başka taşın yerine kullanılamamalı.");
 Check(!Okey101Rules.IsValidMeld([Tile(1, red, 12), Tile(2, red, 13), Tile(3, red, 1)]), "13-1 dönüşü geçersiz olmalı.");
 Check(!Okey101Rules.IsValidMeld([Tile(1, red, 9), Tile(2, red, 9), Tile(3, blue, 9)]), "Aynı renkli taşlar aynı sette kullanılamamalı.");
 Check(!Okey101Rules.IsValidMeld([Tile(1, red, 8), Tile(1, red, 9), Tile(3, red, 10)]), "Aynı fiziksel taş iki kez kullanılamamalı.");
