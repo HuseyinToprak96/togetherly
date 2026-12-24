@@ -1862,11 +1862,11 @@ using (var botServices = new ServiceCollection()
         "only admins can manage private bot rooms");
     As(privateBotsController, admin);
     var privateDefaults = await privateBots.GetAsync();
-    Check(privateDefaults.Settings == new PrivateBotRoomSettings() &&
+    Check(privateDefaults.Settings == new PrivateBotRoomSettings() && !privateDefaults.Settings.Enabled &&
           privateDefaults.State.NextOpenAt >= LiveRoom.Now() + 29 * 60_000L &&
           privateDefaults.State.NextOpenAt <= LiveRoom.Now() + 120 * 60_000L &&
           JsonSerializer.Deserialize<PrivateBotRoomState>("""{"nextOpenAt":1}""", new JsonSerializerOptions(JsonSerializerDefaults.Web))!.Rooms.Length == 0,
-        "private bot rooms default to the requested random schedule");
+        "private bot room scheduling defaults to off while retaining its configured schedule");
     await privateBots.SetAsync(new(false));
     var botPrivateRoom = await privateBots.OpenAsync(8, 2);
     var privateRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{botPrivateRoom.Id:N}");
@@ -1907,6 +1907,7 @@ using (var botServices = new ServiceCollection()
           livePrivateRoom.BotSpeakers.Concat(livePrivateRoom.Bots).All(bot => bot.AvatarId == privateProfiles![bot.Id].AvatarId) &&
           botHubContext.GroupEvents.Any(item => item.Group == $"room:{activePrivateRoom.Id}" && item.Method == "roomListenersChanged"),
         "admin avatar refresh rotates, persists and broadcasts private bot avatars");
+    await privateBots.SetAsync(new(true, 3, 120, 120, 360, 360));
     var restoredPrivatePresence = new RoomPresence();
     var restoredPrivateBots = new PrivateRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
         restoredPrivatePresence, NullLogger<PrivateRoomBots>.Instance);
@@ -1932,6 +1933,41 @@ using (var botServices = new ServiceCollection()
     await privateBots.SetAsync(new(false, 3, 1, 1, 360, 360));
     Check((await privateBots.GetAsync()).State.Rooms.Length == 0,
         "private bot rooms close immediately when bot rooms are disabled");
+    var orphanBot = Guid.NewGuid();
+    var orphanRoomId = Guid.NewGuid();
+    const string orphanJoinCode = "BOTROOM1";
+    await botDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{orphanBot:N}"] = new FirebaseAccountRecord(orphanBot, "", "", "Atlas7846", "", 0, IsBot: true),
+        [$"rooms/{orphanRoomId:N}"] = new FirebaseRoomRecord
+        {
+            Id = orphanRoomId, Name = "Atlas7846 Odası", JoinCode = orphanJoinCode,
+            OwnerAccountId = orphanBot, IsPublic = true, IsLocked = true, MicrophoneSeats = 20
+        },
+        [$"joinCodes/{orphanJoinCode}"] = orphanRoomId.ToString("N")
+    });
+    await privateBots.SetAsync(new(false, 3, 1, 1, 360, 360));
+    Check((await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{orphanRoomId:N}")) is { IsClosed: true, ClosedByAdmin: true } &&
+          await botDatabase.GetAsync<string>($"joinCodes/{orphanJoinCode}") is null &&
+          (await privateBots.GetAsync()).State.Rooms.Length == 0,
+        "disabling private bot rooms closes orphaned bot-owned rooms and releases their join codes");
+    var stoppedAt = (await privateBots.GetAsync()).State.NextOpenAt;
+    await privateBots.ReconcileAsync(stoppedAt + 1);
+    Check((await privateBots.GetAsync()).State.Rooms.Length == 0,
+        "disabled private bot room scheduling does not open another room when its timer expires");
+    await botDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        ["settings/privateRoomBots"] = new { enabled = true, maxRooms = 3, minIntervalMinutes = 1,
+            maxIntervalMinutes = 1, minDurationMinutes = 360, maxDurationMinutes = 360 },
+        ["privateRoomBotState"] = new PrivateBotRoomState(LiveRoom.Now(), [])
+    });
+    await botDatabase.PatchRootAsync(new Dictionary<string, object?> { ["settings/privateRoomBots/enabledConfigured"] = null });
+    var migratedPrivateBots = new PrivateRoomBots(botDatabase, botServices.GetRequiredService<IServiceScopeFactory>(),
+        new RoomPresence(), NullLogger<PrivateRoomBots>.Instance);
+    Check(!(await migratedPrivateBots.GetAsync()).Settings.Enabled &&
+          !(await botDatabase.GetAsync<PrivateBotRoomSettings>("settings/privateRoomBots"))!.Enabled &&
+          (await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{orphanRoomId:N}"))!.IsClosed,
+        "legacy auto-open settings migrate to disabled and stale bot rooms are cleaned on startup");
 }
 var historyAccount = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>

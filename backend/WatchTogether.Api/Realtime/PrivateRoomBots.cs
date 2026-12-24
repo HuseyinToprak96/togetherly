@@ -4,8 +4,11 @@ using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
 
-public sealed record PrivateBotRoomSettings(bool Enabled = true, int MaxRooms = 3,
+public sealed record PrivateBotRoomSettings(bool Enabled = false, int MaxRooms = 3,
     int MinIntervalMinutes = 30, int MaxIntervalMinutes = 120, int MinDurationMinutes = 60, int MaxDurationMinutes = 360);
+internal sealed record PrivateBotRoomSettingsRecord(bool Enabled = false, int MaxRooms = 3,
+    int MinIntervalMinutes = 30, int MaxIntervalMinutes = 120, int MinDurationMinutes = 60, int MaxDurationMinutes = 360,
+    bool? EnabledConfigured = null);
 public sealed record PrivateBotRoom(Guid Id, string Name, string JoinCode, long OpenedAt, long ClosesAt,
     string[] Speakers, string[] Listeners);
 public sealed record PrivateBotRoomState
@@ -49,8 +52,19 @@ public sealed class PrivateRoomBots(
     private async Task LoadAsync(long now, CancellationToken cancellationToken)
     {
         if (_state is not null) return;
-        var settings = await database.GetAsync<PrivateBotRoomSettings>(SettingsPath, cancellationToken) ?? new();
+        var storedSettings = await database.GetAsync<PrivateBotRoomSettingsRecord>(SettingsPath, cancellationToken) ?? new();
+        var settings = new PrivateBotRoomSettings(storedSettings.Enabled, storedSettings.MaxRooms,
+            storedSettings.MinIntervalMinutes, storedSettings.MaxIntervalMinutes, storedSettings.MinDurationMinutes,
+            storedSettings.MaxDurationMinutes);
         if (!Valid(settings)) throw new InvalidOperationException("Özel bot odası ayarları geçersiz.");
+        if (storedSettings.EnabledConfigured != true)
+        {
+            settings = settings with { Enabled = false };
+            await database.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [SettingsPath] = ToStorage(settings)
+            }, cancellationToken);
+        }
         var profiles = await database.GetAsync<Dictionary<string, RoomBot>>(ProfilesPath, cancellationToken) ?? [];
         var state = await database.GetAsync<PrivateBotRoomState>(StatePath, cancellationToken);
         if (state is null)
@@ -58,21 +72,36 @@ public sealed class PrivateRoomBots(
             state = new PrivateBotRoomState(NextInterval(now, settings), []);
             await database.PatchRootAsync(new Dictionary<string, object?> { [StatePath] = state }, cancellationToken);
         }
-        if (state.Rooms.Length > 3 || state.Rooms.Any(room =>
-                room.Speakers.Length is < 8 or > 20 || room.Listeners.Length is < 1 or > 10 ||
-                room.Speakers.Concat(room.Listeners).Any(id => !profiles.ContainsKey(id))))
+        if (state.Rooms.Length > 3)
             throw new InvalidOperationException("Özel bot odası durumu geçersiz.");
+        var validRooms = new List<PrivateBotRoom>();
         foreach (var room in state.Rooms)
         {
             var stored = await database.GetAsync<FirebaseRoomRecord>($"rooms/{room.Id:N}", cancellationToken);
-            if (stored is null || stored.IsClosed || !stored.IsLocked || stored.OwnerAccountId is null)
-                throw new InvalidOperationException("Özel bot odası kaydı bulunamadı veya geçersiz.");
+            if (room.Speakers.Length is < 8 or > 20 || room.Listeners.Length is < 1 or > 10 ||
+                stored is null || stored.IsClosed || !stored.IsLocked || stored.OwnerAccountId is null ||
+                room.Speakers.Concat(room.Listeners).Any(id => !profiles.ContainsKey(id))) continue;
             ApplyPresence(room, stored.OwnerAccountId.Value, profiles);
+            validRooms.Add(room);
+        }
+        if (validRooms.Count != state.Rooms.Length)
+        {
+            state = state with { Rooms = validRooms.ToArray() };
+            await database.PatchRootAsync(new Dictionary<string, object?> { [StatePath] = state }, cancellationToken);
         }
         _profiles = profiles;
         _settings = settings;
         _state = state;
+        if (!settings.Enabled)
+        {
+            foreach (var room in _state.Rooms.ToArray()) await CloseCoreAsync(room, cancellationToken);
+            await CloseOrphanedBotRoomsAsync(cancellationToken);
+        }
     }
+
+    private static PrivateBotRoomSettingsRecord ToStorage(PrivateBotRoomSettings settings) =>
+        new(settings.Enabled, settings.MaxRooms, settings.MinIntervalMinutes, settings.MaxIntervalMinutes,
+            settings.MinDurationMinutes, settings.MaxDurationMinutes, EnabledConfigured: true);
 
     private void ApplyPresence(PrivateBotRoom room, Guid owner, Dictionary<string, RoomBot> profiles)
     {
@@ -299,13 +328,15 @@ public sealed class PrivateRoomBots(
             if (_state!.Rooms.Length > settings.MaxRooms)
                 throw new PrivateBotRoomLimitException("Önce sınırı aşan odaları kapat.");
             var next = _state with { NextOpenAt = NextInterval(now, settings) };
-            await database.PatchRootAsync(new Dictionary<string, object?> { [SettingsPath] = settings, [StatePath] = next }, cancellationToken);
+            await database.PatchRootAsync(new Dictionary<string, object?>
+                { [SettingsPath] = ToStorage(settings), [StatePath] = next }, cancellationToken);
             _settings = settings;
             _state = next;
             if (!settings.Enabled)
             {
                 foreach (var room in _state.Rooms.ToArray())
                     await CloseCoreAsync(room, cancellationToken);
+                await CloseOrphanedBotRoomsAsync(cancellationToken);
             }
         }
         finally { _gate.Release(); }
@@ -355,6 +386,66 @@ public sealed class PrivateRoomBots(
             return true;
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task CloseOrphanedBotRoomsAsync(CancellationToken cancellationToken)
+    {
+        var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken) ?? [];
+        var candidates = records.Values.Where(room =>
+            !room.IsClosed && room.IsPublic && room.IsLocked && room.OwnerAccountId is not null &&
+            _state!.Rooms.All(active => active.Id != room.Id)).ToArray();
+        foreach (var room in candidates)
+        {
+            var ownerId = room.OwnerAccountId!.Value;
+            if (await database.GetAsync<FirebaseAccountRecord>($"accounts/{ownerId:N}", cancellationToken) is not { IsBot: true })
+                continue;
+
+            var live = presence.ForRoom(room.Id);
+            var activityLocked = false;
+            var closeStarted = false;
+            try
+            {
+                if (live is not null)
+                {
+                    await live.ActivityChange.WaitAsync(cancellationToken);
+                    activityLocked = true;
+                    closeStarted = presence.BeginAdminClose(live);
+                    if (!closeStarted) continue;
+                }
+                try
+                {
+                    await database.PatchRootAsync(new Dictionary<string, object?>
+                    {
+                        [$"rooms/{room.Id:N}/isClosed"] = true,
+                        [$"rooms/{room.Id:N}/closedByAdmin"] = true,
+                        [$"joinCodes/{room.JoinCode}"] = null,
+                        [$"ownerRooms/{ownerId:N}/{room.Id:N}"] = null
+                    }, cancellationToken);
+                }
+                catch
+                {
+                    if (closeStarted) presence.ReopenAfterAdminClose(live!);
+                    throw;
+                }
+                if (live is not null)
+                {
+                    lock (live.Sync) { live.BotSpeakers = []; live.Bots = []; }
+                    var connections = presence.FinishAdminClose(live);
+                    try
+                    {
+                        if (hub is not null)
+                            await hub.Clients.Group($"room:{room.Id}").SendAsync("roomClosed", cancellationToken);
+                    }
+                    finally
+                    {
+                        if (hub is not null)
+                            await Task.WhenAll(connections.Select(connection =>
+                                hub.Groups.RemoveFromGroupAsync(connection, $"room:{room.Id}", cancellationToken)));
+                    }
+                }
+            }
+            finally { if (activityLocked) live!.ActivityChange.Release(); }
+        }
     }
 
     public async Task ReconcileAsync(long now, CancellationToken cancellationToken = default)
