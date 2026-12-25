@@ -206,7 +206,7 @@ export function Backgammon({
   }
 
   return (
-    <section className={`backgammon${game ? ' backgammon-live' : ''}`} aria-label="Tavla">
+    <section className={`backgammon${game ? ' backgammon-live' : ''}${canAct ? ' is-my-turn' : ''}`} aria-label="Tavla">
       {game ? (
         <header className="backgammon-live-top">
           {onClose ? <button type="button" className="backgammon-live-icon" aria-label="Oyundan geri" onClick={onClose}>←</button>
@@ -248,13 +248,17 @@ export function Backgammon({
         </div>
       ) : (
         <>
+          {canAct && <div className="backgammon-turn-announcement" role="status">
+            <strong>SIRA SENDE</strong>
+            <span>{game.dice.length === 0 ? 'Zar atabilirsin' : 'Hamleni yapabilirsin'}</span>
+          </div>}
           <div className="backgammon-live-players">
-            <div className="backgammon-live-side backgammon-live-side-left">
+            <div className={`backgammon-live-side backgammon-live-side-left${canAct && player === 0 ? ' is-turn' : ''}`}>
               <Avatar avatarId={members.find((member) => member.accountId === game.players[0])?.avatarId}
                 name={names[0]} className="backgammon-live-avatar" />
               <div className="backgammon-live-player-info">
                 <strong>{names[0]}</strong>
-                <small>{game.turn === 0 ? '● Sıra' : 'Hazır'}</small>
+                <small>{game.turn === 0 ? player === 0 ? '● SIRA SENDE' : '● Sıra' : 'Hazır'}</small>
               </div>
             </div>
             <div className="backgammon-live-turn">
@@ -262,10 +266,10 @@ export function Backgammon({
               <strong>Sıra: {names[game.turn]}</strong>
             </div>
             <div>
-              <div className="backgammon-live-side backgammon-live-side-right">
+              <div className={`backgammon-live-side backgammon-live-side-right${canAct && player === 1 ? ' is-turn' : ''}`}>
                 <div className="backgammon-live-player-info">
                   <strong>{names[1]}</strong>
-                  <small>{game.turn === 1 ? '● Sıra' : 'Hazır'}</small>
+                  <small>{game.turn === 1 ? player === 1 ? '● SIRA SENDE' : '● Sıra' : 'Hazır'}</small>
                 </div>
                 <Avatar avatarId={members.find((member) => member.accountId === game.players[1])?.avatarId}
                   name={names[1]} className="backgammon-live-avatar" />
@@ -343,13 +347,13 @@ export function Backgammon({
                   <b aria-hidden="true">↑</b><span>Topla</span>
                 </button>
                 {game.dice.length === 0 ? (
-                  <button type="button" className="backgammon-live-action backgammon-live-roll"
+                  <button type="button" className={`backgammon-live-action backgammon-live-roll${canAct ? ' is-turn' : ''}`}
                     disabled={!canAct || busy} onClick={() => void run(onRoll)}>
                     <b aria-hidden="true">⚄</b>
                     <span>{canAct ? `Zar At · ${displayedRollCountdown}s` : 'Zar At'}</span>
                   </button>
                 ) : (
-                  <button type="button" className="backgammon-live-action backgammon-live-roll"
+                  <button type="button" className={`backgammon-live-action backgammon-live-roll${canAct ? ' is-turn' : ''}`}
                     disabled={!canAct || busy || choices.length === 0} onClick={() => chooseMove(choices, 'all')}>
                     <b aria-hidden="true">◆</b>
                     <span>{canAct

@@ -4,7 +4,7 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/Backgammon.tsx', import.meta.url), 'utf8')
-const reactMock = 'data:text/javascript,export const useState=(initial)=>globalThis.backgammonTestState(initial)'
+const reactMock = 'data:text/javascript,export const useState=(initial)=>globalThis.backgammonTestState(initial);export const useEffect=()=>{};export const useRef=(initial)=>({current:initial})'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -88,6 +88,29 @@ test('other multiple legal moves remain selectable and unavailable to an opponen
   assert.deepEqual(ui.moves, [[3, 0, 3]])
   const spectator = harness(options, { myAccountId: 'two' })
   assert.equal(find(spectator.render(), (e) => e.props?.className?.includes('backgammon-live-bear')).props.disabled, true)
+})
+
+test('turn notification and highlight appear only for the active connected player', () => {
+  const ui = harness([{ from: 3, to: 0, die: 3 }])
+  const announcement = (elements) => elements.find((element) => element.props?.className === 'backgammon-turn-announcement')
+  const highlighted = (elements) => elements.filter((element) =>
+    element.props?.className?.includes('backgammon-live-side ') && element.props.className.includes('is-turn'))
+
+  assert.ok(announcement(ui.render()))
+  assert.equal(highlighted(ui.render()).length, 1)
+  ui.props.game.dice = [3]
+  assert.ok(announcement(ui.render()))
+  ui.props.game.turn = 1
+  assert.equal(announcement(ui.render()), undefined)
+  assert.equal(highlighted(ui.render()).length, 0)
+  ui.props.game.turn = 0
+  ui.props.connected = false
+  assert.equal(announcement(ui.render()), undefined)
+  assert.equal(highlighted(ui.render()).length, 0)
+  ui.props.connected = true
+  ui.props.game.winner = 0
+  assert.equal(announcement(ui.render()), undefined)
+  assert.equal(highlighted(ui.render()).length, 0)
 })
 
 test('a selected checker can be deselected to choose a point that is also a target', () => {

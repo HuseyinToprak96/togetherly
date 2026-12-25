@@ -2045,6 +2045,57 @@ select:focus { outline: 1px solid #6f7450; }
   background: linear-gradient(135deg,#73198d,#44205a);
   box-shadow: 0 0 17px #e15ef055,inset 0 0 13px #fd80d02e;
 }
+.backgammon-live-side.is-turn {
+  border-width: 3px;
+  border-color: #ffe56a;
+  background: linear-gradient(135deg,#315fbd,#193c77);
+  box-shadow: 0 0 0 3px #ffcf4b55,0 0 26px #ffd65cbb,inset 0 0 18px #fff3a855;
+  animation: backgammon-turn-card 1s ease-in-out infinite alternate;
+}
+.backgammon-live-side-right.is-turn {
+  background: linear-gradient(135deg,#8d239f,#50205f);
+  box-shadow: 0 0 0 3px #ffcf4b55,0 0 26px #ffd65cbb,inset 0 0 18px #fff3a855;
+}
+@keyframes backgammon-turn-card {
+  from { filter: brightness(.92); transform: translateY(0); }
+  to { filter: brightness(1.18); transform: translateY(-2px); }
+}
+.backgammon-turn-announcement {
+  position: fixed;
+  z-index: 210;
+  top: clamp(76px,12vh,130px);
+  left: 50%;
+  display: grid;
+  min-width: min(290px,calc(100vw - 28px));
+  place-items: center;
+  gap: 2px;
+  padding: 10px 18px;
+  border: 2px solid #ffe56a;
+  border-radius: 18px;
+  color: #fff8d5;
+  background: linear-gradient(135deg,#2949a1,#6b2d9a);
+  box-shadow: 0 0 0 5px #ffd65c33,0 12px 35px #09082baa;
+  text-align: center;
+  transform: translateX(-50%);
+  animation: backgammon-turn-announcement 2.2s ease both;
+  pointer-events: none;
+}
+.backgammon-turn-announcement strong { font-size: clamp(24px,6vw,38px); letter-spacing: .08em; }
+.backgammon-turn-announcement span { color: #fff3a8; font-size: 12px; font-weight: 900; }
+@keyframes backgammon-turn-announcement {
+  0% { opacity: 0; transform: translate(-50%, -18px) scale(.86); }
+  12%,78% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; visibility: hidden; transform: translate(-50%, -10px) scale(.96); }
+}
+.backgammon-live.is-my-turn .backgammon-board {
+  border-color: #d4a444;
+  box-shadow: 0 16px 35px #08061daa,0 0 32px #ffd65c88,inset 0 0 24px #ffd09e55;
+  animation: backgammon-turn-board 1s ease-in-out infinite alternate;
+}
+@keyframes backgammon-turn-board {
+  from { filter: drop-shadow(0 14px 18px #08061c99) brightness(.96); }
+  to { filter: drop-shadow(0 14px 18px #08061c99) brightness(1.12); }
+}
 .backgammon-live-avatar { flex: 0 0 44px; width: 44px; height: 44px; border: 2px solid #93caff; border-radius: 50%; box-shadow: 0 0 12px #55a9ff; }
 .backgammon-live-side-right .backgammon-live-avatar { border-color: #e19aff; box-shadow: 0 0 12px #d56cff; }
 .backgammon-live-player-info { min-width: 0; display: grid; gap: 3px; }
@@ -2130,6 +2181,25 @@ select:focus { outline: 1px solid #6f7450; }
   box-shadow: 0 7px 18px #09082b99;
 }
 .backgammon-live-actions .backgammon-moves strong { width: 100%; text-align: center; }
+.backgammon-live-action.backgammon-live-roll.is-turn {
+  border-color: #ffe56a;
+  background: linear-gradient(145deg,#d39331,#9d4f27);
+  box-shadow: 0 0 0 3px #ffd65c55,0 0 24px #ffc552aa,inset 0 0 14px #fff0a866;
+  animation: backgammon-turn-action 1s ease-in-out infinite alternate;
+}
+@keyframes backgammon-turn-action {
+  from { transform: translateY(0) scale(.98); filter: brightness(.95); }
+  to { transform: translateY(-3px) scale(1.03); filter: brightness(1.18); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .backgammon-live-side.is-turn, .backgammon-live.is-my-turn .backgammon-board,
+  .backgammon-live-action.backgammon-live-roll.is-turn { animation: none; }
+  .backgammon-turn-announcement { animation-name: backgammon-turn-notice-reduced; }
+  @keyframes backgammon-turn-notice-reduced {
+    0%, 78% { opacity: 1; }
+    100% { opacity: 0; visibility: hidden; }
+  }
+}
 .backgammon-live-action {
   height: 64px;
   border: 1.5px solid #6978bc;
