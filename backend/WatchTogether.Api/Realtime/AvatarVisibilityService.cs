@@ -14,6 +14,7 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
     {
         var groups = await database.GetAsync<Dictionary<string, string>>("settings/avatarGroups", cancellationToken) ?? new();
         groups.TryAdd("general", "Genel");
+        groups.TryAdd("togetherly-crew", "Togetherly Crew");
         return groups;
     }
 
@@ -34,6 +35,14 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
         var options = await database.GetAsync<Dictionary<string, AvatarPresentationOptions>>("settings/avatarOptions", cancellationToken) ?? new();
         foreach (var id in new[] { "night-explorer", "night-explorer-woman" })
             options.TryAdd(id, AvatarPresentationOptions.DefaultFor(id));
+        foreach (var id in new[]
+        {
+            "crew-smile-boy", "crew-wink-girl", "crew-sunglasses-boy", "crew-redhead-girl",
+            "crew-bearded-man", "crew-glasses-girl", "crew-curly-boy", "crew-headphones-girl",
+            "crew-cap-boy", "crew-blonde-girl", "crew-thoughtful-boy", "crew-red-hoodie-girl",
+            "crew-bangs-girl", "crew-curly-smile-boy", "crew-wink-woman", "crew-golden-boy"
+        })
+            options.TryAdd(id, new("togetherly-crew"));
         return options;
     }
 

@@ -19,6 +19,10 @@ public static class AvatarCatalog
         "moon-wolf-woman", "moon-wolf-man", "golden-portrait-man", "flower-portrait-woman",
         "redhead-portrait-woman", "amber-portrait-woman", "brunette-portrait-woman",
         "neon-mask",
+        "crew-smile-boy", "crew-wink-girl", "crew-sunglasses-boy", "crew-redhead-girl",
+        "crew-bearded-man", "crew-glasses-girl", "crew-curly-boy", "crew-headphones-girl",
+        "crew-cap-boy", "crew-blonde-girl", "crew-thoughtful-boy", "crew-red-hoodie-girl",
+        "crew-bangs-girl", "crew-curly-smile-boy", "crew-wink-woman", "crew-golden-boy",
         "admin-gold", "admin-crimson", "admin-sovereign", DefaultId
     };
 

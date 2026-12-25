@@ -43,7 +43,8 @@ public sealed class AvatarVisibilityController(
             customAvatars = customAvatars.Values,
             groups = (await avatars.GetGroupsAsync(cancellationToken))
                 .OrderBy(group => groupOrder.GetValueOrDefault(group.Key, int.MaxValue))
-                .ThenBy(group => group.Key == "general" ? 0 : 1).ThenBy(group => group.Value).ThenBy(group => group.Key)
+                .ThenBy(group => group.Key == "general" ? 0 : group.Key == "togetherly-crew" ? 1 : 2)
+                .ThenBy(group => group.Value).ThenBy(group => group.Key)
                 .Select(group => new { id = group.Key, name = group.Value, hidden = hiddenGroups.GetValueOrDefault(group.Key) }),
             options = await avatars.GetOptionsAsync(cancellationToken)
         });
