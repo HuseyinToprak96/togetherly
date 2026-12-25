@@ -129,7 +129,8 @@ public sealed class RoomsController(
     {
         var publicRooms = await rooms.GetPublicRoomsAsync();
         var allowed = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
-            await database.GetAsync<bool>(MeetingPoint.AccessPath(accountId), HttpContext.RequestAborted);
+            (await database.GetAsync<bool>(MeetingPoint.AllUsersAccessPath, HttpContext.RequestAborted) ||
+             await database.GetAsync<bool>(MeetingPoint.AccessPath(accountId), HttpContext.RequestAborted));
         Response.Headers.CacheControl = "no-store";
         return Ok(publicRooms.Where(room => room.Id != MeetingPoint.RoomId || allowed)
             .Select(room => WithVoicePreview(room)).ToArray());

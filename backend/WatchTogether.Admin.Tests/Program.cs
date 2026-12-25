@@ -507,6 +507,41 @@ async Task CheckMeetingPoint()
     Check(await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, firstAccount) is not null &&
           await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, thirdAccount) is null,
         "the Buluşma Noktası allowlist grants only the selected account");
+    var publicRoomController = new RoomsController(publicRooms, new RoomPresence(), null!, null!, null!, null!,
+        isolatedDatabase, null!)
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, thirdAccount.ToString())], "test"))
+        } }
+    };
+    var globalPresence = new RoomPresence();
+    var globalLive = globalPresence.GetOrCreate(MeetingPoint.RoomId, true, false, null, false, MeetingPoint.SeatCount);
+    globalLive.Members["explicit"] = new LiveMember("explicit", "Explicit", false, false, false, firstAccount);
+    globalLive.Members["global"] = new LiveMember("global", "Global", false, false, false, thirdAccount);
+    var accessController = new AdminMeetingPointController(isolatedDatabase, moderation, globalPresence, new TestHubContext())
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, admin.ToString())], "test"))
+        } }
+    };
+    Check(await accessController.GetAllUsersAccess(default) is OkObjectResult { Value: MeetingPointAllUsersAccess { Enabled: false } } &&
+          await accessController.SetAllUsersAccess(new(true), default) is OkObjectResult,
+        "admins can enable global Buluşma Noktası access");
+    Check(await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, thirdAccount) is not null &&
+          await publicRooms.GetAsync(MeetingPoint.RoomId, thirdAccount) is not null &&
+          await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode) is null &&
+          await publicRoomController.Public() is { Result: OkObjectResult { Value: IReadOnlyList<RoomSummaryDto> visibleRooms } } &&
+          visibleRooms.Any(room => room.Id == MeetingPoint.RoomId),
+        "global access includes existing and future member accounts without exposing the room to anonymous users");
+    Check(await accessController.SetAllUsersAccess(new(false), default) is OkObjectResult &&
+          !globalLive.Members.ContainsKey("global") && globalLive.Members.ContainsKey("explicit") &&
+          await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, thirdAccount) is null &&
+          await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, firstAccount) is not null,
+        "turning off global access removes unlisted members and preserves individual access");
     Check(MeetingPoint.TableForSeat(0) == 0 && MeetingPoint.TableForSeat(1) == 0 &&
           MeetingPoint.TableForSeat(2) == 1 && MeetingPoint.TableForSeat(5) == 2 &&
           MeetingPoint.TableForSeat(9) == 3 && MeetingPoint.TableForSeat(10) is null &&

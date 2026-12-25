@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setMeetingPointAccess, setPublicRoomBots, type AdminPublicRoom, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
@@ -123,9 +123,35 @@ export function AdminBotSettings() {
 
 function MeetingPointAccessManager() {
   const [members, setMembers] = useState<MeetingPointAccessMember[] | null>(null)
+  const [allUsers, setAllUsers] = useState(false)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    void getMeetingPointAccessSettings().then((settings) => {
+      if (active) {
+        setAllUsers(settings.allUsers)
+        setSettingsLoaded(true)
+      }
+    }).catch((e: unknown) => {
+      if (active) {
+        setError(e instanceof Error ? e.message : 'Buluşma Noktası erişim ayarı alınamadı.')
+      }
+    })
+    return () => { active = false }
+  }, [])
+  const retrySettings = async () => {
+    setBusy('allUsers')
+    setError(null)
+    try {
+      const settings = await getMeetingPointAccessSettings()
+      setAllUsers(settings.allUsers)
+      setSettingsLoaded(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Buluşma Noktası erişim ayarı alınamadı.') }
+    finally { setBusy(null) }
+  }
   const load = async (query = '') => {
     setError(null)
     try { setMembers(await getMeetingPointMembers(query)) }
@@ -141,9 +167,31 @@ function MeetingPointAccessManager() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Buluşma Noktası izni güncellenemedi.') }
     finally { setBusy(null) }
   }
+  const toggleAllUsers = async () => {
+    const enabled = !allUsers
+    const confirmation = enabled
+      ? 'Buluşma Noktası mevcut ve yeni tüm üyelere açılacak. Devam edilsin mi?'
+      : 'Genel erişim kapanacak. Bireysel izinliler erişmeye devam eder; diğer bağlı üyeler çıkarılır. Devam edilsin mi?'
+    if (!window.confirm(confirmation)) return
+    setBusy('allUsers')
+    setError(null)
+    try {
+      const settings = await setMeetingPointAllUsersAccess(enabled)
+      setAllUsers(settings.allUsers)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Genel erişim ayarı değiştirilemedi.') }
+    finally { setBusy(null) }
+  }
   return <section className="admin-bot-settings" aria-labelledby="meeting-point-access-title">
     <h3 id="meeting-point-access-title">Buluşma Noktası test erişimi</h3>
-    <p className="account-empty">Yalnızca izin verdiğin üye hesapları odayı görebilir ve katılabilir. İzni kaldırılan üyeler hemen çıkarılır.</p>
+    <p className="account-empty">{allUsers
+      ? 'Oda mevcut ve yeni tüm üyelere açık. Genel erişimi kapatınca bireysel izinliler erişmeye devam eder.'
+      : 'Yalnızca bireysel izin verdiğin üye hesapları odayı görebilir ve katılabilir.'}</p>
+    <button type="button" className={allUsers ? 'ghost-button' : 'secondary-button'}
+      disabled={!settingsLoaded || busy !== null} onClick={() => void toggleAllUsers()}>
+      {busy === 'allUsers' ? 'Kaydediliyor…' : allUsers ? 'Genel erişimi kapat' : 'Tüm kullanıcılara aç'}
+    </button>
+    {!settingsLoaded && <button type="button" className="ghost-button" disabled={busy !== null}
+      onClick={() => void retrySettings()}>Erişim ayarını tekrar yükle</button>}
     <form className="account-form" onSubmit={(event) => { event.preventDefault(); void load(search.trim()) }}>
       <label>Üye adı, e-posta veya hesap kimliği
         <input value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100} />

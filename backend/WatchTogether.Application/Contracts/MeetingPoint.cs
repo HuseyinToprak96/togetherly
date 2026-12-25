@@ -24,6 +24,7 @@ public static class MeetingPoint
         TableForSeat(first) is { } table && TableForSeat(second) == table;
 
     public static string AccessPath(Guid accountId) => $"meetingPoint/access/{accountId:N}";
+    public const string AllUsersAccessPath = "meetingPoint/settings/allUsers";
     public static string StatePath => $"meetingPoint/state";
 }
 

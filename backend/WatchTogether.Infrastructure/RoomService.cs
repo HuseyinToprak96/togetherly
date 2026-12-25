@@ -110,7 +110,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     }
 
     private async Task<bool> HasMeetingPointAccessAsync(Guid? accountId) =>
-        accountId is { } id && await db.GetAsync<bool>(MeetingPoint.AccessPath(id));
+        accountId is { } id &&
+        (await db.GetAsync<bool>(MeetingPoint.AllUsersAccessPath) ||
+         await db.GetAsync<bool>(MeetingPoint.AccessPath(id)));
 
     public async Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId)
     {

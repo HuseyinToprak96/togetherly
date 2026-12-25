@@ -43,6 +43,28 @@ public sealed class AdminMeetingPointController(
         return Ok(members);
     }
 
+    [HttpGet("access")]
+    public async Task<IActionResult> GetAllUsersAccess(CancellationToken cancellationToken)
+    {
+        if (!await IsAuthorized(cancellationToken)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new MeetingPointAllUsersAccess(await database.GetAsync<bool>(
+            MeetingPoint.AllUsersAccessPath, cancellationToken)));
+    }
+
+    [HttpPut("access")]
+    public async Task<IActionResult> SetAllUsersAccess(MeetingPointAllUsersAccess request,
+        CancellationToken cancellationToken)
+    {
+        if (!await IsAuthorized(cancellationToken)) return Forbid();
+        await database.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [MeetingPoint.AllUsersAccessPath] = request.Enabled
+        }, cancellationToken);
+        if (!request.Enabled) await RemoveUnlistedActiveConnections(cancellationToken);
+        return Ok(request);
+    }
+
     [HttpPut("members/{accountId:guid}")]
     public async Task<IActionResult> SetAccess(Guid accountId, MeetingPointAccessRequest request,
         CancellationToken cancellationToken)
@@ -56,8 +78,24 @@ public sealed class AdminMeetingPointController(
         {
             [MeetingPoint.AccessPath(accountId)] = request.Allowed ? true : null
         }, cancellationToken);
-        if (!request.Allowed) await RemoveActiveConnections(accountId, cancellationToken);
+        if (!request.Allowed &&
+            !await database.GetAsync<bool>(MeetingPoint.AllUsersAccessPath, cancellationToken))
+            await RemoveActiveConnections(accountId, cancellationToken);
         return NoContent();
+    }
+
+    private async Task RemoveUnlistedActiveConnections(CancellationToken cancellationToken)
+    {
+        var live = presence.ForRoom(MeetingPoint.RoomId);
+        if (live is null) return;
+        var grants = await database.GetAsync<Dictionary<string, bool>>("meetingPoint/access", cancellationToken) ?? [];
+        Guid[] accounts;
+        lock (live.Sync)
+            accounts = live.Members.Values.Where(member => member.AccountId is { } id &&
+                !grants.GetValueOrDefault(id.ToString("N")))
+                .Select(member => member.AccountId!.Value).Distinct().ToArray();
+        foreach (var accountId in accounts)
+            await RemoveActiveConnections(accountId, cancellationToken);
     }
 
     private async Task RemoveActiveConnections(Guid accountId, CancellationToken cancellationToken)
@@ -102,3 +140,4 @@ public sealed class AdminMeetingPointController(
 }
 
 public sealed record MeetingPointAccessRequest(bool Allowed);
+public sealed record MeetingPointAllUsersAccess(bool Enabled);

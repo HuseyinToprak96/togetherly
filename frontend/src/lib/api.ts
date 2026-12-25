@@ -403,6 +403,7 @@ export type AdminPublicRoom = {
   activity?: string | null; currentTrackTitle?: string | null
 }
 export type MeetingPointAccessMember = { id: string; displayName: string; email: string; allowed: boolean }
+export type MeetingPointAccessSettings = { allUsers: boolean }
 export type PublicRoomReportSummary = {
   roomId: string
   participantCount: number
@@ -999,6 +1000,12 @@ export const getMeetingPointMembers = (search = '') =>
   request<MeetingPointAccessMember[]>(`/api/admin/meeting-point/members?search=${encodeURIComponent(search)}`, { cache: 'no-store' })
 export const setMeetingPointAccess = (id: string, allowed: boolean) =>
   request<void>(`/api/admin/meeting-point/members/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ allowed }) })
+export const getMeetingPointAccessSettings = () =>
+  request<MeetingPointAccessSettings>('/api/admin/meeting-point/access', { cache: 'no-store' })
+export const setMeetingPointAllUsersAccess = (enabled: boolean) =>
+  request<MeetingPointAccessSettings>('/api/admin/meeting-point/access', {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  })
 export const setAdminPublicRoomActiveGame = (id: string, activeGame: string | null) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/active-game`, { method: 'PUT', body: JSON.stringify({ activeGame }) })
 export const setAdminPrivateRoomTestGames = (id: string, gameIds: GameId[]) =>
