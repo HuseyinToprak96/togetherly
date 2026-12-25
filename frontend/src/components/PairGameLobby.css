@@ -28,6 +28,12 @@
 .pair-lobby-friend { flex: 0 0 auto; width: 30px; height: 30px; border: 1px solid #9effb9; border-radius: 50%; color: #fff; background: #147d52; font-size: 21px; font-weight: 900; line-height: 1; }
 .pair-lobby-friend.is-friend { color: #a7ffc6; background: #175338; }
 .pair-lobby-friend.is-pending { color: #ffcf69; background: #554023; }
+.pair-lobby-profile-card { flex-wrap: wrap; }
+.pair-game-stats { display: grid; flex: 1 0 100%; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; padding: 7px 4px 1px; border-top: 1px solid #ffffff24; text-align: center; }
+.pair-game-stats > span { min-width: 0; color: #d7d9ff; font-size: clamp(8px,.85vw,11px); }
+.pair-game-stats strong { display: block; color: #fff; font-size: clamp(12px,1.2vw,16px); }
+.pair-game-stats-loading { grid-column: 1 / -1; }
+.pair-game-stats-retry { grid-column: 1 / -1; border: 0; color: #ffd1d1; background: transparent; font-size: 10px; text-decoration: underline; }
 .pair-lobby-placeholder { display: grid; color: #d7ceff; background: #30286d; font-size: 30px; }
 .pair-lobby-seat { width: 100%; margin-top: 12px; padding: 10px 8px; border: 1px solid #8bffbd; border-radius: 14px; color: #fff; background: linear-gradient(#24bd65,#128350); font-weight: 900; }
 .pair-lobby-game { display: grid; place-items: center; min-height: clamp(145px, 30vh, 300px); padding: 14px; border: 2px solid #718afa; border-radius: 30px; background: radial-gradient(ellipse at 50% 40%,#203f80,#090d34 72%); text-align: center; }
@@ -65,6 +71,8 @@
   .pair-lobby-side { padding: 8px; border-radius: 16px; }.pair-lobby-side h2 { margin-bottom: 5px; font-size: 13px; }
   .pair-lobby-person { gap: 6px; margin-top: 5px; padding: 5px; }.pair-lobby-avatar,.pair-lobby-placeholder { width: 34px; height: 34px; }.pair-lobby-person-info strong { font-size: 11px; }.pair-lobby-person-info span { font-size: 9px; }.pair-lobby-placeholder { font-size: 21px; }
   .pair-lobby-friend { width: 25px; height: 25px; font-size: 17px; }
+  .pair-game-stats { grid-template-columns: repeat(2,minmax(0,1fr)); padding-top: 5px; }
+  .pair-game-stats > span { font-size: 8px; }.pair-game-stats strong { font-size: 12px; }
   .pair-live-rosters { gap: 5px; padding: 5px; }.pair-live-roster { grid-template-columns: 1fr; }.pair-live-roster h3 { font-size: 9px; }.pair-live-member { gap: 3px; padding: 3px; }.pair-live-avatar { width: 20px; height: 20px; }.pair-live-member strong { font-size: 9px; }.pair-live-member > span { font-size: 7px; }
   .pair-lobby-seat { margin-top: 6px; padding: 7px 4px; font-size: 10px; }
   .pair-lobby-game { min-height: min(22vh,160px); padding: 8px; border-radius: 20px; }.pair-lobby-game-icon { width: 42px; height: 42px; }.pair-lobby-game h1 { font-size: 24px; }.pair-lobby-kicker { font-size: 8px; }.pair-lobby-game > p:last-child { font-size: 10px; }

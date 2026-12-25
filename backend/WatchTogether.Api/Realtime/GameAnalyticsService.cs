@@ -9,9 +9,13 @@ namespace WatchTogether.Api.Realtime;
 public sealed record GameAnalyticsParticipant(Guid AccountId, string DisplayName, Guid RoomId, int? Team);
 public sealed record GameAnalyticsMatch(
     string Id, long StartedAt, string Game, string MatchType, Guid RoomId, string RoomName, bool IsPublic,
-    GameAnalyticsParticipant[] Players, long? EndedAt = null, string? Result = null, string? EndReason = null);
+    GameAnalyticsParticipant[] Players, long? EndedAt = null, string? Result = null, string? EndReason = null,
+    Guid? WinnerAccountId = null);
 public sealed record GameAnalyticsGameMetric(string Game, int Matches, int UniquePlayers);
 public sealed record GameAnalyticsPlayerMetric(Guid AccountId, string DisplayName, int Matches);
+public sealed record PairGamePlayerResult(
+    Guid MatchId, string Game, Guid AccountId, Guid OpponentAccountId, Guid WinnerAccountId, long EndedAt);
+public sealed record PairGamePlayerStats(int Played, int Wins, int Losses, double WinPercentage);
 public sealed record GameAnalyticsSummary(
     int TotalMatches, int UniquePlayers, GameAnalyticsGameMetric[] Games, GameAnalyticsPlayerMetric[] MostActivePlayers,
     Dictionary<string, int> MatchTypes);
@@ -25,6 +29,7 @@ public sealed class GameAnalyticsService(FirebaseRealtimeDatabase database, ILog
     private readonly ConcurrentDictionary<Guid, (string Day, string Key)> _activeMatches = new();
     private static readonly string[] KnownGames =
         ["backgammon", "memory-match", "okey101", "taboo", "pisti", "batak", "draw-guess", "team-quiz", "team-ludo", "word-chain", "element-parkour"];
+    private static readonly string[] PairGames = ["backgammon", "memory-match"];
     private static readonly string[] KnownMatchTypes = ["oda", "oyuncu-eşleşmesi", "takım-eşleşmesi"];
 
     public async Task RecordStartedAsync(Guid matchId, string game, string matchType, Guid roomId, string roomName,
@@ -62,7 +67,7 @@ public sealed class GameAnalyticsService(FirebaseRealtimeDatabase database, ILog
         }
     }
 
-    public async Task CompleteAsync(Guid matchId, string? result, string endReason)
+    public async Task CompleteAsync(Guid matchId, string? result, string endReason, Guid? winnerAccountId = null)
     {
         if (matchId == Guid.Empty || endReason is not ("completed" or "abandoned")) return;
         if (!_activeMatches.TryGetValue(matchId, out var location)) return;
@@ -74,7 +79,8 @@ public sealed class GameAnalyticsService(FirebaseRealtimeDatabase database, ILog
                 [$"gameAnalytics/{location.Day}/matches/{location.Key}/endedAt"] =
                     DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 [$"gameAnalytics/{location.Day}/matches/{location.Key}/result"] = result,
-                [$"gameAnalytics/{location.Day}/matches/{location.Key}/endReason"] = endReason
+                [$"gameAnalytics/{location.Day}/matches/{location.Key}/endReason"] = endReason,
+                [$"gameAnalytics/{location.Day}/matches/{location.Key}/winnerAccountId"] = winnerAccountId
             }, timeout.Token);
             _activeMatches.TryRemove(matchId, out _);
         }
@@ -82,6 +88,48 @@ public sealed class GameAnalyticsService(FirebaseRealtimeDatabase database, ILog
         {
             logger.LogError(exception, "Game analytics completion write failed for {MatchId}", matchId);
         }
+    }
+
+    public async Task RecordPairGameResultAsync(
+        Guid matchId, string game, Guid firstPlayer, Guid secondPlayer, Guid winnerAccountId)
+    {
+        if (matchId == Guid.Empty || !PairGames.Contains(game, StringComparer.Ordinal) ||
+            firstPlayer == Guid.Empty || secondPlayer == Guid.Empty || firstPlayer == secondPlayer ||
+            winnerAccountId != firstPlayer && winnerAccountId != secondPlayer)
+            throw new ArgumentException("Eşleşmeli oyun sonucu geçersiz.");
+
+        var endedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await database.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"pairGameStats/{game}/{firstPlayer:N}/{matchId:N}"] =
+                    new PairGamePlayerResult(matchId, game, firstPlayer, secondPlayer, winnerAccountId, endedAt),
+                [$"pairGameStats/{game}/{secondPlayer:N}/{matchId:N}"] =
+                    new PairGamePlayerResult(matchId, game, secondPlayer, firstPlayer, winnerAccountId, endedAt)
+            }, timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Pair game result write failed for {Game} {MatchId}", game, matchId);
+        }
+    }
+
+    public async Task<PairGamePlayerStats> GetPairGameStatsAsync(
+        string game, Guid playerId, CancellationToken cancellationToken)
+    {
+        if (!PairGames.Contains(game, StringComparer.Ordinal) || playerId == Guid.Empty)
+            throw new ArgumentException("Oyun veya oyuncu geçersiz.");
+        var results = await database.GetAsync<Dictionary<string, PairGamePlayerResult>>(
+            $"pairGameStats/{game}/{playerId:N}", cancellationToken);
+        var matches = results?.Values.Where(result => result.Game == game && result.AccountId == playerId &&
+            result.WinnerAccountId != Guid.Empty).ToArray() ?? [];
+        var wins = matches.Count(result => result.WinnerAccountId == playerId);
+        var played = matches.Length;
+        var losses = played - wins;
+        return new PairGamePlayerStats(played, wins, losses,
+            played == 0 ? 0 : Math.Round(wins * 100d / played, 1));
     }
 
     public async Task<GameAnalyticsPage> QueryAsync(DateOnly from, DateOnly to, string? game, string? matchType,

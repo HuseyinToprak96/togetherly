@@ -104,6 +104,12 @@ export type RoomRights = {
   friendRequestsUnlimited: boolean
   cards: { day: string; expiresAt: number | null }[]
 }
+export type PairGamePlayerStats = {
+  played: number
+  wins: number
+  losses: number
+  winPercentage: number
+}
 export type RoomCardSettings = { enabled: boolean; dailyCount: number; dailyCountWithoutGold: number }
 export const getRoomRights = () => request<RoomRights>('/api/room-rights', { cache: 'no-store' })
 export const giftRoomCard = (recipientAccountId: string, day: string, operationId: string) =>
@@ -630,6 +636,9 @@ export const declineRoomInvitation = (roomId: string) =>
 export const deleteMyRoom = (roomId: string) => request<void>(`/api/rooms/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
 export const logoutAccount = () => request<void>('/api/auth/logout', { method: 'POST' })
 export const getFriends = () => request<FriendsOverview>('/api/friends')
+export const getPairGamePlayerStats = (game: 'backgammon' | 'memory-match', playerId: string, signal?: AbortSignal) =>
+  request<PairGamePlayerStats>(`/api/pair-games/${game}/players/${encodeURIComponent(playerId)}/stats`,
+    { cache: 'no-store', signal })
 export const getCallHistory = (skip = 0, take = 10) =>
   request<FriendCallHistory[]>(`/api/calls/history?skip=${skip}&take=${take}`, { cache: 'no-store' })
 export const getSocialFeatures = () => request<SocialFeatures>('/api/social/features', { cache: 'no-store' })

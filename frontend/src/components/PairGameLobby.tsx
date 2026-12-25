@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import type { GameId } from '../lib/games'
 import type { Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
+import { getPairGamePlayerStats } from '../lib/api'
+import type { PairGamePlayerStats } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { GameIcon } from './GameIcon'
 import './PairGameLobby.css'
@@ -162,7 +164,7 @@ export function PairGameLobby({
             const alreadyFriend = friendIds.includes(player.accountId)
             const requestSent = outgoingFriendIds.includes(player.accountId)
             const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'İstek gönderildi' : 'Arkadaş ekle'
-            return <div className="pair-lobby-person" key={player.accountId}>
+            return <div className={`pair-lobby-person${activePlayer ? ' pair-lobby-profile-card' : ''}`} key={player.accountId}>
               <Avatar avatarId={player.avatarId} name={player.displayName} className="pair-lobby-avatar" />
               <div className="pair-lobby-person-info"><strong>{player.displayName}</strong>
                 <span>{ready ? 'Hazır' : activePlayer ? 'Eşleşme oyuncusu' : 'Rakip oda üyesi'}</span></div>
@@ -173,6 +175,9 @@ export function PairGameLobby({
                 onClick={() => onAddFriend(player.accountId)}>
                 {alreadyFriend ? '✓' : requestSent ? '…' : '+'}
               </button>}
+              {activePlayer && <PairGameOpponentStats
+                key={`${game}:${player.accountId}:${table?.matchFinished ? 'finished' : 'active'}`}
+                game={game} playerId={player.accountId} matchFinished={Boolean(table?.matchFinished)} />}
             </div>
           })
           : [null, null].map((_, index) => <div className="pair-lobby-person" key={index}>
@@ -198,6 +203,47 @@ export function PairGameLobby({
       <button type="button" className="pair-lobby-back" onClick={onClose}>← Odaya dön</button>
     </footer>
   </section>
+}
+
+function PairGameOpponentStats({
+  game, playerId, matchFinished,
+}: { game: Props['game']; playerId: string; matchFinished: boolean }) {
+  const [state, setState] = useState<
+    { status: 'loading' } | { status: 'error' } | { status: 'loaded'; stats: PairGamePlayerStats }
+  >({ status: 'loading' })
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void getPairGamePlayerStats(game, playerId, controller.signal).then((stats) => {
+        if (!controller.signal.aborted) setState({ status: 'loaded', stats })
+      }).catch(() => {
+        if (!controller.signal.aborted) setState({ status: 'error' })
+      })
+    }, matchFinished ? 1000 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [game, playerId, matchFinished, retry])
+
+  return <div className="pair-game-stats" aria-label={`${game === 'backgammon' ? 'Tavla' : 'Eşini Bul'} istatistikleri`}>
+    {state.status === 'error'
+      ? <button type="button" className="pair-game-stats-retry" onClick={() => {
+          setState({ status: 'loading' })
+          setRetry((value) => value + 1)
+        }}>
+          İstatistikler yüklenemedi · Tekrar dene
+        </button>
+      : state.status === 'loaded'
+        ? <>
+            <span><strong>{state.stats.played}</strong> Oynanan</span>
+            <span><strong>{state.stats.wins}</strong> Kazanılan</span>
+            <span><strong>{state.stats.losses}</strong> Kaybedilen</span>
+            <span><strong>%{state.stats.winPercentage.toLocaleString('tr-TR')}</strong> Kazanma</span>
+          </>
+        : <span className="pair-game-stats-loading">İstatistikler yükleniyor…</span>}
+  </div>
 }
 
 type RoomRostersProps = {

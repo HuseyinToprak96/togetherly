@@ -126,6 +126,9 @@ public sealed class RoomHub(
         Guid? matchId;
         string? game;
         string? result = null;
+        Guid? winnerAccountId = null;
+        Guid[]? pairPlayerIds = null;
+        string? pairGame = null;
         var finished = false;
         lock (room.Sync)
         {
@@ -179,8 +182,14 @@ public sealed class RoomHub(
             else if (okey101Matchmaking.GetRoomPairGameTable(accountId) is { MatchFinished: true } pairTable)
             {
                 var wins = pairTable.View().RoundWins;
-                result = wins[0] == wins[1] ? "Berabere" : $"Kazanan: {pairTable.PlayerIds[Array.IndexOf(wins, wins.Max())]:N}";
+                if (wins[0] != wins[1])
+                    winnerAccountId = pairTable.PlayerIds[Array.IndexOf(wins, wins.Max())];
+                result = winnerAccountId is { } winner
+                    ? $"Kazanan: {winner:N}"
+                    : "Berabere";
                 matchId = pairTable.Id;
+                pairPlayerIds = pairTable.PlayerIds;
+                pairGame = pairTable.Game;
                 finished = true;
             }
             else if (okey101Matchmaking.GetTeamGameTable(accountId) is { } teamTable &&
@@ -192,7 +201,12 @@ public sealed class RoomHub(
             }
         }
         if (finished && matchId is { } id)
-            await gameAnalytics.CompleteAsync(id, result, "completed");
+        {
+            await gameAnalytics.CompleteAsync(id, result, "completed", winnerAccountId);
+            if (pairGame is not null && pairPlayerIds is { Length: 2 } players &&
+                winnerAccountId is { } pairWinner)
+                await gameAnalytics.RecordPairGameResultAsync(id, pairGame, players[0], players[1], pairWinner);
+        }
     }
 
     private static GameAnalyticsParticipant[] AnalyticsPlayers(

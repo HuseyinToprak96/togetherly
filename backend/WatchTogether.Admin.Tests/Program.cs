@@ -1492,6 +1492,24 @@ var completedMatchAnalytics = await gameAnalytics.QueryAsync(analyticsDay, analy
     "team-quiz", "oyuncu-eşleşmesi", analyticsPlayerOne, null, default);
 Check(completedMatchAnalytics.Matches is [{ EndReason: "completed", Result: "Takım 1", EndedAt: not null }],
     "game analytics retain completion time, result and end reason");
+var pairMatchOne = Guid.NewGuid();
+var pairMatchTwo = Guid.NewGuid();
+var memoryMatch = Guid.NewGuid();
+await gameAnalytics.RecordPairGameResultAsync(pairMatchOne, "backgammon",
+    analyticsPlayerOne, analyticsPlayerTwo, analyticsPlayerOne);
+await gameAnalytics.RecordPairGameResultAsync(pairMatchOne, "backgammon",
+    analyticsPlayerOne, analyticsPlayerTwo, analyticsPlayerOne);
+await gameAnalytics.RecordPairGameResultAsync(pairMatchTwo, "backgammon",
+    analyticsPlayerOne, analyticsPlayerTwo, analyticsPlayerTwo);
+await gameAnalytics.RecordPairGameResultAsync(memoryMatch, "memory-match",
+    analyticsPlayerOne, analyticsPlayerTwo, analyticsPlayerOne);
+var backgammonStats = await gameAnalytics.GetPairGameStatsAsync("backgammon", analyticsPlayerOne, default);
+var opponentBackgammonStats = await gameAnalytics.GetPairGameStatsAsync("backgammon", analyticsPlayerTwo, default);
+var memoryStats = await gameAnalytics.GetPairGameStatsAsync("memory-match", analyticsPlayerOne, default);
+Check(backgammonStats is { Played: 2, Wins: 1, Losses: 1, WinPercentage: 50 } &&
+      opponentBackgammonStats is { Played: 2, Wins: 1, Losses: 1, WinPercentage: 50 } &&
+      memoryStats is { Played: 1, Wins: 1, Losses: 0, WinPercentage: 100 },
+    "pair game statistics are lifetime, game-specific and idempotent");
 var abandonedMatchId = Guid.NewGuid();
 await gameAnalytics.RecordStartedAsync(abandonedMatchId, "pisti", "oda", analyticsRoomId,
     "Analiz odası", true,
