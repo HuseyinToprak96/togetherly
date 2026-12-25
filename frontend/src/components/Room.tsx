@@ -9,7 +9,7 @@ import { useRoom } from '../lib/useRoom'
 import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } from '../lib/games'
 import { GameIcon } from './GameIcon'
 import { GameFullscreenButton } from './GameFullscreenButton'
-import { CallPanel, RoomPeopleGrid } from './CallPanel'
+import { CallPanel, MemberActionIcon, RoomPeopleGrid } from './CallPanel'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
@@ -1645,7 +1645,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </button>
           )}
           {state.cinemaMode && flagGame === 'cinema' && (me?.isRoomOwner || me?.canKick) && (
-            <button type="button" className="secondary-button" disabled={cinemaFlagBusy || status !== 'online' ||
+            <button type="button" className="secondary-button cinema-flag-button"
+              aria-label={flagStatus?.active && flagStatus.game === 'cinema' ? 'Sinema bayrağını kaldır' : 'Sinema bayrağı gönder'}
+              title={flagStatus?.active && flagStatus.game === 'cinema' ? 'Sinema bayrağını kaldır' : 'Sinema bayrağı gönder'}
+              disabled={cinemaFlagBusy || status !== 'online' ||
               flagStatus?.roomId !== state.roomId || flagStatus.game !== 'cinema' ||
               (!flagStatus.active && (state.isLocked || !current))}
               onClick={() => {
@@ -1657,7 +1660,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                   .catch((error: unknown) => setSocialError(error instanceof Error ? error.message : 'Sinema bayrağı değiştirilemedi.'))
                   .finally(() => setCinemaFlagBusy(false))
               }}>
-              {flagStatus?.active && flagStatus.game === 'cinema' ? 'Sinema bayrağını kaldır' : 'Sinema bayrağı gönder · Ücretsiz'}
+              <MemberActionIcon name="report" />
             </button>
           )}
           {state.cinemaMode && <CinemaSeats members={cameraMembers} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}

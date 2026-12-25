@@ -39,6 +39,14 @@ test('Taboo game content remains vertically scrollable inside the fixed game lay
   assert.match(cssSource, /\.room-game-active \.room-content > \.taboo-game \{ overflow-y: auto; overscroll-behavior: contain;/)
 })
 
+test('cinema flag send control is icon-only and has top spacing', () => {
+  assert.match(roomSource, /className="secondary-button cinema-flag-button"/)
+  assert.match(roomSource, /aria-label=\{[^}]*Sinema bayrağı gönder/)
+  assert.match(roomSource, /<MemberActionIcon name="report" \/>/)
+  assert.match(cssSource, /\.cinema-flag-button \{[^}]*margin-top:\s*10px/)
+  assert.doesNotMatch(roomSource, /Sinema bayrağı gönder · Ücretsiz/)
+})
+
 test('all active games expose the fullscreen control without extra public-room bottom padding', () => {
   assert.match(roomSource, /<GameFullscreenButton active=\{Boolean\(gamesEnabled && \(state\.activeGame \|\| pairTableActive\)\)\}/)
   assert.match(cssSource, /\.public-seat-room:not\(\.room-game-active\) \.room-content:has/)

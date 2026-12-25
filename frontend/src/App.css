@@ -1373,6 +1373,8 @@ select:focus { outline: 1px solid #6f7450; }
 .cinema-seats-heading h2 span { color: var(--muted); font-size: 12px; }
 .cinema-seats-actions { display: flex; align-items: center; gap: 8px; }
 .cinema-seats-actions .ghost-button { font-size: 12px; }
+.cinema-flag-button { width: 40px; height: 40px; margin-top: 10px; padding: 0; border-radius: 50%; }
+.cinema-flag-button svg { width: 19px; height: 19px; }
 .cinema-seats .seat-manage-add { display: inline-grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 19px; line-height: 1; }
 .cinema-seat-founder-note { color: var(--muted); font-size: 11px; }
 .cinema-seat-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
