@@ -86,6 +86,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
   const restoreMicrophone = useRef(false)
   const microphoneStop = useRef<Promise<boolean>>(Promise.resolve(true))
   const resumeMicrophone = useRef<() => Promise<boolean>>(async () => false)
+  const backgroundMicrophoneGeneration = useRef<number | null>(null)
 
   useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
   useEffect(() => { cameraAllowed.current = allowCamera }, [allowCamera])
@@ -693,18 +694,39 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       if (mutedTimer !== null) window.clearTimeout(mutedTimer)
       mutedTimer = null
     }
-    const recoverMicrophoneNow = () => {
+    const recoverMicrophoneNow = (refreshAfterBackground = false) => {
       if (document.visibilityState !== 'visible' || !signalingReady || !microphoneAllowed.current || microphoneMuted ||
           !media.current.mic || toggling.current.audio) return
-      if (local.current.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)) return
+      if (!refreshAfterBackground && local.current.getAudioTracks().some((track) => track.readyState === 'live' && !track.muted)) return
+      backgroundMicrophoneGeneration.current = null
       removeTracks('audio')
       media.current = { ...media.current, mic: false }
       setMic(false)
-      void resumeMicrophone.current()
+      const generation = mediaGeneration.current.audio
+      void resumeMicrophone.current().then(async (resumed) => {
+        if (resumed || generation !== mediaGeneration.current.audio || media.current.mic || !microphoneAllowed.current) return
+        try {
+          await setMedia(false, media.current.cam)
+        } catch (reason) {
+          setError((current) => `${current ? `${current} ` : ''}${reason instanceof Error ? reason.message : 'Mikrofon durumu güncellenemedi.'}`)
+        }
+      })
     }
     const recoverMicrophone = () => {
-      if (document.visibilityState !== 'visible' || !signalingReady || !microphoneAllowed.current || microphoneMuted ||
+      if (document.visibilityState !== 'visible') {
+        if (Capacitor.getPlatform() !== 'web' && media.current.mic)
+          backgroundMicrophoneGeneration.current = mediaGeneration.current.audio
+        return
+      }
+      if (backgroundMicrophoneGeneration.current !== mediaGeneration.current.audio)
+        backgroundMicrophoneGeneration.current = null
+      if (!signalingReady || !microphoneAllowed.current || microphoneMuted ||
           !media.current.mic || toggling.current.audio) return
+      if (backgroundMicrophoneGeneration.current !== null) {
+        clearMutedTimer()
+        recoverMicrophoneNow(true)
+        return
+      }
       const liveTracks = local.current.getAudioTracks().filter((track) => track.readyState === 'live')
       if (liveTracks.some((track) => !track.muted)) { clearMutedTimer(); return }
       if (liveTracks.length === 0) { clearMutedTimer(); recoverMicrophoneNow(); return }
@@ -734,7 +756,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       window.removeEventListener('pageshow', recoverMicrophone)
       window.removeEventListener('focus', recoverMicrophone)
     }
-  }, [allowMicrophone, microphoneMuted, signalingReady, localStream, removeTracks])
+  }, [allowMicrophone, microphoneMuted, signalingReady, localStream, removeTracks, setMedia])
 
   const openCameraPreview = async (facing: CameraFacing = 'user', exact = false) => {
     if (!cameraAllowed.current || toggling.current.video) return

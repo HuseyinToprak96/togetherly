@@ -45,6 +45,7 @@ import type { Okey101TablePeer } from '../lib/types'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 import { AdminControlRoom } from './AdminControlRoom'
+import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
 
 type Props = {
   code: string
@@ -68,6 +69,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
+  const roomTitleViewport = useRef<HTMLSpanElement>(null)
+  const roomTitleText = useRef<HTMLSpanElement>(null)
+  const [roomTitleOverflow, setRoomTitleOverflow] = useState(0)
+  useLayoutEffect(() => {
+    if (!roomTitleViewport.current || !roomTitleText.current) return
+    return observeRoomTitleOverflow(roomTitleViewport.current, roomTitleText.current, setRoomTitleOverflow)
+  }, [state?.name])
   const [pollSettings, setPollSettings] = useState<RoomPollSettings | null>(null)
   const [pollSettingsError, setPollSettingsError] = useState<string | null>(null)
   const [pollSettingsReload, setPollSettingsReload] = useState(0)
@@ -1184,7 +1192,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </span>
           )}
-          <span className="room-header-name" title={state.name}>{state.name}</span>
+          <span className="room-header-name" title={state.name}>
+            <span className="room-header-name-clip" ref={roomTitleViewport}>
+              <span ref={roomTitleText} className={roomTitleOverflow ? 'room-header-name-scroll' : undefined}
+                style={roomTitleOverflow ? {
+                  '--room-title-distance': `${roomTitleOverflow}px`,
+                  '--room-title-duration': `${Math.max(6, roomTitleOverflow / 20 + 3)}s`,
+                } as CSSProperties : undefined}>{state.name}</span>
+            </span>
+          </span>
         </div>
         <div className="top-actions">
           <GameFullscreenButton active={Boolean(gamesEnabled && (state.activeGame || pairTableActive))} onError={setSocialError} />

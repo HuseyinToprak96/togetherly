@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import ts from 'typescript'
 
@@ -9,13 +13,123 @@ const viewportCode = ts.transpileModule(viewportSource, {
 }).outputText
 const { observeAppViewportHeight } = await import(`data:text/javascript;base64,${Buffer.from(viewportCode).toString('base64')}`)
 
-test('mobile room title sits centered below the actions without wrapping', async () => {
+test('mobile room title keeps its layout and scrolls overflowing text', async () => {
   const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
   const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
   assert.match(styles, /\.app-shell:not\(\.public-seat-room\) > \.topbar \.top-actions \{ order: 1; width: 100%; justify-content: center; \}/)
   assert.match(styles, /\.app-shell:not\(\.public-seat-room\) > \.topbar \.room-brand \{ order: 2; flex: 0 0 100%; min-width: 0; justify-content: center; \}/)
-  assert.match(styles, /\.topbar \.room-brand \.room-header-name \{ display: block; flex: 0 1 auto;[^}]*border-radius: 999px;[^}]*white-space: nowrap; text-overflow: ellipsis; text-align: center; \}/)
-  assert.match(room, /className="room-header-name" title=\{state\.name\}>\{state\.name\}/)
+  assert.match(styles, /\.room-header-name-clip \{[^}]*overflow: hidden; white-space: nowrap;/)
+  assert.match(styles, /\.room-header-name-scroll \{ animation: room-title-scroll/)
+  assert.match(styles, /prefers-reduced-motion: reduce[^}]*\.room-header-name-scroll \{ animation: none;/)
+  assert.match(room, /className="room-header-name" title=\{state\.name\}/)
+  assert.match(room, /observeRoomTitleOverflow\(roomTitleViewport\.current, roomTitleText\.current, setRoomTitleOverflow\)/)
+})
+
+test('room title overflow is remeasured on resizing and the observer is cleaned up', async () => {
+  const source = await readFile(new URL('../src/lib/roomTitleOverflow.ts', import.meta.url), 'utf8')
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const { observeRoomTitleOverflow } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`)
+  const previousWindow = globalThis.window
+  const previousObserver = globalThis.ResizeObserver
+  const listeners = new Map()
+  let resize
+  let disconnected = false
+  const observed = []
+  globalThis.window = {
+    addEventListener: (name, callback) => listeners.set(name, callback),
+    removeEventListener: (name) => listeners.delete(name),
+  }
+  globalThis.ResizeObserver = class {
+    constructor(callback) { resize = callback }
+    observe(element) { observed.push(element) }
+    disconnect() { disconnected = true }
+  }
+  try {
+    const viewport = { clientWidth: 100 }
+    const text = { scrollWidth: 100 }
+    const distances = []
+    const cleanup = observeRoomTitleOverflow(viewport, text, (distance) => distances.push(distance))
+    assert.deepEqual(observed, [viewport, text])
+    assert.deepEqual(distances, [0])
+    text.scrollWidth = 210
+    resize()
+    assert.equal(distances.at(-1), 110)
+    viewport.clientWidth = 220
+    listeners.get('resize')()
+    assert.equal(distances.at(-1), 0)
+    cleanup()
+    assert.equal(disconnected, true)
+    assert.equal(listeners.size, 0)
+  } finally {
+    globalThis.window = previousWindow
+    globalThis.ResizeObserver = previousObserver
+  }
+})
+
+const browserCandidates = [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)
+let browser
+for (const candidate of browserCandidates) {
+  try { await access(candidate); browser = candidate; break } catch { /* Try the next browser. */ }
+}
+
+test('long room titles actually move inside the header without moving short names', { skip: !browser && 'Chrome is not installed' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'togetherly-title-'))
+  try {
+    const source = await readFile(new URL('../src/lib/roomTitleOverflow.ts', import.meta.url), 'utf8')
+    const script = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    }).outputText.replace('export function ', 'function ')
+    const file = join(dir, 'title.html')
+    await writeFile(file, `<!doctype html><meta charset="UTF-8">
+      <link rel="stylesheet" href="${new URL('../src/index.css', import.meta.url)}">
+      <link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
+      <div class="topbar" style="width:160px;box-sizing:border-box">
+        <div class="brand room-brand"><span class="live-dot"></span><span class="room-header-name">
+          <span class="room-header-name-clip"><span>Oda</span></span>
+        </span></div>
+      </div><pre id="result"></pre><script>
+        ${script}
+        const clip = document.querySelector('.room-header-name-clip');
+        const text = clip.firstElementChild;
+        const distances = [];
+        observeRoomTitleOverflow(clip, text, distance => {
+          distances.push(distance);
+          text.className = distance ? 'room-header-name-scroll' : '';
+          text.style.setProperty('--room-title-distance', distance + 'px');
+          text.style.setProperty('--room-title-duration', '10s');
+        });
+        const shortDistance = distances.at(-1);
+        text.textContent = 'Kahra çok uzun ve tamamen okunması gereken oda ismi';
+        window.dispatchEvent(new Event('resize'));
+        const longDistance = distances.at(-1);
+        const animation = text.getAnimations()[0];
+        if (animation) animation.currentTime = 9000;
+        const transform = getComputedStyle(text).transform;
+        document.querySelector('.topbar').style.width = '900px';
+        window.dispatchEvent(new Event('resize'));
+        document.querySelector('#result').textContent = JSON.stringify({
+          shortDistance, longDistance, transform, expandedDistance: distances.at(-1),
+          clipped: getComputedStyle(clip).overflow
+        });
+      </script>`)
+    const result = spawnSync(browser, ['--headless', '--disable-gpu', '--disable-dev-shm-usage',
+      ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${join(dir, 'profile')}`,
+      '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(result.status, 0, result.stderr)
+    const match = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)
+    assert.ok(match, 'browser did not return room title measurements')
+    const measured = JSON.parse(match[1])
+    assert.equal(measured.shortDistance, 0)
+    assert.ok(measured.longDistance > 0)
+    assert.notEqual(measured.transform, 'none')
+    assert.match(measured.transform, /matrix\(1, 0, 0, 1, -/)
+    assert.equal(measured.expandedDistance, 0)
+    assert.equal(measured.clipped, 'hidden')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('app height follows the visible mobile viewport and cleans up listeners', () => {

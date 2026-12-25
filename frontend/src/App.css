@@ -905,7 +905,12 @@ button.group-member-profile { cursor: pointer; }
 .topbar { position: sticky; top: 0; z-index: 25; height: 68px; padding: 0 clamp(16px, 3vw, 40px); display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); background: rgba(16,17,20,.96); backdrop-filter: blur(12px); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.04em; font-size: 19px; }
 .topbar .room-brand { flex: 1; min-width: 0; gap: 8px; }
-.topbar .room-brand .room-header-name { display: -webkit-box; flex: 1; min-width: 0; max-height: 2.4em; overflow: hidden; font-size: clamp(14px, 1.8vw, 19px); font-weight: 750; line-height: 1.2; text-overflow: ellipsis; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.topbar .room-brand .room-header-name { display: flex; flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: clamp(14px, 1.8vw, 19px); font-weight: 750; line-height: 1.2; }
+.room-header-name-clip { display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
+.room-header-name-clip > span { display: block; width: max-content; }
+.room-header-name-scroll { animation: room-title-scroll var(--room-title-duration) ease-in-out infinite alternate; }
+@keyframes room-title-scroll { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(calc(-1 * var(--room-title-distance))); } }
+@media (prefers-reduced-motion: reduce) { .room-header-name-scroll { animation: none; } }
 .room-pill { display: flex; align-items: center; gap: 9px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 99px; color: #bab9bd; font-size: 13px; min-width: 0; }
 .room-pill > span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .room-pill strong { color: var(--ink); font-weight: 600; }
@@ -2535,7 +2540,7 @@ select:focus { outline: 1px solid #6f7450; }
 @media (max-width: 640px) {
   .app-shell:not(.public-seat-room) > .topbar .top-actions { order: 1; width: 100%; justify-content: center; }
   .app-shell:not(.public-seat-room) > .topbar .room-brand { order: 2; flex: 0 0 100%; min-width: 0; justify-content: center; }
-  .topbar .room-brand .room-header-name { display: block; flex: 0 1 auto; max-width: calc(100vw - 56px); max-height: none; overflow: hidden; padding: 4px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); white-space: nowrap; text-overflow: ellipsis; text-align: center; }
+  .topbar .room-brand .room-header-name { max-width: calc(100vw - 56px); padding: 4px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); }
   .voice-avatar-preview { padding: 12px; }
   .voice-avatar-preview-stage { gap: 6px; }
   .voice-avatar-preview-card { min-height: 130px; }

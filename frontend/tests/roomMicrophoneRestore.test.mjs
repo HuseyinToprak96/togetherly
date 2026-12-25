@@ -242,6 +242,99 @@ test('native Android keeps the foreground microphone service active until the us
   assert.deepEqual(activeChanges, [true, false])
 })
 
+test('Android refreshes a still-live microphone after returning and waiting for signaling', async () => {
+  const activeChanges = []
+  globalThis.capacitorPlatform = 'android'
+  globalThis.nativeBackgroundMicrophone = { setActive: async ({ active }) => activeChanges.push(active) }
+  const visibility = installPage()
+  const room = harness({ members: [{ connectionId: 'other' }] })
+  await room.call.toggleMic()
+  room.render()
+  const original = room.requests[0].track
+  visibility('hidden')
+  room.render({ signalingReady: false })
+  assert.equal(original.stopped, false)
+  visibility('visible')
+  assert.equal(room.requests.length, 1)
+  room.render({ signalingReady: true })
+  assert.equal((await room.settle()).mic, true)
+  assert.equal(original.stopped, true)
+  assert.equal(room.requests.length, 2)
+  assert.equal(room.peerConnections.at(-1).senders[0].track, room.requests[1].track)
+  assert.deepEqual(activeChanges, [true, true])
+  window.dispatchEvent(new Event('focus'))
+  await room.settle()
+  assert.equal(room.requests.length, 2)
+})
+
+test('iOS refreshes a still-live microphone on return without restarting it in the background', async () => {
+  globalThis.capacitorPlatform = 'ios'
+  const visibility = installPage()
+  const room = harness({ members: [{ connectionId: 'other' }] })
+  await room.call.toggleMic()
+  room.render()
+  const original = room.requests[0].track
+  visibility('hidden')
+  assert.equal(original.stopped, false)
+  assert.equal(room.requests.length, 1)
+  visibility('visible')
+  assert.equal((await room.settle()).mic, true)
+  assert.equal(original.stopped, true)
+  assert.equal(room.requests.length, 2)
+  assert.equal(room.peerConnections.at(-1).senders[0].track, room.requests[1].track)
+})
+
+for (const platform of ['android', 'ios']) test(`${platform} background recovery respects manual and moderator mute`, async () => {
+  globalThis.capacitorPlatform = platform
+  globalThis.nativeBackgroundMicrophone = { setActive: async () => {} }
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  await room.call.toggleMic()
+  room.render()
+  visibility('visible')
+  assert.equal((await room.settle()).mic, false)
+  assert.equal(room.requests.length, 1)
+
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  room.render({ microphoneMuted: true, allowMicrophone: false })
+  visibility('visible')
+  assert.equal((await room.settle()).mic, false)
+  assert.equal(room.requests.length, 2)
+})
+
+test('a failed iOS microphone refresh reports the error and does not claim capture is active', async () => {
+  globalThis.capacitorPlatform = 'ios'
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  navigator.mediaDevices.getUserMedia = async () => { throw new Error('Microphone unavailable') }
+  visibility('visible')
+  const call = await room.settle()
+  assert.equal(call.mic, false)
+  assert.equal(call.error, 'Microphone unavailable')
+  assert.equal(room.requests[0].track.stopped, true)
+  assert.deepEqual(room.mediaUpdates.map((update) => update.mic), [true, false])
+})
+
+test('a live browser microphone is not restarted solely because the tab was hidden', async () => {
+  const visibility = installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  visibility('hidden')
+  visibility('visible')
+  assert.equal((await room.settle()).mic, true)
+  assert.equal(room.requests.length, 1)
+  assert.equal(room.requests[0].track.stopped, false)
+})
+
 test('returning to the page never overrides a manually disabled microphone or a moderation restriction', async () => {
   const visibility = installPage()
   const room = harness()
