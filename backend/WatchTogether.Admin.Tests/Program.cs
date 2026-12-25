@@ -231,6 +231,38 @@ Check(!timedMemory.ExpireRound(memoryDeadline - 1) &&
       timedMemory.Snapshot() is { Finished: true, Winner: 0 } &&
       MemoryMatch.Restore(timedMemory.Checkpoint()).Snapshot().Finished,
     "memory-match round expiration is deadline-checked and persists the winner");
+var timeoutNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var timeoutCards = Enumerable.Range(0, 8).SelectMany(value => new[] { value, value }).ToArray();
+MemoryMatch TimeoutGame(int[] revealed) => MemoryMatch.Restore(new MemoryMatchCheckpoint(
+    [admin, other], timeoutCards, new bool[16], [0, 0], revealed, 0,
+    timeoutNow + 90_000, false, timeoutNow + 20_000));
+var autoMatch = TimeoutGame([]);
+Check(!autoMatch.AutoFlip(timeoutNow + 19_999, _ => 0, out _) &&
+      autoMatch.AutoFlip(timeoutNow + 20_000, _ => 0, out var autoMismatch) && !autoMismatch &&
+      autoMatch.Snapshot() is { Turn: 0, Waiting: false } autoMatched &&
+      autoMatched.Scores[0] == 1 && autoMatched.TurnEndsAt == timeoutNow + 40_000 &&
+      !autoMatch.AutoFlip(timeoutNow + 20_000, _ => 0, out _),
+    "memory timeout matches two random cards once and grants another 20 seconds");
+var autoPartial = TimeoutGame([0]);
+Check(autoPartial.AutoFlip(timeoutNow + 20_000, _ => 1, out var partialMismatch) && partialMismatch &&
+      autoPartial.Snapshot() is { Turn: 0, Waiting: true } partialSnapshot &&
+      partialSnapshot.Cards[0].Value == 0 && partialSnapshot.Cards[2].Value == 1,
+    "memory timeout keeps the manually opened card and opens one random card");
+autoPartial.HideMismatch();
+Check(autoPartial.Snapshot() is { Turn: 1, Waiting: false, TurnEndsAt: not null } &&
+      MemoryMatch.Restore(autoPartial.Checkpoint()).Snapshot().TurnEndsAt == autoPartial.Snapshot().TurnEndsAt,
+    "mismatch gives the next player a persisted fresh deadline");
+var autoPartialMatch = TimeoutGame([0]);
+Check(autoPartialMatch.AutoFlip(timeoutNow + 20_000, _ => 0, out var partialMatchedMismatch) &&
+      !partialMatchedMismatch && autoPartialMatch.Snapshot() is { Turn: 0, Waiting: false } partialMatched &&
+      partialMatched.Scores[0] == 1 && partialMatched.TurnEndsAt == timeoutNow + 40_000,
+    "matching an already opened card extends the same player's turn");
+var roundBeforeTurn = MemoryMatch.Restore(new MemoryMatchCheckpoint(
+    [admin, other], timeoutCards, new bool[16], [0, 0], [], 0,
+    timeoutNow + 10_000, false, timeoutNow + 20_000));
+Check(!roundBeforeTurn.AutoFlip(timeoutNow + 20_000, _ => 0, out _) &&
+      roundBeforeTurn.ExpireRound(timeoutNow + 20_000),
+    "the overall round deadline takes precedence over automatic turns");
 var legacyCards = Enumerable.Range(0, 10).SelectMany(value => new[] { value, value }).ToArray();
 var legacyMemory = MemoryMatch.Restore(new MemoryMatchCheckpoint(
     [admin, other], legacyCards, new bool[20], [0, 0], [], 0));
@@ -1471,6 +1503,70 @@ Check(roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].Joins == 1 &&
       roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].UniqueUsers == 1,
     "daily room analytics count successful entries and distinct accounts");
 var gameAnalytics = new GameAnalyticsService(reportTestDatabase, NullLogger<GameAnalyticsService>.Instance);
+var timeoutPresence = new RoomPresence();
+var timeoutRoom = timeoutPresence.GetOrCreate(Guid.NewGuid(), false, false, admin, false);
+timeoutRoom.ActiveGame = "memory-match";
+timeoutRoom.MemoryMatch = MemoryMatch.Restore(new MemoryMatchCheckpoint(
+    [admin, other], timeoutCards, new bool[16], [0, 0], [], 0,
+    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 90_000, false,
+    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1));
+var timeoutHub = new TestHubContext();
+var timeoutWorker = new MemoryMatchTimeoutService(timeoutPresence, new Okey101MatchmakingService(), timeoutHub,
+    reportTestDatabase, gameAnalytics, NullLogger<MemoryMatchTimeoutService>.Instance);
+await timeoutWorker.StartAsync(default);
+var timeoutWait = System.Diagnostics.Stopwatch.StartNew();
+while (timeoutWait.Elapsed < TimeSpan.FromSeconds(5))
+{
+    await Task.Delay(100);
+    lock (timeoutRoom.Sync)
+    {
+        var state = timeoutRoom.MemoryMatch!.Snapshot();
+        if (!state.Waiting && (state.Turn == 1 || state.Scores[0] == 1) &&
+            timeoutHub.Proxy.Arguments.Any(item => item.Method == "memoryMatchChanged")) break;
+    }
+}
+await timeoutWorker.StopAsync(default);
+Check(timeoutRoom.MemoryMatch.Snapshot() is { Waiting: false } timeoutResult &&
+      (timeoutResult.Turn == 1 || timeoutResult.Scores[0] == 1) &&
+      timeoutHub.Proxy.Arguments.Any(item => item.Method == "memoryMatchChanged"),
+    "memory timeout worker advances and broadcasts without player interaction");
+var timeoutPairPresence = new RoomPresence();
+var timeoutPairMatchmaking = new Okey101MatchmakingService();
+var timeoutPairRoomOne = timeoutPairPresence.GetOrCreate(Guid.NewGuid(), false, false, admin, true);
+var timeoutPairRoomTwo = timeoutPairPresence.GetOrCreate(Guid.NewGuid(), false, false, other, true);
+var timeoutPairPlayerOne = new RoomPairGamePlayer(admin, "Bir", null);
+var timeoutPairPlayerTwo = new RoomPairGamePlayer(other, "İki", null);
+timeoutPairMatchmaking.RegisterConnection(admin, "timeout-pair-one", timeoutPairRoomOne.Id);
+timeoutPairMatchmaking.RegisterConnection(other, "timeout-pair-two", timeoutPairRoomTwo.Id);
+timeoutPairMatchmaking.JoinRoomPairGameQueue(timeoutPairRoomOne.Id, "memory-match", timeoutPairPlayerOne, [timeoutPairPlayerOne]);
+var timeoutPairTable = timeoutPairMatchmaking.JoinRoomPairGameQueue(timeoutPairRoomTwo.Id, "memory-match",
+    timeoutPairPlayerTwo, [timeoutPairPlayerTwo])!;
+timeoutPairMatchmaking.SetRoomPairGameReady(admin, timeoutPairRoomOne.Id, "memory-match", true);
+timeoutPairMatchmaking.SetRoomPairGameReady(other, timeoutPairRoomTwo.Id, "memory-match", true);
+timeoutPairTable.SetCountdown(1);
+timeoutPairTable.StartGame();
+var timeoutPairGame = MemoryMatch.Restore(new MemoryMatchCheckpoint(
+    [admin, other], timeoutCards, Enumerable.Range(0, 16).Select(index => index >= 2).ToArray(),
+    [7, 0], [], 0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 90_000, false,
+    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1));
+typeof(RoomPairGameTable).GetProperty(nameof(RoomPairGameTable.MemoryMatch))!.SetValue(timeoutPairTable, timeoutPairGame);
+timeoutPairRoomOne.ActiveGame = timeoutPairRoomTwo.ActiveGame = "memory-match";
+timeoutPairRoomOne.MemoryMatch = timeoutPairRoomTwo.MemoryMatch = timeoutPairGame;
+var timeoutPairHub = new TestHubContext();
+var timeoutPairWorker = new MemoryMatchTimeoutService(timeoutPairPresence, timeoutPairMatchmaking, timeoutPairHub,
+    reportTestDatabase, gameAnalytics, NullLogger<MemoryMatchTimeoutService>.Instance);
+await timeoutPairWorker.StartAsync(default);
+var timeoutPairWait = System.Diagnostics.Stopwatch.StartNew();
+while (timeoutPairWait.Elapsed < TimeSpan.FromSeconds(5) &&
+       !(timeoutPairTable.View().RoundNumber == 2 &&
+         timeoutPairHub.GroupEvents.Count(item => item.Item2 == "pairGameTableChanged") >= 2))
+    await Task.Delay(100);
+await timeoutPairWorker.StopAsync(default);
+Check(timeoutPairTable.View() is { RoundNumber: 2, Started: false } timeoutPairView &&
+      timeoutPairView.RoundWins.SequenceEqual([1, 0]) &&
+      timeoutPairHub.GroupEvents.Any(item => item == ($"room:{timeoutPairRoomOne.Id}", "memoryMatchChanged")) &&
+      timeoutPairHub.GroupEvents.Any(item => item == ($"room:{timeoutPairRoomTwo.Id}", "memoryMatchChanged")),
+    "memory timeout advances matched series and broadcasts to both rooms");
 var analyticsPlayerOne = Guid.NewGuid();
 var analyticsPlayerTwo = Guid.NewGuid();
 var analyticsMatchId = Guid.NewGuid();

@@ -2279,6 +2279,7 @@ select:focus { outline: 1px solid #6f7450; }
   width:100%;
   margin:0 auto;
 }
+.memory-turn-timer { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); color: #ffe294; font-size: 10px; white-space: nowrap; }
 .memory-live-player {
   height:62px;
   display:flex;

@@ -61,6 +61,7 @@ export function MemoryMatch({
 }: Props) {
   const [busy, setBusy] = useState(false)
   const [remainingSeconds, setRemainingSeconds] = useState(90)
+  const [turnRemainingSeconds, setTurnRemainingSeconds] = useState(20)
   const [resultDialogDismissed, setResultDialogDismissed] = useState(false)
   const [previousGameFinished, setPreviousGameFinished] = useState(Boolean(game?.finished))
   const expiredRound = useRef<number | null>(null)
@@ -88,6 +89,15 @@ export function MemoryMatch({
     const interval = window.setInterval(updateTime, 250)
     return () => window.clearInterval(interval)
   }, [game?.roundEndsAt, gameActive, serverOffset])
+  useEffect(() => {
+    if (!gameActive || !game?.turnEndsAt) return
+    const turnEndsAt = game.turnEndsAt
+    const updateTime = () => setTurnRemainingSeconds(
+      Math.max(0, Math.ceil((turnEndsAt - Date.now() - serverOffset) / 1000)))
+    updateTime()
+    const interval = window.setInterval(updateTime, 250)
+    return () => window.clearInterval(interval)
+  }, [game?.turnEndsAt, gameActive, serverOffset])
   const eligibleMembers = members.filter((member) => !isPublic || member.seatIndex != null)
   const onlinePlayers = pairMode
     ? pairGameTable?.players.length ?? (pairGameQueue ? 1 : 0)
@@ -179,6 +189,9 @@ export function MemoryMatch({
               <span aria-hidden="true">◷</span>{game.roundEndsAt
                 ? `${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, '0')}`
                 : '1:30'}
+              {!game.finished && game.turnEndsAt && <small className="memory-turn-timer" role="timer">
+                Hamle: {turnRemainingSeconds} sn
+              </small>}
             </div>
             <div className="memory-live-player memory-live-player-right">
               <div><strong>{names[1]}</strong><b>{game.scores[1]}</b></div>

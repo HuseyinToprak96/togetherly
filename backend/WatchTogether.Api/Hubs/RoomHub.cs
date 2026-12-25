@@ -2102,6 +2102,17 @@ public sealed class RoomHub(
                 ? (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds
                 : (int?)null;
             table.StartGame(duration);
+            if (game == "memory-match")
+            {
+                foreach (var roomId in table.RoomIds)
+                {
+                    var pairedRoom = presence.ForRoom(roomId);
+                    if (pairedRoom is null) continue;
+                    lock (pairedRoom.Sync)
+                        if (!pairedRoom.IsClosed && pairedRoom.ActiveGame == game)
+                            pairedRoom.MemoryMatch = table.MemoryMatch;
+                }
+            }
             if (table.TryMarkAnalyticsRecorded())
             {
                 var firstRoom = presence.ForRoom(table.RoomIds[0]) ?? live;

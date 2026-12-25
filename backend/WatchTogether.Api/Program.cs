@@ -135,6 +135,7 @@ builder.Services.AddSingleton<GameAnalyticsService>();
 builder.Services.AddSingleton<RoomUsageAnalyticsService>();
 builder.Services.AddHostedService<ActivityAuditCleanupService>();
 builder.Services.AddHostedService<RoomUsageAnalyticsSamplingService>();
+builder.Services.AddHostedService<MemoryMatchTimeoutService>();
 builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();

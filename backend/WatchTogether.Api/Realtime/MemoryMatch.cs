@@ -3,10 +3,10 @@ namespace WatchTogether.Api.Realtime;
 public sealed record MemoryCard(int? Value, bool Matched);
 public sealed record MemoryMatchSnapshot(
     Guid[] Players, MemoryCard[] Cards, int[] Scores, int Turn,
-    bool Waiting, bool Finished, int? Winner, long? RoundEndsAt = null);
+    bool Waiting, bool Finished, int? Winner, long? RoundEndsAt = null, long? TurnEndsAt = null);
 public sealed record MemoryMatchCheckpoint(
     Guid[] Players, int[] Cards, bool[] Matched, int[] Scores, int[] Revealed, int Turn,
-    long? RoundEndsAt = null, bool TimedOut = false);
+    long? RoundEndsAt = null, bool TimedOut = false, long? TurnEndsAt = null);
 
 public sealed class MemoryMatch
 {
@@ -17,6 +17,8 @@ public sealed class MemoryMatch
     private readonly int[] _scores = new int[2];
     private readonly List<int> _revealed = [];
     private long? _roundEndsAt;
+    private long? _turnEndsAt;
+    public const int TurnDurationSeconds = 20;
     private bool _timedOut;
     private int _turn;
 
@@ -58,6 +60,7 @@ public sealed class MemoryMatch
         _roundEndsAt = checkpoint.RoundEndsAt ??
             DateTimeOffset.UtcNow.AddSeconds(MemoryMatchSettingsService.Defaults.RoundDurationSeconds).ToUnixTimeMilliseconds();
         _timedOut = checkpoint.TimedOut;
+        _turnEndsAt = checkpoint.TurnEndsAt ?? Now() + TurnDurationSeconds * 1000L;
         if (_revealed.Count == 2 && _cards[_revealed[0]] != _cards[_revealed[1]])
             HideMismatch();
     }
@@ -66,7 +69,9 @@ public sealed class MemoryMatch
 
     public MemoryMatchCheckpoint Checkpoint() => new(
         (Guid[])_players.Clone(), (int[])_cards.Clone(), (bool[])_matched.Clone(),
-        (int[])_scores.Clone(), _revealed.ToArray(), _turn, _roundEndsAt, _timedOut);
+        (int[])_scores.Clone(), _revealed.ToArray(), _turn, _roundEndsAt, _timedOut, _turnEndsAt);
+
+    private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public void StartRound(int durationSeconds)
     {
@@ -75,6 +80,7 @@ public sealed class MemoryMatch
         if (_timedOut || _scores.Sum() == _cards.Length / 2)
             throw new InvalidOperationException("Tur zaten sona erdi.");
         _roundEndsAt = DateTimeOffset.UtcNow.AddSeconds(durationSeconds).ToUnixTimeMilliseconds();
+        _turnEndsAt = Now() + TurnDurationSeconds * 1000L;
     }
 
     public bool ExpireRound(long now)
@@ -94,7 +100,8 @@ public sealed class MemoryMatch
             (Guid[])_players.Clone(),
             _cards.Select((value, index) => new MemoryCard(
                 _matched[index] || _revealed.Contains(index) ? value : null, _matched[index])).ToArray(),
-            (int[])_scores.Clone(), _turn, _revealed.Count == 2, finished, winner, _roundEndsAt);
+            (int[])_scores.Clone(), _turn, _revealed.Count == 2, finished, winner, _roundEndsAt,
+            finished || _revealed.Count == 2 ? null : _turnEndsAt);
     }
 
     public bool Flip(Guid player, int index)
@@ -103,6 +110,8 @@ public sealed class MemoryMatch
         if (_roundEndsAt is { } endsAt && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= endsAt)
             throw new InvalidOperationException("Tur süresi doldu.");
         if (_players[_turn] != player) throw new InvalidOperationException("Sıra sende değil.");
+        if (_turnEndsAt is { } turnEndsAt && Now() >= turnEndsAt)
+            throw new InvalidOperationException("Hamle süresi doldu.");
         if (_revealed.Count == 2) throw new InvalidOperationException("Kartların kapanmasını bekle.");
         if (index < 0 || index >= _cards.Length || _matched[index] || _revealed.Contains(index))
             throw new InvalidOperationException("Bu kart açılamaz.");
@@ -114,7 +123,31 @@ public sealed class MemoryMatch
         foreach (var card in _revealed) _matched[card] = true;
         _scores[_turn]++;
         _revealed.Clear();
+        _turnEndsAt = Now() + TurnDurationSeconds * 1000L;
         return false;
+    }
+
+    public bool AutoFlip(long now, Func<int, int> random, out bool mismatch)
+    {
+        mismatch = false;
+        if (_timedOut || _scores.Sum() == _cards.Length / 2 || _revealed.Count == 2 ||
+            _turnEndsAt is not { } deadline || now < deadline ||
+            _roundEndsAt is { } roundEnd && now >= roundEnd) return false;
+        while (_revealed.Count < 2)
+        {
+            var available = Enumerable.Range(0, _cards.Length)
+                .Where(index => !_matched[index] && !_revealed.Contains(index)).ToArray();
+            _revealed.Add(available[random(available.Length)]);
+        }
+        mismatch = _cards[_revealed[0]] != _cards[_revealed[1]];
+        if (!mismatch)
+        {
+            foreach (var card in _revealed) _matched[card] = true;
+            _scores[_turn]++;
+            _revealed.Clear();
+            _turnEndsAt = now + TurnDurationSeconds * 1000L;
+        }
+        return true;
     }
 
     public void HideMismatch()
@@ -122,5 +155,6 @@ public sealed class MemoryMatch
         if (_revealed.Count != 2) throw new InvalidOperationException("Kapatılacak kart yok.");
         _revealed.Clear();
         _turn = 1 - _turn;
+        _turnEndsAt = Now() + TurnDurationSeconds * 1000L;
     }
 }

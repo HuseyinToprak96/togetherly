@@ -48,6 +48,20 @@ test('a restored 20-card game renders all cards and ten pairs', () => {
   assert.match(markup, /Eşleşen Kart: 0 \/ 10/)
 })
 
+test('active turn deadline is displayed separately from the round timer', () => {
+  const game = {
+    players: ['one', 'two'], cards: Array.from({ length: 16 }, () => ({ value: null, matched: false })),
+    scores: [0, 0], turn: 0, waiting: false, finished: false, winner: null,
+    roundEndsAt: Date.now() + 90_000, turnEndsAt: Date.now() + 20_000,
+  }
+  const markup = renderToStaticMarkup(createElement(MemoryMatch, {
+    game, members: [{ accountId: 'one', displayName: 'Bir' }, { accountId: 'two', displayName: 'İki' }],
+    myAccountId: 'one', connected: true, onStart() {}, onFlip() {},
+  }))
+  assert.match(markup, /Hamle:.*20.*sn/)
+  assert.match(markup, /Kalan süre 90 saniye/)
+})
+
 test('a finished public game shows participation and replay actions in a dialog', () => {
   const game = {
     players: ['one', 'two'], cards: Array.from({ length: 16 }, () => ({ value: 0, matched: true })),

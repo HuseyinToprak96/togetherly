@@ -90,6 +90,7 @@ export type MemoryMatchState = {
   finished: boolean
   winner: number | null
   roundEndsAt?: number | null
+  turnEndsAt?: number | null
 }
 export type RoomPairGamePlayer = { accountId: string; displayName: string; avatarId: string | null }
 export type RoomPairGameQueue = {
