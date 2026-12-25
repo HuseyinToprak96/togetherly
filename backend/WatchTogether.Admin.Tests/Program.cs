@@ -483,7 +483,7 @@ await CheckMeetingPoint();
 
 async Task CheckMeetingPoint()
 {
-    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase { NormalizeMeetingPointState = true }),
         GoogleCredential.FromAccessToken("test"), config);
     var isolatedFeatures = new SocialFeatureSettings(isolatedDatabase);
     var isolatedWallet = new GoldWalletService(isolatedDatabase, isolatedFeatures);
@@ -514,6 +514,9 @@ async Task CheckMeetingPoint()
         "the ten fixed seats map to four isolated tables");
 
     var live = new LiveRoom(MeetingPoint.RoomId, true, false, null, false, MeetingPoint.SeatCount);
+    var empty = await meetingPoint.GetStateAsync(live);
+    Check(empty.Owners.Count == 0 && empty.Offers.Count == 0 && empty.Coffees.Count == 0,
+        "an empty meeting point can initialize and load its Firebase state");
     var sparseSeats = new LiveRoom(MeetingPoint.RoomId, true, false, null, false, MeetingPoint.SeatCount);
     sparseSeats.Members["left"] = new LiveMember("left", "Left", false, false, false, firstAccount, SeatIndex: 0);
     sparseSeats.Members["right"] = new LiveMember("right", "Right", false, false, false, secondAccount, SeatIndex: 6);
@@ -523,6 +526,14 @@ async Task CheckMeetingPoint()
     var initial = await meetingPoint.GetStateAsync(live);
     Check(initial.Offers["0"].AccountId == firstAccount,
         "the first seated person receives the first table ownership offer");
+    Check((await meetingPoint.GetStateAsync(live)).Offers["0"].AccountId == firstAccount,
+        "numeric table keys survive Firebase's array representation on subsequent reads");
+    live.Members["third"] = new LiveMember("third", "Third", false, false, false, thirdAccount, SeatIndex: 4);
+    await meetingPoint.GetStateAsync(live);
+    var sparseOffers = await meetingPoint.GetStateAsync(live);
+    Check(sparseOffers.Offers["0"].AccountId == firstAccount && sparseOffers.Offers["2"].AccountId == thirdAccount,
+        "sparse Firebase table arrays retain their numeric indices");
+    live.Members.Remove("third");
     live.Members["second"] = new LiveMember("second", "Second", false, false, false, secondAccount, SeatIndex: 1);
     var declined = await meetingPoint.AnswerOwnershipAsync(live, firstAccount, false);
     Check(declined.Offers["0"].AccountId == secondAccount,
@@ -548,6 +559,10 @@ async Task CheckMeetingPoint()
         throw new Exception("cross-table coffee order was accepted");
     }
     catch (InvalidOperationException exception) when (exception.Message.Contains("kendi masandaki", StringComparison.Ordinal)) { }
+    live.Members.Clear();
+    await meetingPoint.GetStateAsync(live);
+    Check((await meetingPoint.GetStateAsync(live)).Owners.Count == 0,
+        "an empty room remains readable after its last seated member leaves");
 }
 
 await CheckDailyTasks();
@@ -1946,6 +1961,7 @@ using (var botServices = new ServiceCollection()
           publicBotRooms.All(room => room.Members.Count == 0 && botPresence.GetVoicePreview(room.Id).ListenerCount == room.Bots.Length),
         "bots have unique nicknames and avatars and count only as listeners");
     var botRoomsController = new RoomsController(botRooms, botPresence, botHubContext, socialFeatures, moderation, creationPayments, botDatabase, botOkey101Matchmaking);
+    botRoomsController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
     var publicPreviews = (RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!;
     var serializedPreviews = System.Text.Json.JsonSerializer.Serialize(publicPreviews);
     Check(publicPreviews.Sum(room => room.ListenerCount) == 20 &&
@@ -4357,6 +4373,7 @@ var privatePreviewLive = presence.GetOrCreate(privatePreviewRoom.Id, false, fals
 privatePreviewLive.Members["owner"] = new LiveMember("owner", "Owner", false, false, true, previewOwner, AvatarId: "bee");
 privatePreviewLive.Members["friend"] = new LiveMember("friend", "Friend", false, false, false, previewInvitee, AvatarId: "hero-star");
 var publicRoomsController = new RoomsController(rooms, presence, hub, socialFeatures, moderation, creationPayments, database, okey101Matchmaking);
+publicRoomsController.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 var publicCards = (RoomSummaryDto[])((OkObjectResult)(await publicRoomsController.Public()).Result!).Value!;
 Check(publicCards.Single(room => room.JoinCode == "PUB005") is { Name: "Bi Kahve", Category: "Sohbet" } &&
       publicCards.Single(room => room.JoinCode == "PUB006") is { Name: "Bi Mola", Category: "Sohbet" } &&
@@ -8593,6 +8610,7 @@ sealed class FakeFirebase : HttpMessageHandler
     public int FailPatchCountdown { get; set; }
     public string? FailPutPathOnAttempt { get; set; }
     public int FailPutCountdown { get; set; }
+    public bool NormalizeMeetingPointState { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -8626,7 +8644,8 @@ sealed class FakeFirebase : HttpMessageHandler
                 if (request.Headers.TryGetValues("If-Match", out var matches) &&
                     matches.Single() != ETag(Read(path)?.ToJsonString() ?? "null"))
                     return new HttpResponseMessage(HttpStatusCode.PreconditionFailed);
-                Write(path, body);
+                Write(path, NormalizeMeetingPointState && path == MeetingPoint.StatePath
+                    ? NormalizeFirebase(body) : body);
             }
             else if (request.Method == HttpMethod.Patch)
             {
@@ -8647,6 +8666,34 @@ sealed class FakeFirebase : HttpMessageHandler
 
     private static string ETag(string json) =>
         $"\"{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(json)))}\"";
+
+    private static JsonNode? NormalizeFirebase(JsonNode? value)
+    {
+        if (value is JsonObject obj)
+        {
+            var normalized = new JsonObject();
+            foreach (var item in obj)
+                if (NormalizeFirebase(item.Value) is { } child) normalized[item.Key] = child;
+            if (normalized.Count == 0) return null;
+            var indices = normalized.Select(item => int.TryParse(item.Key, out var index) &&
+                index >= 0 && index.ToString() == item.Key ? index : -1).ToArray();
+            if (indices.All(index => index >= 0) && indices.Max() < 2 * indices.Length)
+            {
+                var array = new JsonArray();
+                for (var index = 0; index <= indices.Max(); index++)
+                    array.Add(normalized[index.ToString()]?.DeepClone());
+                return array;
+            }
+            return normalized;
+        }
+        if (value is JsonArray arrayValue)
+        {
+            var array = new JsonArray();
+            foreach (var item in arrayValue) array.Add(NormalizeFirebase(item));
+            return array.Any(item => item is not null) ? array : null;
+        }
+        return value?.DeepClone();
+    }
 
     private JsonNode? Read(string path)
     {

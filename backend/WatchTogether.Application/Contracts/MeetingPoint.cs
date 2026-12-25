@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace WatchTogether.Application.Contracts;
 
 public static class MeetingPoint
@@ -34,12 +37,41 @@ public sealed record MeetingPointView(
 
 public sealed class FirebaseMeetingPointRecord
 {
+    public int SchemaVersion { get; set; } = 1;
+    [JsonConverter(typeof(FirebaseNumericKeyDictionaryConverter<Guid>))]
     public Dictionary<string, Guid> Owners { get; set; } = new();
+    [JsonConverter(typeof(FirebaseNumericKeyDictionaryConverter<FirebaseMeetingPointOfferRecord>))]
     public Dictionary<string, FirebaseMeetingPointOfferRecord> Offers { get; set; } = new();
+    [JsonConverter(typeof(FirebaseNumericKeyDictionaryConverter<List<Guid>>))]
     public Dictionary<string, List<Guid>> Declined { get; set; } = new();
     public Dictionary<string, long> SeatedAt { get; set; } = new();
     public Dictionary<string, FirebaseMeetingPointCoffeeRecord> Coffees { get; set; } = new();
     public Dictionary<string, FirebaseMeetingPointOrderRecord> Orders { get; set; } = new();
+}
+
+public sealed class FirebaseNumericKeyDictionaryConverter<T> : JsonConverter<Dictionary<string, T>>
+{
+    public override Dictionary<string, T> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray)
+            return JsonSerializer.Deserialize<Dictionary<string, T>>(ref reader, options)
+                ?? throw new JsonException("Masa durumu geçersiz.");
+
+        using var document = JsonDocument.ParseValue(ref reader);
+        var result = new Dictionary<string, T>();
+        var index = 0;
+        foreach (var item in document.RootElement.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Null)
+                result[index.ToString(System.Globalization.CultureInfo.InvariantCulture)] =
+                    item.Deserialize<T>(options) ?? throw new JsonException("Masa durumu geçersiz.");
+            index++;
+        }
+        return result;
+    }
+
+    public override void Write(Utf8JsonWriter writer, Dictionary<string, T> value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, value, options);
 }
 
 public sealed record FirebaseMeetingPointOfferRecord(Guid AccountId, Guid OperationId, long ExpiresAt);
