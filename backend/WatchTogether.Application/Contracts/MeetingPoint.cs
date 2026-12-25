@@ -8,7 +8,7 @@ public static class MeetingPoint
     public static readonly Guid RoomId = Guid.Parse("c0000000-0000-0000-0000-000000000007");
     public const string JoinCode = "MEET001";
     public const int SeatCount = 10;
-    public const int OwnerPrice = 5;
+    public const int OwnerPrice = 20;
     public const long OfferDurationMilliseconds = 30_000;
 
     public static int? TableForSeat(int? seat) => seat switch

@@ -1,4 +1,5 @@
 import { Avatar } from '../lib/Avatar'
+import { Icon } from './Icons'
 
 const previewGuests = [
   { avatarId: 'star-owl', name: 'Luna' },
@@ -19,7 +20,7 @@ export function VoiceRoomPreview({ avatarId, name }: { avatarId?: string | null;
         <article className="voice-avatar-preview-card current">
           <div className="voice-avatar-preview-art">
             <Avatar avatarId={avatarId} name={name} />
-            <span className="voice-avatar-preview-mic" aria-label="Mikrofon açık">🎙</span>
+            <span className="voice-avatar-preview-mic" role="img" aria-label="Mikrofon açık"><Icon name="microphone" /></span>
           </div>
           <strong>{name || 'Sen'}</strong>
           <small>Sen · Mikrofon açık</small>
@@ -28,7 +29,7 @@ export function VoiceRoomPreview({ avatarId, name }: { avatarId?: string | null;
           <article className="voice-avatar-preview-card" key={guest.avatarId}>
             <div className="voice-avatar-preview-art">
               <Avatar avatarId={guest.avatarId} name={guest.name} />
-              <span className="voice-avatar-preview-mic" aria-label="Mikrofon açık">🎙</span>
+              <span className="voice-avatar-preview-mic" role="img" aria-label="Mikrofon açık"><Icon name="microphone" /></span>
             </div>
             <strong>{guest.name}</strong>
             <small>Mikrofon açık</small>

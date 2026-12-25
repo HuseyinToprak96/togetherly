@@ -4,6 +4,7 @@ import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, ge
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
+import { MEETING_POINT_OWNER_PRICE } from './meetingPoint'
 import { useTypingState } from './useTyping'
 import { applyMemberLikeState, getCachedProfileLikes, getWatchedMemberLikes, hasMemberLikesTransport, loadProfileLikes,
   sendLikeOnce, subscribeProfileLikes, updateProfileLikes, updateWatchedMemberLikes, type MemberLikeState, type WatchedLikes } from './roomLikes'
@@ -680,7 +681,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       },
       takeSeat: async (index: number) => invoke('TakeSeat', index, roomRef.current?.cardKind === 0 ? null : await confirmVoicePrice()),
       getMeetingPointState: () => invoke<MeetingPointView>('GetMeetingPointState'),
-      answerMeetingPointOwnership: (accept: boolean) => invoke<MeetingPointView>('AnswerMeetingPointOwnership', accept),
+      answerMeetingPointOwnership: (accept: boolean) => invoke<MeetingPointView>('AnswerMeetingPointOwnership', accept, accept ? MEETING_POINT_OWNER_PRICE : null),
       orderMeetingPointCoffee: (recipientAccountId: string, coffeeId: string, operationId: string) =>
         invoke<MeetingPointView>('OrderMeetingPointCoffee', recipientAccountId, coffeeId, operationId),
       removeMeetingPointMemberFromTable: (connectionId: string) =>

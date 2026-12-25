@@ -9,7 +9,8 @@ import { useRoom } from '../lib/useRoom'
 import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } from '../lib/games'
 import { GameIcon } from './GameIcon'
 import { GameFullscreenButton } from './GameFullscreenButton'
-import { CallPanel, MemberActionIcon, RoomPeopleGrid } from './CallPanel'
+import { CallPanel, RoomPeopleGrid } from './CallPanel'
+import { Icon as MemberActionIcon } from './Icons'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
@@ -1440,7 +1441,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 aria-pressed={state.microphoneLocked}
                 aria-label={state.microphoneLocked ? 'Mikrofon kilidini aç' : 'Mikrofonları kapat ve kilitle'}
                 onClick={() => void toggleMicrophoneLock()}>
-                <span className="room-choice-icon media-microphone-icon" aria-hidden="true">{state.microphoneLocked ? '🔇' : '🎙️'}</span>
+                <span className="room-choice-icon media-microphone-icon" aria-hidden="true"><MemberActionIcon name={state.microphoneLocked ? 'microphone-off' : 'microphone'} /></span>
                 <span>
                   <strong>Mikrofon kilidi</strong>
                   <small>{state.isOneToOne ? 'İki oda yöneticisi de kilitten etkilenmez' : state.microphoneLocked ? 'Kurucu ve izin verdikleri açabilir · yeniden kilitleyince izinler sıfırlanır' : 'Mikrofonları kilitle; kilitliyken kişilere ayrı ayrı izin verebilirsin'}</small>

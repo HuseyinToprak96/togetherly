@@ -6,7 +6,7 @@ export const COFFEES = [
 ]
 
 export const COFFEE_DURATION_MS = 5 * 60 * 1000
-export const OWNER_PRICE = 5
+export const OWNER_PRICE = 20
 export const OWNER_OFFER_MS = 30_000
 export const TABLE_CAPACITIES = [2, 2, 2, 4]
 export const PREVIEW_MEMBERS = [

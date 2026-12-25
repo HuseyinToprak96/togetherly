@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
+import { iconsModule } from './helpers/icons.mjs'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
@@ -34,6 +35,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
+  .replace("from './Icons'", `from '${iconsModule}'`)
 const { CallPanel, RoomPeopleGrid, RoomGiftEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
 const giftsCompiled = ts.transpileModule(giftsSource, {
@@ -59,6 +61,7 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
   .replace("from '../lib/roomMembers'", `from '${memberModule}'`)
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null};export function RoomGiftEffects(){return null}'")
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
+  .replace("from './Icons'", `from '${iconsModule}'`)
 const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
 
 test('profile gold tip is one gold, reuses an operation on retry, and confirms without hiding the profile', () => {
@@ -368,7 +371,7 @@ test('pair participants cannot revoke each other’s media or management permiss
 
 test('gift action stays visible while gifts and balance are loading or unavailable', () => {
   assert.match(render(), /class="member-action icon-only action-gift" aria-label="Hediye gönder"/)
-  assert.match(render(), /<svg aria-hidden="true"[^>]*><path/)
+  assert.match(render(), /<svg class="app-icon" aria-hidden="true"[^>]*><path/)
   assert.doesNotMatch(render(), />Hediye gönder<\/span>/)
   assert.match(render({ giftError: 'Hata', walletError: 'Hata' }), /aria-label="Hediye gönder"/)
 })
@@ -427,7 +430,7 @@ test('gift action is hidden for disabled gold, own profile and guest recipients'
 
 test('two-person room cards show only the closed microphone icon', () => {
   const markup = render({ showMicrophoneStatus: true, videoStreams: {}, speakingMembers: ['other'], members: [me, { ...other, mic: true }] })
-  assert.match(markup, /class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇/)
+  assert.match(markup, /class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><svg class="app-icon"/)
   assert.match(markup, /class="room-person-card speaking(?: [^"]*)?"/)
   assert.doesNotMatch(markup, />🎙️/)
 })

@@ -49,6 +49,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './games'", `from '${games}'`)
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
+  .replace("from './meetingPoint'", "from 'data:text/javascript,export const MEETING_POINT_OWNER_PRICE=20'")
   .replace("from './roomLikes'", `from '${likes}'`)
   .replace("from './roomGifts'", `from '${gifts}'`)
 const { useRoom } = await import(moduleUrl(compiled))

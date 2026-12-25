@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { activeMeetingPointCoffees, MEETING_POINT_TABLES as TABLES, meetingPointTableAction, tableForSeat } from '../lib/meetingPoint'
+import { activeMeetingPointCoffees, MEETING_POINT_OWNER_PRICE, MEETING_POINT_TABLES as TABLES, meetingPointTableAction, tableForSeat } from '../lib/meetingPoint'
 import type { Member, MeetingPointView } from '../lib/types'
+import { Icon } from './Icons'
 import './MeetingPointRoom.css'
 
 const COFFEES = [
@@ -304,9 +305,9 @@ export function MeetingPointRoom({
       <span className="meeting-point-tip">☕ Kahve için makineye dokun</span>
     </div>
     {myOffer && <div className="meeting-point-offer" role="status">
-      <p>👑 Masa sahipliği teklifi · {Math.max(0, Math.ceil((myOffer.expiresAt - currentTime) / 1000))} sn · 5 altın</p>
+      <p>👑 Masa sahipliği teklifi · {Math.max(0, Math.ceil((myOffer.expiresAt - currentTime) / 1000))} sn · {MEETING_POINT_OWNER_PRICE} altın</p>
       <div className="meeting-point-owner-actions">
-        <button type="button" className="secondary-button" disabled={!connected || busy || (walletBalance ?? 0) < 5 || myOffer.expiresAt <= currentTime}
+        <button type="button" className="secondary-button" disabled={!connected || busy || (walletBalance ?? 0) < MEETING_POINT_OWNER_PRICE || myOffer.expiresAt <= currentTime}
           onClick={() => void perform(() => onAnswerOwnership(true))}>Kabul et</button>
         <button type="button" className="ghost-button" disabled={!connected || busy || myOffer.expiresAt <= currentTime}
           onClick={() => void perform(() => onAnswerOwnership(false))}>Reddet</button>
@@ -323,7 +324,7 @@ export function MeetingPointRoom({
           const left = cup ? Math.max(0, Math.ceil((cup.expiresAt - currentTime) / 1000)) : 0
           return <div className="meeting-point-person" key={person.connectionId}>
             <span className="meeting-point-person-name">{person.displayName}{person.connectionId === me ? ' · Sen' : ''}</span>
-            <span className="meeting-point-person-status">{person.mic ? '🎙' : '◦'}{cup ? ` ☕ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''}</span>
+            <span className="meeting-point-person-status"><span role="img" aria-label={person.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><Icon name={person.mic ? 'microphone' : 'microphone-off'} /></span>{cup ? ` ☕ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''}</span>
             {isSelectedOwner && person.connectionId !== me && <button type="button" className="meeting-point-kick"
               disabled={!connected || busy} onClick={() => confirmRemove(person)}>Çıkar</button>}
           </div>

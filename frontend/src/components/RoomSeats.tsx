@@ -5,6 +5,7 @@ import { privateMemberName } from '../lib/roomMembers'
 import type { Member, RoomGiftEffect, RoomLikeEffect } from '../lib/types'
 import { MediaElement, RoomGiftEffects } from './CallPanel'
 import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
+import { Icon } from './Icons'
 
 type Props = {
   seatCount: number
@@ -72,7 +73,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${privateRoom ? privateMemberName(occupant) : occupant.displayName}, ${occupant.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, profilini aç`}>
                   <span className={`room-seat-avatar-wrap${videoStream?.getVideoTracks().length ? ' with-video' : isPhotoAvatarId(occupant.avatarId) ? ' with-photo-avatar' : ''}${occupant.connectionId === me && videoStream?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}>
                     {videoStream?.getVideoTracks().length ? <MediaElement stream={videoStream} kind="video" muted /> : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" fillFrame />}
-                    {!occupant.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı">🔇</span>}
+                    {!occupant.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><Icon name="microphone-off" /></span>}
                   </span>
                   <strong>{privateRoom ? privateMemberName(occupant) : `${occupant.displayName}${occupant.connectionId === me ? ' (sen)' : ''}`}</strong>
                 </button>

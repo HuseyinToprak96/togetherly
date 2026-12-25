@@ -1,5 +1,7 @@
 import type { MeetingPointView } from './types'
 
+export const MEETING_POINT_OWNER_PRICE = 20
+
 export const MEETING_POINT_TABLES = [
   { name: 'Pencere masası', seats: [0, 1] },
   { name: 'Köşe masası', seats: [2, 3] },

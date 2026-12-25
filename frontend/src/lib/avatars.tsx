@@ -66,6 +66,7 @@ export const AVATAR_OPTIONS = [
   { id: 'redhead-portrait-woman', name: 'Kızıl Portre', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'amber-portrait-woman', name: 'Kehribar Portre', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'brunette-portrait-woman', name: 'Esmer Portre', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
+  { id: 'neon-mask', name: 'Neon Maske', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo' },
   { id: 'admin-gold', name: 'Altın Muhafız', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true },
   { id: 'admin-crimson', name: 'Kızıl Yönetici', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true },
   { id: 'admin-sovereign', name: 'Asıl Admin', background: '#101114', fur: '#101114', accent: '#101114', shape: 'photo', adminOnly: true, primaryAdminOnly: true },

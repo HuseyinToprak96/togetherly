@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
+import { iconsModule } from './helpers/icons.mjs'
 
 const gamesSource = await readFile(new URL('../src/lib/games.ts', import.meta.url), 'utf8')
 const gamesCompiled = ts.transpileModule(gamesSource, {
@@ -16,6 +17,7 @@ const compiled = ts.transpileModule(source, {
 }).outputText.replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
   .replace("from '../lib/games'", `from '${gamesModule}'`)
   .replace("from './GameIcon'", "from 'data:text/javascript,export function GameIcon(){return null}'")
+  .replace("from './Icons'", `from '${iconsModule}'`)
 const voiceModule = `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`
 const { RoomVoiceCount, RoomCardCounts } = await import(voiceModule)
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')

@@ -27,13 +27,13 @@ test('sahiplik teklifi oturma sırasıyla ve otuz saniyelik süreyle ilerler', (
   assert.throws(() => respondToOwnerOffer(offered, true, 1000 + 2 * OWNER_OFFER_MS), /teklifin yok/)
 })
 
-test('sahiplik kabulü beş örnek altın harcar; sadece sahip kişiyi çıkarabilir', () => {
+test('sahiplik kabulü yirmi örnek altın harcar; sadece sahip kişiyi çıkarabilir', () => {
   const seated = selectTable(createPreviewState(), 0, 1000)
   const offered = updateOwnership(seated, 1000 + OWNER_OFFER_MS)
   assert.throws(() => removeFromTable(offered, 'deniz', 31_000), /Yalnızca masa sahibi/)
-  assert.throws(() => respondToOwnerOffer({ ...offered, balance: 4 }, true, 31_000), /yetersiz/)
+  assert.throws(() => respondToOwnerOffer({ ...offered, balance: 19 }, true, 31_000), /yetersiz/)
   const owner = respondToOwnerOffer(offered, true, 31_000)
-  assert.equal(owner.balance, 95)
+  assert.equal(owner.balance, 80)
   assert.equal(owner.ownership[0].ownerId, 'you')
   assert.throws(() => removeFromTable(owner, 'kaan', 32_000), /masanda bulunamadı/)
   assert.equal(removeFromTable(owner, 'deniz', 32_000).members.find((member) => member.id === 'deniz').table, null)

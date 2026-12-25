@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Avatar } from '../lib/Avatar'
+import { Icon } from './Icons'
 import { tabooCircleLayout } from '../lib/tabooCircleLayout'
 import type { Member, TabooPlayer, TabooState } from '../lib/types'
 
@@ -153,7 +154,7 @@ export function TabooGame({
               {isGiver
                 ? <small className="taboo-turn-label" aria-label={state?.transitionEndsAt != null ? 'Sıradaki oyuncu' : 'Sırası gelen oyuncu'}>{state?.transitionEndsAt != null ? 'Sıradaki' : 'Sıra onda'}</small>
                 : <small>{isOneToOne ? (state ? 'Tahmin ediyor' : 'Oyuncu') : `Takım ${player.team === 0 ? 'A' : 'B'}`}</small>}
-              {!member?.mic && <small className="microphone-closed" aria-label="Mikrofon kapalı">🔇</small>}
+              {!member?.mic && <small className="microphone-closed" role="img" aria-label="Mikrofon kapalı"><Icon name="microphone-off" /></small>}
               {voiceRemaining !== null && <small className="room-person-expiry" aria-label={`Koltuk süresi ${voiceRemaining} saniye`}>⏱ {Math.floor(voiceRemaining / 60)}:{String(voiceRemaining % 60).padStart(2, '0')}</small>}
             </div>
           )

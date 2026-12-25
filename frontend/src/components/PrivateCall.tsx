@@ -9,7 +9,8 @@ import { useCall } from '../lib/useCall'
 import { useMinimizedBarPosition } from '../lib/useMinimizedBarPosition'
 import type { SignalHandler, SignalPayload } from '../lib/useRoom'
 import type { Member } from '../lib/types'
-import { CameraPreviewDialog, MediaElement, MemberActionIcon } from './CallPanel'
+import { CameraPreviewDialog, MediaElement } from './CallPanel'
+import { Icon as MemberActionIcon } from './Icons'
 import { useSocialFeatures } from '../lib/socialFeatures'
 
 type CallMember = { id: string; name: string; avatarId?: string | null; cam: boolean; participationId: string }

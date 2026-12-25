@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
+import { iconsModule } from './helpers/icons.mjs'
 
 const source = await readFile(new URL('../src/components/TabooGame.tsx', import.meta.url), 'utf8')
 const layoutSource = await readFile(new URL('../src/lib/tabooCircleLayout.ts', import.meta.url), 'utf8')
@@ -20,6 +21,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/Avatar'", `from '${avatarStub}'`)
   .replace("from '../lib/tabooCircleLayout'", `from '${layoutModule}'`)
+  .replace("from './Icons'", `from '${iconsModule}'`)
 const { TabooGame } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const noop = async () => {}
@@ -39,7 +41,7 @@ function render(overrides = {}) {
 
 test('Taboo circle shows only closed microphone icons and remaining voice time', () => {
   const markup = render()
-  assert.match(markup, /class="microphone-closed" aria-label="Mikrofon kapalı">🔇/)
+  assert.match(markup, /class="microphone-closed" role="img" aria-label="Mikrofon kapalı"><svg class="app-icon"/)
   assert.doesNotMatch(markup, />🎙️/)
   assert.match(markup, /aria-label="Koltuk süresi (119|120) saniye"/)
 })

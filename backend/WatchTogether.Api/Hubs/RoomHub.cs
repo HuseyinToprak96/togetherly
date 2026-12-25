@@ -3965,7 +3965,8 @@ public sealed class RoomHub(
                     throw new HubException("Sese çıkmak için hesap veya misafir profili oluşturmalısın.");
                 if (mic && live.HasVoiceLimit && current.ExpiresAt is { } expiry && expiry <= now)
                     throw new HubException("Ses süren doldu; tekrar katılmayı dene.");
-                needsVoiceEntry = mic && live.HasVoiceLimit && current.ExpiresAt is null;
+                needsVoiceEntry = mic && live.HasVoiceLimit && current.ExpiresAt is null &&
+                    !(live.Id == MeetingPoint.RoomId && current.SeatIndex is not null);
             }
             if (needsVoiceEntry)
             {
@@ -4652,7 +4653,7 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task<MeetingPointView> AnswerMeetingPointOwnership(bool accept)
+    public async Task<MeetingPointView> AnswerMeetingPointOwnership(bool accept, int? expectedPrice)
     {
         var (live, me) = Current();
         if (live.Id != MeetingPoint.RoomId || meetingPointService is null || me.AccountId is not { } accountId)
@@ -4662,7 +4663,24 @@ public sealed class RoomHub(
         {
             if (accept && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
                 throw new HubException("Altın işlemleri şu anda kapalı.");
+            if (accept && expectedPrice != MeetingPoint.OwnerPrice)
+                throw new HubException("Masa sahipliği fiyatı değişti. Güncel fiyatı görmek için sayfayı yenile.");
             var view = await meetingPointService.AnswerOwnershipAsync(live, accountId, accept, Context.ConnectionAborted);
+            LiveMember[] unlimitedOwners = [];
+            if (accept)
+            {
+                lock (live.Sync)
+                {
+                    unlimitedOwners = live.Members.Values.Where(member =>
+                        member.AccountId == accountId && MeetingPoint.TableForSeat(member.SeatIndex) is { } table &&
+                        view.Owners.TryGetValue(table.ToString(System.Globalization.CultureInfo.InvariantCulture), out var owner) &&
+                        owner == accountId).Select(member => member with { ExpiresAt = null }).ToArray();
+                    foreach (var owner in unlimitedOwners)
+                        live.Members[owner.ConnectionId] = owner;
+                }
+            }
+            foreach (var owner in unlimitedOwners)
+                await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", owner, Context.ConnectionAborted);
             await Clients.Group(Group(live.Id)).SendAsync("meetingPointChanged", view, Context.ConnectionAborted);
             await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(accountId));
             return view;
@@ -5087,7 +5105,8 @@ public sealed class RoomHub(
             if (live.CameraLocked && sendingVideo && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
                 throw new HubException("Kameralar oda kurucusu tarafından kilitlendi.");
             if (live.HasVoiceLimit && sendingAudio &&
-                (!live.IsInVoice(current, LiveRoom.Now()) || current.ExpiresAt is null))
+                (!live.IsInVoice(current, LiveRoom.Now()) ||
+                 current.ExpiresAt is null && !(live.Id == MeetingPoint.RoomId && current.SeatIndex is not null)))
                 throw new HubException("Ses göndermek için ses veya sinema koltuğuna ya da Tabu dairesine katılmalısın.");
             sameRoom = live.Members.ContainsKey(targetConnectionId);
             if (live.Id == MeetingPoint.RoomId &&

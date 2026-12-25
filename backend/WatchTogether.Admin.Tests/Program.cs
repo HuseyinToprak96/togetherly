@@ -568,14 +568,24 @@ async Task CheckMeetingPoint()
     var sparseOffers = await meetingPoint.GetStateAsync(live);
     Check(sparseOffers.Offers["0"].AccountId == firstAccount && sparseOffers.Offers["2"].AccountId == thirdAccount,
         "sparse Firebase table arrays retain their numeric indices");
+    await isolatedWallet.CreditAsync(thirdAccount, 19, "meeting-insufficient", "test");
+    try
+    {
+        await meetingPoint.AnswerOwnershipAsync(live, thirdAccount, true);
+        throw new Exception("meeting point ownership accepted less than twenty gold");
+    }
+    catch (GoldWalletInsufficientFundsException) { }
+    Check(await isolatedWallet.GetBalanceAsync(thirdAccount) == 19 &&
+          (await meetingPoint.GetStateAsync(live)).Offers["2"].AccountId == thirdAccount,
+        "insufficient ownership funds leave the offer and balance unchanged");
     live.Members.Remove("third");
     live.Members["second"] = new LiveMember("second", "Second", false, false, false, secondAccount, SeatIndex: 1);
     var declined = await meetingPoint.AnswerOwnershipAsync(live, firstAccount, false);
     Check(declined.Offers["0"].AccountId == secondAccount,
         "declining ownership offers it to the next seated table member");
     var owner = await meetingPoint.AnswerOwnershipAsync(live, secondAccount, true);
-    Check(owner.Owners["0"] == secondAccount && await isolatedWallet.GetBalanceAsync(secondAccount) == 45,
-        "accepting ownership charges exactly five gold");
+    Check(owner.Owners["0"] == secondAccount && await isolatedWallet.GetBalanceAsync(secondAccount) == 30,
+        "accepting ownership charges exactly twenty gold");
 
     var operationId = Guid.NewGuid();
     var order = await meetingPoint.BuyCoffeeAsync(live, firstAccount, secondAccount, "turkish", operationId);
@@ -3871,7 +3881,7 @@ foreach (var avatarId in new[]
     "night-explorer-woman", "sun-lion", "ocean-cat",
     "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
     "moon-wolf-woman", "moon-wolf-man", "golden-portrait-man", "flower-portrait-woman",
-    "redhead-portrait-woman", "amber-portrait-woman", "brunette-portrait-woman"
+    "redhead-portrait-woman", "amber-portrait-woman", "brunette-portrait-woman", "neon-mask"
 })
 {
     Check(AvatarCatalog.IsSelectable(avatarId) && await avatars.GetPriceAsync(avatarId) == 0,
@@ -6319,6 +6329,53 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
 var originalGoldEnabled = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold);
 var originalOperationTariffs = await socialFeatures.GetOperationTariffsAsync();
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
+var meetingOwnerId = Guid.NewGuid();
+var meetingGuestId = Guid.NewGuid();
+await wallet.CreditAsync(meetingOwnerId, 20, "meeting-owner-funds", "test");
+var meetingLive = presence.GetOrCreate(MeetingPoint.RoomId, true, false, null, false, MeetingPoint.SeatCount);
+meetingLive.Members["meeting-owner"] = new LiveMember("meeting-owner", "Owner", false, false, false, meetingOwnerId,
+    ExpiresAt: LiveRoom.Now() + LiveRoom.VoiceDurationMilliseconds, SeatIndex: 0);
+presence.Track("meeting-owner", meetingLive.Id);
+var meetingService = new MeetingPointRoomService(database, wallet);
+var meetingOwnerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+    socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
+    meetingPointService: meetingService)
+{
+    Context = new TestContext("meeting-owner", new ClaimsPrincipal(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, meetingOwnerId.ToString())], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups
+};
+await meetingService.GetStateAsync(meetingLive);
+meetingLive.Members["meeting-guest"] = new LiveMember("meeting-guest", "Guest", false, false, false, meetingGuestId,
+    ExpiresAt: LiveRoom.Now() + 3_600_000, SeatIndex: 1);
+presence.Track("meeting-guest", meetingLive.Id);
+try
+{
+    await meetingOwnerHub.AnswerMeetingPointOwnership(true, 5);
+    throw new Exception("outdated meeting point price was accepted");
+}
+catch (HubException exception) when (exception.Message.Contains("fiyatı değişti", StringComparison.Ordinal)) { }
+Check(await wallet.GetBalanceAsync(meetingOwnerId) == 20,
+    "an outdated ownership price is rejected before charging");
+var meetingOwnerView = await meetingOwnerHub.AnswerMeetingPointOwnership(true, 20);
+Check(meetingOwnerView.Owners["0"] == meetingOwnerId && await wallet.GetBalanceAsync(meetingOwnerId) == 0 &&
+      meetingLive.Members["meeting-owner"].ExpiresAt is null &&
+      meetingLive.Members["meeting-guest"].ExpiresAt is not null,
+    "meeting point ownership costs twenty gold and removes only the owner's seat deadline");
+await meetingOwnerHub.SetMedia(true, false);
+using (var meetingAudio = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"}}"""))
+    await meetingOwnerHub.Signal("meeting-guest", meetingAudio.RootElement);
+Check(meetingLive.Members["meeting-owner"].Mic && await wallet.GetBalanceAsync(meetingOwnerId) == 0 &&
+      presence.ExpireDueMembers(meetingLive, LiveRoom.Now() + LiveRoom.VoiceDurationMilliseconds + 1).Count == 0,
+    "an untimed meeting point owner can speak without a second voice charge and remains seated past the old deadline");
+await meetingOwnerHub.LeaveSeat();
+Check(meetingLive.Members["meeting-owner"].SeatIndex is null &&
+      !(await meetingService.GetStateAsync(meetingLive)).Owners.ContainsKey("0"),
+    "meeting point ownership ends when the owner leaves the table");
+presence.Untrack("meeting-owner");
+presence.Untrack("meeting-guest");
+meetingLive.Members.Clear();
 await socialFeatures.SetOperationTariffsAsync(originalOperationTariffs with { TimeExtension = 9, MemberTimeExtension = 2 });
 var contributingFounder = Guid.NewGuid();
 var timeContributor = Guid.NewGuid();

@@ -52,7 +52,7 @@ test('like control stays outside the profile card and has a two-second rising ef
   assert.match(callPanel, /!isListener\(selectedMember\.connectionId\) && !isSelectedMemberMe && !isSelectedMemberSameAccount && onLikeMember && \([\s\S]*room-person-sheet-like-actions[\s\S]*RoomLikeButton/)
   assert.match(styles, /\.private-room-people \.room-person-copy \{ position: absolute; right: 8px; bottom: 8px; left: 8px; justify-content: center; max-width: none;/)
   assert.match(styles, /\.private-room-people \.room-seat-reactions \{ right: 8px; bottom: 46px;/)
-  assert.match(callPanel, /showMemberMicrophoneStatus && <span className=\{`room-seat-mic-indicator\$\{member\.mic \? ' is-open' : ''\}`\} role="img" aria-label=\{member\.mic \? 'Mikrofon açık' : 'Mikrofon kapalı'\}>\{member\.mic \? '🎙' : '🔇'\}<\/span>/)
+  assert.match(callPanel, /showMemberMicrophoneStatus && <span className=\{`room-seat-mic-indicator\$\{member\.mic \? ' is-open' : ''\}`\} role="img" aria-label=\{member\.mic \? 'Mikrofon açık' : 'Mikrofon kapalı'\}><MemberActionIcon name=\{member\.mic \? 'microphone' : 'microphone-off'\} \/><\/span>/)
   assert.match(callPanel, /privateRoom \? \([\s\S]*className="room-seat-reactions"[\s\S]*RoomLikeButton[\s\S]*RoomLikeCount/)
   assert.match(roomSeats, /\{onLikeMember && <RoomLikeButton/)
   assert.match(roomSeats, /disabled=\{!connected \|\| !canLikeOccupant\}/)

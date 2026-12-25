@@ -1650,7 +1650,9 @@ select:focus { outline: 1px solid #6f7450; }
 .side-panel-heading h2 { font-size: 18px; }
 .call-panel { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .call-buttons { display: flex; align-items: center; gap: 8px; }
+.app-icon { display: inline-block; flex: none; width: 1em; height: 1em; vertical-align: middle; }
 .call-button { display: grid; flex: none; place-items: center; width: 42px; height: 42px; min-height: 42px; padding: 0; border: 1px solid var(--line); border-radius: 10px; color: #c9c8cd; background: #1d1e24; font-size: 17px; }
+.call-button.microphone .app-icon { width: 23px; height: 23px; }
 .call-button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .call-button:disabled { cursor: wait; opacity: .65; }
 .call-button:hover { border-color: #45464e; }

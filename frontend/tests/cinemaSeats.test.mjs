@@ -4,6 +4,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
+import { iconsModule } from './helpers/icons.mjs'
 
 const source = await readFile(new URL('../src/components/CinemaSeats.tsx', import.meta.url), 'utf8')
 const avatar = 'data:text/javascript,export function Avatar(){return null}'
@@ -14,6 +15,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${import.meta.resolve('react')}'`)
   .replace("from '../lib/Avatar'", `from '${avatar}'`)
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(props){globalThis.cinemaVideos?.push(props);return null};export function RoomGiftEffects(){return null}'")
+  .replace("from './Icons'", `from '${iconsModule}'`)
 const { CinemaSeats } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const members = [
