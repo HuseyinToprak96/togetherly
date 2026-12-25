@@ -139,6 +139,7 @@ builder.Services.AddHostedService<MemoryMatchTimeoutService>();
 builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
+builder.Services.AddScoped<MeetingPointRoomService>();
 builder.Services.AddScoped<DailyTaskService>();
 builder.Services.AddHostedService<DailyTaskActivityService>();
 builder.Services.AddScoped<DailyGameService>();

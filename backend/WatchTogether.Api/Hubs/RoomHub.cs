@@ -72,7 +72,8 @@ public sealed record RoomSnapshot(
     string[]? PairGameTablePeerConnectionIds = null,
     Okey101TablePeer[]? PairGameTablePeers = null,
     IReadOnlyDictionary<string, int>? PairGameWaitingPlayers = null,
-    string[]? TestGameIds = null);
+    string[]? TestGameIds = null,
+    MeetingPointView? MeetingPoint = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -101,7 +102,8 @@ public sealed class RoomHub(
     ILogger<RoomHub>? logger = null,
     CardRoomTimeExtensions? cardTimeExtensions = null,
     DailyOwnerReturnScheduler? dailyOwnerScheduler = null,
-    GameAnalyticsService? gameAnalytics = null) : Hub
+    GameAnalyticsService? gameAnalytics = null,
+    MeetingPointRoomService? meetingPointService = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -692,6 +694,8 @@ public sealed class RoomHub(
             if (live.HasVoiceLimit && !live.ListenerOnly && (!live.UsesVoiceSeats || autoSeatOwner) && accountId is { } balanceAccountId)
                 await Clients.Group(AccountGroup(balanceAccountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(balanceAccountId));
 
+            var meetingPointView = live.Id == MeetingPoint.RoomId && meetingPointService is not null
+                ? await meetingPointService.GetStateAsync(live, Context.ConnectionAborted) : null;
             lock (live.Sync)
             {
                 live.CurrentItem ??= room.Queue.FirstOrDefault(x => x.Id == live.Playback.ItemId);
@@ -751,7 +755,8 @@ public sealed class RoomHub(
                     PairGameTablePeerConnectionIds: roomPairGamePeers.Select(peer => peer.ConnectionId).ToArray(),
                     PairGameTablePeers: roomPairGamePeers,
                     PairGameWaitingPlayers: okey101Matchmaking.GetRoomPairGameWaitingPlayers(),
-                    TestGameIds: live.TestGameIds.ToArray());
+                    TestGameIds: live.TestGameIds.ToArray(),
+                    MeetingPoint: meetingPointView);
             }
         }
         finally
@@ -4562,11 +4567,13 @@ public sealed class RoomHub(
                 if (current.AccountId is null)
                     throw new HubException("Sese çıkmak için hesap veya misafir profili oluşturmalısın.");
                 var now = LiveRoom.Now();
-                assignedSeat = Enumerable.Range(0, live.MicrophoneSeats).FirstOrDefault(index =>
-                    !(index == 0 && live.OwnerInitialSeatPending && current.AccountId != live.OwnerAccountId) &&
-                    !(live.IsGroupRoom && live.DisconnectedOwner?.SeatIndex == index &&
-                      live.OwnerReconnectUntil > now && current.AccountId != live.OwnerAccountId) &&
-                    !live.Members.Values.Any(member => member.SeatIndex == index), -1);
+                assignedSeat = live.Id == MeetingPoint.RoomId
+                    ? MeetingPointSeats(seatIndex).FirstOrDefault(index => !live.Members.Values.Any(member => member.SeatIndex == index), -1)
+                    : Enumerable.Range(0, live.MicrophoneSeats).FirstOrDefault(index =>
+                        !(index == 0 && live.OwnerInitialSeatPending && current.AccountId != live.OwnerAccountId) &&
+                        !(live.IsGroupRoom && live.DisconnectedOwner?.SeatIndex == index &&
+                          live.OwnerReconnectUntil > now && current.AccountId != live.OwnerAccountId) &&
+                        !live.Members.Values.Any(member => member.SeatIndex == index), -1);
                 if (assignedSeat < 0)
                     throw new HubException("Boş koltuk bulunmuyor.");
             }
@@ -4588,6 +4595,7 @@ public sealed class RoomHub(
             }
             await RemoveUnavailableOkey101FlagsAsync(live);
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
+            await PublishMeetingPointStateAsync(live);
             await Clients.Group(AccountGroup(me.AccountId!.Value)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(me.AccountId.Value));
         }
         finally { live.ActivityChange.Release(); }
@@ -4619,11 +4627,115 @@ public sealed class RoomHub(
             }
             await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", updated);
             await BroadcastSeatChanges(live, shifted);
+            await PublishMeetingPointStateAsync(live);
             bool tabooChanged;
             lock (live.Sync) tabooChanged = live.RemoveTabooPlayer(me.ConnectionId, LiveRoom.Now());
             if (tabooChanged) await BroadcastTaboo(live);
         }
         finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task<MeetingPointView> GetMeetingPointState()
+    {
+        var (live, me) = Current();
+        if (live.Id != MeetingPoint.RoomId || meetingPointService is null || me.AccountId is null)
+            throw new HubException("Buluşma Noktası durumu alınamadı.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var view = await meetingPointService.GetStateAsync(live, Context.ConnectionAborted);
+            await Clients.Group(Group(live.Id)).SendAsync("meetingPointChanged", view, Context.ConnectionAborted);
+            return view;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or KeyNotFoundException)
+        { throw new HubException(exception.Message); }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task<MeetingPointView> AnswerMeetingPointOwnership(bool accept)
+    {
+        var (live, me) = Current();
+        if (live.Id != MeetingPoint.RoomId || meetingPointService is null || me.AccountId is not { } accountId)
+            throw new HubException("Masa sahipliği yalnızca Buluşma Noktası üyelerine açıktır.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (accept && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
+                throw new HubException("Altın işlemleri şu anda kapalı.");
+            var view = await meetingPointService.AnswerOwnershipAsync(live, accountId, accept, Context.ConnectionAborted);
+            await Clients.Group(Group(live.Id)).SendAsync("meetingPointChanged", view, Context.ConnectionAborted);
+            await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(accountId));
+            return view;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or GoldWalletInsufficientFundsException or GoldTransactionConflictException)
+        { throw new HubException(exception.Message); }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task<MeetingPointView> OrderMeetingPointCoffee(Guid recipientAccountId, string coffeeId, Guid operationId)
+    {
+        var (live, me) = Current();
+        if (live.Id != MeetingPoint.RoomId || meetingPointService is null || me.AccountId is not { } payer)
+            throw new HubException("Kahve siparişi yalnızca Buluşma Noktası üyelerine açıktır.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))
+                throw new HubException("Altın işlemleri şu anda kapalı.");
+            var view = await meetingPointService.BuyCoffeeAsync(
+                live, payer, recipientAccountId, coffeeId, operationId, Context.ConnectionAborted);
+            await Clients.Group(Group(live.Id)).SendAsync("meetingPointChanged", view, Context.ConnectionAborted);
+            await Clients.Group(AccountGroup(payer)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(payer));
+            return view;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or GoldWalletInsufficientFundsException or GoldTransactionConflictException)
+        { throw new HubException(exception.Message); }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task RemoveMeetingPointMemberFromTable(string targetConnectionId)
+    {
+        var (live, me) = Current();
+        if (live.Id != MeetingPoint.RoomId || meetingPointService is null || me.AccountId is not { } ownerAccountId)
+            throw new HubException("Masa yönetimi yalnızca Buluşma Noktası'nda kullanılabilir.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            var view = await meetingPointService.GetStateAsync(live, Context.ConnectionAborted);
+            LiveMember target;
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (!live.Members.TryGetValue(targetConnectionId, out target!) ||
+                    !MeetingPoint.SameTable(me.SeatIndex, target.SeatIndex) ||
+                    MeetingPoint.TableForSeat(me.SeatIndex) is not { } table ||
+                    !view.Owners.TryGetValue(table.ToString(System.Globalization.CultureInfo.InvariantCulture), out var owner) ||
+                    owner != ownerAccountId || target.AccountId == ownerAccountId)
+                    throw new HubException("Yalnızca masa sahibi kendi masasındaki başka bir kişiyi çıkarabilir.");
+                target = target with { SeatIndex = null, Mic = false, ExpiresAt = null, InTabooVoice = false };
+                live.Members[targetConnectionId] = target;
+                if (target.AccountId is { } accountId) live.DisconnectedVoice.Remove(accountId);
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", target, Context.ConnectionAborted);
+            await PublishMeetingPointStateAsync(live);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    private static int[] MeetingPointSeats(int seatIndex) => MeetingPoint.TableForSeat(seatIndex) switch
+    {
+        0 => [0, 1],
+        1 => [2, 3],
+        2 => [4, 5],
+        3 => [6, 7, 8, 9],
+        _ => []
+    };
+
+    private async Task PublishMeetingPointStateAsync(LiveRoom live)
+    {
+        if (live.Id != MeetingPoint.RoomId || meetingPointService is null) return;
+        var view = await meetingPointService.GetStateAsync(live, Context.ConnectionAborted);
+        await Clients.Group(Group(live.Id)).SendAsync("meetingPointChanged", view, Context.ConnectionAborted);
     }
 
     public Task AddSeat() => ChangeSeats(null);
@@ -4968,6 +5080,8 @@ public sealed class RoomHub(
                 throw new HubException("Kamera açmak için oda kurucusunun izni gerekli.");
             if (current.IsMuted && sendingAudio)
                 throw new HubException("Mikrofonun oda yöneticisi tarafından susturuldu.");
+            if (live.Id == MeetingPoint.RoomId && sendingVideo)
+                throw new HubException("Buluşma Noktası'nda kamera ve görüntülü bağlantı kullanılamaz.");
             if (live.MicrophoneLocked && sendingAudio && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick) && !current.CanUseMicrophone)
                 throw new HubException("Mikrofonlar oda kurucusu tarafından kilitlendi.");
             if (live.CameraLocked && sendingVideo && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
@@ -4976,6 +5090,11 @@ public sealed class RoomHub(
                 (!live.IsInVoice(current, LiveRoom.Now()) || current.ExpiresAt is null))
                 throw new HubException("Ses göndermek için ses veya sinema koltuğuna ya da Tabu dairesine katılmalısın.");
             sameRoom = live.Members.ContainsKey(targetConnectionId);
+            if (live.Id == MeetingPoint.RoomId &&
+                (!live.Members.TryGetValue(targetConnectionId, out var meetingPointTarget) ||
+                 !MeetingPoint.SameTable(current.SeatIndex, meetingPointTarget.SeatIndex) ||
+                 !live.IsInVoice(current, LiveRoom.Now()) || !live.IsInVoice(meetingPointTarget, LiveRoom.Now())))
+                throw new HubException("Ses bağlantısı yalnızca aynı masada oturan kişiler arasında kurulabilir.");
             if (!sameRoom && me.AccountId is { } senderAccountId)
             {
                 var isOkeyTablePeer = okey101Matchmaking.GetTableForAccount(senderAccountId) is { } table &&
@@ -5154,6 +5273,7 @@ public sealed class RoomHub(
         }
         await Groups.RemoveFromGroupAsync(connectionId, Group(live.Id));
         await Clients.Group(Group(live.Id)).SendAsync("memberLeft", removed.ConnectionId);
+        await PublishMeetingPointStateAsync(live);
         if (dailyOwner is not null)
             await Clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", returnUntil);
         await BroadcastSeatChanges(live, shifted);

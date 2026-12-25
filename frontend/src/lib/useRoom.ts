@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getMyLikeCount, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { useTypingState } from './useTyping'
 import { applyMemberLikeState, getCachedProfileLikes, getWatchedMemberLikes, hasMemberLikesTransport, loadProfileLikes,
@@ -81,6 +81,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let joining = false
     let restarting = false
     let restartTimer: number | undefined
+    let meetingPointTimer: number | undefined
     const sessionToken = localStorage.getItem(AUTH_TOKEN_KEY)
     const canReconnect = () => !cancelled && !terminal && !leavingRef.current &&
       localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken
@@ -400,6 +401,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })
     connection.on('microphoneModeChanged', (seatsRequired: boolean, members: Member[]) =>
       update((r) => ({ ...r, seatsRequired, members })))
+    connection.on('meetingPointChanged', (meetingPoint: MeetingPointView) =>
+      update((r) => ({ ...r, meetingPoint })))
 
     const join = async () => {
       if (!canReconnect()) {
@@ -422,12 +425,29 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setRoomPoll(null)
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
+      if (snapshot.roomId === 'c0000000-0000-0000-0000-000000000007') {
+        window.clearTimeout(meetingPointTimer)
+        snapshot.meetingPoint = await connection.invoke<MeetingPointView>('GetMeetingPointState')
+      }
       memberAccounts.clear()
       for (const member of snapshot.members) if (member.accountId) memberAccounts.set(member.connectionId, member.accountId)
       myConnectionId = snapshot.you
       const myAccountId = memberAccounts.get(snapshot.you)
       if (myAccountId && sessionToken) void loadProfileLikes(myAccountId, sessionToken, getMyLikeCount)
       hasJoined = true
+      if (snapshot.roomId === 'c0000000-0000-0000-0000-000000000007') {
+        const refreshMeetingPoint = () => {
+          meetingPointTimer = window.setTimeout(() => {
+            if (!canReconnect()) return
+            if (connection.state === HubConnectionState.Connected)
+              void connection.invoke<MeetingPointView>('GetMeetingPointState').catch((e: unknown) => {
+                if (connection.state === HubConnectionState.Connected && canReconnect()) setError(errorMessage(e))
+              })
+            refreshMeetingPoint()
+          }, 5000)
+        }
+        refreshMeetingPoint()
+      }
       const memberIds = new Set(snapshot.members.map((member) => member.connectionId))
       const snapshotGifts = snapshot.members.flatMap((member) => member.lastGift ? [member.lastGift] : [])
       setRoomGiftEffects([...snapshotGifts, ...giftsDuringJoin]
@@ -548,6 +568,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     return () => {
       cancelled = true
       window.clearTimeout(restartTimer)
+      window.clearTimeout(meetingPointTimer)
       document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('pageshow', resume)
       window.removeEventListener('online', restart)
@@ -658,6 +679,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         await invoke('SetMedia', mic, cam, price)
       },
       takeSeat: async (index: number) => invoke('TakeSeat', index, roomRef.current?.cardKind === 0 ? null : await confirmVoicePrice()),
+      getMeetingPointState: () => invoke<MeetingPointView>('GetMeetingPointState'),
+      answerMeetingPointOwnership: (accept: boolean) => invoke<MeetingPointView>('AnswerMeetingPointOwnership', accept),
+      orderMeetingPointCoffee: (recipientAccountId: string, coffeeId: string, operationId: string) =>
+        invoke<MeetingPointView>('OrderMeetingPointCoffee', recipientAccountId, coffeeId, operationId),
+      removeMeetingPointMemberFromTable: (connectionId: string) =>
+        invoke<void>('RemoveMeetingPointMemberFromTable', connectionId),
       selectCinemaSeat: async (index: number | null) => {
         const current = roomRef.current
         const me = current?.members.find((member) => member.connectionId === current.you)

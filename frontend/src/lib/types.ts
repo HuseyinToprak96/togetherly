@@ -234,6 +234,12 @@ export type TeamGameState =
 
 export type RoomPoll = { id: string; question: string; options: string[]; counts: number[]; endsAt: number; revision: number }
 export type RoomPollPersonal = { poll: RoomPoll | null; myVote: number | null }
+export type MeetingPointView = {
+  owners: Record<string, string>
+  offers: Record<string, { table: number; accountId: string; expiresAt: number; operationId?: string }>
+  coffees: { accountId: string; coffeeId: string; expiresAt: number }[]
+  serverTime: number
+}
 
 export type RoomSnapshot = {
   roomId: string
@@ -260,6 +266,7 @@ export type RoomSnapshot = {
   pairGameTablePeerConnectionIds?: string[]
   pairGameTablePeers?: Okey101TablePeer[]
   pairGameWaitingPlayers?: Record<string, number>
+  meetingPoint?: MeetingPointView | null
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean

@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
 import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
@@ -63,12 +63,18 @@ type Props = {
   notificationHostRef: RefCallback<HTMLDivElement>
 }
 
+const MEETING_POINT_ROOM_ID = 'c0000000-0000-0000-0000-000000000007'
+const MeetingPointRoom = lazy(() => import('./MeetingPointRoom').then((module) => ({ default: module.MeetingPointRoom })))
+const meetingPointTableForSeat = (seat: number | null | undefined) =>
+  seat == null || seat < 0 || seat > 9 ? -1 : seat < 2 ? 0 : seat < 4 ? 1 : seat < 6 ? 2 : 3
+
 export function Room({ code, name, backgrounded = false, returnToAdmin = false, returnToAdminRoom = false, onLeave, onEnterRoom, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
+  const isMeetingPoint = state?.roomId.toLowerCase() === MEETING_POINT_ROOM_ID
   const roomTitleViewport = useRef<HTMLSpanElement>(null)
   const roomTitleText = useRef<HTMLSpanElement>(null)
   const [roomTitleOverflow, setRoomTitleOverflow] = useState(0)
@@ -126,7 +132,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const pairGameTablePeerIds = state?.pairGameTablePeerConnectionIds
   const tablePeers = state?.okey101TablePeers
   const roomMembers = state?.members
-  const signalPeers = useMemo(() => [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? []), ...(pairGameTablePeerIds ?? [])], [room.hiddenPeerConnectionIds, tablePeerIds, teamGameTablePeerIds, pairGameTablePeerIds])
+  const signalPeers = useMemo(() => isMeetingPoint ? [] :
+    [...room.hiddenPeerConnectionIds, ...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? []), ...(pairGameTablePeerIds ?? [])],
+  [isMeetingPoint, room.hiddenPeerConnectionIds, tablePeerIds, teamGameTablePeerIds, pairGameTablePeerIds])
   const audioOnlyPeers = useMemo(() => [...(tablePeerIds ?? []), ...(teamGameTablePeerIds ?? []), ...(pairGameTablePeerIds ?? [])]
     .filter((id) => !roomMembers?.some((member) => member.connectionId === id)), [tablePeerIds, teamGameTablePeerIds, pairGameTablePeerIds, roomMembers])
   const [mutedOpponents, setMutedOpponents] = useState<string[]>([])
@@ -144,7 +152,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }
   const call = useCall({
     me: state?.you,
-    members: state?.members ?? [],
+    members: isMeetingPoint
+      ? (state?.members ?? []).filter((member) => member.connectionId === state?.you ||
+        (meetingPointTableForSeat(member.seatIndex) >= 0 &&
+          meetingPointTableForSeat(member.seatIndex) === meetingPointTableForSeat(me?.seatIndex)))
+      : state?.members ?? [],
     signalPeerIds: signalPeers,
     audioOnlyPeerIds: audioOnlyPeers,
     signal: room.signal,
@@ -1776,7 +1788,20 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
         connected={status === 'online'}
       />
-      {state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && (
+      {isMeetingPoint && <Suspense fallback={<p className="account-empty">Buluşma Noktası yükleniyor…</p>}><MeetingPointRoom
+        members={state.members}
+        me={state.you}
+        meetingPoint={state.meetingPoint}
+        currentTime={clockNow + state.serverOffset}
+        connected={status === 'online'}
+        walletBalance={room.walletBalance}
+        onTakeSeat={room.takeSeat}
+        onLeaveSeat={room.leaveSeat}
+        onAnswerOwnership={room.answerMeetingPointOwnership}
+        onOrderCoffee={room.orderMeetingPointCoffee}
+        onRemoveMember={room.removeMeetingPointMemberFromTable}
+      /></Suspense>}
+      {!isMeetingPoint && state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={cameraMembers}

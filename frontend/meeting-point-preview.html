@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/favicon.svg">
+  <title>Buluşma Noktası · Tasarım önizlemesi</title>
+  <style>
+    *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#251710;color:#fff;font-family:Inter,system-ui,-apple-system,sans-serif}
+    #scene{position:absolute;inset:0}canvas{display:block;width:100%;height:100%}.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,#100b08a8,transparent 23%,transparent 72%,#100b085c)}
+    .header{position:absolute;top:24px;left:28px;display:flex;align-items:center;gap:14px;padding:13px 20px;background:#231b1ad9;border:1px solid #ffffff24;border-radius:20px;box-shadow:0 10px 24px #25120844;backdrop-filter:blur(16px)}
+    .header .icon{font-size:27px}.header strong{display:block;font-size:19px;letter-spacing:-.4px}.header small{display:block;font-size:11px;color:#e3ba9a;margin-top:3px;letter-spacing:.04em}.dot{width:9px;height:9px;border-radius:100%;background:#79edaa;box-shadow:0 0 12px #80f5ac}
+    .topright{position:absolute;right:28px;top:26px;padding:10px 15px;border:1px solid #ffffff30;background:#2c201dcc;border-radius:15px;color:#f2d8c6;font-size:12px;backdrop-filter:blur(12px)}
+    .markers{position:absolute;inset:0;pointer-events:none}.person{position:absolute;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);filter:drop-shadow(0 3px 4px #140b0b99)}
+    .person[hidden]{display:none}.person img{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#31465a;border:3px solid #fff}.person.talking img{box-shadow:0 0 0 4px #4cd895aa,0 0 23px 9px #35f5a46b}
+    .person span{margin-top:-2px;border-radius:12px;background:#211b1be8;padding:4px 10px;font-size:12px;font-weight:700;white-space:nowrap}.person i{font-style:normal;margin-left:4px;font-size:10px}
+    .table-marker{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;border:1px solid #f8d3ad99;border-radius:20px;background:#38221edb;color:#fff;font:inherit;font-size:11px;font-weight:700;padding:7px 10px;cursor:pointer;white-space:nowrap;box-shadow:0 3px 12px #0005}.table-marker:hover,.table-marker:focus-visible{background:#a4562d;outline:2px solid #ffe3c3}
+    .coffee-marker{position:absolute;transform:translate(-50%,-50%);padding:3px 6px;border-radius:10px;background:#44281fe3;font-size:12px;font-weight:700;filter:drop-shadow(0 2px 3px #24100c);white-space:nowrap}
+    .machine{background:#7f3b26;border-color:#ffc78d}.balance{position:absolute;top:78px;right:28px;padding:8px 13px;border-radius:14px;background:#2c201dcc;color:#ffdfa9;font-size:12px}
+    .owner-panel{position:absolute;left:28px;top:108px;max-width:230px;padding:12px;border:1px solid #ffffff30;border-radius:14px;background:#2c201ded;font-size:12px}.owner-panel[hidden]{display:none}.owner-panel p{margin:0 0 8px;line-height:1.4}.owner-panel button{border:0;border-radius:8px;margin:3px 4px 3px 0;padding:7px;background:#db965a;color:#261711;font-weight:700;cursor:pointer}
+    dialog{width:min(380px,calc(100% - 32px));border:1px solid #cb987b;border-radius:20px;background:#34231e;color:#fff;padding:22px;box-shadow:0 18px 60px #0009}dialog::backdrop{background:#120a08aa}dialog h2{margin:0 0 6px;font-size:20px}dialog p{color:#e9c9b3;font-size:12px;line-height:1.5}dialog label{display:block;font-size:13px;font-weight:700;margin:14px 0 6px}dialog select{width:100%;padding:10px;border-radius:10px;background:#4b332a;color:white;border:1px solid #916d5c;font:inherit}dialog .actions{display:flex;gap:8px;margin-top:18px}dialog button{flex:1;padding:10px;border:0;border-radius:10px;background:#db965a;color:#261711;font-weight:700;cursor:pointer}dialog button.secondary{background:#62473b;color:#fff}dialog [role=alert]{color:#ffcbab;min-height:1.2em}
+    .bottom{position:absolute;bottom:25px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:9px 14px;border:1px solid #ffffff32;background:#251c1deb;box-shadow:0 10px 30px #1c0c0b80;border-radius:22px;backdrop-filter:blur(12px)}
+    .bottom button{border:0;border-radius:50%;width:44px;height:44px;background:transparent;color:#fff;font-size:19px;cursor:pointer}.bottom .mic{background:#286947;box-shadow:0 0 0 2px #66dfa4,0 0 16px #2bb673}.bottom button:focus-visible{outline:2px solid white}.bottom .divider{height:25px;width:1px;background:#ffffff30}
+    .hint{position:absolute;bottom:101px;left:50%;transform:translateX(-50%);border-radius:20px;padding:8px 14px;background:#211a1bdc;color:#f8e5d7;font-size:12px;white-space:nowrap;box-shadow:0 4px 14px #0003}
+    .error{position:absolute;inset:30%;background:#2b1c18;padding:24px;border-radius:16px;display:none}
+    @media(max-width:600px){.header{top:12px;left:12px;padding:10px 13px}.header .icon{font-size:21px}.header strong{font-size:15px}.header small{font-size:10px}.topright{top:80px;right:12px;font-size:9px;padding:7px}.balance{top:114px;right:12px;font-size:10px}.owner-panel{top:150px;left:12px;max-width:55%;font-size:10px}.person img{width:30px;height:30px}.person span{font-size:8px;padding:3px 5px}.coffee-marker{font-size:10px}.hint{font-size:11px;bottom:90px;max-width:95%;white-space:normal;text-align:center}.bottom{bottom:16px}.bottom button{width:40px;height:40px}
+      .table-marker{top:auto!important;transform:translateX(-50%);font-size:11px;padding:7px 10px}.table-marker:not(.machine){width:43%}.table-marker:not(.machine)::after{content:attr(data-mobile-label)}.table-marker:not(.machine){font-size:0}.table-marker:not(.machine)::after{font-size:11px}
+      .table-marker[data-table-index="0"],.table-marker[data-table-index="2"]{left:26%!important}.table-marker[data-table-index="1"],.table-marker[data-table-index="3"]{left:74%!important}
+      .table-marker[data-table-index="0"],.table-marker[data-table-index="1"]{bottom:185px}.table-marker[data-table-index="2"],.table-marker[data-table-index="3"]{bottom:148px}
+      .machine{left:50%!important;bottom:222px;white-space:nowrap}
+    }
+  </style>
+</head>
+<body>
+  <div id="scene"></div><div class="shade"></div>
+  <header class="header"><span class="icon">☕</span><div><strong>Buluşma Noktası</strong><small>Bir masa seç, sohbete katıl</small></div><span class="dot"></span></header>
+  <div class="topright">ÖNİZLEME · GERÇEK ODA VE ÖDEME DEĞİL</div>
+  <div class="balance" id="balance"></div>
+  <section class="owner-panel" id="owner-panel" aria-label="Örnek masa sahipliği" hidden></section>
+  <div id="markers" class="markers"></div>
+  <div class="hint" id="hint">Masa seçerek önizlemede yer değiştirebilirsin</div>
+  <nav class="bottom" aria-label="Önizleme kontrolleri"><button id="sound" aria-label="Sesi aç veya kapat">◖))</button><span class="divider"></span><button class="mic" id="mic" aria-label="Mikrofonu aç veya kapat">🎙</button><button id="emoji" aria-label="Tepki gönder">☺</button></nav>
+  <dialog id="coffee-dialog" aria-labelledby="coffee-title">
+    <h2 id="coffee-title">Kahve menüsü ☕</h2>
+    <p>Bu bir örnek sipariştir; gerçek altın harcanmaz. Kahve 5 dakika görünür.</p>
+    <label for="coffee-choice">Kahve</label>
+    <select id="coffee-choice"></select>
+    <label for="coffee-recipient">Kime?</label>
+    <select id="coffee-recipient"></select>
+    <p role="alert" id="coffee-error"></p>
+    <div class="actions"><button type="button" class="secondary" id="coffee-cancel">Vazgeç</button><button type="button" id="coffee-buy">Örnek kahve al</button></div>
+  </dialog>
+  <div class="error" id="error">3D önizleme bu tarayıcıda başlatılamadı. WebGL desteğini kontrol et.</div>
+  <script type="module" src="./src/meetingPointPreview.js"></script>
+</body>
+</html>

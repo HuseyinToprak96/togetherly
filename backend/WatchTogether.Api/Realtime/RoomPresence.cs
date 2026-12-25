@@ -223,7 +223,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
 
     public LiveMember[] CompactVoiceSeats()
     {
-        if (!UsesVoiceSeats) return [];
+        if (!UsesVoiceSeats || Id == MeetingPoint.RoomId) return [];
         var changed = new List<LiveMember>();
         var seated = Members.Values.Where(member => member.SeatIndex is not null)
             .OrderBy(member => member.SeatIndex).ToArray();

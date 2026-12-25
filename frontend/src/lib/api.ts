@@ -397,10 +397,12 @@ export type AdminPublicRoom = {
   isPublic?: boolean; isOneToOne?: boolean
   testGameIds?: GameId[]
   ownerAccountId?: string | null; participants?: AdminPublicRoomParticipant[] | null
+  isMeetingPoint?: boolean
   voiceCount?: number; voiceCapacity?: number | null; listenerCount?: number; cameraCount?: number
   voiceMembers?: { displayName: string; avatarId?: string | null }[] | null
   activity?: string | null; currentTrackTitle?: string | null
 }
+export type MeetingPointAccessMember = { id: string; displayName: string; email: string; allowed: boolean }
 export type PublicRoomReportSummary = {
   roomId: string
   participantCount: number
@@ -993,6 +995,10 @@ export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/seats`, { method: 'PUT', body: JSON.stringify({ seatCount }) })
 export const setAdminPublicRoomClosed = (id: string, closed: boolean) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/closed`, { method: 'PUT', body: JSON.stringify({ closed }) })
+export const getMeetingPointMembers = (search = '') =>
+  request<MeetingPointAccessMember[]>(`/api/admin/meeting-point/members?search=${encodeURIComponent(search)}`, { cache: 'no-store' })
+export const setMeetingPointAccess = (id: string, allowed: boolean) =>
+  request<void>(`/api/admin/meeting-point/members/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ allowed }) })
 export const setAdminPublicRoomActiveGame = (id: string, activeGame: string | null) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/active-game`, { method: 'PUT', body: JSON.stringify({ activeGame }) })
 export const setAdminPrivateRoomTestGames = (id: string, gameIds: GameId[]) =>

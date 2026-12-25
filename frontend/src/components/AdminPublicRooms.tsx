@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setPublicRoomBots, type AdminPublicRoom, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setMeetingPointAccess, setPublicRoomBots, type AdminPublicRoom, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
@@ -118,6 +118,51 @@ export function AdminBotSettings() {
     <p className="account-empty">Public oda botlarını ve özel bot odalarını buradan yönet.</p>
     <PublicRoomBotSettings />
     <AdminPrivateBotRooms />
+  </section>
+}
+
+function MeetingPointAccessManager() {
+  const [members, setMembers] = useState<MeetingPointAccessMember[] | null>(null)
+  const [search, setSearch] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = async (query = '') => {
+    setError(null)
+    try { setMembers(await getMeetingPointMembers(query)) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Buluşma Noktası izinleri alınamadı.') }
+  }
+  const toggle = async (member: MeetingPointAccessMember) => {
+    setBusy(member.id)
+    setError(null)
+    try {
+      await setMeetingPointAccess(member.id, !member.allowed)
+      setMembers((current) => current?.map((item) => item.id === member.id
+        ? { ...item, allowed: !item.allowed } : item) ?? null)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Buluşma Noktası izni güncellenemedi.') }
+    finally { setBusy(null) }
+  }
+  return <section className="admin-bot-settings" aria-labelledby="meeting-point-access-title">
+    <h3 id="meeting-point-access-title">Buluşma Noktası test erişimi</h3>
+    <p className="account-empty">Yalnızca izin verdiğin üye hesapları odayı görebilir ve katılabilir. İzni kaldırılan üyeler hemen çıkarılır.</p>
+    <form className="account-form" onSubmit={(event) => { event.preventDefault(); void load(search.trim()) }}>
+      <label>Üye adı, e-posta veya hesap kimliği
+        <input value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100} />
+      </label>
+      <button className="secondary-button" disabled={busy !== null || (search.trim().length > 0 && search.trim().length < 2)}>Üyeleri ara</button>
+      <button type="button" className="ghost-button" disabled={busy !== null}
+        onClick={() => { setSearch(''); void load() }}>İzinlileri göster</button>
+    </form>
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+    {members === null
+      ? <button type="button" className="secondary-button" onClick={() => void load()}>İzinlileri yükle</button>
+      : members.length === 0 ? <p className="account-empty">Üye bulunamadı veya henüz test izni verilmedi.</p>
+        : <div className="admin-bot-list">{members.map((member) => <div className="admin-bot" key={member.id}>
+          <span><strong>{member.displayName}</strong><small>{member.email}</small></span>
+          <button type="button" className={member.allowed ? 'ghost-button' : 'secondary-button'}
+            disabled={busy !== null} onClick={() => void toggle(member)}>
+            {busy === member.id ? 'Kaydediliyor…' : member.allowed ? 'İzni kaldır' : 'Test izni ver'}
+          </button>
+        </div>)}</div>}
   </section>
 }
 
@@ -275,6 +320,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
       <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} canViewReports={canViewReports} onEnterRoom={onEnterRoom} />
       <h2>Public odalar</h2>
       <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
+      <MeetingPointAccessManager />
       {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}
       <div className="admin-public-room-create">
       <h3>Yeni public oda</h3>
@@ -346,10 +392,14 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 <div className="public-room-info"><small className="public-room-category">{room.category ?? 'Topluluk'}</small><strong>{room.name}</strong></div>
               </div>
               <div className="owned-room-info admin-public-room-meta">
-                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · {room.canManage === false ? 'Kullanıcı odası' : 'Platform odası'} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
+                <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · {room.isMeetingPoint ? 'İzinli test odası' : room.canManage === false ? 'Kullanıcı odası' : 'Platform odası'} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
               </div>
               </div>
-              {room.canManage === false ? <p className="account-empty">Kullanıcıya ait oda · Yönetim ve kapatma işlemleri oda sahibine aittir.</p>
+              {room.isMeetingPoint ? <><p className="account-empty">Oda erişimini yukarıdaki test erişimi bölümünden yönet. Masa ses ve koltuk ayarları bu odada sabittir.</p>
+                <button type="button" className="secondary-button" disabled={busy !== null}
+                  onClick={() => void toggle(room)}>{busy === room.id ? 'Kaydediliyor…' : room.isClosed ? 'Yeniden aç' : 'Test odasını kapat'}</button>
+              </>
+                : room.canManage === false ? <p className="account-empty">Kullanıcıya ait oda · Yönetim ve kapatma işlemleri oda sahibine aittir.</p>
                 : editing?.id === room.id ? <form className="account-form admin-public-room-edit" onSubmit={(event) => void saveDetails(event)}>
                 <label>Oda adı<input maxLength={60} required value={editing.name} disabled={busy !== null} onChange={(event) => setEditing({ ...editing, name: event.target.value })} /></label>
                 <CategoryPicker value={editing.category} roomId={room.id} disabled={busy !== null} onChange={(value) => setEditing({ ...editing, category: value })} />

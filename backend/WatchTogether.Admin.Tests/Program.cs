@@ -479,6 +479,77 @@ var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var socialFeatures = new SocialFeatureSettings(database);
 var wallet = new GoldWalletService(database, socialFeatures);
+await CheckMeetingPoint();
+
+async Task CheckMeetingPoint()
+{
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+        GoogleCredential.FromAccessToken("test"), config);
+    var isolatedFeatures = new SocialFeatureSettings(isolatedDatabase);
+    var isolatedWallet = new GoldWalletService(isolatedDatabase, isolatedFeatures);
+    var meetingPoint = new MeetingPointRoomService(isolatedDatabase, isolatedWallet);
+    var firstAccount = Guid.NewGuid();
+    var secondAccount = Guid.NewGuid();
+    var thirdAccount = Guid.NewGuid();
+    await isolatedWallet.CreditAsync(firstAccount, 50, "meeting-point-first", "test");
+    await isolatedWallet.CreditAsync(secondAccount, 50, "meeting-point-second", "test");
+
+    var publicRooms = new RoomService(isolatedDatabase, Array.Empty<IMediaProvider>());
+    Check((await publicRooms.GetPublicRoomsAsync()).Any(room => room.Id == MeetingPoint.RoomId),
+        "Buluşma Noktası is seeded as a public room");
+    Check(await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, firstAccount) is null &&
+          await publicRooms.GetAsync(MeetingPoint.RoomId, firstAccount) is null,
+        "Buluşma Noktası cannot be joined or retrieved without an explicit account grant");
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [MeetingPoint.AccessPath(firstAccount)] = true
+    });
+    Check(await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, firstAccount) is not null &&
+          await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, thirdAccount) is null,
+        "the Buluşma Noktası allowlist grants only the selected account");
+    Check(MeetingPoint.TableForSeat(0) == 0 && MeetingPoint.TableForSeat(1) == 0 &&
+          MeetingPoint.TableForSeat(2) == 1 && MeetingPoint.TableForSeat(5) == 2 &&
+          MeetingPoint.TableForSeat(9) == 3 && MeetingPoint.TableForSeat(10) is null &&
+          MeetingPoint.SameTable(6, 9) && !MeetingPoint.SameTable(1, 2),
+        "the ten fixed seats map to four isolated tables");
+
+    var live = new LiveRoom(MeetingPoint.RoomId, true, false, null, false, MeetingPoint.SeatCount);
+    var sparseSeats = new LiveRoom(MeetingPoint.RoomId, true, false, null, false, MeetingPoint.SeatCount);
+    sparseSeats.Members["left"] = new LiveMember("left", "Left", false, false, false, firstAccount, SeatIndex: 0);
+    sparseSeats.Members["right"] = new LiveMember("right", "Right", false, false, false, secondAccount, SeatIndex: 6);
+    Check(sparseSeats.CompactVoiceSeats().Length == 0 && sparseSeats.Members["right"].SeatIndex == 6,
+        "leaving a table does not compact seat indices into another table");
+    live.Members["first"] = new LiveMember("first", "First", false, false, false, firstAccount, SeatIndex: 0);
+    var initial = await meetingPoint.GetStateAsync(live);
+    Check(initial.Offers["0"].AccountId == firstAccount,
+        "the first seated person receives the first table ownership offer");
+    live.Members["second"] = new LiveMember("second", "Second", false, false, false, secondAccount, SeatIndex: 1);
+    var declined = await meetingPoint.AnswerOwnershipAsync(live, firstAccount, false);
+    Check(declined.Offers["0"].AccountId == secondAccount,
+        "declining ownership offers it to the next seated table member");
+    var owner = await meetingPoint.AnswerOwnershipAsync(live, secondAccount, true);
+    Check(owner.Owners["0"] == secondAccount && await isolatedWallet.GetBalanceAsync(secondAccount) == 45,
+        "accepting ownership charges exactly five gold");
+
+    var operationId = Guid.NewGuid();
+    var order = await meetingPoint.BuyCoffeeAsync(live, firstAccount, secondAccount, "turkish", operationId);
+    var coffee = order.Coffees.Single(item => item.AccountId == secondAccount);
+    Check(coffee.CoffeeId == "turkish" && coffee.ExpiresAt - order.ServerTime <= 5 * 60 * 1000 &&
+          coffee.ExpiresAt - order.ServerTime >= 5 * 60 * 1000 - 1000 &&
+          await isolatedWallet.GetBalanceAsync(firstAccount) == 45,
+        "coffee is charged server-side and delivered to its recipient for five minutes");
+    await meetingPoint.BuyCoffeeAsync(live, firstAccount, secondAccount, "turkish", operationId);
+    Check(await isolatedWallet.GetBalanceAsync(firstAccount) == 45,
+        "retrying the same coffee operation does not charge twice");
+    live.Members["third"] = new LiveMember("third", "Third", false, false, false, thirdAccount, SeatIndex: 2);
+    try
+    {
+        await meetingPoint.BuyCoffeeAsync(live, firstAccount, thirdAccount, "latte", Guid.NewGuid());
+        throw new Exception("cross-table coffee order was accepted");
+    }
+    catch (InvalidOperationException exception) when (exception.Message.Contains("kendi masandaki", StringComparison.Ordinal)) { }
+}
+
 await CheckDailyTasks();
 
 async Task CheckDailyTasks()

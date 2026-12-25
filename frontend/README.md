@@ -18,6 +18,12 @@ npm run lint
 
 Ortam değişkenleri: `VITE_API_URL` (API farklı bir adresteyse), `VITE_API_PROXY` (dev proxy hedefi).
 
+### Buluşma Noktası önizlemesi
+
+`npm run dev` çalışırken `/meeting-point-preview.html` adresi örnek kullanıcılar, örnek bakiye, yerel kahve siparişleri ve örnek masa sahipliğiyle 3D tasarımı gösterir. Sahiplik teklifi oturma sırasıyla 30 saniyeliğine sunulur; kabul 5 örnek altın harcar ve örnek masa sahibinin masadan kişi çıkarmasına izin verir. Bu yalnızca geliştirme önizlemesidir: gerçek oda, yönetici izni, ses bağlantısı veya altın ödemesi oluşturmaz. Örnek veriler sayfa yenilenince sıfırlanır.
+
+Canlı **Buluşma Noktası** public oda listesinde yalnızca admin panelindeki **Public odalar → Buluşma Noktası test erişimi** bölümünden izin verilen hesaplara görünür. Aynı masaya oturan üyeler ses bağlantısı kurabilir; kahve ve masa sahipliği ücretleri sunucuda doğrulanıp hesaptan düşülür. Bu oda mevcut WebRTC eşler arası ses altyapısını kullanır: normal istemciler masa dışı ses eşlemesi yapamaz, ancak kötü niyetli istemcinin daha önce kurulmuş bir doğrudan bağlantıyı açık tutmasını sunucu kesin olarak engelleyemez. LiveKit/SFU olmadan masalar arası ses gizliliği güçlü bir sunucu garantisi değildir; yalnızca izinli test kullanıcılarıyla denenmelidir.
+
 ### Mobil web / PWA
 
 - Yalnızca lobinin **Odalar** sekmesindeki **Uygulama ve tam ekran** düğmesi, destekleyen tarayıcılarda kullanıcı dokunuşuyla tam ekranı açar/kapatır. Oda içinde, Mesajlar/Profilim sekmelerinde ve yönetim ekranında gösterilmez. Desteklenmeyen veya reddedilen istekler için ana ekrana ekleme yönergesi gösterilir.

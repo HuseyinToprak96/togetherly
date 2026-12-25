@@ -61,13 +61,17 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         (Guid.Parse("c0000000-0000-0000-0000-000000000003"), YouTubePublicRoomCode, "Şarkı Dinle", "Müzik"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000004"), "PUB004", "Şarkı Söyle", "Müzik"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000005"), "PUB005", "Bi Kahve", "Sohbet"),
-        (Guid.Parse("c0000000-0000-0000-0000-000000000006"), "PUB006", "Bi Mola", "Sohbet")
+        (Guid.Parse("c0000000-0000-0000-0000-000000000006"), "PUB006", "Bi Mola", "Sohbet"),
+        (MeetingPoint.RoomId, MeetingPoint.JoinCode, "Buluşma Noktası", "Sohbet")
     ];
 
     public async Task<RoomDto?> GetAsync(Guid id, Guid? accountId = null)
     {
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
-        return room is null || room.IsAdminControlRoom || room.IsClosed || CardRoomExpired(room) || !CanAccess(room, accountId) ? null : ToDto(room, accountId);
+        return room is null || room.IsAdminControlRoom || room.IsClosed || CardRoomExpired(room) ||
+            !CanAccess(room, accountId) ||
+            room.Id == MeetingPoint.RoomId && !await HasMeetingPointAccessAsync(accountId)
+            ? null : ToDto(room, accountId);
     }
 
     public Task<RoomDto?> GetByCodeAsync(string code, Guid? accountId = null) =>
@@ -99,10 +103,14 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         if (room is null || room.IsAdminControlRoom || CardRoomExpired(room) ||
             room.IsClosed ||
             accountId is { } memberId && !allowPrimaryAdminAccess && room.KickedAccountIds.Contains(memberId) ||
-            room.IsOneToOne && !allowPrimaryAdminAccess && !CanAccess(room, accountId))
+            room.IsOneToOne && !allowPrimaryAdminAccess && !CanAccess(room, accountId) ||
+            room.Id == MeetingPoint.RoomId && !await HasMeetingPointAccessAsync(accountId))
             return null;
         return ToDto(room, accountId);
     }
+
+    private async Task<bool> HasMeetingPointAccessAsync(Guid? accountId) =>
+        accountId is { } id && await db.GetAsync<bool>(MeetingPoint.AccessPath(id));
 
     public async Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId)
     {

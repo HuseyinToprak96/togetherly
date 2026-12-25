@@ -136,6 +136,7 @@ public sealed class AdminPublicRoomsController(
     public async Task<IActionResult> SetActiveGame(Guid roomId, SetAdminPublicRoomActiveGameRequest request, CancellationToken cancellationToken)
     {
         if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (roomId == MeetingPoint.RoomId) return Conflict(new { detail = "Buluşma Noktası'nın özel oda ayarları değiştirilemez." });
         var isPrimaryAdmin = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
             moderation.IsAdmin(accountId);
         var knownGames = new HashSet<string>(StringComparer.Ordinal)
@@ -292,6 +293,7 @@ public sealed class AdminPublicRoomsController(
     public async Task<IActionResult> SetDetails(Guid roomId, SetAdminPublicRoomDetailsRequest request, CancellationToken cancellationToken)
     {
         if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (roomId == MeetingPoint.RoomId) return Conflict(new { detail = "Buluşma Noktası'nın adı ve kategorisi sabittir." });
         var name = request.Name?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 60)
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
@@ -322,6 +324,7 @@ public sealed class AdminPublicRoomsController(
     public async Task<IActionResult> SetMicrophoneMode(Guid roomId, SetMicrophoneModeRequest request, CancellationToken cancellationToken)
     {
         if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (roomId == MeetingPoint.RoomId) return Conflict(new { detail = "Buluşma Noktası'nda masa bazlı ses koltukları zorunludur." });
         if (request.SeatsRequired is null) return BadRequest(new { detail = "Ses modu belirtilmeli." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
         LiveRoom? lockedRoom = null;
@@ -386,6 +389,7 @@ public sealed class AdminPublicRoomsController(
     public async Task<IActionResult> SetSeats(Guid roomId, SetAdminPublicRoomSeatsRequest request, CancellationToken cancellationToken)
     {
         if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (roomId == MeetingPoint.RoomId) return Conflict(new { detail = "Buluşma Noktası'nda masa koltukları sabittir." });
         if (request.SeatCount is null or < 2 or > 20)
             return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
@@ -556,7 +560,8 @@ public sealed class AdminPublicRoomsController(
             isClosed ? 0 : record.IsOneToOne ? participants.Length : participants.Count(member => member.SeatIndex is not null),
             record.SeatsRequired, live?.ActiveGame ?? record.ActiveGame,
             live?.CanUseYouTube == true || record.YouTubeEnabled || LiveRoom.IsListenerOnlyRoom(record.Id),
-            LiveRoom.IsListenerOnlyRoom(record.Id), record.Category, CanManage: record.OwnerAccountId is null,
+            LiveRoom.IsListenerOnlyRoom(record.Id), record.Category,
+            CanManage: record.OwnerAccountId is null && record.Id != MeetingPoint.RoomId,
             OwnerAccountId: record.OwnerAccountId, Participants: participants,
             VoiceCount: isClosed ? 0 : preview.VoiceCount,
             VoiceCapacity: record.SeatsRequired && !LiveRoom.IsListenerOnlyRoom(record.Id) ? record.MicrophoneSeats : null,
@@ -566,7 +571,8 @@ public sealed class AdminPublicRoomsController(
             Activity: isClosed ? null : preview.Activity,
             CurrentTrackTitle: isClosed ? null : preview.CurrentTrackTitle,
             IsPublic: record.IsPublic, IsOneToOne: record.IsOneToOne,
-            TestGameIds: record.TestGameIds.ToArray());
+            TestGameIds: record.TestGameIds.ToArray(),
+            IsMeetingPoint: record.Id == MeetingPoint.RoomId);
     }
 
     private static bool IsCategoryValid(string? category) =>
@@ -588,7 +594,7 @@ public sealed record AdminPublicRoom(
     AdminPublicRoomParticipant[]? Participants = null, int VoiceCount = 0, int? VoiceCapacity = null,
     int ListenerCount = 0, RoomVoiceMemberDto[]? VoiceMembers = null, string? Activity = null,
     string? CurrentTrackTitle = null, int CameraCount = 0, bool IsPublic = true, bool IsOneToOne = false,
-    string[]? TestGameIds = null);
+    string[]? TestGameIds = null, bool IsMeetingPoint = false);
 public sealed record AdminPublicRoomParticipant(
     string DisplayName, string? AvatarId, bool Mic, bool Cam, int? SeatIndex, bool IsInVoice);
 public sealed record PublicRoomReportSummary(Guid RoomId, int ParticipantCount, PublicRoomReportedMember[] Targets);

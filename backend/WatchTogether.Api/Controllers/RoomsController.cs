@@ -128,7 +128,11 @@ public sealed class RoomsController(
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public()
     {
         var publicRooms = await rooms.GetPublicRoomsAsync();
-        return Ok(publicRooms.Select(room => WithVoicePreview(room)).ToArray());
+        var allowed = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
+            await database.GetAsync<bool>(MeetingPoint.AccessPath(accountId), HttpContext.RequestAborted);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(publicRooms.Where(room => room.Id != MeetingPoint.RoomId || allowed)
+            .Select(room => WithVoicePreview(room)).ToArray());
     }
 
     [Authorize]
