@@ -80,7 +80,7 @@ test('backgammon live screen uses the neon wood-table layout and removes pass co
   assert.match(cssSource, /\.backgammon-live \.backgammon-board/)
   assert.match(cssSource, /grid-template-rows: minmax\(0,1fr\) 28px minmax\(0,1fr\)/)
   assert.match(cssSource, /\.backgammon-live \.backgammon-row\.bottom \.backgammon-stack \{ top: auto; bottom: 0;/)
-  assert.match(cssSource, /\.backgammon-live \.backgammon-row\.top \.backgammon-stack \{ top: 5px; height: calc\(100% - 5px\);/)
+  assert.match(cssSource, /\.backgammon-live \.backgammon-row\.top \.backgammon-stack \{ top: 0; height: 100%;/)
   assert.match(cssSource, /\.backgammon-live \.backgammon-row\.bottom \.backgammon-point::before \{ top: auto; bottom: 0;/)
   assert.match(cssSource, /\.backgammon-live \.backgammon-point::before \{ inset: 0 7%; height: min\(82%, 180px\);/)
   assert.match(cssSource, /\.backgammon-live \.backgammon-point \{ container-type: size;/)

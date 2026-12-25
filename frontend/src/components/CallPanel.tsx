@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Avatar } from '../lib/Avatar'
 import { DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
 import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
@@ -42,12 +42,24 @@ export function RoomGiftEffects({ effects, targetConnectionId }: {
   targetConnectionId: string
 }) {
   return effects.filter((effect) => effect.targetConnectionId === targetConnectionId).map((effect) => (
-    <span key={effect.id} className="room-gift-effect" aria-hidden="true">
-      {effect.giftId === 'gold'
-        ? <span className="room-gift-effect-gold">🪙</span>
-        : <GiftArt art={effect.giftId} />}
+    <span key={effect.id} className={`room-gift-effect room-gift-effect--${effect.giftId}`} aria-hidden="true">
+      {Array.from({ length: 6 }, (_, index) => (
+        <span key={index} className="room-gift-echo" style={{
+          '--echo-angle': `${index * 60}deg`,
+          '--echo-delay': `${index * 90}ms`,
+        } as CSSProperties}>
+          <RoomGiftArt giftId={effect.giftId} />
+        </span>
+      ))}
+      <RoomGiftArt giftId={effect.giftId} />
     </span>
   ))
+}
+
+function RoomGiftArt({ giftId }: { giftId: string }) {
+  return giftId === 'gold'
+    ? <span className="room-gift-effect-gold">🪙</span>
+    : <GiftArt art={giftId} />
 }
 
 function CameraSwitchIcon() {
