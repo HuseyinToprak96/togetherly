@@ -2533,7 +2533,9 @@ select:focus { outline: 1px solid #6f7450; }
   .public-seat-room > .topbar { display: flex; flex-wrap: nowrap; height: auto; padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; }
 }
 @media (max-width: 640px) {
-  .topbar .room-brand .room-header-name { display: -webkit-box; }
+  .app-shell:not(.public-seat-room) > .topbar .top-actions { order: 1; width: 100%; justify-content: center; }
+  .app-shell:not(.public-seat-room) > .topbar .room-brand { order: 2; flex: 0 0 100%; min-width: 0; justify-content: center; }
+  .topbar .room-brand .room-header-name { display: block; flex: 0 1 auto; max-width: calc(100vw - 56px); max-height: none; overflow: hidden; padding: 4px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); white-space: nowrap; text-overflow: ellipsis; text-align: center; }
   .voice-avatar-preview { padding: 12px; }
   .voice-avatar-preview-stage { gap: 6px; }
   .voice-avatar-preview-card { min-height: 130px; }

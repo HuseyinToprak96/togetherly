@@ -9,6 +9,15 @@ const viewportCode = ts.transpileModule(viewportSource, {
 }).outputText
 const { observeAppViewportHeight } = await import(`data:text/javascript;base64,${Buffer.from(viewportCode).toString('base64')}`)
 
+test('mobile room title sits centered below the actions without wrapping', async () => {
+  const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  assert.match(styles, /\.app-shell:not\(\.public-seat-room\) > \.topbar \.top-actions \{ order: 1; width: 100%; justify-content: center; \}/)
+  assert.match(styles, /\.app-shell:not\(\.public-seat-room\) > \.topbar \.room-brand \{ order: 2; flex: 0 0 100%; min-width: 0; justify-content: center; \}/)
+  assert.match(styles, /\.topbar \.room-brand \.room-header-name \{ display: block; flex: 0 1 auto;[^}]*border-radius: 999px;[^}]*white-space: nowrap; text-overflow: ellipsis; text-align: center; \}/)
+  assert.match(room, /className="room-header-name" title=\{state\.name\}>\{state\.name\}/)
+})
+
 test('app height follows the visible mobile viewport and cleans up listeners', () => {
   const styles = new Map()
   const windowListeners = new Map()
