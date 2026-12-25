@@ -63,7 +63,7 @@ export function AdminAdministrators() {
         <fieldset disabled={busy || loading}>
           <legend>Erişebileceği menüler</legend>
           <div className="admin-permission-options">
-            {ADMIN_SECTIONS.filter(([key]) => key !== 'administrators' && key !== 'bot-settings').map(([key, label]) => (
+            {ADMIN_SECTIONS.filter(([key]) => key !== 'administrators' && key !== 'bot-settings' && key !== 'daily-tasks').map(([key, label]) => (
               <label key={key}>
                 <input type="checkbox" checked={menus.includes(key)} onChange={(event) =>
                   setMenus((current) => event.target.checked ? [...current, key] : current.filter((menu) => menu !== key))} />
@@ -72,7 +72,7 @@ export function AdminAdministrators() {
             ))}
           </div>
         </fieldset>
-        <p className="account-empty">Bot ayarları, Public odalar yetkisine dahildir. Hiç menü seçilmezse admin hesabı yönetim bölümlerine erişemez. Admin avatarlarını kullanabilir.</p>
+        <p className="account-empty">Bot ayarları Public odalar yetkisine, günlük görevler Sosyal özellikler yetkisine dahildir. Hiç menü seçilmezse admin hesabı yönetim bölümlerine erişemez. Admin avatarlarını kullanabilir.</p>
         <button className="primary-button" disabled={busy || loading}>{busy ? 'Kaydediliyor…' : editing ? 'Yetkileri güncelle' : 'Admin ata'}</button>
         {editing && <button type="button" className="secondary-button" disabled={busy} onClick={reset}>Vazgeç</button>}
       </form>

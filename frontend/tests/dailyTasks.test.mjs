@@ -5,6 +5,13 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createServer } from 'vite'
 
+test('admin daily tasks are shown in their own section, not in social settings', async () => {
+  const panel = await readFile(new URL('../src/components/AdminPanel.tsx', import.meta.url), 'utf8')
+  const social = await readFile(new URL('../src/components/AdminSocialFeatures.tsx', import.meta.url), 'utf8')
+  assert.match(panel, /section === 'daily-tasks' && <AdminDailyTasks \/>/)
+  assert.doesNotMatch(social, /<AdminDailyTasks/)
+})
+
 test('daily tasks show completed, active and locked progress in order', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   try {

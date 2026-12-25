@@ -54,3 +54,20 @@ test('grouped navigation honors permissions, supports toggling and follows the s
     delete globalThis.adminNavigationUseState
   }
 })
+
+test('daily tasks are a separately selectable feature menu', () => {
+  globalThis.adminNavigationUseState = () => [null, () => {}]
+  const selected = []
+  try {
+    const tree = AdminNavigation({
+      allowedSections: [['social', 'Sosyal özellikler'], ['daily-tasks', 'Günlük görevler']],
+      section: 'social', busy: false, onNavigate: (next) => selected.push(next),
+    })
+    const item = find(tree, (node) => node.props?.['data-audit-action'] === 'section-daily-tasks')
+    assert.ok(item)
+    item.props.onClick()
+    assert.deepEqual(selected, ['daily-tasks'])
+  } finally {
+    delete globalThis.adminNavigationUseState
+  }
+})

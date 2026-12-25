@@ -45,3 +45,10 @@ test('daily games have a separate menu using the existing social permission', ()
   assert.equal(canAccessAdminSection({ ...delegated, menus: ['social'] }, 'daily-games'), true)
   assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'daily-games'), false)
 })
+
+test('daily tasks have a separate menu using the existing social permission', () => {
+  assert.ok(ADMIN_SECTIONS.some(([key, label]) => key === 'daily-tasks' && label === 'Günlük görevler'))
+  assert.equal(canAccessAdminSection({ ...delegated, menus: ['social'] }, 'daily-tasks'), true)
+  assert.equal(canAccessAdminSection({ ...delegated, menus: ['daily-tasks'] }, 'daily-tasks'), false)
+  assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'daily-tasks'), false)
+})
