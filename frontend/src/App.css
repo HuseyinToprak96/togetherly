@@ -1278,6 +1278,12 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-sheet-identity h2 { overflow: hidden; font-size: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .room-person-sheet-identity small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
 .room-person-sheet-identity .room-person-sheet-like-count { color: #ff6a83; }
+.room-person-sheet-like-line { display: flex; align-items: center; gap: 7px; }
+.room-person-sheet-identity .room-person-sheet-like-line .room-person-sheet-like-count { margin-top: 4px; }
+.room-person-sheet-friend { display: grid; flex: none; width: 30px; height: 30px; place-items: center; padding: 5px; border-radius: 8px; color: #80d5f1; border-color: rgba(128,213,241,.35); background: rgba(128,213,241,.1); }
+.room-person-sheet-friend svg { width: 18px; height: 18px; }
+.room-person-sheet-friend.is-friend { color: var(--lime); border-color: rgba(var(--accent-rgb),.35); background: var(--season-surface); opacity: 1; }
+.room-person-sheet-friend.is-pending { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); opacity: 1; }
 .room-person-sheet-like-actions { position: relative; display: flex; flex: none; align-items: center; gap: 6px; }
 .room-person-sheet-like-actions .room-like-button { position: static; width: 34px; height: 34px; }
 .room-person-sheet-like-actions .room-like-count { position: static; height: 22px; }
@@ -1296,6 +1302,9 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-actions .action-friend.is-pending { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); opacity: 1; }
 .room-person-actions .action-gift { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
 .room-person-actions .action-gift svg { width: 18px; height: 18px; flex: none; }
+.room-person-actions .action-room-card { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
+.room-card-send-icon { position: relative; display: inline-grid; width: 26px; height: 26px; place-items: center; font-size: 22px; line-height: 1; }
+.room-card-send-icon > svg { position: absolute; right: -5px; bottom: -3px; width: 14px; height: 14px; padding: 2px; border: 1px solid rgba(245,201,108,.55); border-radius: 50%; color: #17181d; background: #f5c96c; }
 .room-person-actions .action-gold-tip { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
 .room-person-actions .action-gold-tip.is-sent { color: #8de2b5; border-color: rgba(141,226,181,.35); background: rgba(141,226,181,.1); opacity: 1; }
 .gold-tip-spinner { display: inline-flex; animation: gold-tip-spin .65s linear infinite; }
@@ -1582,13 +1591,11 @@ select:focus { outline: 1px solid #6f7450; }
 .room-gift-picker > strong { color: var(--ink); font-size: 11px; }
 .room-gift-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
 .room-gift-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.room-card-gift-picker { display: grid; gap: 7px; width: 100%; }
-.room-card-gift-picker > strong { color: var(--ink); font-size: 11px; }
-.room-card-gift-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.room-card-gift-options button { display: flex; min-height: 54px; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #202127; font-size: 10px; }
+.room-card-gift-picker { display: flex; align-items: center; }
+.room-card-gift-options { display: flex; gap: 6px; }
+.room-card-gift-options button { display: grid; width: 38px; height: 38px; place-items: center; padding: 5px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: #202127; }
 .room-card-gift-options button:disabled { opacity: .7; cursor: wait; }
-.room-card-gift-options button.selected { border-color: var(--lime); background: rgba(var(--accent-rgb),.08); }
-.room-card-gift-options button span:first-child { font-size: 22px; }
+.room-card-gift-options button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .room-card-gift-preview { display: grid; justify-items: center; gap: 7px; width: 100%; padding: 10px 8px; border: 1px solid rgba(var(--accent-rgb),.28); border-radius: 10px; background: rgba(var(--accent-rgb),.06); text-align: center; }
 .room-card-gift-preview-icon { font-size: 38px; }
 .room-card-gift-preview strong { font-size: 11px; }

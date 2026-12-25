@@ -112,10 +112,38 @@ test('private room shows a disabled heart for the current account and an active 
 test('public account moderation appears only for other real account members when the admin callback is supplied', () => {
   const renderProfile = (overrides = {}) => render({ additionalGuests: [{ id: 'bot', displayName: 'Bot', avatarId: 'fox' }], ...overrides })
   assert.doesNotMatch(renderProfile(), /Public oda engeli/)
-  assert.match(renderProfile({ onPublicBan: noop }), /Public oda engeli/)
+  const banMarkup = renderProfile({ onPublicBan: noop })
+  assert.match(banMarkup, /class="member-action icon-only action-remove" aria-label="Public oda engeli" title="Public oda engeli"[^>]*><svg/)
+  assert.doesNotMatch(banMarkup, />Public oda engeli<\/button>/)
   for (const selectedMemberId of ['me', 'bot'])
     assert.doesNotMatch(renderProfile({ onPublicBan: noop, selectedMemberId }), /Public oda engeli/)
   assert.doesNotMatch(renderProfile({ onPublicBan: noop, members: [me, { ...other, accountId: null }] }), /Public oda engeli/)
+})
+
+test('friend add icon is placed beside the profile like count, not in the action row', () => {
+  const markup = render()
+  const likeCount = markup.indexOf('room-person-sheet-like-count')
+  const friendAction = markup.indexOf('room-person-sheet-friend')
+  const actionRow = markup.indexOf('class="room-person-actions"')
+  assert.ok(likeCount >= 0 && friendAction > likeCount && actionRow > friendAction)
+  assert.match(markup, /room-person-sheet-like-line[^]*room-person-sheet-friend[^]*aria-label="Arkadaş ekle"/)
+  assert.doesNotMatch(markup.slice(actionRow), /aria-label="Arkadaş ekle"/)
+})
+
+test('room card actions combine the ticket and send icons while keeping card type accessible', () => {
+  const markup = render({
+    roomCards: [{ day: 'today', expiresAt: null }, { day: 'tomorrow', expiresAt: 123 }],
+    onSendRoomCard: noop,
+  })
+  assert.match(markup, /class="member-action icon-only action-room-card" aria-label="Oda kartı gönder"[^]*class="room-card-send-icon" aria-hidden="true"[^]*>🎫/)
+  assert.match(source, /aria-label=\{card\.expiresAt === null \? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'\}/)
+  assert.match(source, /<RoomCardSendIcon permanent=\{card\.expiresAt === null\} \/>/)
+  assert.match(source, /\{canSendRoomCard && roomCardMemberId !== selectedMember\.connectionId && \(/)
+  assert.match(source, /setRoomCardMemberId\(null\)\s+onSendRoomCard\?\.\(selectedMember\.connectionId, selectedMember\.displayName, card\.day\)/)
+  assert.doesNotMatch(source, /<strong>Oda kartını gönder<\/strong>/)
+  assert.match(stylesSource, /\.room-card-gift-options button \{ display: grid; width: 38px; height: 38px;/)
+  assert.match(source, /className="room-card-send-icon" aria-hidden="true"/)
+  assert.doesNotMatch(markup, />Gönder<\/span>/)
 })
 
 test('leave-seat control appears at the end of the dock only when available', () => {

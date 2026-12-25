@@ -54,7 +54,7 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-export function MemberActionIcon({ name }: { name: 'gift' | 'gold' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'mute' | 'unmute' | 'time-extension' | 'listener' }) {
+export function MemberActionIcon({ name }: { name: 'gift' | 'gold' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'blocked' | 'mute' | 'unmute' | 'time-extension' | 'listener' }) {
   const paths = {
     gift: <><path d="m3 9 4-5h10l4 5-9 11L3 9Zm0 0h18M7 4l2 5 3-5 3 5 2-5M9 9l3 11 3-11" /></>,
     gold: <><circle cx="12" cy="12" r="9" /><path d="M12 7v10m3-7.5c0-1.1-1.3-2-3-2s-3 .9-3 2 1.3 2 3 2 3 .9 3 2-1.3 2-3 2-3-.9-3-2" /></>,
@@ -66,12 +66,22 @@ export function MemberActionIcon({ name }: { name: 'gift' | 'gold' | 'moderator'
     'add-person': <><circle cx="9" cy="7" r="4" /><path d="M2 21v-2a7 7 0 0 1 14 0v2M19 8v6M16 11h6" /></>,
     report: <><path d="M5 21V4" /><path d="M5 5c5-4 9 4 14 0v11c-5 4-9-4-14 0" /></>,
     remove: <><path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" /></>,
+    blocked: <><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></>,
     mute: <><path d="M9 5a3 3 0 0 1 6 0v5M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.7 3M12 18v4M8 22h8M3 3l18 18" /></>,
     unmute: <><rect x="9" y="2" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>,
     'time-extension': <><circle cx="10" cy="14" r="7" /><path d="M10 10v4l2.5 1.5M18 3v6m-3-3h6" /></>,
     listener: <><circle cx="9" cy="7" r="3" /><path d="M3 21v-1a6 6 0 0 1 12 0v1M19 4v13m-3-3 3 3 3-3" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
+}
+
+function RoomCardSendIcon({ permanent = false }: { permanent?: boolean }) {
+  return <span className="room-card-send-icon" aria-hidden="true">
+    <span>{permanent ? '🎫' : '🎟️'}</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m3 11 18-8-8 18-3-7-7-3Z" /><path d="m10 14 5-5" />
+    </svg>
+  </span>
 }
 
 export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
@@ -415,6 +425,12 @@ export function RoomPeopleGrid({
   })()
   const isSelectedMemberMe = selectedMember?.connectionId === me
   const isSelectedMemberSameAccount = Boolean(selectedMember?.accountId && myAccountId && selectedMember.accountId === myAccountId)
+  const selectedMemberAlreadyFriend = Boolean(selectedMember?.accountId && friendIds.includes(selectedMember.accountId))
+  const selectedMemberRequestSent = Boolean(selectedMember?.accountId && outgoingFriendIds.includes(selectedMember.accountId))
+  const canShowSelectedFriend = Boolean(selectedMember && selectedMember.connectionId !== me && !isSelectedMemberSameAccount &&
+    selectedMember.accountId && friendsLoaded)
+  const selectedFriendLabel = selectedMemberAlreadyFriend ? 'Arkadaşsınız' :
+    selectedMemberRequestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
   const isListener = (connectionId: string) => listenerMemberIds?.includes(connectionId) ?? false
 
   useEffect(() => {
@@ -569,7 +585,18 @@ export function RoomPeopleGrid({
                 <small>
                   {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
                 </small>
-                <small className="room-person-sheet-like-count">❤️ {likeCounts[selectedMember.connectionId] ?? 0} beğeni</small>
+                <div className="room-person-sheet-like-line">
+                  <small className="room-person-sheet-like-count">❤️ {likeCounts[selectedMember.connectionId] ?? 0} beğeni</small>
+                  {canShowSelectedFriend && selectedMember.accountId && (
+                    <button type="button" className={`member-action icon-only action-friend room-person-sheet-friend${selectedMemberAlreadyFriend ? ' is-friend' : selectedMemberRequestSent ? ' is-pending' : ''}`}
+                      aria-label={selectedFriendLabel}
+                      title={!friendRequestsEnabled && !selectedMemberAlreadyFriend && !selectedMemberRequestSent ? 'Arkadaşlık istekleri şu anda kapalı.' : selectedFriendLabel}
+                      disabled={selectedMemberAlreadyFriend || selectedMemberRequestSent || !friendRequestsEnabled || friendRequestBusy !== null}
+                      onClick={() => { if (selectedMember.accountId) onAddFriend(selectedMember.accountId) }}>
+                      <MemberActionIcon name="add-person" />
+                    </button>
+                  )}
+                </div>
                 {videoStreams !== undefined && selectedRemainingSeconds !== null && (
                   <small>⏱ {Math.floor(selectedRemainingSeconds / 60)}:{String(selectedRemainingSeconds % 60).padStart(2, '0')}</small>
                 )}
@@ -583,7 +610,6 @@ export function RoomPeopleGrid({
                     disabled={!connected}
                     onLike={onLikeMember}
                   />
-                  <RoomLikeCount count={likeCounts[selectedMember.connectionId] ?? 0} />
                   <RoomLikeEffects effects={roomLikes} targetConnectionId={selectedMember.connectionId} />
                 </div>
               )}
@@ -598,10 +624,6 @@ export function RoomPeopleGrid({
                 {(() => {
                   const isMe = selectedMember.connectionId === me
                   const sameAccount = Boolean(selectedMember.accountId && myAccountId && selectedMember.accountId === myAccountId)
-                  const alreadyFriend = Boolean(selectedMember.accountId && friendIds.includes(selectedMember.accountId))
-                  const requestSent = Boolean(selectedMember.accountId && outgoingFriendIds.includes(selectedMember.accountId))
-                  const canShowFriend = !isMe && !sameAccount && Boolean(selectedMember.accountId) && friendsLoaded
-                  const friendLabel = alreadyFriend ? 'Arkadaşsınız' : requestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
                   const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
                   const canSendGoldTip = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) &&
                     !selectedMember.isGuest && members.some((member) => member.connectionId === selectedMember.connectionId)
@@ -625,27 +647,15 @@ export function RoomPeopleGrid({
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canShowFriend || canSendGift || canSendGoldTip || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowSelectedFriend || canSendGift || canSendGoldTip || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
 
                   return (
                     <>
-                      {canPublicBan && <button type="button" className="member-action action-remove"
+                      {canPublicBan && <button type="button" className="member-action icon-only action-remove"
+                        aria-label="Public oda engeli" title="Public oda engeli"
                         onClick={() => onPublicBan?.(selectedMember.connectionId, selectedMember.displayName)}>
-                        Public oda engeli
+                        <MemberActionIcon name="blocked" />
                       </button>}
-                      {canShowFriend && selectedMember.accountId && (
-                        <button type="button" className={`member-action icon-only action-friend${alreadyFriend ? ' is-friend' : requestSent ? ' is-pending' : ''}`}
-                          aria-label={friendLabel} title={!friendRequestsEnabled && !alreadyFriend && !requestSent ? 'Arkadaşlık istekleri şu anda kapalı.' : friendLabel}
-                          disabled={alreadyFriend || requestSent || !friendRequestsEnabled || friendRequestBusy !== null}
-                          onClick={() => { if (selectedMember.accountId) onAddFriend(selectedMember.accountId) }}>
-                          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                            <circle cx="9" cy="8" r="3" /><path d="M3 19v-1a6 6 0 0 1 11-3.3" />
-                            {alreadyFriend ? <path d="m16 18 2 2 4-5" /> : requestSent
-                              ? <><circle cx="18" cy="18" r="3.5" /><path d="M18 16v2l1.2.8" /></>
-                              : <path d="M18 14v7M14.5 17.5h7" />}
-                          </svg>
-                        </button>
-                      )}
                       {canSendGift && (
                         <button
                           type="button"
@@ -715,29 +725,33 @@ export function RoomPeopleGrid({
                           </div>
                         </div>
                       )}
-                      {canSendRoomCard && (
+                      {canSendRoomCard && roomCardMemberId !== selectedMember.connectionId && (
                         <button
                           type="button"
-                          className="member-action action-room-card"
-                          aria-label={roomCardMemberId === selectedMember.connectionId ? 'Oda kartı seçeneklerini kapat' : 'Oda kartı gönder'}
-                          aria-expanded={roomCardMemberId === selectedMember.connectionId}
+                          className="member-action icon-only action-room-card"
+                          aria-label="Oda kartı gönder"
+                          aria-expanded={false}
+                          title="Oda kartı gönder"
                           onClick={() => {
-                            setRoomCardMemberId(roomCardMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)
+                            setRoomCardMemberId(selectedMember.connectionId)
                           }}
                         >
-                          <span aria-hidden="true">🎟️</span><span>Oda kartı gönder</span>
+                          <RoomCardSendIcon permanent />
                         </button>
                       )}
                       {canSendRoomCard && roomCardMemberId === selectedMember.connectionId && (
                         <div className="room-card-gift-picker" aria-label="Oda kartı hediye seçenekleri">
-                          <strong>Oda kartını gönder</strong>
                           <div className="room-card-gift-options">
                             {[...new Map(roomCards!.map((card) => [card.expiresAt === null ? 'unlimited' : 'daily', card])).values()].map((card) => (
                               <button type="button" key={card.day}
                                 disabled={sendingRoomCardTo !== null}
-                                onClick={() => onSendRoomCard?.(selectedMember.connectionId, selectedMember.displayName, card.day)}>
-                                <span aria-hidden="true">{card.expiresAt === null ? '🎫' : '🎟️'}</span>
-                                <span>{sendingRoomCardTo === selectedMember.connectionId ? 'Gönderiliyor…' : card.expiresAt === null ? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'}</span>
+                                aria-label={card.expiresAt === null ? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'}
+                                title={card.expiresAt === null ? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'}
+                                onClick={() => {
+                                  setRoomCardMemberId(null)
+                                  onSendRoomCard?.(selectedMember.connectionId, selectedMember.displayName, card.day)
+                                }}>
+                                <RoomCardSendIcon permanent={card.expiresAt === null} />
                               </button>
                             ))}
                           </div>
