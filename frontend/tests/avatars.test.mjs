@@ -120,10 +120,6 @@ test('photo portraits are free selectable avatars with local artwork and respect
     'violet-portrait-man', 'violet-portrait-woman',
     'moon-wolf-woman', 'moon-wolf-man', 'golden-portrait-man', 'flower-portrait-woman',
     'redhead-portrait-woman', 'amber-portrait-woman', 'brunette-portrait-woman', 'neon-mask',
-    'crew-smile-boy', 'crew-wink-girl', 'crew-sunglasses-boy', 'crew-redhead-girl',
-    'crew-bearded-man', 'crew-glasses-girl', 'crew-curly-boy', 'crew-headphones-girl',
-    'crew-cap-boy', 'crew-blonde-girl', 'crew-thoughtful-boy', 'crew-red-hoodie-girl',
-    'crew-bangs-girl', 'crew-curly-smile-boy', 'crew-wink-woman', 'crew-golden-boy',
   ]) {
     assert.ok(groups.free.some((option) => option.id === id))
     assert.equal(avatarIdForDisplay(id, 'Ali'), id)
@@ -138,16 +134,6 @@ test('photo portraits are free selectable avatars with local artwork and respect
     ))
     assert.doesNotMatch(removed, /avatar-photo/)
   }
-})
-
-test('Togetherly Crew avatars are grouped together by default', () => {
-  const ids = AVATAR_OPTIONS.filter((option) => option.id.startsWith('crew-')).map((option) => option.id)
-  const choices = Object.values(groupAvatars(DEFAULT_AVATAR_ID, {}, {}, [], false, false,
-    Object.fromEntries(ids.map((id) => [id, { groupId: 'togetherly-crew', price: 0 }])))).flat()
-  assert.equal(ids.length, 16)
-  assert.ok(choices.filter((option) => option.id.startsWith('crew-')).every((option) => option.groupId === 'togetherly-crew'))
-  assert.deepEqual(avatarGroupTabs([{ id: 'togetherly-crew', name: 'Togetherly Crew' }], choices).map((group) => group.name),
-    ['Togetherly Crew'])
 })
 
 test('new avatar renders independently when shown more than once', () => {

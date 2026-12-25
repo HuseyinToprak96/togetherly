@@ -3882,10 +3882,6 @@ foreach (var avatarId in new[]
     "library-raven", "city-adventurer", "bamboo-panda", "steam-robot", "lantern-fox", "sugar-beet",
     "moon-wolf-woman", "moon-wolf-man", "golden-portrait-man", "flower-portrait-woman",
     "redhead-portrait-woman", "amber-portrait-woman", "brunette-portrait-woman", "neon-mask",
-    "crew-smile-boy", "crew-wink-girl", "crew-sunglasses-boy", "crew-redhead-girl",
-    "crew-bearded-man", "crew-glasses-girl", "crew-curly-boy", "crew-headphones-girl",
-    "crew-cap-boy", "crew-blonde-girl", "crew-thoughtful-boy", "crew-red-hoodie-girl",
-    "crew-bangs-girl", "crew-curly-smile-boy", "crew-wink-woman", "crew-golden-boy"
 })
 {
     Check(AvatarCatalog.IsSelectable(avatarId) && await avatars.GetPriceAsync(avatarId) == 0,
@@ -7886,12 +7882,11 @@ Check(await avatarController.AddGroup(new("Unauthorized", null), default) is For
     "non-admin cannot change avatar groups or prices");
 As(avatarController, admin);
 Check((await avatars.GetGroupsAsync()).GetValueOrDefault("general") == "Genel" &&
-      (await avatars.GetGroupsAsync()).GetValueOrDefault("togetherly-crew") == "Togetherly Crew" &&
+      !(await avatars.GetGroupsAsync()).ContainsKey("togetherly-crew") &&
       (await avatars.GetOptionsAsync())["night-explorer"].ThemeId == "night-lounge" &&
       (await avatars.GetOptionsAsync())["night-explorer-woman"].ThemeId == "night-lounge" &&
-      (await avatars.GetOptionsAsync())["crew-smile-boy"].GroupId == "togetherly-crew" &&
       await avatars.GetPriceAsync("aurora-fox") == 0,
-    "the initial catalog has free avatars, both night explorer packages and the Togetherly Crew group");
+    "the initial catalog has free avatars and both night explorer packages without the removed Togetherly Crew group");
 var addedAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Koleksiyon", null), default);
 var avatarGroupId = JsonSerializer.SerializeToElement(addedAvatarGroup.Value).GetProperty("id").GetString()!;
 Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon", null), default) is OkObjectResult &&
@@ -7901,21 +7896,21 @@ Check(await avatarController.RenameGroup(avatarGroupId, new("Özel Koleksiyon", 
     "avatar groups can be created and renamed but duplicate or empty names are rejected");
 async Task<string[]> AvatarCatalogGroupIds() => JsonSerializer.SerializeToElement(((OkObjectResult)await avatarController.GetCatalog(default)).Value)
     .GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("id").GetString()!).ToArray();
-Check((await AvatarCatalogGroupIds()).SequenceEqual(["general", "togetherly-crew", avatarGroupId]),
+Check((await AvatarCatalogGroupIds()).SequenceEqual(["general", avatarGroupId]),
     "avatar groups retain the original default ordering before customization");
 Check(await avatarController.SetGroupOrder(new([avatarGroupId, avatarGroupId]), default) is BadRequestObjectResult &&
       await avatarController.SetGroupOrder(new(["general"]), default) is BadRequestObjectResult &&
       await avatarController.SetGroupOrder(new(["general", "missing"]), default) is BadRequestObjectResult &&
       await avatarController.SetGroupOrder(new(null), default) is BadRequestObjectResult,
     "avatar group ordering rejects duplicate, incomplete, unknown and missing groups");
-Check(await avatarController.SetGroupOrder(new([avatarGroupId, "general", "togetherly-crew"]), default) is NoContentResult &&
-      (await AvatarCatalogGroupIds()).SequenceEqual([avatarGroupId, "general", "togetherly-crew"]) &&
+Check(await avatarController.SetGroupOrder(new([avatarGroupId, "general"]), default) is NoContentResult &&
+      (await AvatarCatalogGroupIds()).SequenceEqual([avatarGroupId, "general"]) &&
       hub.Proxy.Events.Contains("avatarSettingsChanged"),
     "avatar group ordering persists in the public catalog and notifies connected clients");
 var nextAvatarGroup = (OkObjectResult)await avatarController.AddGroup(new("Yeni Koleksiyon", true), default);
 var nextAvatarGroupId = JsonSerializer.SerializeToElement(nextAvatarGroup.Value).GetProperty("id").GetString()!;
-Check((await AvatarCatalogGroupIds()).SequenceEqual([avatarGroupId, "general", "togetherly-crew", nextAvatarGroupId]) &&
-      await avatarController.SetGroupOrder(new([avatarGroupId, "general", "togetherly-crew"]), default) is BadRequestObjectResult,
+Check((await AvatarCatalogGroupIds()).SequenceEqual([avatarGroupId, "general", nextAvatarGroupId]) &&
+      await avatarController.SetGroupOrder(new([avatarGroupId, "general"]), default) is BadRequestObjectResult,
     "new groups follow the saved order and stale reorder requests cannot omit them");
 Check(await avatarController.SetOptions("bee", new("missing", 3), default) is BadRequestObjectResult &&
       await avatarController.SetOptions("bee", new("general", -1), default) is BadRequestObjectResult &&
