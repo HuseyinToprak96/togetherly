@@ -649,7 +649,7 @@ export function RoomPeopleGrid({
                       {canSendGift && (
                         <button
                           type="button"
-                          className="member-action action-gift"
+                          className="member-action icon-only action-gift"
                           aria-label={giftMemberId === selectedMember.connectionId ? 'Hediye seçeneklerini kapat' : 'Hediye gönder'}
                           aria-expanded={giftMemberId === selectedMember.connectionId}
                           aria-controls="room-gift-picker"
@@ -657,7 +657,6 @@ export function RoomPeopleGrid({
                           onClick={() => setGiftMemberId(giftMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)}
                         >
                           <MemberActionIcon name="gift" />
-                          <span>Hediye gönder</span>
                         </button>
                       )}
                       {canSendGoldTip && (

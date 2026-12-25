@@ -299,8 +299,9 @@ test('pair participants cannot revoke each other’s media or management permiss
 })
 
 test('gift action stays visible while gifts and balance are loading or unavailable', () => {
-  assert.match(render(), /aria-label="Hediye gönder"/)
-  assert.match(render(), />Hediye gönder<\/span>/)
+  assert.match(render(), /class="member-action icon-only action-gift" aria-label="Hediye gönder"/)
+  assert.match(render(), /<svg aria-hidden="true"[^>]*><path/)
+  assert.doesNotMatch(render(), />Hediye gönder<\/span>/)
   assert.match(render({ giftError: 'Hata', walletError: 'Hata' }), /aria-label="Hediye gönder"/)
 })
 
