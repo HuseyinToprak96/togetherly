@@ -201,6 +201,20 @@ test('leave-seat control appears at the end of the dock only when available', ()
   assert.doesNotMatch(markup, />Kalk</)
 })
 
+test('time extension dock control uses the shared icon and preserves accessible state', () => {
+  const props = {
+    call: { cam: false, mic: true, streams: {}, previewOpen: false },
+    members: [me], me: 'me', allowCamera: false, allowMicrophone: true,
+    timeExtension: { title: 'Süreyi uzat', busy: false, disabled: false, onClick: noop },
+  }
+  const markup = renderToStaticMarkup(createElement(CallPanel, props))
+  assert.match(markup, /class="call-button icon-call-button time-extension-button"[^>]*aria-label="Süreyi uzat"[^>]*><svg[^>]*>.*<circle cx="10" cy="14" r="7"/)
+  const busy = renderToStaticMarkup(createElement(CallPanel, {
+    ...props, timeExtension: { ...props.timeExtension, busy: true, disabled: true },
+  }))
+  assert.match(busy, /class="call-button icon-call-button time-extension-button"[^>]*disabled=""[^>]*aria-label="Süre uzatılıyor"/)
+})
+
 test('leave-seat control is limited to public multiplayer seat rooms', () => {
   assert.match(roomSource, /leaveSeat=\{state\.isPublic && !state\.isOneToOne && state\.seatsRequired/)
 })

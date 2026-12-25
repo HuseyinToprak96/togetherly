@@ -80,6 +80,6 @@ test('seat hearts keep their heart color in outlined, liked and disabled states'
   assert.match(liked, /class="room-like-button liked"/)
   assert.match(styles, /\.room-like-button svg \{[^}]*fill: transparent; stroke: currentColor;/)
   assert.match(styles, /\.room-like-button\.liked svg \{ fill: currentColor; stroke: currentColor; \}/)
-  assert.match(styles, /\.room-seat-reactions \.room-like-button \{[^}]*color: #ff4868;/)
+  assert.match(styles, /\.room-seat-reactions \.room-like-button \{[^}]*color: #df8297;/)
   assert.match(styles, /\.room-seat-reactions \.room-like-button:disabled \{ opacity: 1; \}/)
 })

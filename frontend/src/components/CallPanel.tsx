@@ -230,7 +230,7 @@ export function CallPanel({
               aria-label={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
               title={timeExtension.busy ? 'Süre uzatılıyor' : timeExtension.title}
             >
-              <span aria-hidden="true">⏱️</span>
+              <MemberActionIcon name="time-extension" />
             </button>
           )}
           {allowCamera && (
