@@ -1940,6 +1940,8 @@ select:focus { outline: 1px solid #6f7450; }
 .backgammon-point:nth-child(6) { margin-right: 7px; }
 .backgammon-point.selected { outline: 3px solid #ffe071; outline-offset: -3px; }
 .backgammon-point.target { outline: 3px solid #96f2ac; outline-offset: -3px; }
+.backgammon-point.blocked { outline: 3px solid #e85d52; outline-offset: -3px; box-shadow: inset 0 0 18px #c93232aa; }
+.backgammon-point.blocked::after { position: absolute; z-index: 3; right: 28%; bottom: 18%; width: 44%; height: 3px; border-radius: 99px; background: #ff7567; box-shadow: 0 0 7px #ff5544; content: ''; transform: rotate(-35deg); }
 .backgammon-point-number { z-index: 1; color: #362118; font-size: 10px; font-weight: 700; }
 .backgammon-stack { z-index: 1; display: flex; align-items: center; flex-direction: column; width: 100%; }
 .backgammon-row.bottom .backgammon-stack { flex-direction: column-reverse; }
@@ -2075,7 +2077,7 @@ select:focus { outline: 1px solid #6f7450; }
 .backgammon-live .backgammon-row { position: relative; min-height: 0; gap: 1px; }
 .backgammon-live .backgammon-point { container-type: size; overflow: hidden; }
 .backgammon-live .backgammon-stack { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; }
-.backgammon-live .backgammon-row.top .backgammon-stack { top: 5px; height: calc(100% - 5px); }
+.backgammon-live .backgammon-row.top .backgammon-stack { top: 0; height: 100%; }
 .backgammon-live .backgammon-row.bottom .backgammon-stack { top: auto; bottom: 0; }
 .backgammon-live .backgammon-point::before { inset: 0 7%; height: min(82%, 180px); background: linear-gradient(#b45142,#7d342c); clip-path: polygon(50% 100%,0 0,100% 0); }
 .backgammon-live .backgammon-point:nth-child(even)::before { background: linear-gradient(#ffe5b4,#e9bd7d); }

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { BackgammonMove, BackgammonState, Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
 import { PublicGameParticipation } from './PublicGameParticipation'
 import { PairGameRoomRosters } from './PairGameLobby'
@@ -102,6 +102,60 @@ export function Backgammon({
       setBusy(false)
     }
   }
+  const rollCountdownKey = game ? `${game.turn}:${game.dice.length}:${game.winner ?? 'live'}` : 'idle'
+  const [rollCountdown, setRollCountdown] = useState({ key: rollCountdownKey, remaining: 10 })
+  const rollCountdownTriggered = useRef(false)
+  const displayedRollCountdown = rollCountdown.key === rollCountdownKey ? rollCountdown.remaining : 10
+
+  useEffect(() => {
+    if (!canAct || game?.dice.length !== 0) return
+    rollCountdownTriggered.current = false
+    const interval = window.setInterval(() => {
+      setRollCountdown((current) => {
+        const timer = current.key === rollCountdownKey
+          ? current
+          : { key: rollCountdownKey, remaining: 10 }
+        if (timer.remaining <= 1) {
+          if (!rollCountdownTriggered.current) {
+            rollCountdownTriggered.current = true
+            void onRoll()
+          }
+          return { key: rollCountdownKey, remaining: 10 }
+        }
+        return { key: rollCountdownKey, remaining: timer.remaining - 1 }
+      })
+    }, 1000)
+    return () => window.clearInterval(interval)
+  }, [canAct, game?.dice.length, rollCountdownKey, onRoll])
+  const moveCountdownKey = game
+    ? `${game.turn}:${game.dice.join(',')}:${game.winner ?? 'live'}:${game.legalMoves.map((move) =>
+      `${move.from}-${move.to}-${move.die}`).join('|')}`
+    : 'idle'
+  const [moveCountdown, setMoveCountdown] = useState({ key: moveCountdownKey, remaining: 30 })
+  const moveCountdownTriggered = useRef(false)
+  const displayedMoveCountdown = moveCountdown.key === moveCountdownKey ? moveCountdown.remaining : 30
+
+  useEffect(() => {
+    if (!canAct || game?.dice.length === 0 || game.legalMoves.length === 0) return
+    moveCountdownTriggered.current = false
+    const interval = window.setInterval(() => {
+      setMoveCountdown((current) => {
+        const timer = current.key === moveCountdownKey
+          ? current
+          : { key: moveCountdownKey, remaining: 30 }
+        if (timer.remaining <= 1) {
+          if (!moveCountdownTriggered.current) {
+            moveCountdownTriggered.current = true
+            const choice = game.legalMoves[0]
+            void onMove(choice.from, choice.to, choice.die)
+          }
+          return { key: moveCountdownKey, remaining: 30 }
+        }
+        return { key: moveCountdownKey, remaining: timer.remaining - 1 }
+      })
+    }, 1000)
+    return () => window.clearInterval(interval)
+  }, [canAct, game?.dice.length, game?.legalMoves, moveCountdownKey, onMove])
 
   const move = (choice: BackgammonMove) => void run(() => onMove(choice.from, choice.to, choice.die))
   const chooseMove = (moves: BackgammonMove[], target: number | 'all') => {
@@ -118,14 +172,26 @@ export function Backgammon({
     const count = game.board[index]
     const source = legal.some((choice) => choice.from === index)
     const targets = choices.filter((choice) => choice.to === index)
+    const blockedTargetDice = selected === null ? [] : [...new Set(game.dice
+      .filter((die, index, dice) => dice.indexOf(die) === index)
+      .filter((die) => {
+        const target = selected === 24
+          ? player === 0 ? 24 - die : die - 1
+          : selected + (player === 0 ? -die : die)
+        const sign = player === 0 ? 1 : -1
+        return target === index && target >= 0 && target < 24 &&
+          game.board[target] * sign <= -2
+      }))]
+    const blocked = blockedTargetDice.length > 0
     return (
       <button
         key={index}
         type="button"
-        className={`backgammon-point${selected === index ? ' selected' : ''}${targets.length ? ' target' : ''}`}
+        className={`backgammon-point${selected === index ? ' selected' : ''}${targets.length ? ' target' : ''}${blocked ? ' blocked' : ''}`}
         disabled={busy || (!source && targets.length === 0)}
         onClick={() => targets.length ? chooseMove(targets, index) : selectPoint(index)}
-        aria-label={`${pointName(index)}${count ? `, ${count > 0 ? names[0] : names[1]}, ${Math.abs(count)} pul` : ', boş'}${targets.length ? ', hedef' : ''}`}
+        title={blocked ? `${blockedTargetDice.join(' ve ')} zarıyla rakip kalesi nedeniyle oynanamaz` : undefined}
+        aria-label={`${pointName(index)}${count ? `, ${count > 0 ? names[0] : names[1]}, ${Math.abs(count)} pul` : ', boş'}${targets.length ? ', hedef' : ''}${blocked ? `, engelli hedef: ${blockedTargetDice.join(' ve ')} zarıyla oynanamaz` : ''}`}
         aria-pressed={selected === index}
       >
         <span className="backgammon-point-number">{index + 1}</span>
@@ -279,12 +345,16 @@ export function Backgammon({
                 {game.dice.length === 0 ? (
                   <button type="button" className="backgammon-live-action backgammon-live-roll"
                     disabled={!canAct || busy} onClick={() => void run(onRoll)}>
-                    <b aria-hidden="true">⚄</b><span>Zar At</span>
+                    <b aria-hidden="true">⚄</b>
+                    <span>{canAct ? `Zar At · ${displayedRollCountdown}s` : 'Zar At'}</span>
                   </button>
                 ) : (
                   <button type="button" className="backgammon-live-action backgammon-live-roll"
                     disabled={!canAct || busy || choices.length === 0} onClick={() => chooseMove(choices, 'all')}>
-                    <b aria-hidden="true">◆</b><span>{choices.length === 1 ? 'Hamleyi Oyna' : 'Hamle Seç'}</span>
+                    <b aria-hidden="true">◆</b>
+                    <span>{canAct
+                      ? `${choices.length === 1 ? 'Hamleyi Oyna' : 'Hamle Seç'} · ${displayedMoveCountdown}s`
+                      : choices.length === 1 ? 'Hamleyi Oyna' : 'Hamle Seç'}</span>
                   </button>
                 )}
                 <button type="button" className="backgammon-live-action backgammon-live-state" disabled>
