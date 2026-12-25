@@ -991,6 +991,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         foreach (var invitedAccountId in room.InvitedAccountIds.Where(id => id != accountId))
             updates[$"ownerRooms/{invitedAccountId:N}/{roomId:N}"] = null;
         await db.PatchRootAsync(updates);
+        await RoomCreationCooldown.StartAsync(db, accountId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         return true;
     }
 
@@ -1011,6 +1012,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             [$"joinCodes/{room.JoinCode}"] = null,
             [$"ownerRooms/{accountId:N}/{roomId:N}"] = null
         });
+        await RoomCreationCooldown.StartAsync(db, accountId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         return true;
     }
 
@@ -1050,9 +1052,13 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         return accepted;
     }
 
-    public async Task<bool> TransferDailyRoomOwnerAsync(Guid roomId, Guid? previousOwner, Guid? nextOwner)
+    public async Task<bool> TransferDailyRoomOwnerAsync(
+        Guid roomId, Guid? previousOwner, Guid? nextOwner, bool bypassGracePeriod = false)
     {
         var accepted = false;
+        var nextOwnerProfile = nextOwner is { } accountId
+            ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}")
+            : null;
         try
         {
             await db.UpdateAsync<FirebaseRoomRecord>(RoomPath(roomId), room =>
@@ -1060,7 +1066,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 accepted = false;
                 if (room.IsClosed || room.CardKind != RoomCardKind.Daily || CardRoomExpired(room) ||
                     room.OwnerAccountId != previousOwner && room.OwnerAccountId != nextOwner ||
-                    room.OwnerAccountId == previousOwner && previousOwner is not null &&
+                    !bypassGracePeriod && room.OwnerAccountId == previousOwner && previousOwner is not null &&
                     (room.DailyOwnerReturnUntil is not { } until || until > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()))
                     return room;
                 if (room.OwnerAccountId == nextOwner && previousOwner != nextOwner)
@@ -1072,6 +1078,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 {
                     room.KickedAccountIds.Clear();
                     room.DailyRoomKickActors.Clear();
+                    room.Name = nextOwner is null
+                        ? "Sahipsiz Oda"
+                        : $"{Clean(nextOwnerProfile?.DisplayName, 30, "Kullanıcı")} Odası";
                 }
                 room.OwnerAccountId = nextOwner;
                 room.DailyOwnerReturnUntil = null;
@@ -1333,7 +1342,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             room.IsAdminControlRoom || isOwner || isPairParticipant || accountId is { } cameraId && room.CameraAllowedAccountIds.Contains(cameraId),
             room.IsLocked, !isPairParticipant && accountId is { } mutedId && room.MutedAccountIds.Contains(mutedId),
             room.ThemeId, room.IsPairVisible, room.AdminBackgroundEnabled, room.IsAdminControlRoom, room.CardKind, room.CardRoomExpiresAt,
-            room.DailyOwnerReturnUntil, room.DailyOwnerPresent, room.TestGameIds.ToArray());
+            room.DailyOwnerReturnUntil, room.DailyOwnerPresent, room.TestGameIds.ToArray(), room.CreatedAt);
     }
 
     private static bool CardRoomExpired(FirebaseRoomRecord room) =>

@@ -106,6 +106,7 @@ public sealed class RoomHub(
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
     private const long RoomChatHistoryMilliseconds = 15 * 60 * 1000L;
+    private const long DailyOwnerInitialGraceMilliseconds = 30_000L;
     private static string GameCheckpointPath(Guid roomId) => $"roomGameCheckpoints/{roomId:N}";
     private async Task RecordGameAnalyticsAsync(Guid matchId, string game, string matchType, LiveRoom room,
         GameAnalyticsParticipant[] players)
@@ -438,7 +439,16 @@ public sealed class RoomHub(
                 dailyOwnerScheduler?.Schedule(live, restoredUntil);
                 await Clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", restoredUntil);
             }
-            if (await TransferExpiredDailyOwnerAsync(live, rooms, Clients, LiveRoom.Now(), logger))
+            var now = LiveRoom.Now();
+            if (room.CardKind == RoomCardKind.Daily && room.OwnerAccountId is { } initialOwner &&
+                initialOwner != accountId && !room.DailyOwnerPresent && room.DailyOwnerReturnUntil is null &&
+                room.CreatedAt is { } createdAt && IsInitialDailyOwnerGraceExpired(createdAt, now))
+            {
+                await StartInitialDailyOwnerReturnAsync(live, initialOwner, createdAt, rooms, now, logger);
+                room = await GetRoomForJoinAsync()
+                    ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
+            }
+            if (await TransferExpiredDailyOwnerAsync(live, rooms, Clients, now, logger))
                 room = await GetRoomForJoinAsync()
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             if (room.IsLocked && !hasAdminRoomAccess())
@@ -2754,10 +2764,21 @@ public sealed class RoomHub(
         SetDailyOwnerAsync(live, previousOwner, nextOwner, rooms, Clients, logger);
 
     private static async Task SetDailyOwnerAsync(LiveRoom live, Guid? previousOwner, Guid? nextOwner,
-        IRoomService rooms, IHubClients<IClientProxy> clients, ILogger? logger, bool compactSeats = false)
+        IRoomService rooms, IHubClients<IClientProxy> clients, ILogger? logger, bool compactSeats = false,
+        bool bypassGracePeriod = false)
     {
-        if (!await rooms.TransferDailyRoomOwnerAsync(live.Id, previousOwner, nextOwner))
+        if (!await rooms.TransferDailyRoomOwnerAsync(live.Id, previousOwner, nextOwner, bypassGracePeriod))
             throw new HubException("Oda kurucusu değiştirilemedi; işlemi yeniden dene.");
+        var updatedRoom = await rooms.GetAsync(live.Id, nextOwner);
+        var roomNameChanged = false;
+        if (updatedRoom is not null)
+        {
+            lock (live.Sync)
+            {
+                roomNameChanged = live.Name != updatedRoom.Name;
+                live.Name = updatedRoom.Name;
+            }
+        }
         LiveMember[] updated;
         lock (live.Sync)
         {
@@ -2780,6 +2801,8 @@ public sealed class RoomHub(
         }
         foreach (var member in updated)
             await clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
+        if (roomNameChanged && updatedRoom is not null)
+            await clients.Group(Group(live.Id)).SendAsync("roomNameChanged", updatedRoom.Name);
         await clients.Group(Group(live.Id)).SendAsync("roomOwnerChanged", nextOwner);
         await clients.Group(Group(live.Id)).SendAsync("dailyOwnerReturnChanged", (long?)null);
         logger?.LogInformation("Daily card room {RoomId} owner changed from {PreviousOwner} to {NextOwner}.",
@@ -2803,6 +2826,40 @@ public sealed class RoomHub(
                 .Select(member => member.AccountId).FirstOrDefault();
         }
         await SetDailyOwnerAsync(live, previous, successor, rooms, clients, logger, compactSeats: true);
+        return true;
+    }
+
+    public static bool IsInitialDailyOwnerGraceExpired(DateTime createdAt, long now)
+    {
+        var createdAtUtc = DateTime.SpecifyKind(createdAt, DateTimeKind.Utc);
+        return new DateTimeOffset(createdAtUtc).ToUnixTimeMilliseconds() +
+            DailyOwnerInitialGraceMilliseconds <= now;
+    }
+
+    public static async Task<bool> StartInitialDailyOwnerReturnAsync(LiveRoom live, Guid ownerAccountId,
+        DateTime createdAt, IRoomService rooms, long now, ILogger? logger = null)
+    {
+        if (!IsInitialDailyOwnerGraceExpired(createdAt, now)) return false;
+        lock (live.Sync)
+        {
+            if (live.IsClosed || !live.IsDailyCardRoom || live.OwnerAccountId != ownerAccountId ||
+                live.OwnerReconnectUntil is not null || live.DisconnectedOwner is not null ||
+                live.Members.Values.Any(member => member.IsRoomOwner && member.AccountId == ownerAccountId))
+                return false;
+        }
+
+        var createdAtUtc = DateTime.SpecifyKind(createdAt, DateTimeKind.Utc);
+        var deadline = new DateTimeOffset(createdAtUtc).ToUnixTimeMilliseconds() +
+            DailyOwnerInitialGraceMilliseconds;
+        var returnUntil = await rooms.BeginDailyOwnerReturnAsync(live.Id, ownerAccountId, deadline);
+        lock (live.Sync)
+        {
+            if (live.IsClosed || live.OwnerAccountId != ownerAccountId) return false;
+            live.DisconnectedOwner = new LiveMember("", "", false, false, false, ownerAccountId,
+                IsRoomOwner: true, ExpiresAt: live.CardRoomExpiresAt, SeatIndex: 0);
+            live.OwnerReconnectUntil = returnUntil;
+        }
+        logger?.LogInformation("Started the expired initial owner grace period for daily room {RoomId}.", live.Id);
         return true;
     }
 
@@ -3159,7 +3216,8 @@ public sealed class RoomHub(
 
                 foreach (var member in matches)
                 {
-                    await LeaveLockedAsync(previous, member.ConnectionId, previous.Id == destinationRoomId);
+                    await LeaveLockedAsync(previous, member.ConnectionId, previous.Id == destinationRoomId,
+                        relinquishDailyOwner: previous.Id != destinationRoomId);
                     if (member.ConnectionId != Context.ConnectionId)
                         await Clients.Client(member.ConnectionId).SendAsync("roomSessionReplaced");
                 }
@@ -4992,7 +5050,8 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    private async Task LeaveLockedAsync(LiveRoom live, string connectionId, bool preserveDailyOwner = false, bool connectionLost = false)
+    private async Task LeaveLockedAsync(LiveRoom live, string connectionId, bool preserveDailyOwner = false,
+        bool connectionLost = false, bool relinquishDailyOwner = false)
     {
         LiveMember? dailyOwner;
         lock (live.Sync)
@@ -5001,11 +5060,30 @@ public sealed class RoomHub(
         long? returnUntil = null;
         if (dailyOwner?.AccountId is { } ownerAccountId)
         {
-            returnUntil = LiveRoom.Now() + 30_000L;
-            try { returnUntil = await rooms.BeginDailyOwnerReturnAsync(live.Id, ownerAccountId, returnUntil.Value); }
-            catch (Exception exception) when (connectionLost)
+            if (relinquishDailyOwner)
             {
-                logger?.LogError(exception, "Could not persist daily room {RoomId} owner disconnect; recovery will retry.", live.Id);
+                Guid? successor;
+                var now = LiveRoom.Now();
+                lock (live.Sync)
+                    successor = live.Members.Values
+                        .Where(member => member.ConnectionId != connectionId &&
+                            member.AccountId is not null && member.AccountId != ownerAccountId &&
+                            !member.IsAdminMonitor && !member.IsHiddenFromListeners &&
+                            live.IsInVoice(member, now))
+                        .OrderBy(member => member.SeatIndex ?? int.MaxValue)
+                        .Select(member => member.AccountId).FirstOrDefault();
+                await SetDailyOwnerAsync(live, ownerAccountId, successor, rooms, Clients, logger,
+                    compactSeats: true, bypassGracePeriod: true);
+                dailyOwner = null;
+            }
+            else
+            {
+                returnUntil = LiveRoom.Now() + 30_000L;
+                try { returnUntil = await rooms.BeginDailyOwnerReturnAsync(live.Id, ownerAccountId, returnUntil.Value); }
+                catch (Exception exception) when (connectionLost)
+                {
+                    logger?.LogError(exception, "Could not persist daily room {RoomId} owner disconnect; recovery will retry.", live.Id);
+                }
             }
         }
         lock (live.Sync)

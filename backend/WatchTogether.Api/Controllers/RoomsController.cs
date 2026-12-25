@@ -6,6 +6,7 @@ using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
@@ -48,6 +49,10 @@ public sealed class RoomsController(
                         ? "İkili oda oluşturma yönetici tarafından kapatıldı."
                         : "Herkese açık oda oluşturma yönetici tarafından kapatıldı." });
             }
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (previous is null &&
+                await RoomCreationCooldown.GetActiveUntilAsync(database, ownerId, now) is { } cooldownUntil)
+                return Conflict(new { detail = RoomCreationCooldown.GetMessage(cooldownUntil, now) });
             var tariffs = await features.GetEffectiveOperationTariffsAsync();
             var price = previous?.Price ?? (moderation.IsAdmin(ownerId) ? 0 :
                 normalized.IsOneToOne ? tariffs.PrivateRoomCreation : tariffs.RoomCreation);

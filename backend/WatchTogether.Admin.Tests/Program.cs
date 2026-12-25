@@ -2843,6 +2843,41 @@ void CreationAs(Guid id) => creationController.ControllerContext = new Controlle
         ], "test"))
     }
 };
+var roomSwitchOwner = Guid.NewGuid();
+var roomSwitchFriend = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{roomSwitchOwner:N}"] = new FirebaseAccountRecord(roomSwitchOwner, "", "", "Room switch owner", "", 0),
+    [$"accounts/{roomSwitchFriend:N}"] = new FirebaseAccountRecord(roomSwitchFriend, "", "", "Room switch friend", "", 0),
+    [$"friendships/{roomSwitchOwner:N}/{roomSwitchFriend:N}"] = true
+});
+var preservedDailyRoom = await rooms.CreateAsync(new CreateRoomRequest("Daily card room", "Owner",
+    roomSwitchOwner, IsPublic: true), RoomCardKind.Daily);
+var secondPrivateRoom = await rooms.CreateAsync(new CreateRoomRequest("Second private room", "Owner",
+    roomSwitchOwner, IsOneToOne: true, InvitedFriendAccountId: roomSwitchFriend));
+var preservedDailyRecord = await database.GetAsync<FirebaseRoomRecord>($"rooms/{preservedDailyRoom.Id:N}");
+Check(preservedDailyRecord is { IsClosed: false, CardKind: RoomCardKind.Daily } &&
+      await rooms.DeleteOwnedAsync(roomSwitchOwner, secondPrivateRoom.Id) &&
+      await database.GetAsync<FirebaseRoomRecord>($"rooms/{preservedDailyRoom.Id:N}") is
+          { IsClosed: false, CardKind: RoomCardKind.Daily, OwnerAccountId: var preservedOwner } &&
+      preservedOwner == roomSwitchOwner,
+    "closing a separate private room leaves the owner's daily-card room unchanged");
+CreationAs(roomSwitchOwner);
+var earlyRoomCreate = await creationController.Create(new CreateRoomRequest("Too soon", "Owner",
+    IsOneToOne: true, InvitedFriendAccountId: roomSwitchFriend));
+var cooldownUntil = await RoomCreationCooldown.GetActiveUntilAsync(database, roomSwitchOwner,
+    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+Check(earlyRoomCreate.Result is ConflictObjectResult &&
+      cooldownUntil is { } activeCooldown &&
+      await database.GetAsync<RoomCreationCooldownRecord>($"roomCreationCooldowns/{roomSwitchOwner:N}") is
+          { Until: var storedCooldown } &&
+      storedCooldown == activeCooldown &&
+      await database.GetAsync<FirebaseRoomRecord>($"rooms/{preservedDailyRoom.Id:N}") is
+          { IsClosed: false, CardKind: RoomCardKind.Daily },
+    "room creation is blocked for 30 seconds after closing a private room without affecting the daily room");
+Check(await RoomCreationCooldown.GetActiveUntilAsync(database, roomSwitchOwner, cooldownUntil!.Value) is null,
+    "room creation becomes available when the 30-second post-close cooldown expires");
+CreationAs(creationOwner);
 var cardOwner = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{cardOwner:N}", new FirebaseAccountRecord(cardOwner, "", "", "Card owner", "", 0));
 var cardController = new RoomCardsController(roomCards, usage, socialFeatures, moderation, database, hub);
@@ -3287,9 +3322,17 @@ CreationAs(creationOwner);
 Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, paidCreated.Id), "paid public room closes before opening another");
 var notificationGrant = Guid.NewGuid();
 await roomCards.GrantAsync(creationOwner, notificationGrant, true, default);
+var notificationRoomRequest = new CreateRoomRequest("Friend room", "Creator", creationOwner, IsPublic: true,
+    ExpectedPrice: 0, OperationId: Guid.NewGuid(), RoomCardDay: $"m{notificationGrant:N}");
+var roomCreatedDuringCooldown = await creationController.Create(notificationRoomRequest);
+Check(roomCreatedDuringCooldown.Result is ConflictObjectResult &&
+      (await roomCards.AvailableAsync(creationOwner)).Any(card => card.Day == $"m{notificationGrant:N}"),
+    "closing a public room blocks new rooms for 30 seconds without consuming an available card");
+await database.UpdateAsync<RoomCreationCooldownRecord>($"roomCreationCooldowns/{creationOwner:N}",
+    cooldown => cooldown with { Until = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1 });
 var publicRoomNotificationResult = await creationController.Create(new CreateRoomRequest(
     "Friend room", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0,
-    OperationId: Guid.NewGuid(), RoomCardDay: $"m{notificationGrant:N}"));
+    OperationId: notificationRoomRequest.OperationId, RoomCardDay: $"m{notificationGrant:N}"));
 var publicRoomNotification = (RoomDto)((CreatedAtActionResult)publicRoomNotificationResult.Result!).Value!;
 Check(await database.GetAsync<FriendRoomOpenedNotification>(
           $"friendRoomOpenedNotifications/{creationFriend:N}/{publicRoomNotification.Id:N}") is not null &&
@@ -3316,9 +3359,15 @@ var publicRoomEventCount = hub.GroupEvents.Count(item => item.Method == "friendR
 Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, publicRoomNotification.Id), "notification room closes before opening another");
 var disabledNotificationGrant = Guid.NewGuid();
 await roomCards.GrantAsync(creationOwner, disabledNotificationGrant, true, default);
-var disabledNotificationRoomResult = await creationController.Create(new CreateRoomRequest(
+var disabledNotificationRequest = new CreateRoomRequest(
     "Notifications off", "Creator", creationOwner, IsPublic: true, ExpectedPrice: 0,
-    OperationId: Guid.NewGuid(), RoomCardDay: $"m{disabledNotificationGrant:N}"));
+    OperationId: Guid.NewGuid(), RoomCardDay: $"m{disabledNotificationGrant:N}");
+Check((await creationController.Create(disabledNotificationRequest)).Result is ConflictObjectResult &&
+      (await roomCards.AvailableAsync(creationOwner)).Any(card => card.Day == $"m{disabledNotificationGrant:N}"),
+    "room close cooldown is enforced before attempting a card-backed creation");
+await database.UpdateAsync<RoomCreationCooldownRecord>($"roomCreationCooldowns/{creationOwner:N}",
+    cooldown => cooldown with { Until = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1 });
+var disabledNotificationRoomResult = await creationController.Create(disabledNotificationRequest);
 var disabledNotificationRoom = (RoomDto)((CreatedAtActionResult)disabledNotificationRoomResult.Result!).Value!;
 Check(await database.GetAsync<FriendRoomOpenedNotification>(
           $"friendRoomOpenedNotifications/{creationFriend:N}/{disabledNotificationRoom.Id:N}") is null &&
@@ -7079,6 +7128,97 @@ await dailyThirdHub.TakeSeat(0);
 Check(dailyLive.OwnerAccountId == dailyGraceThird &&
       dailyLive.Members["daily-grace-third"] is { IsRoomOwner: true, SeatIndex: 0 },
     "when a daily room becomes empty its next speaker becomes founder");
+var neverJoinedDailyOwner = Guid.NewGuid();
+var lateDailyVisitor = Guid.NewGuid();
+var neverJoinedDailyRoom = await rooms.CreateAsync(new CreateRoomRequest("Never joined daily owner", "Owner",
+    OwnerAccountId: neverJoinedDailyOwner, IsPublic: true), RoomCardKind.Daily);
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{neverJoinedDailyRoom.Id:N}", record =>
+{
+    record.CreatedAt = DateTime.UtcNow.AddMinutes(-2);
+    return record;
+});
+var lateDailyVisitorHub = ManagedHub("late-daily-visitor", lateDailyVisitor);
+await lateDailyVisitorHub.JoinRoom(neverJoinedDailyRoom.JoinCode, "Visitor");
+await lateDailyVisitorHub.TakeSeat(1);
+var lateDailyRoom = presence.ForRoom(neverJoinedDailyRoom.Id)!;
+Check(lateDailyRoom.Members["late-daily-visitor"] is { IsRoomOwner: true, SeatIndex: 0 } &&
+      lateDailyRoom.OwnerAccountId == lateDailyVisitor &&
+      (await rooms.GetAsync(neverJoinedDailyRoom.Id))?.OwnerAccountId == lateDailyVisitor,
+    "a visitor to an old daily card with an owner who never joined claims ownership and the first seat");
+var lateOccupiedOwner = Guid.NewGuid();
+var lateOccupiedVisitor = Guid.NewGuid();
+var lateOccupiedRoom = await rooms.CreateAsync(new CreateRoomRequest("Occupied daily owner", "Owner",
+    OwnerAccountId: lateOccupiedOwner, IsPublic: true), RoomCardKind.Daily);
+var lateOccupiedCreatedAt = DateTime.UtcNow.AddMinutes(-2);
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{lateOccupiedRoom.Id:N}", record =>
+{
+    record.CreatedAt = lateOccupiedCreatedAt;
+    return record;
+});
+var lateOccupiedLive = presence.GetOrCreate(lateOccupiedRoom.Id, true, false,
+    lateOccupiedOwner, false, lateOccupiedRoom.MicrophoneSeats, true);
+lateOccupiedLive.CardKind = RoomCardKind.Daily;
+lateOccupiedLive.CardRoomExpiresAt = lateOccupiedRoom.CardRoomExpiresAt;
+lateOccupiedLive.Members["late-occupied-visitor"] = new LiveMember(
+    "late-occupied-visitor", "Visitor", false, false, false, lateOccupiedVisitor,
+    ExpiresAt: lateOccupiedRoom.CardRoomExpiresAt, SeatIndex: 1);
+Check(await RoomHub.StartInitialDailyOwnerReturnAsync(lateOccupiedLive, lateOccupiedOwner,
+          lateOccupiedCreatedAt, rooms, LiveRoom.Now()) &&
+      await RoomHub.TransferExpiredDailyOwnerAsync(lateOccupiedLive, rooms, hub.Clients, LiveRoom.Now()) &&
+      lateOccupiedLive.OwnerAccountId == lateOccupiedVisitor &&
+      lateOccupiedLive.Members["late-occupied-visitor"] is { IsRoomOwner: true, SeatIndex: 0 },
+    "a visitor already waiting in the second seat becomes founder and moves to the first after the initial grace period");
+var orphanedDailyOwner = Guid.NewGuid();
+var replacementDailyOwner = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{orphanedDailyOwner:N}"] = new FirebaseAccountRecord(orphanedDailyOwner, "", "", "Former", "", 0),
+    [$"accounts/{replacementDailyOwner:N}"] = new FirebaseAccountRecord(replacementDailyOwner, "", "", "Kahra", "", 0)
+});
+var orphanedDailyRoom = await rooms.CreateAsync(new CreateRoomRequest("Former room name", "Former",
+    orphanedDailyOwner, IsPublic: true), RoomCardKind.Daily);
+var orphanedDailyLive = presence.GetOrCreate(orphanedDailyRoom.Id, true, false,
+    orphanedDailyOwner, false, orphanedDailyRoom.MicrophoneSeats, true);
+orphanedDailyLive.CardKind = RoomCardKind.Daily;
+orphanedDailyLive.CardRoomExpiresAt = orphanedDailyRoom.CardRoomExpiresAt;
+var orphanedDeadline = LiveRoom.Now() - 1;
+await rooms.BeginDailyOwnerReturnAsync(orphanedDailyRoom.Id, orphanedDailyOwner, orphanedDeadline);
+orphanedDailyLive.DisconnectedOwner = new LiveMember(
+    "former", "Former", false, false, true, orphanedDailyOwner, IsRoomOwner: true, SeatIndex: 0);
+orphanedDailyLive.OwnerReconnectUntil = orphanedDeadline;
+Check(await RoomHub.TransferExpiredDailyOwnerAsync(orphanedDailyLive, rooms, hub.Clients, orphanedDeadline) &&
+      orphanedDailyLive.OwnerAccountId is null &&
+      orphanedDailyLive.Name == "Sahipsiz Oda" &&
+      await database.GetAsync<FirebaseRoomRecord>($"rooms/{orphanedDailyRoom.Id:N}") is
+          { OwnerAccountId: null, Name: "Sahipsiz Oda" },
+    "a daily room without an eligible successor becomes ownerless and is named Sahipsiz Oda");
+var replacementFounderHub = ManagedHub("replacement-founder", replacementDailyOwner);
+await replacementFounderHub.JoinRoom(orphanedDailyRoom.JoinCode, "Kahra");
+await replacementFounderHub.TakeSeat(1);
+Check(orphanedDailyLive.OwnerAccountId == replacementDailyOwner &&
+      orphanedDailyLive.Name == "Kahra Odası" &&
+      await database.GetAsync<FirebaseRoomRecord>($"rooms/{orphanedDailyRoom.Id:N}") is
+          { OwnerAccountId: var replacementOwner, Name: "Kahra Odası" } &&
+      replacementOwner == replacementDailyOwner &&
+      hub.Proxy.Arguments.Any(item => item.Method == "roomNameChanged" && Equals(item.Args[0], "Kahra Odası")),
+    "the new daily room founder becomes owner and renames the room to their name");
+var switchingDailyOwner = Guid.NewGuid();
+await database.TryCreateAsync($"accounts/{switchingDailyOwner:N}",
+    new FirebaseAccountRecord(switchingDailyOwner, "", "", "Switching founder", "", 0));
+var switchingDailyRoom = await rooms.CreateAsync(new CreateRoomRequest("Old daily name", "Switching founder",
+    switchingDailyOwner, IsPublic: true), RoomCardKind.Daily);
+var switchingPrivateRoom = await rooms.CreateAsync(new CreateRoomRequest("New private room", "Switching founder",
+    switchingDailyOwner));
+var switchingHub = ManagedHub("switching-daily-founder", switchingDailyOwner);
+await switchingHub.JoinRoom(switchingDailyRoom.JoinCode, "Switching founder");
+await switchingHub.JoinRoom(switchingPrivateRoom.JoinCode, "Switching founder");
+Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{switchingDailyRoom.Id:N}") is
+          { OwnerAccountId: null, DailyOwnerReturnUntil: null, Name: "Sahipsiz Oda" } &&
+      presence.ForRoom(switchingDailyRoom.Id)?.OwnerAccountId is null &&
+      await database.GetAsync<FirebaseRoomRecord>($"rooms/{switchingPrivateRoom.Id:N}") is
+          { IsClosed: false, OwnerAccountId: var activePrivateOwner } &&
+      activePrivateOwner == switchingDailyOwner,
+    "switching rooms releases the first founder's daily room before another founder arrives");
 var restartOwner = Guid.NewGuid();
 var restartRoom = await rooms.CreateAsync(new CreateRoomRequest("Daily restart", "Owner",
     OwnerAccountId: restartOwner, IsPublic: true), RoomCardKind.Daily);

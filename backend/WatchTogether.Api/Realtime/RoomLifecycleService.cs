@@ -290,11 +290,17 @@ public sealed class RoomLifecycleService(
             foreach (var room in records?.Values ?? Enumerable.Empty<FirebaseRoomRecord>())
             {
                 if (room.CardKind == RoomCardKind.Daily && !room.IsClosed && room.CardRoomExpiresAt > now &&
-                    (room.DailyOwnerPresent || room.DailyOwnerReturnUntil is not null) &&
+                    (room.DailyOwnerPresent || room.DailyOwnerReturnUntil is not null ||
+                     room.OwnerAccountId is not null && RoomHub.IsInitialDailyOwnerGraceExpired(room.CreatedAt, now)) &&
                     room.OwnerAccountId is { } absentOwner)
                 {
                     var dailyLive = presence.GetOrCreate(room.Id, room.IsPublic, room.YouTubeEnabled,
                         room.OwnerAccountId, room.IsOneToOne, room.MicrophoneSeats, room.SeatsRequired);
+                    lock (dailyLive.Sync)
+                    {
+                        dailyLive.CardKind = RoomCardKind.Daily;
+                        dailyLive.CardRoomExpiresAt = room.CardRoomExpiresAt;
+                    }
                     await dailyLive.ActivityChange.WaitAsync(cancellationToken);
                     try
                     {
@@ -303,6 +309,12 @@ public sealed class RoomLifecycleService(
                         lock (dailyLive.Sync)
                             ownerPresent = dailyLive.Members.Values.Any(member =>
                                 member.IsRoomOwner && member.AccountId == absentOwner);
+                        if (current is { DailyOwnerPresent: false, DailyOwnerReturnUntil: null } &&
+                            current.OwnerAccountId == absentOwner && current.CreatedAt is { } createdAt &&
+                            !ownerPresent &&
+                            await RoomHub.StartInitialDailyOwnerReturnAsync(
+                                dailyLive, absentOwner, createdAt, roomService, now, logger))
+                            current = await roomService.GetAsync(room.Id);
                         if (current is { DailyOwnerPresent: true, DailyOwnerReturnUntil: null } &&
                             current.OwnerAccountId == absentOwner && !ownerPresent)
                         {

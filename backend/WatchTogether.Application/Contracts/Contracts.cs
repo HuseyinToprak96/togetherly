@@ -47,7 +47,8 @@ public record RoomDto(
     long? CardRoomExpiresAt = null,
     long? DailyOwnerReturnUntil = null,
     bool DailyOwnerPresent = false,
-    string[]? TestGameIds = null);
+    string[]? TestGameIds = null,
+    DateTime? CreatedAt = null);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -149,7 +150,7 @@ public interface IRoomService
     Task<RoomDto> CreateAsync(CreateRoomRequest request, RoomCardKind? cardKind = null);
     Task<long> BeginDailyOwnerReturnAsync(Guid roomId, Guid ownerAccountId, long until);
     Task<bool> CompleteDailyOwnerReturnAsync(Guid roomId, Guid ownerAccountId, long now);
-    Task<bool> TransferDailyRoomOwnerAsync(Guid roomId, Guid? previousOwner, Guid? nextOwner);
+    Task<bool> TransferDailyRoomOwnerAsync(Guid roomId, Guid? previousOwner, Guid? nextOwner, bool bypassGracePeriod = false);
     Task<IReadOnlyList<Guid>> GetExpiredCardRoomIdsAsync(long now);
     Task<bool> CloseExpiredCardRoomAsync(Guid roomId, long now);
     Task<bool> RenameAsync(Guid roomId, Guid accountId, string name);
