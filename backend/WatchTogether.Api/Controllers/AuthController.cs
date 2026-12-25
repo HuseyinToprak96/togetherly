@@ -35,12 +35,14 @@ public sealed class AuthController(
         if (!request.IsAdultConfirmed)
             return BadRequest(new { detail = "Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın." });
 
-        var email = request.Email.Trim().ToLowerInvariant();
+        var email = request.Email?.Trim().ToLowerInvariant() ?? "";
         var displayName = request.DisplayName.Trim();
-        if (email.Length > 254 || !new EmailAddressAttribute().IsValid(email))
+        if (email.Length > 0 && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
             return BadRequest(new { detail = "Geçerli bir e-posta adresi gir." });
         if (request.Password.Length is < 10 or > 128)
             return BadRequest(new { detail = "Şifre 10-128 karakter arasında olmalı." });
+        if (!string.Equals(request.Password, request.ConfirmPassword, StringComparison.Ordinal))
+            return BadRequest(new { detail = "Şifre tekrarı eşleşmiyor." });
         if (!UsernameRegistry.IsValidNewUsername(displayName))
             return BadRequest(new { detail = "Kullanıcı adı 2-15 karakter olmalı; yalnızca harf ve rakam içerebilir." });
 
@@ -48,12 +50,12 @@ public sealed class AuthController(
         var account = new Account { Email = email, NormalizedEmail = normalizedEmail, DisplayName = displayName };
         account.PasswordHash = passwordHasher.HashPassword(account, request.Password);
         var accountRecord = ToRecord(account);
-        var emailPath = $"emailLookup/{HashEmail(normalizedEmail)}";
-        if (!await db.TryCreateAsync(emailPath, account.Id.ToString("N")))
+        var emailPath = email.Length == 0 ? null : $"emailLookup/{HashEmail(normalizedEmail)}";
+        if (emailPath is not null && !await db.TryCreateAsync(emailPath, account.Id.ToString("N")))
             return Conflict(new { detail = "Bu e-posta adresi zaten kayıtlı." });
         if (!await usernames.TryClaimAsync(displayName, account.Id))
         {
-            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            if (emailPath is not null) await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
             return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
         }
 
@@ -67,7 +69,7 @@ public sealed class AuthController(
         }
         catch
         {
-            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            if (emailPath is not null) await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
             await usernames.ReleaseAsync(displayName, account.Id);
             throw;
         }
@@ -81,14 +83,23 @@ public sealed class AuthController(
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
     {
-        var normalizedEmail = request.Email.Trim().ToUpperInvariant();
-        var accountId = await db.GetAsync<string>($"emailLookup/{HashEmail(normalizedEmail)}");
-        var account = Guid.TryParseExact(accountId, "N", out var id)
-            ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}")
-            : null;
+        var identifier = request.Email.Trim();
+        FirebaseAccountRecord? account;
+        if (identifier.Contains('@'))
+        {
+            var normalizedEmail = identifier.ToUpperInvariant();
+            var accountId = await db.GetAsync<string>($"emailLookup/{HashEmail(normalizedEmail)}");
+            account = Guid.TryParseExact(accountId, "N", out var id)
+                ? await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}")
+                : null;
+        }
+        else
+        {
+            account = (await usernames.FindByDisplayNameAsync(identifier)).Account;
+        }
         var model = account is null ? null : ToDomain(account);
         if (account is null || account.IsGuest || account.IsBot || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
-            return Unauthorized(new { detail = "E-posta veya şifre hatalı." });
+            return Unauthorized(new { detail = "Kullanıcı adı, e-posta veya şifre hatalı." });
 
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
@@ -133,7 +144,7 @@ public sealed class AuthController(
             return BadRequest(new { detail = "Kurtarma kodu geçersiz veya süresi dolmuş." });
         }
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { email = account.Email });
+        return Ok(new { email = account.Email, displayName = account.DisplayName });
     }
 
     [Authorize]

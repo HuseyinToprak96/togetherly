@@ -88,7 +88,12 @@ public record PlaylistTrackDto(Guid Id, string Url, string Title, string? Author
 public record PlaylistDto(Guid Id, string Name, bool IsRoomPlaylist, string CreatedBy, IReadOnlyList<PlaylistTrackDto> Tracks, long CreatedAt, long UpdatedAt);
 public record CreatePlaylistRequest(string Name);
 public record AddPlaylistTrackRequest(string Url, string? Title, string? Author, string? Provider);
-public record RegisterRequest(string Email, string Password, string DisplayName, bool IsAdultConfirmed = false);
+public record RegisterRequest(
+    string? Email,
+    string Password,
+    string DisplayName,
+    bool IsAdultConfirmed = false,
+    string? ConfirmPassword = null);
 public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
 public record ChangeAboutRequest(string? About);

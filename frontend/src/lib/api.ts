@@ -1108,8 +1108,10 @@ export const setBanModerator = (email: string, enabled: boolean) =>
     body: JSON.stringify({ email, enabled }),
   })
 
-export const registerAccount = (email: string, password: string, displayName: string, isAdultConfirmed: boolean) =>
-  request<AuthResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password, displayName, isAdultConfirmed }) })
+export const registerAccount = (password: string, displayName: string, confirmPassword: string, isAdultConfirmed: boolean) =>
+  request<AuthResponse>('/api/auth/register', {
+    method: 'POST', body: JSON.stringify({ password, displayName, confirmPassword, isAdultConfirmed }),
+  })
 
 export const changeUsername = (displayName: string) =>
   request<Account>('/api/auth/username', { method: 'PUT', body: JSON.stringify({ displayName }) })
@@ -1121,11 +1123,11 @@ export const purchaseAvatar = (avatarId: string, expectedPrice: number) =>
 export const changeAbout = (about: string) =>
   request<Account>('/api/auth/about', { method: 'PUT', body: JSON.stringify({ about }) })
 
-export const loginAccount = (email: string, password: string) =>
-  request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) })
+export const loginAccount = (identifier: string, password: string) =>
+  request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: identifier, password }) })
 
 export const recoverAccount = (code: string, password: string) =>
-  request<{ email: string }>('/api/auth/recover', { method: 'POST', body: JSON.stringify({ code, password }) })
+  request<{ email: string; displayName: string }>('/api/auth/recover', { method: 'POST', body: JSON.stringify({ code, password }) })
 
 export type YouTubeSearchResult = {
   videoId: string

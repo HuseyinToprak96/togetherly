@@ -7944,10 +7944,22 @@ Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
 Check((await authController.Register(new RegisterRequest(
     "underage-confirmation@example.invalid", "long-test-password", "TestUser321"))).Result is BadRequestObjectResult,
     "registration requires explicit 18+ confirmation");
-var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
-    new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123", true))).Result!).Value!;
 Check((await authController.Register(new RegisterRequest(
-    "invalid-username@example.invalid", "long-test-password", "Invalid User", true))).Result is BadRequestObjectResult,
+    null, "long-test-password", "NoEmailUser123", true, "different-password"))).Result is BadRequestObjectResult,
+    "registration rejects a mismatched password confirmation");
+var emailFreeRequest = JsonSerializer.Deserialize<RegisterRequest>(
+    """{"password":"long-test-password","displayName":"NoEmailUser123","isAdultConfirmed":true,"confirmPassword":"long-test-password"}""",
+    new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+var emailFreeResponse = (AuthResponse)((OkObjectResult)(await authController.Register(emailFreeRequest)).Result!).Value!;
+Check(emailFreeResponse.Account.Email == "" &&
+      (await authController.Login(new LoginRequest("noemailuser123", "long-test-password"))).Result is OkObjectResult,
+    "members can register without email and sign in with a case-insensitive username");
+Check((await authController.Register(emailFreeRequest)).Result is ConflictObjectResult,
+    "email-free registration rejects duplicate usernames");
+var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
+    new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123", true, "long-test-password"))).Result!).Value!;
+Check((await authController.Register(new RegisterRequest(
+    "invalid-username@example.invalid", "long-test-password", "Invalid User", true, "long-test-password"))).Result is BadRequestObjectResult,
     "registration rejects usernames with spaces");
 Check(!registeredResponse.Account.IsGuest &&
       (await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is OkObjectResult,

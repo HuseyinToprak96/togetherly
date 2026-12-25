@@ -375,6 +375,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const pendingRoomRef = useRef<RoomInfo | null>(null)
   const [focusGoldWallet, setFocusGoldWallet] = useState(false)
   const [email, setEmail] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [password, setPassword] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
   const [authMessage, setAuthMessage] = useState<string | null>(null)
@@ -1224,13 +1225,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       setAuthError('Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın.')
       return
     }
+    if (accountMode === 'register' && password !== confirmPassword) {
+      setAuthError('Şifre tekrarı eşleşmiyor.')
+      return
+    }
     setAuthBusy(true)
     if (accountMode === 'recover') {
       void recoverAccount(recoveryCode.trim(), password)
-        .then(({ email: accountEmail }) => {
-          setEmail(accountEmail)
+        .then(({ email: accountEmail, displayName }) => {
+          setEmail(accountEmail || displayName)
           setRecoveryCode('')
           setPassword('')
+          setConfirmPassword('')
           setAccountMode('login')
           setAuthMessage('Şifren güncellendi. Yeni şifrenle giriş yapabilirsin.')
         })
@@ -1239,7 +1245,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       return
     }
     const action = accountMode === 'register'
-      ? registerAccount(email, password, accountName, isAdultConfirmed)
+      ? registerAccount(password, accountName, confirmPassword, isAdultConfirmed)
       : loginAccount(email, password)
     void action
       .then(async (result) => {
@@ -1250,6 +1256,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         setAboutDraft(result.account.about ?? '')
         setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
         setPassword('')
+        setConfirmPassword('')
         const targetRoom = pendingRoomRef.current
         if (targetRoom) {
           try {
@@ -1443,30 +1450,43 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               title={USERNAME_VALIDATION_MESSAGE} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe123" />
           </label>
         )}
+        {accountMode === 'login' && (
+          <label>
+            Kullanıcı adı veya e-posta
+            <input autoFocus={authDialogOpen} autoComplete="username" value={email} required
+              onChange={(e) => setEmail(e.target.value)} placeholder="Kullanıcı adın veya e-posta" />
+          </label>
+        )}
+        {accountMode === 'recover' && (
+          <label>Kurtarma kodu
+            <input autoFocus={authDialogOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} />
+          </label>
+        )}
+        {accountMode !== 'recover' && (
+          <label>
+            Şifre
+            <input type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} value={password} minLength={accountMode === 'login' ? undefined : 10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'login' ? 'Şifren' : 'En az 10 karakter'} />
+          </label>
+        )}
+        {accountMode === 'recover' && <label>Yeni şifre
+          <input type="password" autoComplete="new-password" value={password} minLength={10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder="En az 10 karakter" />
+        </label>}
+        {accountMode === 'register' && <label>Şifre tekrarı
+          <input type="password" autoComplete="new-password" value={confirmPassword} minLength={10} maxLength={128} required
+            onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Şifreni tekrar yaz" />
+        </label>}
         {accountMode === 'register' && (
           <label className="account-age-confirmation">
             <input type="checkbox" checked={isAdultConfirmed} required
               onChange={(event) => setIsAdultConfirmed(event.target.checked)} />
-            <span>18 yaşında veya daha büyük olduğumu onaylıyorum.</span>
+            <span>18 yaşından büyük olduğumu onaylıyorum.</span>
           </label>
         )}
-        {accountMode === 'recover' ? (
-          <label>Kurtarma kodu          <input autoFocus={authDialogOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} /></label>
-        ) : (
-          <label>
-            E-posta
-            <input autoFocus={authDialogOpen} type="email" autoComplete="email" value={email} required onChange={(e) => setEmail(e.target.value)} placeholder="ornek@mail.com" />
-          </label>
-        )}
-        <label>
-          {accountMode === 'recover' ? 'Yeni şifre' : 'Şifre'}
-          <input type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} value={password} minLength={accountMode === 'login' ? undefined : 10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'login' ? 'Şifren' : 'En az 10 karakter'} />
-        </label>
         <button className="primary-button" disabled={authBusy}>
           {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
         </button>
       </form>
-      <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setRecoveryCode('') }}>
+      <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode('') }}>
         {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
       </button>
       {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
