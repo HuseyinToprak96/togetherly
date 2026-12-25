@@ -35,6 +35,7 @@ class FakePeer {
   remoteDescription = null
   candidates = []
   restartIceCalls = 0
+  rollbacks = 0
   addTrack(track) {
     const sender = { track, parameters: null }
     sender.getParameters = function () { return this.parameters ?? { encodings: [] } }
@@ -43,7 +44,13 @@ class FakePeer {
     return sender
   }
   async setRemoteDescription(description) { this.remoteDescription = description }
-  async setLocalDescription() {
+  async setLocalDescription(descriptionOverride) {
+    if (descriptionOverride?.type === 'rollback') {
+      this.rollbacks++
+      this.signalingState = 'stable'
+      this.localDescription = { type: 'rollback', sdp: '', toJSON: () => ({ type: 'rollback', sdp: '' }) }
+      return
+    }
     const description = { type: this.remoteDescription?.type === 'offer' ? 'answer' : 'offer', sdp: 'test' }
     this.localDescription = { ...description, toJSON: () => description }
   }
@@ -522,6 +529,26 @@ test('a listener can recover a degraded audio connection without sending a micro
     assert.equal(peer.restartIceCalls, 1)
     assert.equal(room.requests.length, 0)
   } finally { Date.now = realDateNow }
+})
+
+test('a simultaneous WebRTC offer rolls back the polite local offer before answering', async () => {
+  const room = harness()
+  await room.call.toggleMic()
+  room.render()
+  room.emitSignal('other', { candidate: { candidate: 'pending-collision-candidate' } })
+  const peer = room.peerConnections[0]
+  peer.signalingState = 'have-local-offer'
+  const peerRecord = room.peerRecord('other')
+  peerRecord.makingOffer = true
+
+  room.emitSignal('other', { description: { type: 'offer', sdp: 'collision-offer' } })
+  await room.settle()
+
+  assert.equal(peer.rollbacks, 1)
+  assert.equal(peer.localDescription?.type, 'answer')
+  assert.equal(peer.remoteDescription?.type, 'offer')
+  assert.deepEqual(peer.candidates, [{ candidate: 'pending-collision-candidate' }])
+  assert.deepEqual(room.signals.map(({ payload }) => payload.description?.type), ['answer'])
 })
 
 test('a stale queued ICE candidate does not discard later candidates or the answer', async () => {

@@ -344,6 +344,15 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
             const collision = payload.description.type === 'offer' && (peer.makingOffer || pc.signalingState !== 'stable')
             peer.ignoreOffer = !peer.polite && collision
             if (peer.ignoreOffer) return
+            if (collision && peer.polite) {
+              try {
+                await pc.setLocalDescription({ type: 'rollback' })
+                peer.makingOffer = false
+              } catch (rollbackError) {
+                console.warn('WebRTC offer collision rollback failed', rollbackError)
+                return
+              }
+            }
             await pc.setRemoteDescription(payload.description)
             for (const candidate of peer.pendingCandidates.splice(0)) {
               try {
