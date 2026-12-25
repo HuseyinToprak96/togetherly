@@ -78,6 +78,8 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Okey101Match? Okey101 { get; set; }
     public TabooGame? TabooGame { get; set; }
     public PrivateTeamGame? TeamGame { get; set; }
+    public Guid? GameAnalyticsMatchId { get; set; }
+    public string? GameAnalyticsGame { get; set; }
     public Dictionary<string, int> TabooSelections { get; } = new();
     public HashSet<Guid> TabooBlockedAccounts { get; } = new();
     public Guid? OwnerAccountId { get; set; } = ownerAccountId;

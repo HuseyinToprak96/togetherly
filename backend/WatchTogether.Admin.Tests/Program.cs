@@ -1421,6 +1421,138 @@ async Task CheckGroupMessages()
 }
 var reportTestDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
     GoogleCredential.FromAccessToken("test"), config);
+var analyticsRoomId = Guid.NewGuid();
+var activityAuditForFilters = new ActivityAuditService(reportTestDatabase, NullLogger<ActivityAuditService>.Instance);
+var roomAnalyticsPresence = new RoomPresence();
+var roomAnalyticsService = new RoomUsageAnalyticsService(reportTestDatabase, roomAnalyticsPresence,
+    NullLogger<RoomUsageAnalyticsService>.Instance);
+var occupancyRoom = roomAnalyticsPresence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+occupancyRoom.Members["occupant-one"] = new LiveMember("occupant-one", "Oyuncu bir", false, false, false);
+occupancyRoom.Members["occupant-two"] = new LiveMember("occupant-two", "Oyuncu iki", false, false, false);
+await roomAnalyticsService.RecordSnapshotAsync(default);
+var occupancyMetrics = await roomAnalyticsService.GetDailyOccupancyAsync(
+    DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow), default);
+Check(occupancyMetrics[DateTime.UtcNow.ToString("yyyy-MM-dd")].PeakOccupants == 2 &&
+      occupancyMetrics[DateTime.UtcNow.ToString("yyyy-MM-dd")].PeakRooms == 1,
+    "room occupancy analytics sample current active rooms and aggregate daily peaks");
+var puzzlePeriod = DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow);
+var puzzleAccount = Guid.NewGuid();
+var ongoingPuzzleAccount = Guid.NewGuid();
+var puzzleAttemptStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"{DailyGameService.AttemptsPath(puzzlePeriod, "zip")}/{puzzleAccount:N}"] =
+        new DailyGameAttempt(puzzleAccount, "Bulmaca oyuncusu", puzzleAttemptStartedAt,
+            puzzleAttemptStartedAt + 1_000, 1_000),
+    [$"{DailyGameService.AttemptsPath(puzzlePeriod, "zip")}/{ongoingPuzzleAccount:N}"] =
+        new DailyGameAttempt(ongoingPuzzleAccount, "Devam eden", puzzleAttemptStartedAt)
+}, default);
+var puzzleMetrics = await roomAnalyticsService.GetDailyPuzzleMetricsAsync(
+    DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow), default);
+Check(puzzleMetrics["zip"].Attempts >= 2 && puzzleMetrics["zip"].Completions >= 1 &&
+      puzzleMetrics["zip"].UniquePlayers >= 2,
+    "daily puzzle analytics include attempts, completions and distinct players");
+var filterAuditAccount = Guid.NewGuid();
+await activityAuditForFilters.RecordAsync(filterAuditAccount, "Filtre üyesi", analyticsRoomId, "Analiz odası",
+    "ui", "room.button", "observed");
+await activityAuditForFilters.RecordAsync(filterAuditAccount, "Filtre üyesi", analyticsRoomId, "Analiz odası",
+    "hub", "RoomHub.StartPrivateTeamGame", "success");
+await activityAuditForFilters.RecordAsync(filterAuditAccount, "Filtre üyesi", analyticsRoomId, "Analiz odası",
+    "hub", "RoomHub.JoinRoom", "success");
+await activityAuditForFilters.RecordAsync(filterAuditAccount, "Filtre üyesi", analyticsRoomId, "Analiz odası",
+    "http", "POST Rooms.Join", "success", 201);
+var filteredActivity = await activityAuditForFilters.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow),
+    filterAuditAccount, analyticsRoomId, false, null, default, "ui", "button");
+Check(filteredActivity.Entries is [{ Source: "ui", Action: "room.button" }],
+    "activity audit filters by source and action while preserving account and room scopes");
+var roomUsageForFilters = await activityAuditForFilters.GetRoomUsageAsync(
+    DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow), default);
+Check(roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].Joins == 1 &&
+      roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].UniqueUsers == 1,
+    "daily room analytics count successful entries and distinct accounts");
+var gameAnalytics = new GameAnalyticsService(reportTestDatabase, NullLogger<GameAnalyticsService>.Instance);
+var analyticsPlayerOne = Guid.NewGuid();
+var analyticsPlayerTwo = Guid.NewGuid();
+var analyticsMatchId = Guid.NewGuid();
+await gameAnalytics.RecordStartedAsync(analyticsMatchId, "team-quiz", "oyuncu-eşleşmesi", analyticsRoomId,
+    "Analiz odası", false,
+    [new GameAnalyticsParticipant(analyticsPlayerOne, "Analiz bir", analyticsRoomId, 0),
+        new GameAnalyticsParticipant(analyticsPlayerTwo, "Analiz iki", analyticsRoomId, 1)]);
+var analyticsDay = DateOnly.FromDateTime(DateTime.UtcNow);
+var gameAnalyticsPage = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, "team-quiz",
+    "oyuncu-eşleşmesi", analyticsPlayerOne, null, default);
+Check(gameAnalyticsPage.Summary.TotalMatches == 1 && gameAnalyticsPage.Summary.UniquePlayers == 2 &&
+      gameAnalyticsPage.Summary.Games is [{ Game: "team-quiz", Matches: 1, UniquePlayers: 2 }] &&
+      gameAnalyticsPage.Summary.MatchTypes["oyuncu-eşleşmesi"] == 1 &&
+      gameAnalyticsPage.Matches is [{ RoomName: "Analiz odası", IsPublic: false, Players.Length: 2 }] &&
+      gameAnalyticsPage.Matches[0].Players.Single(player => player.AccountId == analyticsPlayerTwo).Team == 1,
+    "game analytics records opponents, room type, team assignments and preference totals");
+await gameAnalytics.CompleteAsync(analyticsMatchId, "Takım 1", "completed");
+var completedMatchAnalytics = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay,
+    "team-quiz", "oyuncu-eşleşmesi", analyticsPlayerOne, null, default);
+Check(completedMatchAnalytics.Matches is [{ EndReason: "completed", Result: "Takım 1", EndedAt: not null }],
+    "game analytics retain completion time, result and end reason");
+var abandonedMatchId = Guid.NewGuid();
+await gameAnalytics.RecordStartedAsync(abandonedMatchId, "pisti", "oda", analyticsRoomId,
+    "Analiz odası", true,
+    [new GameAnalyticsParticipant(Guid.NewGuid(), "Oyuncu A", analyticsRoomId, 0),
+        new GameAnalyticsParticipant(Guid.NewGuid(), "Oyuncu B", analyticsRoomId, 1)]);
+await gameAnalytics.CompleteAsync(abandonedMatchId, null, "abandoned");
+var abandonedMatchAnalytics = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay,
+    "pisti", "oda", null, null, default);
+Check(abandonedMatchAnalytics.Matches is [{ EndReason: "abandoned", Result: null, EndedAt: not null }],
+    "game analytics distinguish abandoned matches from completed matches");
+await gameAnalytics.RecordStartedAsync(Guid.NewGuid(), "backgammon", "oda", analyticsRoomId,
+    "Analiz odası", true,
+    [new GameAnalyticsParticipant(Guid.NewGuid(), "Başka oyuncu", analyticsRoomId, null),
+        new GameAnalyticsParticipant(Guid.NewGuid(), "Diğer oyuncu", analyticsRoomId, null)]);
+var playerFilteredAnalytics = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, null, null,
+    analyticsPlayerOne, null, default);
+Check(playerFilteredAnalytics.Summary.TotalMatches == 1 &&
+      playerFilteredAnalytics.Summary.Games is [{ Game: "team-quiz", Matches: 1, UniquePlayers: 2 }],
+    "game preference summaries honor the selected player filter");
+for (var index = 0; index < 50; index++)
+    await gameAnalytics.RecordStartedAsync(Guid.NewGuid(), "pisti", "oda", analyticsRoomId, "Analiz odası", true,
+        [new GameAnalyticsParticipant(analyticsPlayerOne, "Analiz bir", analyticsRoomId, 0),
+            new GameAnalyticsParticipant(analyticsPlayerTwo, "Analiz iki", analyticsRoomId, 1)]);
+var firstAnalyticsPage = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, null, null, null, null, default);
+var secondAnalyticsPage = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, null, null, null,
+    firstAnalyticsPage.NextCursor, default);
+Check(firstAnalyticsPage.Summary.TotalMatches == 53 && firstAnalyticsPage.Matches.Length == 50 &&
+      firstAnalyticsPage.NextCursor is not null && secondAnalyticsPage.Matches.Length == 3 &&
+      secondAnalyticsPage.NextCursor is null,
+    "game match analytics paginate without dropping records and keep the full summary");
+var parkourPlayers = new[]
+{
+    new GameAnalyticsParticipant(Guid.NewGuid(), "Kor", analyticsRoomId, 0),
+    new GameAnalyticsParticipant(Guid.NewGuid(), "Su", analyticsRoomId, 0)
+};
+await gameAnalytics.RecordStartedAsync(Guid.NewGuid(), "element-parkour", "oda", analyticsRoomId,
+    "İkili parkur", false, parkourPlayers);
+var okeyPairRoomIds = new[] { analyticsRoomId, Guid.NewGuid(), analyticsRoomId, Guid.NewGuid() };
+var okeyPairPlayers = Enumerable.Range(0, 4)
+    .Select(index => new GameAnalyticsParticipant(Guid.NewGuid(), $"Okey {index + 1}",
+        okeyPairRoomIds[index], index / 2)).ToArray();
+await gameAnalytics.RecordStartedAsync(Guid.NewGuid(), "okey101", "takım-eşleşmesi", analyticsRoomId,
+    "Eşleşmeli oda", false, okeyPairPlayers);
+var okeyPairAnalytics = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, "okey101",
+    "takım-eşleşmesi", null, null, default);
+Check(okeyPairAnalytics.Summary.TotalMatches == 1 &&
+      okeyPairAnalytics.Matches[0].Players.Select(player => player.Team).SequenceEqual([0, 0, 1, 1]) &&
+      (await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, "element-parkour", null, null,
+          null, default)).Summary.TotalMatches == 1,
+    "game analytics include co-op parkour and team-matched 101 Okey");
+var gameAnalyticsController = new AdminAnalyticsController(reportTestDatabase,
+    new ModerationService(reportTestDatabase, config), new RoomPresence(), gameAnalytics, activityAuditForFilters,
+    roomAnalyticsService);
+As(gameAnalyticsController, admin);
+Check(await gameAnalyticsController.GameMatches(analyticsDay.ToString("yyyy-MM-dd"),
+        analyticsDay.ToString("yyyy-MM-dd"), null, null, null, null, default) is OkObjectResult,
+    "administrators can query filtered game match analytics");
+As(gameAnalyticsController, other);
+Check(await gameAnalyticsController.GameMatches(analyticsDay.ToString("yyyy-MM-dd"),
+        analyticsDay.ToString("yyyy-MM-dd"), null, null, null, null, default) is ForbidResult,
+    "non-admins cannot view game match analytics");
 var reportTestPresence = new RoomPresence();
 var reportRoomId = Guid.NewGuid();
 var reporter = Guid.NewGuid();
@@ -1506,6 +1638,13 @@ Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null,
 Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, Guid.Empty,
         false, null, default) is ForbidResult,
     "public-room administrators cannot use the scoped activity timeline for private rooms");
+As(activityController, admin);
+var httpActivityResult = await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"),
+    filterAuditAccount, analyticsRoomId, false, null, default, "http");
+Check(httpActivityResult is OkObjectResult { Value: ActivityAuditPage { Entries: [{ Source: "http" }] } } &&
+      await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, null,
+          false, null, default, "other") is BadRequestObjectResult,
+    "activity source filters include HTTP requests and reject unknown sources");
 var listedPublicRooms = (AdminPublicRoom[])((OkObjectResult)
     await reportRoomsController.List(default)).Value!;
 Check(listedPublicRooms.Single(room => room.Id == groupPublicRoomId) is

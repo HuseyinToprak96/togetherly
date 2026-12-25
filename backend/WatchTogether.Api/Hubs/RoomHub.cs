@@ -100,12 +100,112 @@ public sealed class RoomHub(
     FirebaseRealtimeDatabase? database = null,
     ILogger<RoomHub>? logger = null,
     CardRoomTimeExtensions? cardTimeExtensions = null,
-    DailyOwnerReturnScheduler? dailyOwnerScheduler = null) : Hub
+    DailyOwnerReturnScheduler? dailyOwnerScheduler = null,
+    GameAnalyticsService? gameAnalytics = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
     private const long RoomChatHistoryMilliseconds = 15 * 60 * 1000L;
     private static string GameCheckpointPath(Guid roomId) => $"roomGameCheckpoints/{roomId:N}";
+    private async Task RecordGameAnalyticsAsync(Guid matchId, string game, string matchType, LiveRoom room,
+        GameAnalyticsParticipant[] players)
+    {
+        lock (room.Sync)
+        {
+            room.GameAnalyticsMatchId = matchId;
+            room.GameAnalyticsGame = game;
+        }
+        if (gameAnalytics is not null)
+            await gameAnalytics.RecordStartedAsync(matchId, game, matchType, room.Id, room.Name, room.IsPublic, players);
+    }
+
+    public async Task RecordFinishedGameAnalyticsAsync()
+    {
+        var room = presence.ForConnection(Context.ConnectionId);
+        if (room is null || gameAnalytics is null) return;
+        Guid? matchId;
+        string? game;
+        string? result = null;
+        var finished = false;
+        lock (room.Sync)
+        {
+            matchId = room.GameAnalyticsMatchId;
+            game = room.GameAnalyticsGame;
+            switch (game)
+            {
+                case "backgammon" when room.Backgammon?.Snapshot() is { Winner: { } winner } match:
+                    result = $"Kazanan: {match.Players[winner]:N}";
+                    finished = true;
+                    break;
+                case "memory-match" when room.MemoryMatch?.Snapshot() is { Finished: true } match:
+                    result = match.Winner is { } memoryWinner
+                        ? $"Kazanan: {match.Players[memoryWinner]:N}" : "Berabere";
+                    finished = true;
+                    break;
+                case "okey101" when room.Okey101?.Snapshot(Guid.Empty) is { Finished: true } match:
+                    result = match.TeamWins is { Length: 2 } wins && wins[0] != wins[1]
+                        ? $"Takım {Array.IndexOf(wins, wins.Max()) + 1}" : "Berabere";
+                    finished = true;
+                    break;
+                case "taboo" when room.TabooGame is { Finished: true } taboo:
+                    result = taboo.ViewFor(Context.ConnectionId).Result;
+                    finished = true;
+                    break;
+                default:
+                    if (room.TeamGame is { IsFinished: true } team)
+                    {
+                        result = team.WinningTeam is { } winningTeam ? $"Takım {winningTeam + 1}" : "Berabere";
+                        finished = true;
+                    }
+                    break;
+            }
+            if (finished && room.GameAnalyticsMatchId == matchId)
+            {
+                room.GameAnalyticsMatchId = null;
+                room.GameAnalyticsGame = null;
+            }
+        }
+        if (!finished && Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+        {
+            if (okey101Matchmaking.GetTableForAccount(accountId) is { } okeyTable &&
+                okeyTable.Match.Snapshot(accountId).Finished)
+            {
+                var match = okeyTable.Match.Snapshot(accountId);
+                result = match.TeamWins is { Length: 2 } wins && wins[0] != wins[1]
+                    ? $"Takım {Array.IndexOf(wins, wins.Max()) + 1}" : "Berabere";
+                matchId = okeyTable.Id;
+                finished = true;
+            }
+            else if (okey101Matchmaking.GetRoomPairGameTable(accountId) is { MatchFinished: true } pairTable)
+            {
+                var wins = pairTable.View().RoundWins;
+                result = wins[0] == wins[1] ? "Berabere" : $"Kazanan: {pairTable.PlayerIds[Array.IndexOf(wins, wins.Max())]:N}";
+                matchId = pairTable.Id;
+                finished = true;
+            }
+            else if (okey101Matchmaking.GetTeamGameTable(accountId) is { } teamTable &&
+                     teamTable.Match.IsFinished)
+            {
+                result = teamTable.Match.WinningTeam is { } winningTeam ? $"Takım {winningTeam + 1}" : "Berabere";
+                matchId = teamTable.Id;
+                finished = true;
+            }
+        }
+        if (finished && matchId is { } id)
+            await gameAnalytics.CompleteAsync(id, result, "completed");
+    }
+
+    private static GameAnalyticsParticipant[] AnalyticsPlayers(
+        IReadOnlyList<Guid> playerIds, IReadOnlyList<LiveMember> members, Guid defaultRoomId,
+        IReadOnlyList<Guid>? roomIds = null, bool assignTeams = false) =>
+        playerIds.Select((accountId, index) =>
+        {
+            var member = members.FirstOrDefault(item => item.AccountId == accountId);
+            return new GameAnalyticsParticipant(accountId, member?.DisplayName ?? accountId.ToString("N"),
+                roomIds is not null && index < roomIds.Count ? roomIds[index] : defaultRoomId,
+                assignTeams ? index % 2 : null);
+        }).ToArray();
+
     private static string[] TaskTypesForGame(string game) => game switch
     {
         "pisti" => ["pisti"],
@@ -773,9 +873,13 @@ public sealed class RoomHub(
                 RoomActivity activity;
                 LiveMember[] restoredMembers;
                 string? previousActiveGame;
+                Guid? previousAnalyticsMatchId;
+                GameAnalyticsParticipant[]? elementAnalyticsPlayers = null;
+                Guid? elementAnalyticsMatchId = null;
                 lock (live.Sync)
                 {
                     previousActiveGame = live.ActiveGame;
+                    previousAnalyticsMatchId = live.GameAnalyticsMatchId;
                     restoredMembers = live.ActiveGame == "taboo" && game != "taboo" ? live.RestoreTabooVoiceSeats() : [];
                     if (game is not null && live.CanUseYouTube)
                     {
@@ -804,9 +908,33 @@ public sealed class RoomHub(
                             .Distinct()
                             .Take(2)
                             .ToArray();
-                        presence.RecordTaskGame(TaskTypesForGame(game), elementPlayers, Guid.NewGuid());
+                        var matchId = Guid.NewGuid();
+                        presence.RecordTaskGame(TaskTypesForGame(game), elementPlayers, matchId);
+                        var members = live.Members.Values.Where(member => member.AccountId is not null)
+                            .GroupBy(member => member.AccountId!.Value).Select(group => group.First())
+                            .Where(member => elementPlayers.Contains(member.AccountId!.Value)).ToArray();
+                        if (members.Length == 2)
+                        {
+                            elementAnalyticsMatchId = matchId;
+                            elementAnalyticsPlayers = AnalyticsPlayers(elementPlayers, members, live.Id)
+                                .Select(player => player with { Team = 0 }).ToArray();
+                        }
                     }
                 }
+                if (previousActiveGame != game && previousAnalyticsMatchId is { } abandonedMatchId)
+                {
+                    if (gameAnalytics is not null)
+                        await gameAnalytics.CompleteAsync(abandonedMatchId, null, "abandoned");
+                    lock (live.Sync)
+                        if (live.GameAnalyticsMatchId == abandonedMatchId)
+                        {
+                            live.GameAnalyticsMatchId = null;
+                            live.GameAnalyticsGame = null;
+                        }
+                }
+                if (elementAnalyticsMatchId is { } elementMatchId && elementAnalyticsPlayers is not null)
+                    await RecordGameAnalyticsAsync(elementMatchId, "element-parkour", "oda", live,
+                        elementAnalyticsPlayers);
                 if (previousActiveGame != game)
                     await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
                 if (live.IsOneToOne && previousActiveGame is { } previousPairGame &&
@@ -1085,6 +1213,15 @@ public sealed class RoomHub(
                 Guid[] participants;
                 lock (live.Sync) participants = live.Members.Values.Where(member =>
                     member.AccountId is { } id && game.ContainsPlayer(id)).Select(member => member.AccountId!.Value).Distinct().ToArray();
+                var matchId = Guid.NewGuid();
+                live.GameAnalyticsMatchId = matchId;
+                GameAnalyticsParticipant[] analyticsPlayers;
+                lock (live.Sync)
+                {
+                    var members = live.Members.Values.Where(member => member.AccountId is not null).ToArray();
+                    analyticsPlayers = AnalyticsPlayers(game.Players, members, live.Id, assignTeams: true);
+                }
+                await RecordGameAnalyticsAsync(matchId, game.Game, "oda", live, analyticsPlayers);
                 presence.RecordTaskGame(TaskTypesForGame(game.Game), participants, Guid.NewGuid(), live.Id, game.Game);
                 if (live.IsPublic && live.ActiveGame == "pisti")
                     await RemoveUnavailableOkey101FlagsAsync(live);
@@ -1179,6 +1316,13 @@ public sealed class RoomHub(
             }
             await Task.Delay(TimeSpan.FromSeconds(1));
             table.StartGame();
+            if (table.TryMarkAnalyticsRecorded())
+            {
+                var firstRoom = presence.ForRoom(table.RoomIds[0]) ?? live;
+                await RecordGameAnalyticsAsync(table.Id, game, "takım-eşleşmesi", firstRoom,
+                    table.Players.Select((player, index) => new GameAnalyticsParticipant(
+                        player.AccountId, player.DisplayName, table.RoomIds[index], index % 2)).ToArray());
+            }
             presence.RecordTaskGame(TaskTypesForGame(game), table.PlayerIds, table.Id);
             await BroadcastTeamGameTable(table);
         }
@@ -1505,6 +1649,10 @@ public sealed class RoomHub(
             }
 
             presence.RecordTaskGame(["okey101"], orderedPlayers, matchId, live.Id, "okey101");
+            LiveMember[] okeyMembers;
+            lock (live.Sync) okeyMembers = live.Members.Values.Where(member => member.AccountId is not null).ToArray();
+            await RecordGameAnalyticsAsync(matchId, "okey101", "oda", live,
+                AnalyticsPlayers(orderedPlayers, okeyMembers, live.Id).Select(player => player with { Team = null }).ToArray());
         }
         finally { live.ActivityChange.Release(); }
     }
@@ -1658,7 +1806,24 @@ public sealed class RoomHub(
                             throw new HubException(exception.Message);
                         throw;
                     }
-
+                    var analyticsRoom = presence.ForRoom(opposing.RoomIds[0]) ?? live;
+                    var analyticsRoomIds = opposing.PlayerIds
+                        .Select((_, index) => opposing.RoomIds[index % 2]).ToArray();
+                    var analyticsMembers = analyticsRoomIds.Select(presence.ForRoom)
+                        .Where(room => room is not null)
+                        .SelectMany(room =>
+                        {
+                            var participantRoom = room!;
+                            lock (participantRoom.Sync) return participantRoom.Members.Values.ToArray();
+                        }).ToArray();
+                    var analyticsPlayers = opposing.PlayerIds.Select((playerId, index) =>
+                    {
+                        var member = analyticsMembers.FirstOrDefault(item => item.AccountId == playerId);
+                        return new GameAnalyticsParticipant(playerId, member?.DisplayName ?? playerId.ToString("N"),
+                            analyticsRoomIds[index], index / 2);
+                    }).ToArray();
+                    await RecordGameAnalyticsAsync(opposing.Id, "okey101", "takım-eşleşmesi", analyticsRoom,
+                        analyticsPlayers);
                 }
             }
         }
@@ -1793,6 +1958,14 @@ public sealed class RoomHub(
         var first = room.IsPublic ? players[0] : room.OwnerAccountId!.Value;
         room.Backgammon = new Backgammon(first, players.First(id => id != first), RollDie);
     });
+        var snapshot = live.Backgammon?.Snapshot();
+        if (snapshot is not null)
+        {
+            LiveMember[] members;
+            lock (live.Sync) members = live.Members.Values.ToArray();
+            await RecordGameAnalyticsAsync(Guid.NewGuid(), "backgammon", "oda", live,
+                AnalyticsPlayers(snapshot.Players, members, live.Id));
+        }
     }
 
     public async Task CancelRoomPairGameQueue(string game)
@@ -1915,6 +2088,13 @@ public sealed class RoomHub(
                 ? (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds
                 : (int?)null;
             table.StartGame(duration);
+            if (table.TryMarkAnalyticsRecorded())
+            {
+                var firstRoom = presence.ForRoom(table.RoomIds[0]) ?? live;
+                await RecordGameAnalyticsAsync(table.Id, game, "oyuncu-eşleşmesi", firstRoom,
+                    table.Players.Select((player, index) => new GameAnalyticsParticipant(
+                        player.AccountId, player.DisplayName, table.RoomIds[index], index)).ToArray());
+            }
             presence.RecordTaskGame(TaskTypesForGame(game), table.PlayerIds, table.Id);
             await BroadcastRoomPairGameTable(table);
         }
@@ -2059,6 +2239,8 @@ public sealed class RoomHub(
         try
         {
             var cards = await tabooCards.GetAsync(Context.ConnectionAborted);
+            Guid matchId;
+            GameAnalyticsParticipant[] analyticsPlayers;
             lock (live.Sync)
             {
                 if (live.ActiveGame != "taboo")
@@ -2082,9 +2264,15 @@ public sealed class RoomHub(
                     throw new HubException("Oyunu başlatmak için takım seçmelisin.");
                 if (cards.Length == 0) throw new HubException("Tabu için kullanılabilir kart bulunamadı.");
                 live.TabooGame = new TabooGame(players, now, cards: cards.Select(card => new TabooCard(card.Word, card.ForbiddenWords)), isOneToOne: live.IsOneToOne, teams: live.TabooSelections);
+                matchId = Guid.NewGuid();
+                live.GameAnalyticsMatchId = matchId;
+                analyticsPlayers = players.Where(player => player.AccountId is not null)
+                    .Select(player => new GameAnalyticsParticipant(player.AccountId!.Value, player.DisplayName, live.Id,
+                        live.TabooSelections[player.ConnectionId])).ToArray();
                 presence.RecordTaskGame(["taboo"], players.Where(player => player.AccountId is not null)
-                    .Select(player => player.AccountId!.Value), Guid.NewGuid());
+                    .Select(player => player.AccountId!.Value), matchId);
             }
+            await RecordGameAnalyticsAsync(matchId, "taboo", "oda", live, analyticsPlayers);
             await BroadcastTaboo(live);
         }
         finally
@@ -2373,6 +2561,14 @@ public sealed class RoomHub(
         presence.RecordTaskGame(["memory-match"], players, Guid.NewGuid());
         return false;
     });
+        var snapshot = live.MemoryMatch?.Snapshot();
+        if (snapshot is not null)
+        {
+            LiveMember[] members;
+            lock (live.Sync) members = live.Members.Values.ToArray();
+            await RecordGameAnalyticsAsync(Guid.NewGuid(), "memory-match", "oda", live,
+                AnalyticsPlayers(snapshot.Players, members, live.Id));
+        }
     }
 
     public Task FlipMemoryCard(int index) => ChangeMemoryMatch((live, accountId) =>

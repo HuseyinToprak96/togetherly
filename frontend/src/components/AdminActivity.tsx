@@ -10,6 +10,9 @@ export function AdminActivity() {
   const [accountId, setAccountId] = useState('')
   const [roomId, setRoomId] = useState('')
   const [errorsOnly, setErrorsOnly] = useState(false)
+  const [source, setSource] = useState('')
+  const [action, setAction] = useState('')
+  const [actionFilter, setActionFilter] = useState('')
   const [cursor, setCursor] = useState<string | undefined>()
   const [previous, setPrevious] = useState<(string | undefined)[]>([])
   const [filters, setFilters] = useState<ActivityAuditFilters>({ users: {}, rooms: {} })
@@ -27,12 +30,12 @@ export function AdminActivity() {
 
   useEffect(() => {
     let active = true
-    getActivityAudit(date, accountId, roomId, errorsOnly, cursor)
+    getActivityAudit(date, accountId, roomId, errorsOnly, cursor, source, actionFilter)
       .then((value) => { if (active) setPage(value) })
       .catch((cause: unknown) => { if (active) { setPage(null); setError(cause instanceof Error ? cause.message : 'Günlük alınamadı.') } })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [date, accountId, roomId, errorsOnly, cursor, revision])
+  }, [date, accountId, roomId, errorsOnly, cursor, source, actionFilter, revision])
 
   const startLoading = () => { setLoading(true); setError(null) }
   const resetPage = () => { startLoading(); setCursor(undefined); setPrevious([]) }
@@ -54,6 +57,16 @@ export function AdminActivity() {
         {Object.entries(filters.rooms).sort((a, b) => a[1].localeCompare(b[1], 'tr')).map(([id, name]) =>
           <option value={id} key={id}>{name} · {id.slice(0, 8)}</option>)}
       </select></label>
+      <label>Kaynak <select aria-label="Günlük kaynağı" value={source}
+        onChange={(event) => { setSource(event.target.value); resetPage() }}>
+        <option value="">Tüm kaynaklar</option><option value="hub">Oda işlemleri</option>
+        <option value="http">HTTP istekleri</option><option value="ui">Arayüz hareketleri</option>
+      </select></label>
+      <label>İşlem <input aria-label="İşlem filtresi" value={action}
+        onChange={(event) => setAction(event.target.value)} placeholder="İşlem adında ara" /></label>
+      <button type="button" className="secondary-button" onClick={() => {
+        setActionFilter(action.trim()); resetPage()
+      }}>Uygula</button>
       <label><input type="checkbox" checked={errorsOnly} onChange={(event) => { setErrorsOnly(event.target.checked); resetPage() }} /> Yalnızca hatalar</label>
       <button type="button" className="secondary-button" onClick={() => { startLoading(); setRevision((value) => value + 1) }}>Yenile</button>
     </div>

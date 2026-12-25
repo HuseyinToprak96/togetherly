@@ -10,6 +10,7 @@ public sealed record ActivityAuditEntry(
 
 public sealed record ActivityAuditPage(ActivityAuditEntry[] Entries, string? NextCursor, long WriteFailures);
 public sealed record ActivityAuditFilters(Dictionary<string, string> Users, Dictionary<string, string> Rooms);
+public sealed record DailyRoomUsage(int Joins, int UniqueUsers);
 
 public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILogger<ActivityAuditService> logger)
 {
@@ -59,8 +60,47 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
         return new ActivityAuditFilters(await users ?? [], await rooms ?? []);
     }
 
+    public async Task<Dictionary<string, DailyRoomUsage>> GetRoomUsageAsync(
+        DateOnly from, DateOnly to, CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (from > to || to > today || from < today.AddDays(-89) || to.DayNumber - from.DayNumber >= 90)
+            throw new ArgumentOutOfRangeException(nameof(from));
+        var days = Enumerable.Range(0, to.DayNumber - from.DayNumber + 1)
+            .Select(offset => from.AddDays(offset)).ToArray();
+        var usages = await Task.WhenAll(days.Select(day => GetDailyRoomUsageAsync(day, cancellationToken)));
+        return days.Select((day, index) => new KeyValuePair<string, DailyRoomUsage>(
+                day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), usages[index]))
+            .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+    }
+
+    private async Task<DailyRoomUsage> GetDailyRoomUsageAsync(DateOnly day, CancellationToken cancellationToken)
+    {
+        var dateKey = day.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var path = $"activityAudit/{dateKey}/all/all";
+        var users = new HashSet<Guid>();
+        var joins = 0;
+        string? before = null;
+        while (true)
+        {
+            var rows = await database.GetLastByKeyAsync<ActivityAuditEntry>(path, 501, before, cancellationToken);
+            var ordered = rows.OrderByDescending(row => row.Key, StringComparer.Ordinal).ToArray();
+            if (ordered.Length == 0) break;
+            foreach (var row in ordered)
+                if (row.Key != before && row.Value.Source == "hub" && row.Value.Action == "RoomHub.JoinRoom" &&
+                    row.Value.Outcome == "success" && row.Value.AccountId is { } accountId)
+                {
+                    joins++;
+                    users.Add(accountId);
+                }
+            if (ordered.Length < 501) break;
+            before = ordered[^1].Key;
+        }
+        return new DailyRoomUsage(joins, users.Count);
+    }
+
     public async Task<ActivityAuditPage> QueryAsync(DateOnly date, Guid? accountId, Guid? roomId,
-        bool errorsOnly, string? cursor, CancellationToken cancellationToken)
+        bool errorsOnly, string? cursor, CancellationToken cancellationToken, string? source = null, string? action = null)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         if (date > today || date < today.AddDays(-89)) throw new ArgumentOutOfRangeException(nameof(date));
@@ -69,11 +109,34 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
         var index = Indexes(accountId, roomId).Last();
         var day = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         const int pageSize = 100;
-        var rows = await database.GetLastByKeyAsync<ActivityAuditEntry>(
-            $"activityAudit/{day}/{index}/{(errorsOnly ? "errors" : "all")}", pageSize + 2, cursor, cancellationToken);
-        var ordered = rows.Where(row => row.Key != cursor).OrderByDescending(row => row.Key, StringComparer.Ordinal).ToArray();
-        var page = ordered.Take(pageSize).Select(row => row.Value).ToArray();
-        return new ActivityAuditPage(page, ordered.Length > pageSize ? page[^1].Id : null, WriteFailures);
+        var path = $"activityAudit/{day}/{index}/{(errorsOnly ? "errors" : "all")}";
+        var entries = new List<ActivityAuditEntry>(pageSize + 1);
+        var before = cursor;
+        var hasMore = false;
+        while (entries.Count <= pageSize)
+        {
+            var rows = await database.GetLastByKeyAsync<ActivityAuditEntry>(path, pageSize + 1, before, cancellationToken);
+            var ordered = rows.Where(row => row.Key != before)
+                .OrderByDescending(row => row.Key, StringComparer.Ordinal).ToArray();
+            if (ordered.Length == 0) break;
+            foreach (var row in ordered)
+            {
+                if ((source is null || row.Value.Source == source) &&
+                    (action is null || row.Value.Action.Contains(action, StringComparison.OrdinalIgnoreCase)))
+                {
+                    entries.Add(row.Value);
+                    if (entries.Count > pageSize)
+                    {
+                        hasMore = true;
+                        break;
+                    }
+                }
+            }
+            if (hasMore || ordered.Length < pageSize + 1) break;
+            before = ordered[^1].Key;
+        }
+        var page = entries.Take(pageSize).ToArray();
+        return new ActivityAuditPage(page, hasMore && page.Length > 0 ? page[^1].Id : null, WriteFailures);
     }
 
     public async Task DeleteExpiredAsync(CancellationToken cancellationToken)
@@ -97,13 +160,20 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
         string.IsNullOrWhiteSpace(text) ? null : text[..Math.Min(text.Length, length)];
 }
 
-public sealed class ActivityAuditCleanupService(ActivityAuditService audit, ILogger<ActivityAuditCleanupService> logger) : BackgroundService
+public sealed class ActivityAuditCleanupService(
+    ActivityAuditService audit, GameAnalyticsService gameAnalytics,
+    RoomUsageAnalyticsService roomUsageAnalytics, ILogger<ActivityAuditCleanupService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await audit.DeleteExpiredAsync(stoppingToken); }
+            try
+            {
+                await audit.DeleteExpiredAsync(stoppingToken);
+                await gameAnalytics.DeleteExpiredAsync(stoppingToken);
+                await roomUsageAnalytics.DeleteExpiredAsync(stoppingToken);
+            }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception exception) { logger.LogError(exception, "Expired activity audit cleanup failed."); }
             await Task.Delay(TimeSpan.FromHours(6), stoppingToken);

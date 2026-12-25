@@ -441,8 +441,16 @@ export type AdminAnalytics = {
   granted: number
   welcome: number
   spent: number
-  daily: { date: string; members: number; guests: number; goldAdded: number; goldSpent: number }[]
+  daily: {
+    date: string; members: number; guests: number; goldAdded: number; goldSpent: number
+    roomJoins: number; roomUsers: number
+    averageOccupants: number; peakOccupants: number; averageRooms: number; peakRooms: number
+  }[]
   topics: { name: string; rooms: number; occupants: number }[]
+  dailyPuzzles: {
+    game: 'zip' | 'sudoku'; attempts: number; completions: number; uniquePlayers: number
+    averageCompletionMilliseconds: number
+  }[]
 }
 
 export class ApiError extends Error {
@@ -904,6 +912,40 @@ export const removeAdministrator = (accountId: string) =>
 export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
+export type GameAnalyticsMatch = {
+  id: string
+  startedAt: number
+  game: string
+  matchType: string
+  roomId: string
+  roomName: string
+  isPublic: boolean
+  endedAt: number | null
+  result: string | null
+  endReason: 'completed' | 'abandoned' | null
+  players: { accountId: string; displayName: string; roomId: string; team: number | null }[]
+}
+export type GameAnalyticsPage = {
+  summary: {
+    totalMatches: number
+    uniquePlayers: number
+    games: { game: string; matches: number; uniquePlayers: number }[]
+    mostActivePlayers: { accountId: string; displayName: string; matches: number }[]
+    matchTypes: Record<string, number>
+  }
+  matches: GameAnalyticsMatch[]
+  nextCursor: string | null
+}
+export const getGameAnalytics = (
+  from: string, to: string, game: string, matchType: string, playerId: string, cursor?: string,
+) => {
+  const query = new URLSearchParams({ from, to })
+  if (game) query.set('game', game)
+  if (matchType) query.set('matchType', matchType)
+  if (playerId) query.set('playerId', playerId)
+  if (cursor) query.set('cursor', cursor)
+  return request<GameAnalyticsPage>(`/api/admin/analytics/game-matches?${query}`, { cache: 'no-store' })
+}
 export type ActivityAuditEntry = {
   id: string; timestamp: number; accountId: string | null; accountName: string | null
   roomId: string | null; roomName: string | null; source: string; action: string
@@ -913,11 +955,16 @@ export type ActivityAuditPage = { entries: ActivityAuditEntry[]; nextCursor: str
 export type ActivityAuditFilters = { users: Record<string, string>; rooms: Record<string, string> }
 export const getActivityFilters = (date: string) =>
   request<ActivityAuditFilters>(`/api/admin/activity/filters?date=${encodeURIComponent(date)}`, { cache: 'no-store' })
-export const getActivityAudit = (date: string, accountId: string, roomId: string, errorsOnly: boolean, cursor?: string) => {
+export const getActivityAudit = (
+  date: string, accountId: string, roomId: string, errorsOnly: boolean, cursor?: string,
+  source = '', action = '',
+) => {
   const query = new URLSearchParams({ date, errorsOnly: String(errorsOnly) })
   if (accountId) query.set('accountId', accountId)
   if (roomId) query.set('roomId', roomId)
   if (cursor) query.set('cursor', cursor)
+  if (source) query.set('source', source)
+  if (action) query.set('action', action)
   return request<ActivityAuditPage>(`/api/admin/activity?${query}`, { cache: 'no-store' })
 }
 export const getAdminPublicRooms = () => request<AdminPublicRoom[]>('/api/admin/public-rooms', { cache: 'no-store' })

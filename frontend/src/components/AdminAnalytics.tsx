@@ -2,14 +2,15 @@ import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
 import { getAdminAnalytics, type AdminAnalytics as Analytics } from '../lib/api'
 import { useSocialFeatures } from '../lib/socialFeatures'
+import { AdminGameAnalytics } from './AdminGameAnalytics'
 
 const number = (value: number) => value.toLocaleString('tr-TR')
 
 function DailyChart({ title, data, first, second, firstLabel, secondLabel }: {
   title: string
   data: Analytics['daily']
-  first: 'members' | 'goldAdded'
-  second: 'guests' | 'goldSpent'
+  first: 'members' | 'goldAdded' | 'roomJoins' | 'averageOccupants' | 'averageRooms'
+  second: 'guests' | 'goldSpent' | 'roomUsers' | 'peakOccupants' | 'peakRooms'
   firstLabel: string
   secondLabel: string
 }) {
@@ -73,7 +74,20 @@ export function AdminAnalytics() {
           </div>
           <div className="admin-chart-grid">
             <DailyChart title="Yeni hesaplar" data={data.daily} first="members" second="guests" firstLabel="Üye" secondLabel="Misafir" />
+            <DailyChart title="Oda kullanımı" data={data.daily} first="roomJoins" second="roomUsers" firstLabel="Oda girişi" secondLabel="Benzersiz oyuncu" />
+            <DailyChart title="Geçmiş oda doluluğu" data={data.daily} first="averageOccupants" second="peakOccupants" firstLabel="Ortalama bağlantı" secondLabel="Günlük zirve" />
+            <DailyChart title="Aktif oda sayısı" data={data.daily} first="averageRooms" second="peakRooms" firstLabel="Ortalama aktif oda" secondLabel="Günlük zirve" />
             {goldEnabled && <DailyChart title="Altın hareketleri" data={data.daily} first="goldAdded" second="goldSpent" firstLabel="Eklenen" secondLabel="Harcanan" />}
+            <section className="admin-chart">
+              <h3>Günlük bulmacalar</h3>
+              <p className="account-empty">Son 30 günde İz Rotası ve Sayı Örgüsü katılımı. Süre yalnızca tamamlayan oyuncuların ortalamasıdır.</p>
+              {data.dailyPuzzles.map((puzzle) => (
+                <div className="admin-topic" key={puzzle.game}>
+                  <div><strong>{puzzle.game === 'zip' ? 'İz Rotası' : 'Sayı Örgüsü'}</strong>
+                    <span>{number(puzzle.attempts)} deneme · {number(puzzle.completions)} tamamlandı · {number(puzzle.uniquePlayers)} oyuncu · {number(Math.round(puzzle.averageCompletionMilliseconds / 1000))} sn ortalama</span></div>
+                </div>
+              ))}
+            </section>
             <section className="admin-chart">
               <h3>Oda türleri ve doluluk</h3>
               <p className="account-empty">Şu anda açık odalar ve bu odalardaki bağlantılar.</p>
@@ -105,9 +119,10 @@ export function AdminAnalytics() {
               ))}
             </section>}
           </div>
-          <p className="account-empty admin-analytics-note">Hesap ve oda{goldEnabled ? ' ve cüzdan' : ''} rakamları mevcut kayıtlardır; silinen kayıtları içermez. Oda bağlantıları benzersiz kişi sayısı değildir. Giriş ve geçmiş aktif kullanıcı takibi yapılmadığı için bu veriler gösterilmez.</p>
+          <p className="account-empty admin-analytics-note">Hesap ve oda{goldEnabled ? ' ve cüzdan' : ''} rakamları mevcut kayıtlardır; silinen kayıtları içermez. O anki oda bağlantıları benzersiz kişi sayısı değildir. Günlük benzersiz oyuncu sayısı başarılı oda girişlerinden hesaplanır; günlükler 90 gün saklanır.</p>
         </>
       )}
+      <AdminGameAnalytics />
     </section>
   )
 }

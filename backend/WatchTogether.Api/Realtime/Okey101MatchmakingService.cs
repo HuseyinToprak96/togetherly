@@ -49,6 +49,7 @@ public sealed class RoomPairGameTable(
     private readonly int _memoryMatchDurationSeconds = memoryMatchDurationSeconds;
     private int? _countdown;
     private bool _started;
+    private bool _analyticsRecorded;
 
     public Guid Id { get; } = id;
     public string Game { get; } = game;
@@ -62,6 +63,15 @@ public sealed class RoomPairGameTable(
     public int? Countdown { get { lock (_readySync) return _countdown; } }
     public bool Started { get { lock (_readySync) return _started; } }
     public bool MatchFinished { get { lock (_readySync) return _matchFinished; } }
+    public bool TryMarkAnalyticsRecorded()
+    {
+        lock (_readySync)
+        {
+            if (_analyticsRecorded) return false;
+            _analyticsRecorded = true;
+            return true;
+        }
+    }
     public Backgammon? Backgammon { get; private set; } = game == "backgammon"
         ? new Backgammon(players[0].AccountId, players[1].AccountId, () => Random.Shared.Next(1, 7))
         : null;
@@ -171,6 +181,7 @@ public sealed class TeamGameTable(Guid id, string game, Guid[] roomIds, RoomPair
     private readonly HashSet<Guid> _readyPlayerIds = [];
     private int? _countdown;
     private bool _started;
+    private bool _analyticsRecorded;
     public Guid Id { get; } = id;
     public string Game { get; } = game;
     public Guid[] RoomIds { get; } = roomIds;
@@ -189,6 +200,15 @@ public sealed class TeamGameTable(Guid id, string game, Guid[] roomIds, RoomPair
     private int _roundNumber = 1;
     private bool _matchFinished;
     public bool MatchFinished { get { lock (_readySync) return _matchFinished; } }
+    public bool TryMarkAnalyticsRecorded()
+    {
+        lock (_readySync)
+        {
+            if (_analyticsRecorded) return false;
+            _analyticsRecorded = true;
+            return true;
+        }
+    }
     public bool ContainsPlayerInRoom(Guid accountId, Guid roomId)
     {
         var index = Array.IndexOf(PlayerIds, accountId);

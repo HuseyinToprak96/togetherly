@@ -44,6 +44,8 @@ public sealed class ActivityAuditHubFilter(ActivityAuditService audit, RoomPrese
         {
             result = await next(context);
             outcome = result is false ? "error" : "success";
+            if (outcome == "success" && context.Hub is RoomHub roomHub)
+                await roomHub.RecordFinishedGameAnalyticsAsync();
             return result;
         }
         finally

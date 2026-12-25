@@ -35,7 +35,7 @@ public sealed class AdminActivityController(
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery] string date, [FromQuery] Guid? accountId,
         [FromQuery] Guid? roomId, [FromQuery] bool errorsOnly, [FromQuery] string? cursor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, [FromQuery] string? source = null, [FromQuery] string? action = null)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var account))
             return Forbid();
@@ -49,9 +49,11 @@ public sealed class AdminActivityController(
         }
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
             return BadRequest(new { detail = "Geçerli bir tarih seç." });
+        if (source is not null && source is not ("hub" or "ui" or "http") || (action?.Length ?? 0) > 100)
+            return BadRequest(new { detail = "Geçersiz günlük filtresi." });
         try
         {
-            var result = await audit.QueryAsync(day, accountId, roomId, errorsOnly, cursor, cancellationToken);
+            var result = await audit.QueryAsync(day, accountId, roomId, errorsOnly, cursor, cancellationToken, source, action);
             Response.Headers.CacheControl = "no-store";
             return Ok(result);
         }

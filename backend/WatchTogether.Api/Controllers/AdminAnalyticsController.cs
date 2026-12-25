@@ -13,7 +13,10 @@ namespace WatchTogether.Api.Controllers;
 public sealed class AdminAnalyticsController(
     FirebaseRealtimeDatabase db,
     ModerationService moderation,
-    RoomPresence presence) : ControllerBase
+    RoomPresence presence,
+    GameAnalyticsService gameAnalytics,
+    ActivityAuditService activityAudit,
+    RoomUsageAnalyticsService roomUsageAnalytics) : ControllerBase
 {
     [HttpGet("members")]
     public async Task<IActionResult> Members([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default)
@@ -59,6 +62,29 @@ public sealed class AdminAnalyticsController(
             .ToArray();
         var start = new DateTimeOffset(today.AddDays(-29), TimeSpan.Zero).ToUnixTimeMilliseconds();
         var end = new DateTimeOffset(today.AddDays(1), TimeSpan.Zero).ToUnixTimeMilliseconds();
+        var fromDate = DateOnly.FromDateTime(today.AddDays(-29));
+        var toDate = DateOnly.FromDateTime(today);
+        var roomUsageTask = activityAudit.GetRoomUsageAsync(fromDate, toDate, cancellationToken);
+        var occupancyTask = roomUsageAnalytics.GetDailyOccupancyAsync(fromDate, toDate, cancellationToken);
+        var puzzlesTask = roomUsageAnalytics.GetDailyPuzzleMetricsAsync(fromDate, toDate, cancellationToken);
+        await Task.WhenAll(roomUsageTask, occupancyTask, puzzlesTask);
+        var roomUsage = roomUsageTask.Result;
+        var occupancy = occupancyTask.Result;
+        foreach (var metric in daily)
+        {
+            if (roomUsage.TryGetValue(metric.Date, out var usage))
+            {
+                metric.RoomJoins = usage.Joins;
+                metric.RoomUsers = usage.UniqueUsers;
+            }
+            if (occupancy.TryGetValue(metric.Date, out var dailyOccupancy))
+            {
+                metric.AverageOccupants = dailyOccupancy.AverageOccupants;
+                metric.PeakOccupants = dailyOccupancy.PeakOccupants;
+                metric.AverageRooms = dailyOccupancy.AverageRooms;
+                metric.PeakRooms = dailyOccupancy.PeakRooms;
+            }
+        }
         foreach (var account in accounts)
         {
             if (account.CreatedAt < start || account.CreatedAt >= end) continue;
@@ -100,8 +126,30 @@ public sealed class AdminAnalyticsController(
             privateOccupants = roomSnapshots.Where(item => !item.Room.IsPublic || item.Room.OwnerAccountId is not null).Sum(item => item.Occupants),
             walletCount = wallets.Length,
             goldBalance = wallets.Sum(wallet => (long)wallet.Balance),
-            purchased, granted, welcome, spent, daily, topics
+            purchased, granted, welcome, spent, daily, topics,
+            dailyPuzzles = puzzlesTask.Result.Values.OrderBy(item => item.Game, StringComparer.Ordinal).ToArray()
         });
+    }
+
+    [HttpGet("analytics/game-matches")]
+    public async Task<IActionResult> GameMatches(
+        [FromQuery] string from, [FromQuery] string to, [FromQuery] string? game,
+        [FromQuery] string? matchType, [FromQuery] Guid? playerId, [FromQuery] string? cursor,
+        CancellationToken cancellationToken)
+    {
+        if (!await HasMenu("overview", cancellationToken)) return Forbid();
+        if (!DateOnly.TryParseExact(from, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var fromDate) ||
+            !DateOnly.TryParseExact(to, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var toDate))
+            return BadRequest(new { detail = "Geçerli bir tarih aralığı seç." });
+        try
+        {
+            var result = await gameAnalytics.QueryAsync(fromDate, toDate, game, matchType, playerId, cursor, cancellationToken);
+            Response.Headers.CacheControl = "no-store";
+            return Ok(result);
+        }
+        catch (ArgumentException) { return BadRequest(new { detail = "Tarih aralığı veya filtre geçersiz." }); }
     }
 
     private async Task<bool> HasMenu(string menu, CancellationToken cancellationToken) =>
@@ -118,4 +166,10 @@ public sealed class AdminDailyMetric(string date)
     public int Guests { get; set; }
     public long GoldAdded { get; set; }
     public long GoldSpent { get; set; }
+    public int RoomJoins { get; set; }
+    public int RoomUsers { get; set; }
+    public int AverageOccupants { get; set; }
+    public int PeakOccupants { get; set; }
+    public int AverageRooms { get; set; }
+    public int PeakRooms { get; set; }
 }
