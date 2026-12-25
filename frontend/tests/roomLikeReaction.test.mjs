@@ -68,3 +68,18 @@ test('a liked member cannot be liked again', () => {
   assert.match(button, /Beğendin/)
   assert.doesNotMatch(button, /geri al/)
 })
+
+test('seat hearts keep their heart color in outlined, liked and disabled states', () => {
+  const outlined = renderToStaticMarkup(createElement(RoomLikeButton, {
+    targetConnectionId: 'target', likeCount: 2, disabled: true, onLike() {},
+  }))
+  const liked = renderToStaticMarkup(createElement(RoomLikeButton, {
+    targetConnectionId: 'target', likeCount: 2, disabled: false, liked: true, onLike() {},
+  }))
+  assert.match(outlined, /class="room-like-button"/)
+  assert.match(liked, /class="room-like-button liked"/)
+  assert.match(styles, /\.room-like-button svg \{[^}]*fill: transparent; stroke: currentColor;/)
+  assert.match(styles, /\.room-like-button\.liked svg \{ fill: currentColor; stroke: currentColor; \}/)
+  assert.match(styles, /\.room-seat-reactions \.room-like-button \{[^}]*color: #ff4868;/)
+  assert.match(styles, /\.room-seat-reactions \.room-like-button:disabled \{ opacity: 1; \}/)
+})
