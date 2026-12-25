@@ -80,11 +80,13 @@ test('gift stays on the hair and is broadcast for the recipient', () => {
     assert.ok(stylesSource.includes(`.room-gift-effect--${giftType} > .room-gift-${giftType === 'gold' ? 'effect-gold' : 'art'} { animation: room-gift-${animationName} `))
     assert.ok(stylesSource.includes(`@keyframes room-gift-${keyframeName} {`))
   }
-  assert.match(stylesSource, /\.room-gift-effect--rocket \{[^}]*top: 34%; animation: room-gift-rocket-flight 1\.6s/)
+  const rocketStyle = stylesSource.match(/\.room-gift-effect--rocket \{([^}]*)\}/)?.[1]
+  assert.ok(rocketStyle)
+  assert.doesNotMatch(rocketStyle, /\btop\s*:/)
+  assert.match(rocketStyle, /animation: room-gift-rocket-flight 1\.6s/)
   assert.match(stylesSource, /@keyframes room-gift-rocket-flight \{[\s\S]*translate\(calc\(-50% - 105px\), calc\(-50% \+ 58px\)\)[\s\S]*translate\(-50%, -50%\)/)
   assert.match(stylesSource, /\.room-gift-effect--rocket::after \{[^}]*repeating-conic-gradient/)
   assert.match(stylesSource, /@keyframes room-gift-rocket-impact \{[\s\S]*opacity: 1; transform: scale\(1\.2\)/)
-  assert.match(source, /Array\.from\(\{ length: 6 \}/)
   assert.match(stylesSource, /@keyframes room-gift-echo-burst \{[\s\S]*100% \{ opacity: 0;/)
   assert.match(stylesSource, /\.room-gift-effect \{[^}]*top:\s*15%;\s*left:\s*50%;\s*width:\s*min\(36px,\s*26%\)/)
   assert.match(stylesSource, /\.room-gift-effect \{[^}]*animation:\s*room-gift-settle/)
@@ -103,9 +105,30 @@ test('a newer gift replaces only the recipient’s gift, including delayed join 
   assert.deepEqual(latest, [another, second])
   const markup = renderToStaticMarkup(createElement(RoomGiftEffects, { effects: latest, targetConnectionId: 'other' }))
   assert.equal((markup.match(/class="room-gift-effect(?: |")/g) ?? []).length, 1)
-  assert.equal((markup.match(/class="room-gift-echo"/g) ?? []).length, 6)
+  assert.doesNotMatch(markup, /class="room-gift-echo"/)
   assert.match(markup, /room-gift-effect--crown/)
   assert.match(markup, /M8 20 18 29 32 12/)
+})
+
+test('only stars multiply; other gifts use themed particles while the rocket uses its impact', () => {
+  const giftMarkup = (giftId) => renderToStaticMarkup(createElement(RoomGiftEffects, {
+    effects: [{ id: 'gift', targetConnectionId: 'target', giftId, revision: 1 }],
+    targetConnectionId: 'target',
+  }))
+  const star = giftMarkup('star')
+  assert.equal((star.match(/class="room-gift-echo"/g) ?? []).length, 6)
+  assert.doesNotMatch(star, /room-gift-particle/)
+  const rocket = giftMarkup('rocket')
+  assert.doesNotMatch(rocket, /room-gift-echo|room-gift-particle/)
+  for (const [giftId, motion, symbol] of [
+    ['coffee', 'rise', '〰'], ['music', 'rise', '♪'], ['flower', 'fall', '❀'],
+    ['planet', 'orbit', '✧'], ['trophy', 'fall', '🎊'], ['heart', 'rise', '♥'],
+  ]) {
+    const markup = giftMarkup(giftId)
+    assert.doesNotMatch(markup, /room-gift-echo/)
+    assert.match(markup, new RegExp(`room-gift-particle--${motion}`))
+    assert.ok(markup.includes(symbol))
+  }
 })
 const me = { connectionId: 'me', displayName: 'Ben', accountId: 'one', mic: false, cam: false, isHost: true }
 const other = { connectionId: 'other', displayName: 'Diğer', accountId: 'two', mic: false, cam: false, isHost: false }

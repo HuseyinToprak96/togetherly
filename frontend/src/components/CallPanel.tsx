@@ -37,19 +37,48 @@ export function GiftArt({ art }: { art: string }) {
   return <svg className="room-gift-art" aria-hidden="true" viewBox="0 0 64 64">{illustrations[art] ?? illustrations.star}</svg>
 }
 
+const giftParticles: Record<string, { motion: 'rise' | 'fall' | 'orbit' | 'burst'; symbols: string[] }> = {
+  galaxy: { motion: 'orbit', symbols: ['✦', '·', '✧', '·', '✦'] },
+  trophy: { motion: 'fall', symbols: ['🎊', '✦', '🎉', '✦'] },
+  crown: { motion: 'burst', symbols: ['✧', '◆', '✧', '◆'] },
+  castle: { motion: 'rise', symbols: ['⚑', '✦', '⚑'] },
+  planet: { motion: 'orbit', symbols: ['·', '✧', '·', '✦'] },
+  diamond: { motion: 'burst', symbols: ['✧', '✦', '✧', '✦'] },
+  butterfly: { motion: 'rise', symbols: ['✿', '·', '✿', '·'] },
+  rainbow: { motion: 'fall', symbols: ['☁', '💧', '☁', '💧'] },
+  moon: { motion: 'orbit', symbols: ['✧', '·', '✦', '·'] },
+  heart: { motion: 'rise', symbols: ['♥', '♡', '♥', '♡'] },
+  clover: { motion: 'fall', symbols: ['❧', '🍃', '❧', '🍃'] },
+  cupcake: { motion: 'fall', symbols: ['•', '▪', '•', '▪', '•'] },
+  flower: { motion: 'fall', symbols: ['❀', '·', '❀', '·'] },
+  coffee: { motion: 'rise', symbols: ['〰', '〰', '〰'] },
+  music: { motion: 'rise', symbols: ['♪', '♫', '♬', '♪'] },
+  cherry: { motion: 'fall', symbols: ['🍃', '·', '🍃'] },
+  sun: { motion: 'burst', symbols: ['✺', '·', '✺', '·'] },
+  sparkle: { motion: 'burst', symbols: ['✧', '✦', '✧', '✦', '✧'] },
+  gold: { motion: 'fall', symbols: ['✦', '•', '✦', '•'] },
+}
+
 export function RoomGiftEffects({ effects, targetConnectionId }: {
   effects: RoomGiftEffect[]
   targetConnectionId: string
 }) {
   return effects.filter((effect) => effect.targetConnectionId === targetConnectionId).map((effect) => (
     <span key={effect.id} className={`room-gift-effect room-gift-effect--${effect.giftId}`} aria-hidden="true">
-      {Array.from({ length: 6 }, (_, index) => (
+      {effect.giftId === 'star' && Array.from({ length: 6 }, (_, index) => (
         <span key={index} className="room-gift-echo" style={{
           '--echo-angle': `${index * 60}deg`,
           '--echo-delay': `${index * 90}ms`,
         } as CSSProperties}>
-          <RoomGiftArt giftId={effect.giftId} />
+          <GiftArt art="star" />
         </span>
+      ))}
+      {Object.hasOwn(giftParticles, effect.giftId) && giftParticles[effect.giftId].symbols.map((symbol, index, symbols) => (
+        <span key={index} className={`room-gift-particle room-gift-particle--${giftParticles[effect.giftId].motion}`} style={{
+          '--particle-x': `${(index - (symbols.length - 1) / 2) * 55}cqi`,
+          '--particle-delay': `${index * 100}ms`,
+          '--particle-angle': `${index * 360 / symbols.length}deg`,
+        } as CSSProperties}>{symbol}</span>
       ))}
       <RoomGiftArt giftId={effect.giftId} />
     </span>
