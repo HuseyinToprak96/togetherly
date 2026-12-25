@@ -361,9 +361,10 @@ public sealed class DrawGuessMatch
 
 public sealed class TeamQuizMatch
 {
+    private const int QuestionsPerMatch = 20;
     private static readonly (string Category, string Question, string[] Options, int Correct)[] Questions =
     [
-        ("DOĞA & BİLİM", "Bir bal arısı, yaşamı boyunca yaklaşık ne kadar bal üretir?", ["Yarım çay kaşığı", "Bir çay kaşığı", "Bir litre", "Bir fincan"], 1),
+        ("DOĞA & BİLİM", "Bal arıları balı kovanın hangi bölümünde depolar?", ["Petek", "Kök", "Koza", "Yuva girişi"], 0),
         ("COĞRAFYA", "Türkiye'nin en uzun nehri hangisidir?", ["Kızılırmak", "Fırat", "Sakarya", "Yeşilırmak"], 0),
         ("BİLİM", "Güneş sistemindeki en büyük gezegen hangisidir?", ["Dünya", "Mars", "Jüpiter", "Venüs"], 2),
         ("SANAT", "Mona Lisa tablosunu kim yapmıştır?", ["Van Gogh", "Leonardo da Vinci", "Picasso", "Monet"], 1),
@@ -371,7 +372,100 @@ public sealed class TeamQuizMatch
         ("TÜRKİYE", "İstanbul hangi iki kıta üzerinde yer alır?", ["Avrupa ve Asya", "Asya ve Afrika", "Avrupa ve Afrika", "Asya ve Amerika"], 0),
         ("DOĞA", "Dünyanın en büyük okyanusu hangisidir?", ["Atlas", "Hint", "Arktik", "Pasifik"], 3),
         ("BİLİM", "Suyun kimyasal formülü nedir?", ["CO2", "H2O", "O2", "NaCl"], 1),
+        ("COĞRAFYA", "Türkiye'nin başkenti neresidir?", ["İstanbul", "Ankara", "İzmir", "Bursa"], 1),
+        ("COĞRAFYA", "Dünyanın yüz ölçümü en büyük kıtası hangisidir?", ["Afrika", "Avrupa", "Asya", "Antarktika"], 2),
+        ("COĞRAFYA", "Ekvator, Dünya'yı hangi iki yarım küreye ayırır?", ["Doğu ve Batı", "Kuzey ve Güney", "Kara ve Deniz", "Asya ve Avrupa"], 1),
+        ("COĞRAFYA", "Piramitleriyle ünlü Gize hangi ülkededir?", ["Mısır", "Yunanistan", "İtalya", "İran"], 0),
+        ("COĞRAFYA", "Japonya'nın başkenti neresidir?", ["Osaka", "Seul", "Pekin", "Tokyo"], 3),
+        ("COĞRAFYA", "Türkiye'nin en büyük gölü hangisidir?", ["Tuz Gölü", "Van Gölü", "Beyşehir Gölü", "Eğirdir Gölü"], 1),
+        ("COĞRAFYA", "Sahra Çölü hangi kıtadadır?", ["Asya", "Avustralya", "Afrika", "Avrupa"], 2),
+        ("COĞRAFYA", "İtalya'nın başkenti neresidir?", ["Roma", "Milano", "Venedik", "Napoli"], 0),
+        ("COĞRAFYA", "Amazon Nehri hangi kıtadadır?", ["Avrupa", "Afrika", "Kuzey Amerika", "Güney Amerika"], 3),
+        ("COĞRAFYA", "Türkiye'nin en yüksek dağı hangisidir?", ["Erciyes Dağı", "Ağrı Dağı", "Uludağ", "Hasan Dağı"], 1),
+        ("COĞRAFYA", "Birleşik Krallık'ın başkenti neresidir?", ["Dublin", "Edinburgh", "Londra", "Cardiff"], 2),
+        ("COĞRAFYA", "Kapadokya'daki peribacalarıyla tanınan il hangisidir?", ["Nevşehir", "Edirne", "Rize", "Tekirdağ"], 0),
+        ("COĞRAFYA", "Hangi deniz Türkiye'nin kuzeyindedir?", ["Akdeniz", "Ege Denizi", "Kızıldeniz", "Karadeniz"], 3),
+        ("COĞRAFYA", "Eyfel Kulesi hangi şehirdedir?", ["Madrid", "Paris", "Brüksel", "Berlin"], 1),
+        ("COĞRAFYA", "İstanbul Boğazı hangi iki denizi birbirine bağlar?", ["Ege ve Akdeniz", "Karadeniz ve Hazar", "Karadeniz ve Marmara", "Marmara ve Kızıldeniz"], 2),
+        ("BİLİM", "Kızıl Gezegen olarak bilinen gezegen hangisidir?", ["Mars", "Satürn", "Merkür", "Neptün"], 0),
+        ("BİLİM", "Dünya'nın doğal uydusu hangisidir?", ["Güneş", "Mars", "Venüs", "Ay"], 3),
+        ("BİLİM", "Bitkiler fotosentez sırasında havadan hangi gazı alır?", ["Oksijen", "Karbondioksit", "Helyum", "Hidrojen"], 1),
+        ("BİLİM", "Deniz seviyesinde su kaç santigrat derecede kaynar?", ["50", "75", "100", "150"], 2),
+        ("BİLİM", "İnsan vücuduna kan pompalayan organ hangisidir?", ["Kalp", "Akciğer", "Mide", "Böbrek"], 0),
+        ("BİLİM", "Bir yılda kaç ay vardır?", ["10", "11", "13", "12"], 3),
+        ("BİLİM", "Güneş'e en yakın gezegen hangisidir?", ["Dünya", "Merkür", "Mars", "Jüpiter"], 1),
+        ("BİLİM", "Hangi organ solunumda doğrudan görev alır?", ["Karaciğer", "Dalak", "Akciğer", "Mide"], 2),
+        ("BİLİM", "Ses boşlukta nasıl yayılır?", ["Yayılmaz", "Işıktan hızlı yayılır", "Yalnızca geceleri yayılır", "Her zaman yankılanır"], 0),
+        ("BİLİM", "Mıknatıs aşağıdaki metallerden hangisini çeker?", ["Altın", "Bakır", "Gümüş", "Demir"], 3),
+        ("BİLİM", "Dünya kendi ekseni etrafındaki dönüşünü yaklaşık ne kadar sürede tamamlar?", ["12 saat", "24 saat", "30 gün", "365 gün"], 1),
+        ("BİLİM", "Bir cismin sıcaklığı hangi aletle ölçülür?", ["Barometre", "Pusula", "Termometre", "Terazi"], 2),
+        ("BİLİM", "Işığın görünür renklerine ayrılmasını sağlayabilen araç hangisidir?", ["Prizma", "Pusula", "Mıknatıs", "Pil"], 0),
+        ("BİLİM", "Elektrik akımının birimi nedir?", ["Metre", "Litre", "Kilogram", "Amper"], 3),
+        ("BİLİM", "İnsanda yetişkinlikte normalde kaç kalıcı diş bulunur?", ["20", "32", "40", "48"], 1),
+        ("DOĞA", "Ağaçların su ve mineralleri topraktan aldığı bölüm hangisidir?", ["Yaprak", "Çiçek", "Kök", "Meyve"], 2),
+        ("DOĞA", "Tırtıl hangi canlıya dönüşür?", ["Kelebek", "Örümcek", "Salyangoz", "Karınca"], 0),
+        ("DOĞA", "Penguenler hangi hayvan grubuna aittir?", ["Balıklar", "Memeliler", "Sürüngenler", "Kuşlar"], 3),
+        ("DOĞA", "Hangisi yenilenebilir bir enerji kaynağıdır?", ["Kömür", "Güneş", "Petrol", "Doğal gaz"], 1),
+        ("DOĞA", "Bir kurbağanın yaşamına başladığı su içindeki evreye ne denir?", ["Koza", "Yavru kuş", "İribaş", "Tırtıl"], 2),
+        ("DOĞA", "Zeytin hangi tür bitkide yetişir?", ["Ağaç", "Mantar", "Yosun", "Eğrelti otu"], 0),
+        ("HAYVANLAR", "Dünyanın en büyük memelisi hangisidir?", ["Afrika fili", "Zürafa", "Su aygırı", "Mavi balina"], 3),
+        ("HAYVANLAR", "Hangi hayvan yavrusunu kesesinde taşır?", ["Zebra", "Kanguru", "At", "Geyik"], 1),
+        ("HAYVANLAR", "Hangi hayvan uçabilen bir memelidir?", ["Kartal", "Penguen", "Yarasa", "Kelebek"], 2),
+        ("HAYVANLAR", "Balıklar suda solunum yapmak için ne kullanır?", ["Solungaç", "Kanat", "Tüy", "Anten"], 0),
+        ("HAYVANLAR", "Hangisi bir sürüngendir?", ["Yunus", "Serçe", "Kurbağa", "Kaplumbağa"], 3),
+        ("HAYVANLAR", "Devekuşu hangi özelliğiyle bilinir?", ["Suda yaşaması", "Uçamayan büyük bir kuş olması", "Memeli olması", "Sekiz bacağının olması"], 1),
+        ("TARİH", "Türkiye Cumhuriyeti hangi yıl ilan edilmiştir?", ["1919", "1920", "1923", "1938"], 2),
+        ("TARİH", "Türkiye Cumhuriyeti'nin kurucusu kimdir?", ["Mustafa Kemal Atatürk", "Fatih Sultan Mehmet", "Mimar Sinan", "Mevlânâ"], 0),
+        ("TARİH", "İstanbul'un fethi hangi yılda gerçekleşmiştir?", ["1071", "1299", "1517", "1453"], 3),
+        ("TARİH", "İstanbul'u fetheden Osmanlı padişahı kimdir?", ["Yavuz Sultan Selim", "Fatih Sultan Mehmet", "Kanuni Sultan Süleyman", "II. Abdülhamid"], 1),
+        ("TARİH", "Türkiye Büyük Millet Meclisi hangi şehirde açılmıştır?", ["İzmir", "Sivas", "Ankara", "Erzurum"], 2),
+        ("TARİH", "Yazıyı ilk kullanan uygarlık olarak hangisi bilinir?", ["Sümerler", "Romalılar", "Osmanlılar", "Vikingler"], 0),
+        ("TARİH", "Antik Olimpiyat Oyunları hangi ülkede ortaya çıkmıştır?", ["Mısır", "Çin", "Hindistan", "Yunanistan"], 3),
+        ("TARİH", "Selimiye Camii'nin mimarı kimdir?", ["Sedefkâr Mehmet Ağa", "Mimar Sinan", "Leonardo da Vinci", "Hoca Ali Rıza"], 1),
+        ("SANAT", "İstiklal Marşı'nın sözlerini kim yazmıştır?", ["Yahya Kemal Beyatlı", "Nazım Hikmet", "Mehmet Akif Ersoy", "Orhan Veli Kanık"], 2),
+        ("SANAT", "Piyano hangi tuş renkleriyle tanınır?", ["Siyah ve beyaz", "Kırmızı ve mavi", "Sarı ve yeşil", "Turuncu ve mor"], 0),
+        ("SANAT", "Bir heykeli yapan sanatçıya ne denir?", ["Besteci", "Oyuncu", "Şair", "Heykeltıraş"], 3),
+        ("SANAT", "Bir orkestrayı yöneten kişiye ne denir?", ["Seyirci", "Orkestra şefi", "Editör", "Dekorcu"], 1),
+        ("SANAT", "Yıldızlı Gece tablosunun ressamı kimdir?", ["Claude Monet", "Salvador Dalí", "Vincent van Gogh", "Rembrandt"], 2),
+        ("SANAT", "Tiyatroda oyuncuların gösteri yaptığı yere ne denir?", ["Sahne", "Peron", "Tribün", "Atölye"], 0),
+        ("EDEBİYAT", "Küçük Prens'in yazarı kimdir?", ["Jules Verne", "Victor Hugo", "Mark Twain", "Antoine de Saint-Exupéry"], 3),
+        ("EDEBİYAT", "Şiir yazan kişiye ne denir?", ["Mimar", "Şair", "Editör", "Ressam"], 1),
+        ("EDEBİYAT", "Nasreddin Hoca en çok hangi anlatı türüyle tanınır?", ["Destan", "Roman", "Fıkra", "Makale"], 2),
+        ("EDEBİYAT", "Bir sözcüğün anlamını öğrenmek için hangi kaynağa bakılır?", ["Sözlük", "Atlas", "Takvim", "Ajanda"], 0),
+        ("EDEBİYAT", "Romeo ve Juliet adlı eserin yazarı kimdir?", ["Charles Dickens", "Miguel de Cervantes", "Jules Verne", "William Shakespeare"], 3),
+        ("MATEMATİK", "Bir üçgenin iç açılarının toplamı kaç derecedir?", ["90", "180", "270", "360"], 1),
+        ("MATEMATİK", "Bir düzine kaç adettir?", ["10", "11", "12", "20"], 2),
+        ("MATEMATİK", "Bir karenin kaç kenarı vardır?", ["4", "3", "5", "6"], 0),
+        ("MATEMATİK", "Yüz sayısının yarısı kaçtır?", ["25", "40", "75", "50"], 3),
+        ("MATEMATİK", "7 ile 8'in çarpımı kaçtır?", ["48", "56", "64", "72"], 1),
+        ("MATEMATİK", "Bir saatte kaç dakika vardır?", ["30", "45", "60", "100"], 2),
+        ("MATEMATİK", "Bir kilometre kaç metredir?", ["1000", "100", "10", "10000"], 0),
+        ("MATEMATİK", "Hangi sayı asaldır?", ["9", "15", "21", "13"], 3),
+        ("MATEMATİK", "Bir tamın dört eşit parçasından birine ne denir?", ["Yarım", "Çeyrek", "Düzine", "Çift"], 1),
+        ("SPOR", "Futbolda kalecinin koruduğu alan hangisidir?", ["File direği", "Orta yuvarlak", "Kale", "Korner yayı"], 2),
+        ("SPOR", "Teniste topa vurmak için hangi araç kullanılır?", ["Raket", "Sopa", "Eldiven", "Istaka"], 0),
+        ("SPOR", "Basketbolda top sayı kazanmak için nereye atılır?", ["Kaleye", "Tribüne", "Köşe direğine", "Potaya"], 3),
+        ("SPOR", "Yaz Olimpiyatları normalde kaç yılda bir düzenlenir?", ["İki", "Dört", "Altı", "On"], 1),
+        ("SPOR", "Satrançta oyunun başlangıcında her oyuncunun kaç taşı vardır?", ["8", "12", "16", "20"], 2),
+        ("SPOR", "Yüzmede kullanılan stillerden biri hangisidir?", ["Kelebek", "Dörtnal", "Slalom", "Smaç"], 0),
+        ("SPOR", "Voleybolda topun üzerinden geçirildiği ağın adı nedir?", ["Pota", "Kale", "Minder", "File"], 3),
+        ("KÜLTÜR", "Türk kahvesi geleneksel olarak hangi kapta pişirilir?", ["Tava", "Cezve", "Fırın tepsisi", "Semaver kapağı"], 1),
+        ("KÜLTÜR", "Karagöz ile Hacivat hangi geleneksel gösterinin karakterleridir?", ["Bale", "Opera", "Gölge oyunu", "Pandomim"], 2),
+        ("KÜLTÜR", "Ebru sanatında desenler önce hangi yüzey üzerinde oluşturulur?", ["Su", "Taş", "Ahşap", "Metal"], 0),
+        ("KÜLTÜR", "Aşağıdakilerden hangisi telli bir çalgıdır?", ["Davul", "Zurna", "Ney", "Bağlama"], 3),
+        ("KÜLTÜR", "Nevruz genellikle hangi mevsimin başlangıcıyla ilişkilendirilir?", ["Kış", "İlkbahar", "Yaz", "Sonbahar"], 1),
+        ("YEMEK", "Humusun temel malzemesi nedir?", ["Mercimek", "Pirinç", "Nohut", "Patates"], 2),
+        ("YEMEK", "Yoğurt genellikle hangi besinden yapılır?", ["Süt", "Un", "Pirinç", "Yumurta"], 0),
+        ("YEMEK", "Geleneksel pestonun temel yeşil otu hangisidir?", ["Maydanoz", "Dereotu", "Nane", "Fesleğen"], 3),
+        ("YEMEK", "Kuru fasulye hangi besin grubuna girer?", ["Meyve", "Baklagil", "Süt ürünü", "Balık"], 1),
+        ("YEMEK", "Guacamole sosunun ana malzemesi hangisidir?", ["Patlıcan", "Kabak", "Avokado", "Havuç"], 2),
+        ("TEKNOLOJİ", "Bilgisayarda yazı yazmak için yaygın olarak hangi araç kullanılır?", ["Klavye", "Hoparlör", "Projektör", "Modem"], 0),
+        ("TEKNOLOJİ", "Bir internet sayfasını görüntülemek için hangi uygulama kullanılır?", ["Hesap makinesi", "Müzik çalar", "Dosya sıkıştırıcı", "Web tarayıcısı"], 3),
+        ("TEKNOLOJİ", "Fotoğraf çekmek için kullanılan cihaz hangisidir?", ["Yazıcı", "Kamera", "Tarayıcı", "Hoparlör"], 1),
+        ("TEKNOLOJİ", "Bilgisayarda ekrandaki imleci hareket ettirmek için hangisi kullanılabilir?", ["Mikrofon", "Yazıcı", "Fare", "Hoparlör"], 2),
+        ("GENEL KÜLTÜR", "Trafik ışığında durmayı hangi renk bildirir?", ["Kırmızı", "Yeşil", "Mavi", "Beyaz"], 0),
     ];
+    private readonly (string Category, string Question, string[] Options, int Correct)[] _questions;
     private readonly Guid[] _players;
     private readonly int[] _playerScores;
     private readonly int[] _teamScores = [0, 0];
@@ -379,17 +473,25 @@ public sealed class TeamQuizMatch
     private int? _answered;
     private bool _finished;
 
-    public TeamQuizMatch(Guid[] players)
+    public TeamQuizMatch(Guid[] players, Func<int, int>? nextInt = null)
     {
         if (players.Length is not (2 or 4) || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
             throw new ArgumentException("Bilgi yarışması için iki veya dört farklı oyuncu gerekir.", nameof(players));
         _players = players;
         _playerScores = new int[players.Length];
+        var candidates = Questions.ToArray();
+        var random = nextInt ?? RandomNumberGenerator.GetInt32;
+        for (var index = 0; index < QuestionsPerMatch; index++)
+        {
+            var selected = index + random(candidates.Length - index);
+            (candidates[index], candidates[selected]) = (candidates[selected], candidates[index]);
+        }
+        _questions = candidates[..QuestionsPerMatch];
     }
 
     public TeamQuizMatchView Snapshot(Guid accountId)
     {
-        var question = Questions[_questionIndex];
+        var question = _questions[_questionIndex];
         return new TeamQuizMatchView(_questionIndex + 1, _finished ? "finished" : _answered is null ? "answering" : "revealed",
             _players.Select((player, index) => new QuizPlayerView(player, _playerScores[index], player == _players[_questionIndex % _players.Length] && _answered is not null)).ToArray(),
             _players[_questionIndex % _players.Length], (int[])_teamScores.Clone(), question.Category, question.Question, question.Options,
@@ -399,7 +501,7 @@ public sealed class TeamQuizMatch
     public void Answer(Guid accountId, int option)
     {
         EnsureTurn(accountId);
-        var question = Questions[_questionIndex];
+        var question = _questions[_questionIndex];
         if (option < 0 || option >= question.Options.Length) throw new InvalidOperationException("Yanıt seçeneği geçersiz.");
         _answered = option;
         if (option == question.Correct)
@@ -414,7 +516,7 @@ public sealed class TeamQuizMatch
     {
         if (_answered is null) throw new InvalidOperationException("Önce soruyu yanıtla.");
         if (_players[_questionIndex % _players.Length] != accountId) throw new InvalidOperationException("Sonraki soruya yalnızca yanıtlayan oyuncu geçebilir.");
-        if (_questionIndex == Questions.Length - 1) _finished = true;
+        if (_questionIndex == _questions.Length - 1) _finished = true;
         else { _questionIndex++; _answered = null; }
     }
 

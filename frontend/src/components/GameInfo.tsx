@@ -31,6 +31,7 @@ const instructions = {
     title: 'Takım Bilgi Yarışı nasıl oynanır?',
     rules: [
       'Sırası gelen oyuncu çoktan seçmeli soruyu yanıtlar.',
+      'Her yarışmada 20 soru sorulur; her takım 10 soru yanıtlar.',
       'Doğru yanıt takımına puan kazandırır; sıradaki soru diğer oyuncuya geçer.',
       'Sorular tamamlandığında en yüksek takım puanı kazanır.',
     ],

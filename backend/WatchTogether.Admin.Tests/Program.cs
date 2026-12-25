@@ -3108,6 +3108,71 @@ Check(timedCalls.Accept(unlimitedCallId, timedRecipient, "timed-recipient").Expi
     "unlimited calls do not expire");
 As(gamesController, admin);
 As(roomsController, admin);
+foreach (var quizPlayerCount in new[] { 2, 4 })
+{
+    var quizPlayers = Enumerable.Range(0, quizPlayerCount).Select(_ => Guid.NewGuid()).ToArray();
+    var quiz = new TeamQuizMatch(quizPlayers, _ => 0);
+    var quizQuestions = new HashSet<string>(StringComparer.Create(new CultureInfo("tr-TR"), true));
+    var expectedQuizScores = new int[2];
+    var teamQuestionCounts = new int[2];
+    for (var index = 0; index < 20; index++)
+    {
+        var state = quiz.Snapshot(quizPlayers[0]);
+        var player = quizPlayers[index % quizPlayerCount];
+        teamQuestionCounts[index % quizPlayerCount % 2]++;
+        Check(state.Round == index + 1 && state.Phase == "answering" && state.Turn == player &&
+              state.CorrectOption is null && !string.IsNullOrWhiteSpace(state.Category) &&
+              !string.IsNullOrWhiteSpace(state.Question) && quizQuestions.Add(state.Question) &&
+              state.Options.Length == 4 && state.Options.All(option => !string.IsNullOrWhiteSpace(option)) &&
+              state.Options.Distinct(StringComparer.Create(new CultureInfo("tr-TR"), true)).Count() == 4,
+            $"quiz question {index + 1} is valid and follows the player rotation ({quizPlayerCount} players)");
+        quiz.Answer(player, 0);
+        var revealed = quiz.Snapshot(player);
+        Check(revealed.Phase == "revealed" && revealed.AnsweredOption == 0 &&
+              revealed.CorrectOption is >= 0 and < 4,
+            $"quiz question {index + 1} reveals a valid answer ({quizPlayerCount} players)");
+        if (revealed.CorrectOption == 0) expectedQuizScores[index % quizPlayerCount % 2]++;
+        Check(revealed.TeamScores.SequenceEqual(expectedQuizScores),
+            $"quiz question {index + 1} awards the correct team ({quizPlayerCount} players)");
+        quiz.Advance(player);
+    }
+    Check(quiz.Snapshot(quizPlayers[0]).Phase == "finished" && teamQuestionCounts.SequenceEqual(new[] { 10, 10 }),
+        $"quiz finishes after 20 questions with 10 per team ({quizPlayerCount} players)");
+}
+var quizBankPlayers = new[] { Guid.NewGuid(), Guid.NewGuid() };
+var reverseQuiz = new TeamQuizMatch(quizBankPlayers, upperBound => upperBound - 1);
+var reverseQuizQuestions = new HashSet<string>();
+for (var index = 0; index < 20; index++)
+{
+    var state = reverseQuiz.Snapshot(quizBankPlayers[0]);
+    Check(reverseQuizQuestions.Add(state.Question) && reverseQuiz.Snapshot(quizBankPlayers[1]).Question == state.Question,
+        $"randomized quiz question {index + 1} is unique and stable across snapshots");
+    reverseQuiz.Answer(state.Turn, 0);
+    reverseQuiz.Advance(state.Turn);
+}
+Check(reverseQuiz.Snapshot(quizBankPlayers[0]).Phase == "finished",
+    "randomized quiz ends after 20 questions");
+var quizBankQuestions = new HashSet<string>(StringComparer.Create(new CultureInfo("tr-TR"), true));
+for (var index = 0; index < 100; index++)
+{
+    var firstDraw = true;
+    var selectedIndex = index;
+    var quiz = new TeamQuizMatch(quizBankPlayers, _ =>
+    {
+        if (!firstDraw) return 0;
+        firstDraw = false;
+        return selectedIndex;
+    });
+    var question = quiz.Snapshot(quizBankPlayers[0]);
+    Check(quizBankQuestions.Add(question.Question) && !string.IsNullOrWhiteSpace(question.Question) &&
+          !string.IsNullOrWhiteSpace(question.Category) && question.Options.Length == 4 &&
+          question.Options.All(option => !string.IsNullOrWhiteSpace(option)) &&
+          question.Options.Distinct(StringComparer.Create(new CultureInfo("tr-TR"), true)).Count() == 4,
+        $"quiz bank question {index + 1} is distinct and valid");
+    quiz.Answer(quizBankPlayers[0], 0);
+    Check(quiz.Snapshot(quizBankPlayers[0]).CorrectOption is >= 0 and < 4,
+        $"quiz bank question {index + 1} has a valid answer");
+}
 As(tabooCardsController, other);
 Check(await tabooCardsController.Get(default) is ForbidResult &&
       await tabooCardsController.Create(new("Deneme", ["bir", "iki", "üç", "dört", "beş"]), default) is ForbidResult,
