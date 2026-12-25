@@ -2581,7 +2581,12 @@ public sealed class RoomHub(
         if (players.Length != 2 || !room.IsPublic && (room.OwnerAccountId is not { } owner || !players.Contains(owner)))
             throw new HubException("Eşini Bul için iki oyuncunun da odada olması gerekiyor.");
         var first = room.IsPublic ? players[0] : room.OwnerAccountId!.Value;
-        room.MemoryMatch = new MemoryMatch(first, players.First(id => id != first), RandomNumberGenerator.GetInt32);
+        var second = players.First(id => id != first);
+        var previous = room.MemoryMatch?.Snapshot();
+        var startingTurn = room.IsOneToOne && previous is { Finished: true, Winner: { } winner } &&
+            previous.Players.Contains(first) && previous.Players.Contains(second) &&
+            previous.Players[winner] == second ? 1 : 0;
+        room.MemoryMatch = new MemoryMatch(first, second, RandomNumberGenerator.GetInt32, startingTurn);
         room.MemoryMatch.StartRound(duration);
         presence.RecordTaskGame(["memory-match"], players, Guid.NewGuid());
         return false;

@@ -22,9 +22,11 @@ public sealed class MemoryMatch
     private bool _timedOut;
     private int _turn;
 
-    public MemoryMatch(Guid first, Guid second, Func<int, int> random)
+    public MemoryMatch(Guid first, Guid second, Func<int, int> random, int startingTurn = 0)
     {
+        if (startingTurn is < 0 or > 1) throw new ArgumentOutOfRangeException(nameof(startingTurn));
         _players = [first, second];
+        _turn = startingTurn;
         _cards = Enumerable.Range(0, PairCount).SelectMany(value => new[] { value, value }).ToArray();
         _matched = new bool[_cards.Length];
         StartRound(MemoryMatchSettingsService.Defaults.RoundDurationSeconds);

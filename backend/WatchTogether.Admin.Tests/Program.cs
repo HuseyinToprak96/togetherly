@@ -4742,6 +4742,40 @@ Check(presence.ForRoom(persistentRoom.Id)!.MemoryMatch is null &&
       okey101Matchmaking.GetRoomPairGameQueue(persistentRoom.Id, "memory-match")?.Player.AccountId == persistentOwner &&
       presence.ForRoom(persistentRoom.Id)!.PublicGameParticipants.SequenceEqual([persistentOwner]),
     "one selected one-to-one player queues for an external memory-match opponent while the other room member spectates");
+await persistentOwnerHub.CancelRoomPairGameQueue("memory-match");
+await persistentOwnerHub.StartMemoryMatch(true);
+var localMemoryRoom = presence.ForRoom(persistentRoom.Id)!;
+Check(localMemoryRoom.MemoryMatch!.Snapshot().Players[localMemoryRoom.MemoryMatch.Snapshot().Turn] == persistentOwner,
+    "the first local memory-match game starts with the room owner");
+MemoryMatch FinishedLocalMemory(Guid firstPlayer, Guid secondPlayer, int firstScore, int secondScore)
+{
+    var matchedPairs = firstScore + secondScore;
+    return MemoryMatch.Restore(new MemoryMatchCheckpoint(
+        [firstPlayer, secondPlayer], Enumerable.Range(0, 8).SelectMany(value => new[] { value, value }).ToArray(),
+        Enumerable.Range(0, 16).Select(index => index < matchedPairs * 2).ToArray(),
+        [firstScore, secondScore], [], 0, TimedOut: true));
+}
+localMemoryRoom.MemoryMatch = FinishedLocalMemory(persistentOwner, persistentFriend, 1, 2);
+await persistentOwnerHub.StartMemoryMatch(true);
+var localRematch = localMemoryRoom.MemoryMatch!.Snapshot();
+Check(localRematch.Players.SequenceEqual([persistentOwner, persistentFriend]) &&
+      localRematch.Turn == 1 && localRematch.Players[localRematch.Turn] == persistentFriend,
+    "the previous guest winner starts the local rematch without changing player order");
+try { await persistentOwnerHub.FlipMemoryCard(0); throw new Exception("owner played out of turn"); }
+catch (HubException) { }
+await persistentFriendHub.FlipMemoryCard(0);
+localMemoryRoom.MemoryMatch = FinishedLocalMemory(persistentFriend, persistentOwner, 0, 1);
+await persistentFriendHub.StartMemoryMatch(true);
+Check(localMemoryRoom.MemoryMatch!.Snapshot().Turn == 0,
+    "the previous owner winner starts even if the previous player order was reversed");
+localMemoryRoom.MemoryMatch = FinishedLocalMemory(persistentOwner, persistentFriend, 1, 1);
+await persistentOwnerHub.StartMemoryMatch(true);
+Check(localMemoryRoom.MemoryMatch!.Snapshot().Turn == 0,
+    "a drawn local game keeps the original owner-first behavior");
+localMemoryRoom.MemoryMatch = FinishedLocalMemory(Guid.NewGuid(), persistentFriend, 0, 1);
+await persistentOwnerHub.StartMemoryMatch(true);
+Check(localMemoryRoom.MemoryMatch!.Snapshot().Turn == 0,
+    "a previous game with different players does not determine the starting turn");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, false);
 Check(await persistentFriendHub.GetActivityPrice("taboo") == 0, "private activities are free while gold is disabled");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
