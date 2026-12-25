@@ -87,6 +87,7 @@ public sealed class FirebaseRoomRecord
     public List<Guid> AcceptedAccountIds { get; set; } = [];
     public List<Guid> MemberAccountIds { get; set; } = [];
     public List<Guid> KickedAccountIds { get; set; } = [];
+    public Dictionary<string, Guid> DailyRoomKickActors { get; set; } = new();
     public List<Guid> TabooBlockedAccountIds { get; set; } = [];
     public List<Guid> MutedAccountIds { get; set; } = [];
     public List<Guid> CameraAllowedAccountIds { get; set; } = [];

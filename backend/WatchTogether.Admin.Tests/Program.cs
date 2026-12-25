@@ -2852,10 +2852,31 @@ await rooms.CreateAsync(new CreateRoomRequest("Ownership test", "Owner", origina
     IsPublic: true, OperationId: ownershipRoomId), RoomCardKind.Daily);
 var ownershipRoom = await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}");
 var nextCardOwner = Guid.NewGuid();
+var formerFounderBlocked = Guid.NewGuid();
+var moderatorBlocked = Guid.NewGuid();
+var legacyBlocked = Guid.NewGuid();
+var reblockedAccount = Guid.NewGuid();
+var cardModerator = Guid.NewGuid();
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}", room =>
+{
+    room.Permissions.Add(new FirebaseRoomPermission(cardModerator, false, true));
+    room.KickedAccountIds.Add(legacyBlocked);
+    return room;
+});
+Check(await rooms.KickAccountAsync(ownershipRoomId, originalCardOwner, formerFounderBlocked) &&
+      await rooms.KickAccountAsync(ownershipRoomId, cardModerator, moderatorBlocked),
+    "daily room founder and moderator can block accounts");
+Check(await rooms.KickAccountAsync(ownershipRoomId, originalCardOwner, reblockedAccount) &&
+      await rooms.UnblockAccountAsync(ownershipRoomId, originalCardOwner, reblockedAccount) &&
+      await rooms.KickAccountAsync(ownershipRoomId, cardModerator, reblockedAccount) &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))!
+          .DailyRoomKickActors[reblockedAccount.ToString("N")] == cardModerator,
+    "reblocking an unblocked account records the current actor");
 var graceNow = LiveRoom.Now();
 await rooms.BeginDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, graceNow + 30_000);
 Check(!await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
-      await rooms.CompleteDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, graceNow + 29_999),
+      await rooms.CompleteDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, graceNow + 29_999) &&
+      await rooms.GetByCodeAsync(ownershipRoom!.JoinCode, formerFounderBlocked) is null,
     "daily room owners keep ownership when they return within 30 seconds");
 var expiredGrace = LiveRoom.Now() - 1;
 await rooms.BeginDailyOwnerReturnAsync(ownershipRoomId, originalCardOwner, expiredGrace);
@@ -2873,6 +2894,14 @@ Check(!await RoomHub.TransferExpiredDailyOwnerAsync(cardGraceRoom, rooms, hub.Cl
       await RoomHub.TransferExpiredDailyOwnerAsync(cardGraceRoom, rooms, hub.Clients, expiredGrace) &&
       cardGraceRoom.OwnerAccountId == nextCardOwner && cardGraceRoom.Members["second"].SeatIndex == 0,
     "daily owner transfers to the second seat only after the grace period");
+var blockedAfterDailyTransfer = await rooms.GetBlockedAccountsAsync(ownershipRoomId, nextCardOwner);
+Check(await rooms.GetByCodeAsync(ownershipRoom.JoinCode, formerFounderBlocked) is not null &&
+      blockedAfterDailyTransfer.Count == 0 &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))!.DailyRoomKickActors.Count == 0 &&
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode, moderatorBlocked) is not null &&
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode, legacyBlocked) is not null &&
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode, reblockedAccount) is not null,
+    "daily founder transfer clears founder, moderator and legacy blocks and permits re-entry");
 var scheduledRoomId = Guid.NewGuid();
 var scheduledOwner = Guid.NewGuid();
 var scheduledSuccessor = Guid.NewGuid();
@@ -2932,6 +2961,11 @@ Check(
       (await rooms.GetOwnedRoomsAsync(nextCardOwner)).Any(room => room.Id == ownershipRoomId) &&
       !(await rooms.GetOwnedRoomsAsync(originalCardOwner)).Any(room => room.Id == ownershipRoomId),
     "daily room ownership transfer is retryable");
+var newFounderBlocked = Guid.NewGuid();
+Check(await rooms.KickAccountAsync(ownershipRoomId, nextCardOwner, newFounderBlocked) &&
+      await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode, newFounderBlocked) is null,
+    "retrying a previous daily transfer preserves the new founder's blocks");
 await rooms.BeginDailyOwnerReturnAsync(ownershipRoomId, nextCardOwner, LiveRoom.Now() - 1);
 var secondOwnerDeadline = (await database.GetAsync<FirebaseRoomRecord>($"rooms/{ownershipRoomId:N}"))!.DailyOwnerReturnUntil;
 Check(await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, nextCardOwner) &&
@@ -2939,8 +2973,14 @@ Check(await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner
     "retrying an older transfer does not cancel the new founder's return window");
 Check(!await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, originalCardOwner, Guid.NewGuid()) &&
       await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, nextCardOwner, null) &&
-      await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, null, nextCardOwner),
-    "daily rooms reject stale transfers and can acquire an owner after being empty");
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode, newFounderBlocked) is not null,
+    "daily rooms reject stale transfers and clear blocks when the founder leaves");
+var blockedWithoutFounder = Guid.NewGuid();
+Check(await rooms.KickAccountAsync(ownershipRoomId, cardModerator, blockedWithoutFounder) &&
+      await rooms.TransferDailyRoomOwnerAsync(ownershipRoomId, null, nextCardOwner) &&
+      await rooms.GetByCodeAsync(ownershipRoom.JoinCode, blockedWithoutFounder) is not null &&
+      (await rooms.GetBlockedAccountsAsync(ownershipRoomId, nextCardOwner)).Count == 0,
+    "a new daily founder starts with an empty blocked list after an ownerless interval");
 var cardDeadline = ownershipRoom!.CardRoomExpiresAt!.Value;
 Check(!(await rooms.GetExpiredCardRoomIdsAsync(cardDeadline - 1)).Contains(ownershipRoomId) &&
       (await rooms.GetExpiredCardRoomIdsAsync(cardDeadline)).Contains(ownershipRoomId) &&

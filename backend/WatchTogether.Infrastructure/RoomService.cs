@@ -525,6 +525,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 if (!room.InvitedAccountIds.Contains(friendAccountId))
                     room.InvitedAccountIds.Add(friendAccountId);
                 room.KickedAccountIds.Remove(friendAccountId);
+                room.DailyRoomKickActors.Remove(friendAccountId.ToString("N"));
                 return room;
             });
         }
@@ -681,7 +682,11 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 room.InvitedAccountIds.Remove(targetAccountId);
                 room.CameraAllowedAccountIds.Remove(targetAccountId);
                 if (!room.KickedAccountIds.Contains(targetAccountId))
+                {
                     room.KickedAccountIds.Add(targetAccountId);
+                    if (room.CardKind == RoomCardKind.Daily)
+                        room.DailyRoomKickActors[targetAccountId.ToString("N")] = actorAccountId;
+                }
                 room.Permissions.RemoveAll(permission => permission.AccountId == targetAccountId);
                 changed = true;
                 return room;
@@ -727,6 +732,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             {
                 changed = !room.IsClosed && room.OwnerAccountId == ownerAccountId &&
                     room.KickedAccountIds.Remove(targetAccountId);
+                if (changed) room.DailyRoomKickActors.Remove(targetAccountId.ToString("N"));
                 return room;
             });
         }
@@ -1061,6 +1067,11 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
                 {
                     accepted = true;
                     return room;
+                }
+                if (previousOwner != nextOwner)
+                {
+                    room.KickedAccountIds.Clear();
+                    room.DailyRoomKickActors.Clear();
                 }
                 room.OwnerAccountId = nextOwner;
                 room.DailyOwnerReturnUntil = null;
