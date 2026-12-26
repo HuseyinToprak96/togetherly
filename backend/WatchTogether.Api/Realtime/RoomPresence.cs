@@ -77,6 +77,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public MemoryMatch? MemoryMatch { get; set; }
     public RoomPairGameView? RoomPairGame { get; set; }
     public TruthOrDareBottleView? TruthOrDareBottle { get; set; }
+    public bool TruthOrDareGameOpen { get; set; }
     public Okey101Match? Okey101 { get; set; }
     public TabooGame? TabooGame { get; set; }
     public PrivateTeamGame? TeamGame { get; set; }

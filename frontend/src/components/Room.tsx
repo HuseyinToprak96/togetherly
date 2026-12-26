@@ -213,7 +213,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [publicBanBusy, setPublicBanBusy] = useState(false)
   const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
-  const [showTruthOrDare, setShowTruthOrDare] = useState(false)
   const [showSeatPrompt, setShowSeatPrompt] = useState(false)
   const [previousSeatPromptKey, setPreviousSeatPromptKey] = useState<string | null>(null)
   const [seatPromptBusy, setSeatPromptBusy] = useState(false)
@@ -1248,8 +1247,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           )}
           {state && !state.isPublic && !state.isAdminControlRoom && gamesEnabled && (
             <button type="button" className="ghost-button room-toolbar-icon"
-              aria-label="Doğruluk Cesaretlik" title="Doğruluk Cesaretlik"
-              aria-haspopup="dialog" onClick={() => setShowTruthOrDare(true)}>
+              aria-label={state.truthOrDareGameOpen ? 'Doğruluk Cesaretlik oyununu kapat' : 'Doğruluk Cesaretlik'}
+              title="Doğruluk Cesaretlik" aria-haspopup="dialog" aria-expanded={Boolean(state.truthOrDareGameOpen)}
+              onClick={() => void room.setTruthOrDareGameOpen(!state.truthOrDareGameOpen).catch(() => undefined)}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M9 3h6v3l2 2v10a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V8l2-2V3Z" />
                 <path d="M9 6h6M8 11h8M10 15h4" />
@@ -1511,7 +1511,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           </div>}
           {!room.gameVisibility && displayedRoomGames.length === 0 ? (
             <p className="room-settings-description">Oyunlar yükleniyor…</p>
-          ) : displayedRoomGames.length === 0 ? (
+          ) : displayedRoomGames.length === 0 && (state.isPublic || state.isAdminControlRoom) ? (
             <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
           ) : displayedRoomGames.map((game) => (
             <button
@@ -1525,6 +1525,24 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
             </button>
           ))}
+          {!state.isPublic && !state.isAdminControlRoom && (
+            <button
+              type="button"
+              className="room-settings-choice"
+              data-audit-action="game-truth-or-dare"
+              disabled={status !== 'online'}
+              onClick={() => {
+                setShowGames(false)
+                void room.setTruthOrDareGameOpen(!state.truthOrDareGameOpen).catch(() => undefined)
+              }}
+            >
+              <span className="room-choice-icon game-choice-icon" aria-hidden="true">🍾</span>
+              <span>
+                <strong>Doğruluk Cesaretlik</strong>
+                <small>{state.truthOrDareGameOpen ? 'Odada oynanıyor · oyunu kapat' : 'Sesli odadaki herkesle oyna'}</small>
+              </span>
+            </button>
+          )}
           {canUseYouTube && !canManageRoom && (
             <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
           )}
@@ -2177,12 +2195,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       </div>
       </div>
       <TruthOrDareGame
-        open={showTruthOrDare && gamesEnabled && !state.isPublic && !state.isAdminControlRoom && !backgrounded}
+        open={Boolean(state.truthOrDareGameOpen && gamesEnabled && !state.isPublic && !state.isAdminControlRoom && !backgrounded)}
         participants={state.members.filter((member) => !member.isAdminMonitor && isVoiceMember(state, member, serverNow))}
         bottle={state.truthOrDareBottle ?? null}
         connected={status === 'online'}
         onSpin={room.spinTruthOrDareBottle}
-        onClose={() => setShowTruthOrDare(false)}
+        onClose={() => void room.setTruthOrDareGameOpen(false).catch(() => undefined)}
       />
     </main>
   )

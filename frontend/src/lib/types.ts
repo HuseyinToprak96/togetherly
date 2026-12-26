@@ -279,6 +279,7 @@ export type RoomSnapshot = {
   pairGameWaitingPlayers?: Record<string, number>
   meetingPoint?: MeetingPointView | null
   truthOrDareBottle?: TruthOrDareBottleView | null
+  truthOrDareGameOpen?: boolean
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean

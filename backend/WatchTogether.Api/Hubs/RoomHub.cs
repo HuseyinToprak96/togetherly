@@ -74,7 +74,8 @@ public sealed record RoomSnapshot(
     IReadOnlyDictionary<string, int>? PairGameWaitingPlayers = null,
     string[]? TestGameIds = null,
     MeetingPointView? MeetingPoint = null,
-    TruthOrDareBottleView? TruthOrDareBottle = null);
+    TruthOrDareBottleView? TruthOrDareBottle = null,
+    bool TruthOrDareGameOpen = false);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -758,7 +759,8 @@ public sealed class RoomHub(
                     PairGameWaitingPlayers: okey101Matchmaking.GetRoomPairGameWaitingPlayers(),
                     TestGameIds: live.TestGameIds.ToArray(),
                     MeetingPoint: meetingPointView,
-                    TruthOrDareBottle: live.TruthOrDareBottle);
+                    TruthOrDareBottle: live.TruthOrDareBottle,
+                    TruthOrDareGameOpen: live.TruthOrDareGameOpen);
             }
         }
         finally
@@ -1043,6 +1045,22 @@ public sealed class RoomHub(
             live.TruthOrDareBottle = spin;
         }
         await Clients.Group(Group(live.Id)).SendAsync("truthOrDareBottleSpun", spin);
+    }
+
+    public async Task SetTruthOrDareGameOpen(bool open)
+    {
+        var (live, me) = Current();
+        if (live.IsPublic || live.IsAdminControlRoom)
+            throw new HubException("Doğruluk Cesaretlik yalnızca özel odalarda oynanabilir.");
+        if (open && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
+            throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+
+        lock (live.Sync)
+        {
+            EnsureCurrentMember(live, me);
+            live.TruthOrDareGameOpen = open;
+        }
+        await Clients.Group(Group(live.Id)).SendAsync("truthOrDareGameOpenChanged", open);
     }
 
     public async Task SetPublicGameParticipation(bool participate)

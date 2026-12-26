@@ -116,6 +116,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connection.on('roomPollSettingsChanged', () => window.dispatchEvent(new Event('togetherly:room-poll-settings-changed')))
     connection.on('truthOrDareBottleSpun', (spin: TruthOrDareBottleView) =>
       update((r) => ({ ...r, truthOrDareBottle: spin })))
+    connection.on('truthOrDareGameOpenChanged', (open: boolean) =>
+      update((r) => ({ ...r, truthOrDareGameOpen: open })))
     const refreshLikes = async (targetConnectionId: string | null = null) => {
       try {
         let states: MemberLikeState[]
@@ -741,6 +743,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
+      setTruthOrDareGameOpen: async (open: boolean) => { await invoke('SetTruthOrDareGameOpen', open) },
       spinTruthOrDareBottle: async () => { await invoke('SpinTruthOrDareBottle') },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
       cancelRoomPairGameQueue: (game: 'backgammon' | 'memory-match') => invoke('CancelRoomPairGameQueue', game),
