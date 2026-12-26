@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"></head>
+<body>
+  <script>
+    const width = Number(new URL(location.href).searchParams.get('width'))
+    const frame = document.createElement('iframe')
+    frame.style.width = `${width}px`
+    frame.style.height = '800px'
+    frame.src = `/tests/fixtures/tabooPopup.html?width=${width}`
+    document.body.append(frame)
+    const timer = setInterval(() => {
+      const result = frame.contentDocument?.body?.dataset.result
+      if (result) {
+        clearInterval(timer)
+        document.body.dataset.result = result
+      }
+    }, 20)
+  </script>
+</body>
+</html>

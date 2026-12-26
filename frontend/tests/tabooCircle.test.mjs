@@ -7,6 +7,7 @@ import ts from 'typescript'
 import { iconsModule } from './helpers/icons.mjs'
 
 const source = await readFile(new URL('../src/components/TabooGame.tsx', import.meta.url), 'utf8')
+const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const layoutSource = await readFile(new URL('../src/lib/tabooCircleLayout.ts', import.meta.url), 'utf8')
 const layoutCompiled = ts.transpileModule(layoutSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -88,6 +89,63 @@ test('only the current player is highlighted during a turn and its transition', 
 
   const finished = render({ state: { ...state, finished: true, result: 'Oyun bitti' } })
   assert.doesNotMatch(finished, /clue-giver|taboo-turn-label/)
+})
+
+test('the narrator can see the card, timer and controls together in the responsive game popup', () => {
+  const state = {
+    players: [{ connectionId: 'me', displayName: 'Ben', team: 0 }],
+    scores: [0, 0], currentTeam: 0, currentClueGiver: 'me', currentClueGiverName: 'Ben',
+    word: 'Deniz', forbiddenWords: ['Dalga', 'Mavi', 'Su'], isClueGiver: true, canBuzz: false,
+    turnEndsAt: Date.now() + 60_000, transitionEndsAt: null, pausedAt: null,
+    finished: false, waitingForPlayers: false, turnNumber: 1,
+  }
+  const markup = render({ state })
+  assert.match(markup, /class="taboo-game-backdrop"[^]*role="dialog" aria-modal="true"[^]*id="taboo-game-title"/)
+  assert.match(markup, /ANLATILACAK KELİME[^]*Deniz[^]*YASAKLI KELİMELER[^]*Dalga[^]*Mavi[^]*Su[^]*role="timer"[^]*Doğru bildi[^]*Pas geç[^]*Turu bitir/)
+  assert.match(markup, /Kelimeyi takımına anlat; yasaklı kelimeleri kullanma\./)
+  assert.match(cssSource, /\.taboo-game-backdrop \{ position: fixed; z-index: 180;/)
+  assert.match(cssSource, /@media \(max-width: 600px\) \{\s*\.taboo-game-backdrop[^}]*place-items: center;/)
+  assert.match(cssSource, /\.taboo-game \{[^}]*max-height: calc\(100dvh/)
+  const opponent = render({ state: { ...state, isClueGiver: false, canBuzz: true } })
+  assert.match(opponent, /ANLATILACAK KELİME[^]*Deniz[^]*role="timer"[^]*Yasaklı kelime!/)
+  const teammate = render({ state: { ...state, word: null, forbiddenWords: [], isClueGiver: false } })
+  assert.doesNotMatch(teammate, /ANLATILACAK KELİME|Dalga|Deniz/)
+})
+
+test('hiding the Taboo popup does not close the game and it can be reopened', async () => {
+  const reactStub = `data:text/javascript,${encodeURIComponent(`
+    export const useState=(...args)=>globalThis.tabooHooks.useState(...args), useEffect=()=>{}
+  `)}`
+  const interactive = compiled.replace(`from '${import.meta.resolve('react')}'`, `from '${reactStub}'`)
+  const { TabooGame: InteractiveGame } = await import(`data:text/javascript;base64,${Buffer.from(interactive).toString('base64')}`)
+  const slots = []
+  let index = 0
+  let closeCount = 0
+  globalThis.tabooHooks = {
+    useState(initial) {
+      const current = index++
+      if (!(current in slots)) slots[current] = typeof initial === 'function' ? initial() : initial
+      return [slots[current], (value) => { slots[current] = value }]
+    },
+  }
+  const props = {
+    state: null, members: [], selections: [], me: 'me', serverOffset: 0, isOneToOne: false,
+    blocked: false, connected: true, canManage: false, onStart: noop, onSelectTeam: noop,
+    onLeaveTaboo: noop, onSelectMember: noop, onCorrect: noop, onSkip: noop, onBuzz: noop,
+    onEndTurn: noop, onEndGame: noop, onSetPaused: noop, onClose: () => { closeCount++ },
+  }
+  const renderTree = () => { index = 0; return InteractiveGame(props) }
+  let tree = renderTree()
+  let stopped = false
+  tree.props.children.props.onClick({ stopPropagation: () => { stopped = true } })
+  assert.equal(stopped, true)
+  tree.props.onClick()
+  tree = renderTree()
+  assert.equal(tree.props.children, 'Tabu oyununu aç')
+  assert.equal(closeCount, 0)
+  tree.props.onClick()
+  assert.equal(renderTree().props.className, 'taboo-game-backdrop')
+  delete globalThis.tabooHooks
 })
 
 test('one to twenty players have distinct, evenly spaced positions without overlapping cards', () => {

@@ -1002,7 +1002,9 @@ button.group-member-profile { cursor: pointer; }
 .room-settings-games { margin-top: 20px; }
 .room-settings-games h3 { font-size: 15px; }
 .room-settings-games .room-settings-choice { margin-top: 10px; }
-.taboo-game { width: min(940px, 100%); margin: 20px auto; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, rgba(35,31,42,.96), rgba(20,21,26,.98)); }
+.taboo-game-backdrop { position: fixed; z-index: 180; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); background: rgba(7,8,13,.82); backdrop-filter: blur(10px); }
+.taboo-open-button { position: fixed; z-index: 40; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); min-height: 44px; padding: 10px 16px; border: 1px solid rgba(var(--accent-rgb),.55); border-radius: 999px; color: #1b1b15; background: var(--lime); font-weight: 800; }
+.taboo-game { width: min(940px, 100%); max-height: 100%; overflow-y: auto; margin: 0; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, rgba(35,31,42,.96), rgba(20,21,26,.98)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .taboo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .taboo-heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .taboo-heading h2 { margin-top: 5px; font-size: clamp(18px, 3vw, 26px); }
@@ -1037,12 +1039,24 @@ button.group-member-profile { cursor: pointer; }
 .taboo-card { max-width: 500px; margin: 22px auto 12px; padding: 20px; border: 1px solid rgba(var(--accent-rgb),.36); border-radius: 14px; background: rgba(0,0,0,.2); text-align: center; }
 .taboo-card h3 { margin: 12px 0; color: var(--lime); font-size: clamp(26px, 5vw, 38px); }
 .taboo-card > p:not(.eyebrow) { color: var(--muted); font-size: 12px; }
+.taboo-word-dialog-label { margin: 24px 0 6px; color: var(--muted); font-size: 10px; font-weight: 850; letter-spacing: .12em; }
+.taboo-word-target { margin: 0; color: var(--lime); font-size: clamp(30px, 8vw, 46px); line-height: 1.12; overflow-wrap: anywhere; }
 .taboo-words { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
 .taboo-words li { padding: 7px 11px; border: 1px solid rgba(255,115,115,.32); border-radius: 99px; color: #ffb6b6; background: rgba(255,80,80,.08); font-size: 12px; font-weight: 700; }
 .taboo-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; margin: 14px 0; }
 .taboo-buzz-button { padding: 11px 18px; border: 1px solid rgba(255,95,95,.55); border-radius: 10px; color: #fff; background: #ae3039; font-weight: 800; }
 .taboo-buzz-button:hover:not(:disabled) { background: #d33f49; }
 .taboo-rules { max-width: 680px; margin: 18px auto 0; color: var(--muted); font-size: 11px; line-height: 1.65; text-align: center; }
+@media (max-width: 600px) {
+  .taboo-game-backdrop { place-items: center; padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)); }
+  .taboo-game { box-sizing: border-box; width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px); padding: 12px; border-radius: 16px; }
+  .taboo-heading { flex-direction: column; gap: 8px; }
+  .taboo-heading-actions { justify-content: flex-start; width: 100%; }
+  .taboo-heading-actions > button { min-height: 42px; flex: 1 1 auto; }
+  .taboo-card { margin: 12px auto 8px; padding: 12px; }
+  .taboo-word-dialog-label { margin-top: 20px; }
+  .taboo-actions > button { min-height: 44px; flex: 1 1 130px; }
+}
 .banner { padding: 9px 20px; text-align: center; color: #2b2410; background: #f2b84b; font-size: 13px; }
 .banner-dismiss { margin-left: 10px; padding: 0 5px; border: 0; color: inherit; background: transparent; font-size: 20px; line-height: 1; vertical-align: middle; }
 .banner-dismiss:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
@@ -1438,16 +1452,17 @@ select:focus { outline: 1px solid #6f7450; }
 .room-game-active .room-main-flow > .room-people-section,
 .room-game-active .room-main-flow > .room-seats,
 .room-game-active .room-main-flow > .cinema-stage { display: none; }
+.room-game-active .room-main-flow > .room-people-section:has(.room-person-sheet-backdrop) { display: block; }
+.room-game-active .room-people-section:has(.room-person-sheet-backdrop) > .room-people-grid { display: none; }
+.app-shell:has(.taboo-game-backdrop) .room-toast-stack { z-index: 200; }
 .room-game-active .room-content { display: flex; width: 100%; height: 100%; max-width: none; flex: 1; flex-direction: column; margin: 0; padding: 12px 16px 0; overflow: hidden; }
 .room-game-active .room-content > .call-panel { flex: none; }
 .room-game-active .room-content > .private-team-game-room,
 .room-game-active .room-content > .coop-game,
 .room-game-active .room-content > .backgammon,
 .room-game-active .room-content > .memory-match,
-.room-game-active .room-content > .okey101-game,
-.room-game-active .room-content > .taboo-game { width: 100%; min-height: 0; flex: 1; margin: 12px 0 0; }
+.room-game-active .room-content > .okey101-game { width: 100%; min-height: 0; flex: 1; margin: 12px 0 0; }
 .room-game-active .room-content > .okey101-game { overflow: hidden; overscroll-behavior: none; }
-.room-game-active .room-content > .taboo-game { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .public-game-participation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; }
 .public-game-participation p { margin: 0; color: var(--muted, #777); font-size: 13px; text-align: center; }
 .public-seat-prompt { width: min(420px, calc(100vw - 24px)); }
@@ -1468,8 +1483,7 @@ select:focus { outline: 1px solid #6f7450; }
   .room-game-active .room-content > .coop-game,
   .room-game-active .room-content > .backgammon,
   .room-game-active .room-content > .memory-match,
-  .room-game-active .room-content > .okey101-game,
-  .room-game-active .room-content > .taboo-game { margin-top: 8px; }
+  .room-game-active .room-content > .okey101-game { margin-top: 8px; }
   .room-game-active .batak-arena,
   .room-game-active .pisti-arena { min-height: 220px; }
 }
@@ -2535,7 +2549,7 @@ select:focus { outline: 1px solid #6f7450; }
 .public-seat-room .room-seat-details { top: 3px; left: 3px; padding: 2px 4px; }
 .public-seat-room .room-seat-details small { font-size: 9px; }
 .public-seat-room .room-content { flex: none; margin-top: 0; }
-.public-seat-room:not(.room-game-active) .room-content:has(> .coop-game, > .backgammon, > .memory-match, > .taboo-game, > .room-activity, > .screen-share-panel) { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+.public-seat-room:not(.room-game-active) .room-content:has(> .coop-game, > .backgammon, > .memory-match, > .taboo-game-backdrop, > .room-activity, > .screen-share-panel) { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .public-seat-room .room-call-dock .call-hint { display: none; }
 .public-seat-room .room-call-dock .call-buttons { flex: 0 1 auto; overflow-x: auto; }
 @media (max-width: 640px), (max-height: 500px) {

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { TabooGame } from '/src/components/TabooGame.tsx'
+
+    const players = Array.from({ length: 4 }, (_, i) => ({
+      connectionId: `p${i}`, displayName: `Oyuncu ${i + 1}`, avatarId: null, team: i % 2, mic: false,
+    }))
+    const actions = []
+    const noop = async () => {}
+    createRoot(document.getElementById('root')).render(React.createElement(TabooGame, {
+      state: {
+        players, scores: [1, 0], currentTeam: 0, currentClueGiver: 'p0', currentClueGiverName: 'Oyuncu 1',
+        word: 'Deniz', forbiddenWords: ['Mavi', 'Su', 'Dalga'], isClueGiver: true, canBuzz: false,
+        turnEndsAt: Date.now() + 60000, transitionEndsAt: null, pausedAt: null, finished: false,
+        waitingForPlayers: false, turnNumber: 1,
+      },
+      members: players, selections: players, me: 'p0', serverOffset: 0, isOneToOne: false,
+      blocked: false, connected: true, canManage: false, onStart: noop, onSelectTeam: noop,
+      onLeaveTaboo: noop, onSelectMember: noop, onCorrect: async () => actions.push('correct'),
+      onSkip: noop, onBuzz: noop, onEndTurn: noop, onEndGame: noop, onSetPaused: noop,
+      onClose: () => actions.push('close'),
+    }))
+    const wait = async (condition) => {
+      for (let attempt = 0; attempt < 120; attempt++) {
+        if (condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      throw new Error('Beklenen ekran açılmadı')
+    }
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      await wait(() => document.querySelector('.taboo-game'))
+      check(window.innerWidth === Number(new URL(location.href).searchParams.get('width')), 'Ekran genişliği yanlış')
+      const dialog = document.querySelector('.taboo-game')
+      const rect = dialog.getBoundingClientRect()
+      check(rect.left >= 0 && rect.right <= document.documentElement.clientWidth &&
+        rect.top >= 0 && rect.bottom <= window.innerHeight, 'Popup ekrana sığmıyor')
+      check(dialog.textContent.includes('Deniz') && dialog.textContent.includes('Mavi') &&
+        dialog.querySelector('[role=timer]'), 'Kart veya süre görünmüyor')
+      const correct = [...dialog.querySelectorAll('button')].find((button) => button.textContent.includes('Doğru bildi'))
+      correct.scrollIntoView({ block: 'center' })
+      const buttonRect = correct.getBoundingClientRect()
+      check(document.elementFromPoint(buttonRect.left + buttonRect.width / 2, buttonRect.top + buttonRect.height / 2) === correct,
+        'Oyun düğmesi erişilemiyor')
+      correct.click()
+      await wait(() => actions.includes('correct'))
+      document.querySelector('.taboo-game-backdrop').click()
+      await wait(() => document.querySelector('.taboo-open-button'))
+      check(!actions.includes('close'), 'Popup kapanınca oyun kapatıldı')
+      document.querySelector('.taboo-open-button').click()
+      await wait(() => document.querySelector('.taboo-game'))
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

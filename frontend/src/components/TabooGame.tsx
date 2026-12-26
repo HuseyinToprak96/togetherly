@@ -36,6 +36,7 @@ export function TabooGame({
 }: Props) {
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
+  const [popupOpen, setPopupOpen] = useState(true)
   const member = members.find((item) => item.connectionId === me)
   const minimumPlayers = isOneToOne ? 2 : 4
   const counts = [0, 1].map((team) => selections.filter((player) => player.team === team).length)
@@ -60,11 +61,18 @@ export function TabooGame({
   const players = state && !state.finished ? state.players : selections
   const layout = tabooCircleLayout(players.length)
 
+  if (!popupOpen) return <button type="button" className="taboo-open-button" onClick={() => setPopupOpen(true)}>
+    Tabu oyununu aç
+  </button>
+
   return (
-    <section className="taboo-game" aria-label="Tabu oyunu">
+    <div className="taboo-game-backdrop" onClick={() => setPopupOpen(false)}>
+    <section className="taboo-game" role="dialog" aria-modal="true" aria-labelledby="taboo-game-title"
+      onClick={(event) => event.stopPropagation()}>
       <header className="taboo-heading">
-        <div><p className="eyebrow">{isOneToOne ? 'İKİ KİŞİLİK KELİME OYUNU' : 'TAKIM OYUNU · TABU'}</p><h2>{isOneToOne ? 'Kelimeyi anlat, arkadaşın bulsun!' : 'Kelimeyi anlat, yasaklılara dikkat et!'}</h2></div>
+        <div><p className="eyebrow">{isOneToOne ? 'İKİ KİŞİLİK KELİME OYUNU' : 'TAKIM OYUNU · TABU'}</p><h2 id="taboo-game-title">{isOneToOne ? 'Kelimeyi anlat, arkadaşın bulsun!' : 'Kelimeyi anlat, yasaklılara dikkat et!'}</h2></div>
         <div className="taboo-heading-actions">
+          <button type="button" className="ghost-button" onClick={() => setPopupOpen(false)}>Pencereyi gizle</button>
           {state && !state.finished && myPlayer && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onEndGame)}>Oyunu bitir</button>}
           {state && !state.finished && canManage && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(() => onSetPaused(!state.manuallyPaused))}>{!state.manuallyPaused ? 'Süreyi durdur' : 'Süreyi devam ettir'}</button>}
           {(mySelection || member?.inTabooVoice) && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onLeaveTaboo)}>Tabu'dan ayrıl</button>}
@@ -103,15 +111,22 @@ export function TabooGame({
         <>
           <div className="taboo-card">
             <p className="eyebrow">{!isOneToOne && `TAKIM ${state.currentTeam === 0 ? 'A' : 'B'} · `}{state.currentClueGiverName} {state.transitionEndsAt != null ? 'SIRADAKİ OYUNCU' : 'İPUCU VERİYOR'}</p>
-            {state.waitingForPlayers ? <p>İki takımda da oyuncu olduğunda oyun devam edecek.</p> : state.pausedAt != null ? <p>Süre yönetici tarafından durduruldu.</p> : state.transitionEndsAt != null ? <p>Sonraki tur {remaining} saniye içinde başlayacak.</p> : state.word ? (
-              <>
-                <h3>{state.word}</h3>
-                <p>{isOneToOne ? 'Hedef kelimeyi söylemeden arkadaşına anlat.' : state.isClueGiver ? 'Bu kelimeyi takımına anlat. Aşağıdaki kelimeleri kullanma.' : 'Rakip takımın ipuçlarını takip et; yasaklı kelime söylenirse zile bas.'}</p>
-                {!isOneToOne && <ul className="taboo-words">{state.forbiddenWords.map((word) => <li key={word}>{word}</li>)}</ul>}
-              </>
-            ) : (
-              <p>{myPlayer ? `${isOneToOne ? 'Arkadaşın' : 'Takım arkadaşın'} anlatıyor. Kelimeyi bulunca ipucu veren oyuncu doğru cevabı işaretlesin.` : `Oyun sürüyor. ${isOneToOne ? 'Oyuncuları' : 'Takımları'} ve tur süresini izleyebilirsin.`}</p>
-            )}
+            {state.waitingForPlayers ? <p>İki takımda da oyuncu olduğunda oyun devam edecek.</p>
+              : state.pausedAt != null ? <p>Süre yönetici tarafından durduruldu.</p>
+                : state.transitionEndsAt != null ? <p>Sonraki tur {remaining} saniye içinde başlayacak.</p>
+                  : state.word ? <>
+                    <p className="taboo-word-dialog-label">ANLATILACAK KELİME</p>
+                    <h3 className="taboo-word-target">{state.word}</h3>
+                    {state.forbiddenWords.length > 0 && <>
+                      <p className="taboo-word-dialog-label">YASAKLI KELİMELER</p>
+                      <ul className="taboo-words">{state.forbiddenWords.map((word) => <li key={word}>{word}</li>)}</ul>
+                    </>}
+                    <p>{state.isClueGiver
+                      ? isOneToOne ? 'Hedef kelimeyi söylemeden arkadaşına anlat.' : 'Kelimeyi takımına anlat; yasaklı kelimeleri kullanma.'
+                      : 'Rakip takımın ipuçlarını takip et; yasaklı kelime söylenirse zile bas.'}</p>
+                    <span className="taboo-timer" role="timer" aria-label={`Kalan süre ${remaining} saniye`}>⏱ {remaining}s</span>
+                  </>
+                    : <p>{myPlayer ? `${isOneToOne ? 'Arkadaşın' : 'Takım arkadaşın'} anlatıyor. Kelimeyi bulunca ipucu veren oyuncu doğru cevabı işaretlesin.` : `Oyun sürüyor. ${isOneToOne ? 'Oyuncuları' : 'Takımları'} ve tur süresini izleyebilirsin.`}</p>}
           </div>
           <div className="taboo-actions">
             {state.isClueGiver && <>
@@ -147,7 +162,7 @@ export function TabooGame({
           return (
             <div className={`taboo-circle-player team-${player.team === 0 ? 'a' : 'b'}${isGiver ? ' clue-giver' : ''}${player.connectionId === me ? ' is-me' : ''}${speakingMembers.includes(player.connectionId) ? ' speaking' : ''}`}
               key={player.connectionId} style={style}>
-              <button type="button" className="taboo-player-trigger" onClick={() => onSelectMember(player.connectionId)} aria-label={`${player.displayName} profilini aç`}>
+              <button type="button" className="taboo-player-trigger" onClick={() => { setPopupOpen(false); onSelectMember(player.connectionId) }} aria-label={`${player.displayName} profilini aç`}>
                 <Avatar avatarId={player.avatarId} name={player.displayName} className="taboo-avatar" />
                 <strong>{player.displayName}{player.connectionId === me ? ' (sen)' : ''}</strong>
               </button>
@@ -166,5 +181,6 @@ export function TabooGame({
         ? 'Sırayla hedef kelimeyi söylemeden arkadaşına anlat; yasaklı kelime yok. Her doğru cevap anlatana 1 puan kazandırır, pas puan kazandırmaz. Turlar 60 saniyedir.'
         : 'İpucu veren, hedef kelimeyi ve yasaklı kelimeleri söylemeden takımına anlatsın. Her doğru cevap 1 puan; pas geçmek puan kazandırmaz. Rakip takım yasaklı kelime duyarsa zile basar. Turlar 60 saniyedir.'}</p>
     </section>
+    </div>
   )
 }

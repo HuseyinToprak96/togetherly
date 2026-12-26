@@ -35,8 +35,9 @@ test('game layout gives the table area full available room width and height', ()
   assert.match(cssSource, /\.room-game-active \.room-content > \.private-team-game-room/)
 })
 
-test('Taboo game content remains vertically scrollable inside the fixed game layout', () => {
-  assert.match(cssSource, /\.room-game-active \.room-content > \.taboo-game \{ overflow-y: auto; overscroll-behavior: contain;/)
+test('Taboo game opens in a scrollable full-screen popup', () => {
+  assert.match(cssSource, /\.taboo-game-backdrop \{ position: fixed; z-index: 180;/)
+  assert.match(cssSource, /\.taboo-game \{[^}]*max-height: 100%; overflow-y: auto;/)
 })
 
 test('cinema flag send control is icon-only and has top spacing', () => {
