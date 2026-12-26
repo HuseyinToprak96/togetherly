@@ -46,6 +46,7 @@ import type { Okey101TablePeer } from '../lib/types'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 import { AdminControlRoom } from './AdminControlRoom'
+import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
 
 type Props = {
@@ -212,6 +213,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [publicBanBusy, setPublicBanBusy] = useState(false)
   const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
+  const [showTruthOrDare, setShowTruthOrDare] = useState(false)
   const [showSeatPrompt, setShowSeatPrompt] = useState(false)
   const [previousSeatPromptKey, setPreviousSeatPromptKey] = useState<string | null>(null)
   const [seatPromptBusy, setSeatPromptBusy] = useState(false)
@@ -1244,6 +1246,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </button>
           )}
+          {state && !state.isPublic && !state.isAdminControlRoom && gamesEnabled && (
+            <button type="button" className="ghost-button room-toolbar-icon"
+              aria-label="Doğruluk Cesaretlik" title="Doğruluk Cesaretlik"
+              aria-haspopup="dialog" onClick={() => setShowTruthOrDare(true)}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 3h6v3l2 2v10a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V8l2-2V3Z" />
+                <path d="M9 6h6M8 11h8M10 15h4" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="ghost-button room-toolbar-icon"
@@ -2164,6 +2176,14 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         )}
       </div>
       </div>
+      <TruthOrDareGame
+        open={showTruthOrDare && gamesEnabled && !state.isPublic && !state.isAdminControlRoom && !backgrounded}
+        participants={state.members.filter((member) => !member.isAdminMonitor && isVoiceMember(state, member, serverNow))}
+        bottle={state.truthOrDareBottle ?? null}
+        connected={status === 'online'}
+        onSpin={room.spinTruthOrDareBottle}
+        onClose={() => setShowTruthOrDare(false)}
+      />
     </main>
   )
 }

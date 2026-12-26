@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getMyLikeCount, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState, TruthOrDareBottleView } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { MEETING_POINT_OWNER_PRICE } from './meetingPoint'
 import { useTypingState } from './useTyping'
@@ -114,6 +114,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         : null)
     })
     connection.on('roomPollSettingsChanged', () => window.dispatchEvent(new Event('togetherly:room-poll-settings-changed')))
+    connection.on('truthOrDareBottleSpun', (spin: TruthOrDareBottleView) =>
+      update((r) => ({ ...r, truthOrDareBottle: spin })))
     const refreshLikes = async (targetConnectionId: string | null = null) => {
       try {
         let states: MemberLikeState[]
@@ -739,6 +741,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
           ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },
+      spinTruthOrDareBottle: async () => { await invoke('SpinTruthOrDareBottle') },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
       cancelRoomPairGameQueue: (game: 'backgammon' | 'memory-match') => invoke('CancelRoomPairGameQueue', game),
       setRoomPairGameReady: (game: 'backgammon' | 'memory-match', ready: boolean) =>

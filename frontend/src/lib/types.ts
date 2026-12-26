@@ -24,6 +24,7 @@ export type Member = {
   inTabooVoice?: boolean
   isMuted?: boolean
   isHiddenFromListeners?: boolean
+  isAdminMonitor?: boolean
   lastGift?: RoomGiftEffect | null
 }
 
@@ -243,6 +244,7 @@ export type TeamGameState =
 
 export type RoomPoll = { id: string; question: string; options: string[]; counts: number[]; endsAt: number; revision: number }
 export type RoomPollPersonal = { poll: RoomPoll | null; myVote: number | null }
+export type TruthOrDareBottleView = { targetConnectionId: string; spinId: number }
 export type MeetingPointView = {
   owners: Record<string, string>
   offers: Record<string, { table: number; accountId: string; expiresAt: number; operationId?: string }>
@@ -276,6 +278,7 @@ export type RoomSnapshot = {
   pairGameTablePeers?: Okey101TablePeer[]
   pairGameWaitingPlayers?: Record<string, number>
   meetingPoint?: MeetingPointView | null
+  truthOrDareBottle?: TruthOrDareBottleView | null
   canInvite: boolean
   canKick: boolean
   isOneToOne: boolean

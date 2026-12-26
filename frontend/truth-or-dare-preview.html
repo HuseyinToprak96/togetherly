@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Doğruluk Cesaretlik Önizleme</title>
+  </head>
+  <body>
+    <div id="preview-root"></div>
+    <script type="module">
+      import { createElement as h, useState } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { TruthOrDareGame } from './src/components/TruthOrDareGame'
+      import './src/index.css'
+      import './src/App.css'
+
+      const participants = [
+        { connectionId: '01', displayName: 'Deniz', avatarId: 'dj-man' },
+        { connectionId: '02', displayName: 'Ece', avatarId: 'flower-portrait-woman' },
+        { connectionId: '03', displayName: 'Arda', avatarId: 'golden-portrait-man' },
+        { connectionId: '04', displayName: 'Ada', avatarId: 'violet-portrait-woman' },
+        { connectionId: '05', displayName: 'Mert', avatarId: 'dj-woman' },
+        { connectionId: '06', displayName: 'İpek', avatarId: 'brunette-portrait-woman' },
+      ]
+
+      function Preview() {
+        const [bottle, setBottle] = useState(null)
+        const [spinId, setSpinId] = useState(0)
+        const spin = async () => {
+          const candidates = participants.filter((person) => person.connectionId !== bottle?.targetConnectionId)
+          const selected = candidates[Math.floor(Math.random() * candidates.length)]
+          const nextSpin = spinId + 1
+          setSpinId(nextSpin)
+          setBottle({ targetConnectionId: selected.connectionId, spinId: nextSpin })
+        }
+        return h('main', { style: { minHeight: '100dvh', display: 'grid', placeItems: 'center', padding: 16, background: 'radial-gradient(ellipse at 50% 20%, #292718, #100f15)' } },
+          h(TruthOrDareGame, { open: true, participants, bottle, connected: true, onSpin: spin, onClose: () => {} }),
+        )
+      }
+
+      createRoot(document.getElementById('preview-root')).render(h(Preview))
+    </script>
+  </body>
+</html>

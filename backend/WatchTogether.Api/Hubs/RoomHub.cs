@@ -73,7 +73,8 @@ public sealed record RoomSnapshot(
     Okey101TablePeer[]? PairGameTablePeers = null,
     IReadOnlyDictionary<string, int>? PairGameWaitingPlayers = null,
     string[]? TestGameIds = null,
-    MeetingPointView? MeetingPoint = null);
+    MeetingPointView? MeetingPoint = null,
+    TruthOrDareBottleView? TruthOrDareBottle = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -756,7 +757,8 @@ public sealed class RoomHub(
                     PairGameTablePeers: roomPairGamePeers,
                     PairGameWaitingPlayers: okey101Matchmaking.GetRoomPairGameWaitingPlayers(),
                     TestGameIds: live.TestGameIds.ToArray(),
-                    MeetingPoint: meetingPointView);
+                    MeetingPoint: meetingPointView,
+                    TruthOrDareBottle: live.TruthOrDareBottle);
             }
         }
         finally
@@ -1009,6 +1011,38 @@ public sealed class RoomHub(
             finally { live.ActivityChange.Release(); }
         }
         finally { socialFeatures.ChangeGate.Release(); }
+    }
+
+    public async Task SpinTruthOrDareBottle()
+    {
+        var (live, me) = Current();
+        if (live.IsPublic || live.IsAdminControlRoom)
+            throw new HubException("Doğruluk Cesaretlik yalnızca özel odalarda oynanabilir.");
+        if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
+            throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+
+        TruthOrDareBottleView spin;
+        lock (live.Sync)
+        {
+            EnsureCurrentMember(live, me);
+            var now = LiveRoom.Now();
+            var voiceMembers = live.Members.Values
+                .Where(member => !member.IsAdminMonitor && !member.IsHiddenFromListeners &&
+                    (live.IsOneToOne || member.ExpiresAt is { } expiresAt && expiresAt > now))
+                .OrderBy(member => member.ConnectionId, StringComparer.Ordinal)
+                .ToArray();
+            if (!voiceMembers.Any(member => member.ConnectionId == Context.ConnectionId))
+                throw new HubException("Şişeyi çevirmek için odanın sesinde olmalısın.");
+            if (voiceMembers.Length < 2)
+                throw new HubException("Şişeyi çevirmek için odada en az iki kişi olmalı.");
+
+            var previousTarget = live.TruthOrDareBottle?.TargetConnectionId;
+            var candidates = voiceMembers.Where(member => member.ConnectionId != previousTarget).ToArray();
+            var target = candidates[Random.Shared.Next(candidates.Length)];
+            spin = new TruthOrDareBottleView(target.ConnectionId, (live.TruthOrDareBottle?.SpinId ?? 0) + 1);
+            live.TruthOrDareBottle = spin;
+        }
+        await Clients.Group(Group(live.Id)).SendAsync("truthOrDareBottleSpun", spin);
     }
 
     public async Task SetPublicGameParticipation(bool participate)

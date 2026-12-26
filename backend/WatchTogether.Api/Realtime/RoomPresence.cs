@@ -48,6 +48,7 @@ public sealed record ChatMessage(
     string? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false,
     Dictionary<string, string>? Reactions = null);
 public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
+public sealed record TruthOrDareBottleView(string TargetConnectionId, long SpinId);
 public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
 public sealed record RoomBot(string Id, string DisplayName, string AvatarId);
 
@@ -75,6 +76,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
     public RoomPairGameView? RoomPairGame { get; set; }
+    public TruthOrDareBottleView? TruthOrDareBottle { get; set; }
     public Okey101Match? Okey101 { get; set; }
     public TabooGame? TabooGame { get; set; }
     public PrivateTeamGame? TeamGame { get; set; }

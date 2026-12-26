@@ -1,0 +1,179 @@
+.truth-dare-backdrop {
+  position: fixed;
+  z-index: 180;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow-y: auto;
+  padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
+  background: rgba(7, 8, 13, .82);
+  backdrop-filter: blur(10px);
+}
+.truth-dare-game {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 580px);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: clamp(18px, 4vw, 30px);
+  border: 1px solid rgba(var(--accent-rgb), .34);
+  border-radius: 24px;
+  color: var(--ink);
+  background: radial-gradient(ellipse at 50% 43%, #34301e, #19191d 62%);
+  box-shadow: 0 24px 90px rgba(0, 0, 0, .55), 0 0 34px rgba(var(--accent-rgb), .12);
+}
+.truth-dare-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+.truth-dare-header p {
+  margin: 0 0 5px;
+  color: var(--lime);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: .14em;
+}
+.truth-dare-header h2 { margin: 0; font-size: clamp(20px, 5vw, 28px); }
+.truth-dare-close {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  color: var(--ink);
+  background: rgba(255, 255, 255, .06);
+  font-size: 25px;
+  line-height: 1;
+}
+.truth-dare-instruction {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.truth-dare-arena {
+  position: relative;
+  flex: none;
+  width: min(100%, 440px);
+  aspect-ratio: 1;
+  margin: 8px auto;
+}
+.truth-dare-ring {
+  position: absolute;
+  inset: 12%;
+  border: 1px solid rgba(var(--accent-rgb), .35);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(var(--accent-rgb), .1), transparent 68%);
+  box-shadow: 0 0 35px rgba(var(--accent-rgb), .08), inset 0 0 35px rgba(var(--accent-rgb), .05);
+}
+.truth-dare-player {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  width: clamp(62px, 18vw, 82px);
+  transform: translate(-50%, -50%);
+  transition: filter .2s, transform .2s;
+}
+.truth-dare-avatar {
+  width: clamp(42px, 12vw, 58px);
+  height: clamp(42px, 12vw, 58px);
+  border: 2px solid rgba(255, 255, 255, .62);
+  border-radius: 50%;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .35);
+}
+.truth-dare-player strong {
+  max-width: 100%;
+  overflow: hidden;
+  margin-top: 4px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  color: #fff;
+  background: rgba(9, 10, 14, .78);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.truth-dare-player.is-selected { z-index: 2; transform: translate(-50%, -50%) scale(1.12); }
+.truth-dare-player.is-selected .truth-dare-avatar {
+  border-color: var(--lime);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), .23), 0 0 24px rgba(var(--accent-rgb), .6);
+}
+.truth-dare-bottle {
+  position: absolute;
+  z-index: 3;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 104px;
+  transform-origin: center;
+  filter: drop-shadow(0 5px 7px rgba(0, 0, 0, .45));
+}
+.truth-dare-bottle-neck {
+  position: absolute;
+  top: 0;
+  left: 12px;
+  width: 10px;
+  height: 31px;
+  border: 1px solid #ffd78c;
+  border-radius: 3px 3px 1px 1px;
+  background: linear-gradient(90deg, #6d361b, #d99348 45%, #6e361d);
+}
+.truth-dare-bottle-body {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  width: 34px;
+  height: 78px;
+  place-items: center;
+  border: 1px solid #ffe0a3;
+  border-radius: 14px 14px 11px 11px;
+  background: linear-gradient(100deg, #267744, #8ccb73 48%, #1d693a);
+}
+.truth-dare-bottle-body::after {
+  width: 4px;
+  height: 47px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, .42);
+  content: "";
+}
+.truth-dare-result {
+  margin: 2px 0 12px;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: center;
+}
+.truth-dare-result strong { color: var(--lime); }
+.truth-dare-empty, .truth-dare-error {
+  margin: 20px 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.truth-dare-error { color: var(--danger); }
+.truth-dare-spin {
+  min-width: 190px;
+  min-height: 46px;
+  padding: 10px 22px;
+  border: 1px solid rgba(var(--accent-rgb), .55);
+  border-radius: 99px;
+  color: #1b1b15;
+  background: var(--lime);
+  font-weight: 850;
+  box-shadow: 0 5px 20px rgba(var(--accent-rgb), .18);
+}
+.truth-dare-spin:disabled { cursor: not-allowed; opacity: .6; }
+@media (max-width: 480px) {
+  .truth-dare-game { padding: 18px 12px; border-radius: 18px; }
+  .truth-dare-arena { width: min(100%, 360px); }
+  .truth-dare-player strong { font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .truth-dare-player { transition-duration: .01ms; }
+}
