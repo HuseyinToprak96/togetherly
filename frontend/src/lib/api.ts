@@ -1,5 +1,6 @@
 ﻿import type { GameId, GameVisibility, PrivateTeamGameTariffs } from './games'
 import type { RoomIconId } from './roomIcons'
+import type { ActivePairGame } from './types'
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
@@ -609,6 +610,7 @@ export const getMyRooms = () => request<RoomSummary[]>('/api/rooms/mine')
 export const getPublicRooms = () => request<RoomSummary[]>('/api/rooms/public')
 export const getGroupRooms = () => request<RoomSummary[]>('/api/rooms/groups')
 export const getVisiblePairRooms = () => request<RoomSummary[]>('/api/rooms/visible-pairs', { cache: 'no-store' })
+export const getActivePairGameMatches = () => request<ActivePairGame[]>('/api/rooms/active-pair-games', { cache: 'no-store' })
 export const getRoomInvitations = () => request<RoomInvite[]>('/api/rooms/invitations')
 export const getNotifications = () =>
   request<{ seenIds: string[]; arrivals: RoomArrivalNotification[]; friendRooms: FriendRoomOpenedNotification[]; adminRoomRequests: AdminRoomJoinRequest[] }>('/api/notifications', { cache: 'no-store' })

@@ -115,6 +115,15 @@ export type RoomPairGameView = {
   roundWins: number[]
   matchFinished: boolean
 }
+export type ActivePairGame = {
+  id: string
+  game: 'backgammon' | 'memory-match'
+  players: { displayName: string; avatarId: string | null }[]
+  roundWins: number[]
+  started: boolean
+  countdown: number | null
+  matchFinished: boolean
+}
 
 export type Okey101Color = 0 | 1 | 2 | 3
 export type Okey101Tile = { id: number; color: Okey101Color; number: number; isJoker: boolean; isFalseJoker: boolean }

@@ -740,6 +740,13 @@ public sealed class Okey101MatchmakingService
                 table.Game == game && table.RoomIds.Contains(roomId));
     }
 
+    public IReadOnlyList<RoomPairGameView> GetRoomPairGameTables()
+    {
+        RoomPairGameTable[] tables;
+        lock (_sync) tables = _roomPairGameTables.Values.ToArray();
+        return tables.Select(table => table.View()).ToArray();
+    }
+
     public Okey101TablePeer[] GetRoomPairGameTablePeers(Guid accountId)
     {
         lock (_sync)

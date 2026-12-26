@@ -32,12 +32,59 @@ type Props = {
   friendsLoaded: boolean
   onAddFriend: (accountId: string) => void
   onClose: () => void
+  activeMatches?: PairGameMatchListItem[]
+}
+
+export type PairGameMatchListItem = {
+  id: string
+  game: 'backgammon' | 'memory-match'
+  players: { id: string; name: string; avatarId: string | null }[]
+  roundWins: number[]
+  started: boolean
+  countdown: number | null
+  matchFinished: boolean
+}
+
+export function PairGameMatchList({ matches }: { matches: PairGameMatchListItem[] }) {
+  if (matches.length === 0) return null
+  return <section className="pair-match-list" aria-label="Aktif VS maçları">
+    <header>
+      <p>CANLI VS</p>
+      <strong>{matches.length} maç</strong>
+    </header>
+    <div className="pair-match-list-scroll">
+      {matches.map((match) => {
+        const [left, right] = match.players
+        const status = match.matchFinished ? 'Maç tamamlandı'
+          : match.countdown !== null ? `Başlıyor · ${match.countdown}`
+          : match.started ? 'Canlı' : 'Hazırlanıyor'
+        return <article className="pair-match-list-card" key={match.id}>
+          <span className={`pair-match-list-game ${match.game}`} aria-hidden="true">
+            <GameIcon id={match.game} />
+          </span>
+          <div className="pair-match-list-player">
+            <Avatar avatarId={left?.avatarId} name={left?.name ?? 'Oyuncu'} className="pair-match-list-avatar" />
+            <strong>{left?.name ?? 'Bekleniyor'}</strong>
+          </div>
+          <div className="pair-match-list-vs">
+            <strong>{match.matchFinished ? 'VS' : match.countdown ?? 'VS'}</strong>
+            <span>{match.roundWins[0]} - {match.roundWins[1]}</span>
+          </div>
+          <div className="pair-match-list-player">
+            <Avatar avatarId={right?.avatarId} name={right?.name ?? 'Oyuncu'} className="pair-match-list-avatar" />
+            <strong>{right?.name ?? 'Bekleniyor'}</strong>
+          </div>
+          <span className={`pair-match-list-status${match.started ? ' is-live' : ''}`}>{status}</span>
+        </article>
+      })}
+    </div>
+  </section>
 }
 
 export function PairGameLobby({
   game, members, myAccountId, participantAccountIds, queue, table, waitingPlayers, availableGames,
   connected, onSelectGame, onJoinSeat, onStart, onStartLocal, onReady, onCancelQueue, friendRequestsEnabled,
-  friendIds, outgoingFriendIds, friendRequestBusy, friendsLoaded, onAddFriend, onClose,
+  friendIds, outgoingFriendIds, friendRequestBusy, friendsLoaded,   onAddFriend, onClose, activeMatches = [],
   onRematch, serverOffset,
 }: Props) {
   const [busy, setBusy] = useState(false)
@@ -154,6 +201,7 @@ export function PairGameLobby({
         {!table && !queue && myAccountId && localMembers.length === 2 && <button type="button" className="pair-lobby-start secondary"
           disabled={!connected || busy} onClick={() => void run(onStartLocal)}>Odadaki iki kişiyle oyna</button>}
         {error && <p className="pair-lobby-error" role="alert">{error}</p>}
+        <PairGameMatchList matches={activeMatches} />
       </section>
       <section className="pair-lobby-side pair-lobby-opponent">
         <h2>{table ? 'Rakip' : 'Rakip oda'}</h2>

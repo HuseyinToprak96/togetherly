@@ -16,6 +16,7 @@ import {
   getDailyTasksStatus,
   getDailyGamesStatus,
   getAdminControlRoom,
+  getActivePairGameMatches,
   getCallHistory,
   getDirectConversationSummaries,
   getFriends,
@@ -83,6 +84,8 @@ import { canAccessAdminSection } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
+import { PairGameMatchList, type PairGameMatchListItem } from './PairGameLobby'
+import type { ActivePairGame } from '../lib/types'
 import { DailyTasks } from './DailyTasks'
 import { ProfileLikeCount } from './ProfileLikeCount'
 import { loadProfileLikes } from '../lib/roomLikes'
@@ -152,7 +155,7 @@ function ProfileRightDismiss() {
     onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}>×</button>
 }
 
-function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'tasks' | 'games' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
+function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | 'call' | 'delete' | 'profile' | 'friends' | 'wallet' | 'gold' | 'rooms' | 'tasks' | 'games' | 'versus' | 'admin' | 'eye' | 'eyeOff' | 'edit' | 'blocked' | 'appearance' | 'logout' }) {
   const paths = {
     save: <path d="m5 12 4 4L19 6" />,
     cancel: <path d="M18 6 6 18M6 6l12 12" />,
@@ -167,6 +170,7 @@ function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | '
     rooms: <><path d="M3 10 12 3l9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
     tasks: <><rect x="4" y="4" width="16" height="18" rx="2" /><path d="M9 4.5V3h6v1.5M8 11l1.5 1.5L12 10m2 2h3M8 17h1m3 0h5" /></>,
     games: <><rect x="3" y="7" width="18" height="12" rx="4" /><path d="M8 10v6m-3-3h6m5-1h.01M18 14h.01" /></>,
+    versus: <><path d="m14 5 5-3 3 3-3 5M10 19l-5 3-3-3 3-5M16 8 8 16M8 8l8 8" /><path d="m13 7 4 4m-6 2-4 4" /></>,
     admin: <><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z" /><path d="m9 12 2 2 4-4" /></>,
     eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>,
     eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.7 10.7 0 0 1 12 5c6.5 0 10 7 10 7a14 14 0 0 1-3 3.8M6.2 6.2C3.5 8 2 12 2 12s3.5 7 10 7a10 10 0 0 0 4-.8" /></>,
@@ -176,6 +180,22 @@ function ActionIcon({ name }: { name: 'save' | 'cancel' | 'message' | 'poke' | '
     logout: <><path d="M10 17l5-5-5-5m5 5H3" /><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" /></>,
   }
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
+}
+
+function toPairGameMatchListItem(match: ActivePairGame): PairGameMatchListItem {
+  return {
+    id: match.id,
+    game: match.game,
+    players: match.players.map((player, index) => ({
+      id: `${match.id}-${index}`,
+      name: player.displayName,
+      avatarId: player.avatarId,
+    })),
+    roundWins: match.roundWins,
+    started: match.started,
+    countdown: match.countdown,
+    matchFinished: match.matchFinished,
+  }
 }
 
 function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
@@ -342,7 +362,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [profileSubtab, setProfileSubtab] = useState<'friends' | 'wallet' | 'calls' | 'rooms' | 'gold-history'>('friends')
   const [friendSearch, setFriendSearch] = useState('')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'friends' : profileSubtab
-  const [roomSection, setRoomSection] = useState<'public' | 'private'>('public')
+  const [roomSection, setRoomSection] = useState<'public' | 'private' | 'vs'>('public')
+  const [vsMatches, setVsMatches] = useState<PairGameMatchListItem[]>([])
+  const [vsMatchesLoading, setVsMatchesLoading] = useState(true)
+  const [vsMatchesError, setVsMatchesError] = useState<string | null>(null)
+  const [vsMatchesRefresh, setVsMatchesRefresh] = useState(0)
   const [privateRoomSection, setPrivateRoomSection] = useState<'open' | 'oneToOne'>('open')
   const [invited, setInvited] = useState<RoomInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -905,6 +929,29 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let timer = 0
+    const refresh = async () => {
+      try {
+        const matches = await getActivePairGameMatches()
+        if (!cancelled) {
+          setVsMatches(matches.map(toPairGameMatchListItem))
+          setVsMatchesError(null)
+        }
+      } catch (error) {
+        if (!cancelled) setVsMatchesError(error instanceof Error ? error.message : 'VS maçları alınamadı.')
+      } finally {
+        if (!cancelled) {
+          setVsMatchesLoading(false)
+          timer = window.setTimeout(() => void refresh(), 10000)
+        }
+      }
+    }
+    void refresh()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [vsMatchesRefresh])
 
   useEffect(() => {
     let cancelled = false
@@ -1640,6 +1687,20 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         >
           Özel Odalar <span className="room-section-count" aria-hidden="true">{privateRooms.length}</span>
         </button>
+        <button
+          type="button"
+          className={roomSection === 'vs' ? 'active' : ''}
+          role="tab"
+          id="vs-rooms-tab"
+          aria-selected={roomSection === 'vs'}
+          aria-controls="vs-rooms-panel"
+          aria-label="VS maçları"
+          title="VS maçları"
+          onClick={() => setRoomSection('vs')}
+        >
+          <ActionIcon name="versus" /> <span>VS</span>
+          {vsMatches.length > 0 && <span className="room-section-count" aria-hidden="true">{vsMatches.length}</span>}
+        </button>
       </nav>
 
       {invited && (
@@ -1778,7 +1839,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 )}
                 {showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
             </dialog>
-      {roomSection === 'public' ? (
+      {roomSection === 'vs' ? (
+        <section className="room-section-vs" id="vs-rooms-panel" role="tabpanel" aria-labelledby="vs-rooms-tab">
+          {vsMatchesError && <div role="alert" className="form-error">
+            VS maçları güncellenemedi: {vsMatchesError}
+            <button type="button" onClick={() => { setVsMatchesLoading(true); setVsMatchesRefresh((refresh) => refresh + 1) }}>Yeniden dene</button>
+          </div>}
+          {vsMatchesLoading && vsMatches.length === 0
+            ? <p className="account-empty">Aktif VS maçları yükleniyor…</p>
+            : vsMatches.length > 0
+              ? <PairGameMatchList matches={vsMatches} />
+              : !vsMatchesError && <p className="account-empty">Şu anda aktif VS maçı yok.</p>}
+        </section>
+      ) : roomSection === 'public' ? (
         <>
           <section className="public-rooms-card">
             <div className="public-room-list">

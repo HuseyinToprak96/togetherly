@@ -224,11 +224,14 @@ textarea::placeholder { color: #5f5e66; }
 .lobby-tab-count { position: absolute; top: -5px; right: 8px; display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 12px; color: #24261e; background: var(--lime); font-size: 11px; }
 .lobby-task-new { position: absolute; top: -5px; left: calc(50% + 7px); padding: 3px 6px; border: 1px solid #fff; border-radius: 999px; color: #fff; background: #d82c4c; box-shadow: 0 2px 6px rgba(0,0,0,.24); font-size: 9px; font-weight: 800; line-height: 1; }
 .room-section-tabs { display: flex; width: 100%; gap: 8px; margin: 0 0 14px; padding: 5px; border: 1px solid var(--line); border-radius: 12px; background: #16171c; }
-.room-section-tabs button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 650; }
+.room-section-tabs button { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 0; border-radius: 8px; color: var(--muted); background: transparent; font-size: 13px; font-weight: 650; }
+.room-section-tabs button > svg { width: 17px; height: 17px; }
 .room-section-tabs button:hover { color: var(--ink); background: #202127; }
 .room-section-tabs button.active { color: #24261e; background: var(--lime); }
 .room-section-count { display: inline-block; min-width: 22px; margin-left: 4px; padding: 3px 6px; border-radius: 12px; color: var(--ink); background: #35363c; font-size: 11px; }
 .room-section-tabs button.active .room-section-count { color: #24261e; background: rgba(0,0,0,.12); }
+.room-section-vs .pair-match-list { width: min(720px, 100%); margin: 16px auto; }
+.room-section-vs .pair-match-list-scroll { max-height: none; overflow: visible; }
 .private-room-subtabs { display: flex; gap: 20px; width: min(720px, 100%); margin-top: 24px; padding: 0 4px; border-bottom: 1px solid var(--line); }
 .private-room-subtabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; padding: 0 4px; border: 0; border-bottom: 2px solid transparent; color: var(--muted); background: transparent; font-size: 13px; font-weight: 600; }
 .private-room-subtabs button:hover { color: var(--ink); }

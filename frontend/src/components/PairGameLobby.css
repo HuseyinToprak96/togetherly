@@ -61,6 +61,21 @@
 .pair-lobby-footer { display: flex; justify-content: center; min-height: 38px; }
 .pair-lobby-footer .pair-lobby-back { min-width: 170px; justify-self: center; }
 .pair-lobby-series { margin: 0; color: #b7c8ff; font-size: 13px; font-weight: 800; text-align: center; }
+.pair-match-list { width: min(100%, 520px); margin: 10px auto 0; }
+.pair-match-list > header { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 5px; }
+.pair-match-list > header p { margin: 0; color: #9daeff; font-size: 9px; font-weight: 950; letter-spacing: .14em; }
+.pair-match-list > header strong { color: #dce2ff; font-size: 10px; }
+.pair-match-list-scroll { display: grid; gap: 5px; max-height: 94px; overflow-y: auto; scrollbar-width: thin; }
+.pair-match-list-card { display: grid; grid-template-columns: 30px minmax(0,1fr) 38px minmax(0,1fr) auto; align-items: center; gap: 5px; min-height: 42px; padding: 4px 6px; border: 1px solid #7284df66; border-radius: 12px; background: #090d32d9; }
+.pair-match-list-game { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 9px; background: #263678; }
+.pair-match-list-game svg { width: 20px; height: 20px; }
+.pair-match-list-player { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.pair-match-list-avatar { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; }
+.pair-match-list-player strong { overflow: hidden; min-width: 0; color: #fff; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.pair-match-list-vs { display: grid; place-items: center; color: #ffcf69; line-height: 1; }
+.pair-match-list-vs strong { font-size: 11px; }.pair-match-list-vs span { margin-top: 3px; color: #fff; font-size: 9px; }
+.pair-match-list-status { min-width: 58px; color: #b7c8ff; font-size: 8px; text-align: right; }
+.pair-match-list-status.is-live { color: #86f1a9; }
 .pair-lobby-game-option { display: grid; justify-items: center; align-content: center; gap: 3px; min-width: 0; height: clamp(64px,12vh,105px); padding: 6px; border: 2px solid #6667a8; border-radius: 15px; color: #fff; background: linear-gradient(145deg,#303675,#141633); }
 .pair-lobby-game-option svg { width: clamp(22px,3vw,38px); height: clamp(22px,3vw,38px); }
 .pair-lobby-game-option strong { font-size: clamp(11px,1.25vw,16px); }.pair-lobby-game-option small { color: #c1ccf6; font-size: clamp(9px,.9vw,12px); text-align: center; }
@@ -76,6 +91,7 @@
   .pair-live-rosters { gap: 5px; padding: 5px; }.pair-live-roster { grid-template-columns: 1fr; }.pair-live-roster h3 { font-size: 9px; }.pair-live-member { gap: 3px; padding: 3px; }.pair-live-avatar { width: 20px; height: 20px; }.pair-live-member strong { font-size: 9px; }.pair-live-member > span { font-size: 7px; }
   .pair-lobby-seat { margin-top: 6px; padding: 7px 4px; font-size: 10px; }
   .pair-lobby-game { min-height: min(22vh,160px); padding: 8px; border-radius: 20px; }.pair-lobby-game-icon { width: 42px; height: 42px; }.pair-lobby-game h1 { font-size: 24px; }.pair-lobby-kicker { font-size: 8px; }.pair-lobby-game > p:last-child { font-size: 10px; }
+  .pair-match-list { margin-top: 6px; }.pair-match-list-scroll { max-height: 72px; }.pair-match-list-card { grid-template-columns: 26px minmax(0,1fr) 32px minmax(0,1fr) 54px; min-height: 36px; }.pair-match-list-game { width: 24px; height: 24px; }.pair-match-list-avatar { width: 24px; height: 24px; }.pair-match-list-player strong { font-size: 9px; }.pair-match-list-status { min-width: 54px; font-size: 7px; }
   .pair-lobby-vs { width: 36px; height: 36px; margin-top: -18px; font-size: 12px; }.pair-lobby-status { min-height: 25px; margin: 5px 0; font-size: 10px; }.pair-lobby-start { width: 100%; padding: 8px 10px; font-size: 12px; }
   .pair-lobby-games { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 5px; }.pair-lobby-game-option { height: clamp(52px,8vh,70px); padding: 4px; border-radius: 10px; }.pair-lobby-game-option svg { width: 20px; height: 20px; }.pair-lobby-game-option strong { font-size: 10px; }.pair-lobby-game-option small { font-size: 8px; }
 }

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VS Maç Listesi Önizleme</title>
+  </head>
+  <body>
+    <div id="preview-root"></div>
+    <script type="module">
+      import { createElement as h } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { PairGameMatchList } from './src/components/PairGameLobby'
+      import './src/index.css'
+      import './src/App.css'
+      import './src/components/PairGameLobby.css'
+
+      const matches = [
+        { id: 'match-1', game: 'backgammon', players: [{ id: '1', name: 'Deniz', avatarId: 'dj-man' }, { id: '2', name: 'Ece', avatarId: 'flower-portrait-woman' }], roundWins: [1, 0], started: true, countdown: null, matchFinished: false },
+        { id: 'match-2', game: 'memory-match', players: [{ id: '3', name: 'Arda', avatarId: 'golden-portrait-man' }, { id: '4', name: 'Ada', avatarId: 'violet-portrait-woman' }], roundWins: [0, 1], started: false, countdown: 3, matchFinished: false },
+        { id: 'match-3', game: 'backgammon', players: [{ id: '5', name: 'Mert', avatarId: 'dj-woman' }, { id: '6', name: 'İpek', avatarId: 'brunette-portrait-woman' }], roundWins: [1, 1], started: false, countdown: null, matchFinished: false },
+      ]
+
+      createRoot(document.getElementById('preview-root')).render(
+        h('main', { style: { minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 16, background: 'radial-gradient(ellipse at 50% 20%, #213d7d, #100d2b)' } },
+          h('section', { style: { width: 'min(680px, 100%)' } },
+            h(PairGameMatchList, { matches }),
+          ),
+        ),
+      )
+    </script>
+  </body>
+</html>

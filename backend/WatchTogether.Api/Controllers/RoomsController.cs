@@ -11,6 +11,16 @@ using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
 
+public sealed record ActivePairGamePlayerDto(string DisplayName, string? AvatarId);
+public sealed record ActivePairGameDto(
+    string Id,
+    string Game,
+    ActivePairGamePlayerDto[] Players,
+    int[] RoundWins,
+    bool Started,
+    int? Countdown,
+    bool MatchFinished);
+
 [ApiController]
 [Route("api/rooms")]
 public sealed class RoomsController(
@@ -159,6 +169,24 @@ public sealed class RoomsController(
     {
         var pairRooms = await rooms.GetVisiblePairRoomsAsync();
         return Ok(await WithRoomPreviewsAsync(pairRooms, _ => true));
+    }
+
+    [HttpGet("active-pair-games")]
+    public ActionResult<IReadOnlyList<ActivePairGameDto>> ActivePairGames()
+    {
+        var matches = matchmaking.GetRoomPairGameTables()
+            .Where(match => match.Rooms.Length == 2 && match.Rooms.All(room =>
+                presence.ForRoom(room.RoomId) is { IsClosed: false }))
+            .Select(match => new ActivePairGameDto(
+                match.Id.ToString("N"),
+                match.Game,
+                match.Players.Select(player => new ActivePairGamePlayerDto(player.DisplayName, player.AvatarId)).ToArray(),
+                match.RoundWins,
+                match.Started,
+                match.Countdown,
+                match.MatchFinished))
+            .ToArray();
+        return Ok(matches);
     }
 
     [Authorize]
