@@ -113,6 +113,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const canUseYouTube = Boolean(state?.canUseYouTube && youtubeEnabled)
   const isGroupRoom = Boolean(state?.isPublic && (state.ownerAccountId || state.cardKind === 0))
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
+  const canPlayTruthOrDare = privateRoom && !state?.isAdminControlRoom
+  const privateGameRoomType = state?.isOneToOne ? 'pair' : state?.isPublic ? 'publicGroup' : 'privateGroup'
+  const truthOrDareVisible = canPlayTruthOrDare &&
+    room.privateGamesRoomVisibility?.['truth-or-dare']?.[privateGameRoomType] === true
   const pairGameLobbyActive = Boolean(state?.isOneToOne &&
     (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') &&
     state.pairGameTable?.started !== true &&
@@ -600,7 +604,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     : game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
       game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
   const displayedRoomGames = availableRoomGames.filter((game) =>
-    room.gameVisibility?.[game.id] || state?.testGameIds?.includes(game.id))
+    (room.gameVisibility?.[game.id] || state?.testGameIds?.includes(game.id)) &&
+    (!privateRoom || state?.isAdminControlRoom || room.privateGamesRoomVisibility?.[game.id]?.[privateGameRoomType] === true))
   const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
     ? state.activeGame as PrivateTeamGameId : null
   const drawGuessActive = Boolean(gamesEnabled && state?.teamGame?.game === 'draw-guess')
@@ -1272,7 +1277,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </button>
           )}
-          {privateRoom && gamesEnabled && (canModerate || (!state.isPublic && !state.isAdminControlRoom)) && (
+          {privateRoom && gamesEnabled && (canModerate || canPlayTruthOrDare) && (
             <button type="button" className="ghost-button room-toolbar-icon"
               aria-label="Oyunlar" title="Oyunlar" aria-expanded={showGames}
               aria-haspopup="dialog" aria-controls="room-games-panel" onClick={() => setShowGames(true)}>
@@ -1513,7 +1518,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           )}
         </dialog>
       )}
-      {showGames && privateRoom && gamesEnabled && (canModerate || (!state.isPublic && !state.isAdminControlRoom)) && (
+      {showGames && privateRoom && gamesEnabled && (canModerate || canPlayTruthOrDare) && (
         <dialog ref={gamesDialogRef} className="room-settings-panel" id="room-games-panel" aria-labelledby="room-games-title"
           onClose={() => setShowGames(false)}
           onClick={(event) => {
@@ -1531,15 +1536,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </button>
           </header>
-          {canModerate && room.gameVisibilityError && <div>
+          {room.gameVisibilityError && <div>
             <TransientError message={room.gameVisibilityError}><p className="form-error" role="alert">{room.gameVisibilityError}</p></TransientError>
             <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
           </div>}
-          {canModerate && (!room.gameVisibility && displayedRoomGames.length === 0 ? (
-            <p className="room-settings-description">Oyunlar yükleniyor…</p>
-          ) : displayedRoomGames.length === 0 && (state.isPublic || state.isAdminControlRoom) ? (
-            <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
-          ) : displayedRoomGames.map((game) => (
+          {!room.gameVisibility && !room.gameVisibilityError && <p className="room-settings-description">Oyunlar yükleniyor…</p>}
+          {room.gameVisibility && (!canModerate || displayedRoomGames.length === 0) &&
+            !truthOrDareVisible && !(canPlayTruthOrDare && state.truthOrDareGameOpen) &&
+            <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>}
+          {canModerate && displayedRoomGames.map((game) => (
             <button
               key={game.id}
               className="room-settings-choice"
@@ -1550,8 +1555,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               <span className="room-choice-icon game-choice-icon" aria-hidden="true"><GameIcon id={game.id} /></span>
               <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
             </button>
-          )))}
-          {!state.isPublic && !state.isAdminControlRoom && (
+          ))}
+          {(truthOrDareVisible || canPlayTruthOrDare && state.truthOrDareGameOpen) && (
             <button
               type="button"
               className="room-settings-choice"
@@ -1989,7 +1994,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             table={state.pairGameTable?.game === state.activeGame ? state.pairGameTable : null}
             waitingPlayers={state.pairGameWaitingPlayers ?? {}}
             availableGames={(['backgammon', 'memory-match'] as const).filter((game) =>
-              room.gameVisibility?.[game] || state.testGameIds?.includes(game) || state.activeGame === game)}
+              state.activeGame === game || (room.gameVisibility?.[game] || state.testGameIds?.includes(game)) &&
+              room.privateGamesRoomVisibility?.[game]?.pair === true)}
             connected={status === 'online'}
             onSelectGame={async (game) => selectGame(game)}
             onJoinSeat={room.setPublicGameParticipation}
@@ -2222,7 +2228,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       </div>
       </div>
       <TruthOrDareGame
-        open={Boolean(state.truthOrDareGameOpen && gamesEnabled && !state.isPublic && !state.isAdminControlRoom && !backgrounded)}
+        open={Boolean(state.truthOrDareGameOpen && gamesEnabled && canPlayTruthOrDare && !backgrounded)}
         participants={state.members.filter((member) => !member.isAdminMonitor && isVoiceMember(state, member, serverNow))}
         bottle={state.truthOrDareBottle ?? null}
         connected={status === 'online'}

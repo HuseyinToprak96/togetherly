@@ -61,6 +61,7 @@
   width: min(100%, 440px);
   aspect-ratio: 1;
   margin: 8px auto;
+  container-type: inline-size;
 }
 .truth-dare-ring {
   position: absolute;
@@ -75,13 +76,14 @@
   z-index: 1;
   display: grid;
   justify-items: center;
-  width: clamp(62px, 18vw, 82px);
+  width: min(82px, calc(200cqi / var(--truth-player-count)));
   transform: translate(-50%, -50%);
   transition: filter .2s, transform .2s;
 }
 .truth-dare-avatar {
-  width: clamp(42px, 12vw, 58px);
-  height: clamp(42px, 12vw, 58px);
+  width: min(58px, 75%);
+  height: auto;
+  aspect-ratio: 1;
   border: 2px solid rgba(255, 255, 255, .62);
   border-radius: 50%;
   box-shadow: 0 4px 14px rgba(0, 0, 0, .35);

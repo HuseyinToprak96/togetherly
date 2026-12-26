@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getMyLikeCount, getOperationTariffs } from './api'
-import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateTeamGameId } from './games'
+import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getPrivateGamesRoomVisibility, getMyLikeCount, getOperationTariffs } from './api'
+import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateGamesRoomVisibility, type PrivateTeamGameId } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState, TruthOrDareBottleView } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { MEETING_POINT_OWNER_PRICE } from './meetingPoint'
@@ -28,6 +28,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const [hiddenPeerConnectionIds, setHiddenPeerConnectionIds] = useState<string[]>([])
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [gameVisibility, setGameVisibility] = useState<GameVisibility | null>(null)
+  const [privateGamesRoomVisibility, setPrivateGamesRoomVisibility] = useState<PrivateGamesRoomVisibility | null>(null)
   const [gameVisibilityError, setGameVisibilityError] = useState<string | null>(null)
   const [status, setStatus] = useState<ConnectionStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
@@ -61,10 +62,14 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
   const refreshGameVisibility = useCallback(async () => {
     const requestId = ++visibilityRequest.current
     setGameVisibility(null)
+    setPrivateGamesRoomVisibility(null)
     setGameVisibilityError(null)
     try {
-      const visibility = await getGameVisibility()
-      if (requestId === visibilityRequest.current) setGameVisibility(visibility)
+      const [visibility, roomVisibility] = await Promise.all([getGameVisibility(), getPrivateGamesRoomVisibility()])
+      if (requestId === visibilityRequest.current) {
+        setGameVisibility(visibility)
+        setPrivateGamesRoomVisibility(roomVisibility)
+      }
     } catch (e) {
       if (requestId === visibilityRequest.current)
         setGameVisibilityError(e instanceof Error ? e.message : 'Oyun ayarları alınamadı.')
@@ -935,7 +940,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     [invoke, invokeCinema, confirmVoicePrice, confirmActivityPrice],
   )
 
-  return { room, roomLikes, roomGiftEffects, roomPoll, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
+  return { room, roomLikes, roomGiftEffects, roomPoll, hiddenPeerConnectionIds, status, error, countdown, roomDeleted, roomRemoved, roomSessionReplaced, roomClosed, roomExpired, voiceExpiryVersion, timeExtensionNotice, settingNotice, socialMessage, walletBalance, gameVisibility, privateGamesRoomVisibility, gameVisibilityError, refreshGameVisibility, unreadChatCount, setChatOpen, typingNames, ...actions }
 }
 
 export type RoomApi = ReturnType<typeof useRoom>

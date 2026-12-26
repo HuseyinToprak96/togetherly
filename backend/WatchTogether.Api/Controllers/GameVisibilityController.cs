@@ -22,6 +22,34 @@ public sealed class GameVisibilityController(
         return Ok(await games.GetAsync(cancellationToken));
     }
 
+    [HttpGet("api/games/room-visibility")]
+    public async Task<IActionResult> GetRoomVisibility(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await games.GetRoomVisibilityAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/games/{game}/room-visibility")]
+    public async Task<IActionResult> SetRoomVisibility(
+        string game, PrivateGameRoomVisibilityRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await CanManageGamesAsync(accountId, cancellationToken)) return Forbid();
+        if (!GameVisibilityService.IsPrivateGame(game) ||
+            request.Pair is null || request.PublicGroup is null || request.PrivateGroup is null)
+            return BadRequest(new { detail = "Geçerli oyun ve oda türü seçimleri belirtilmeli." });
+        var visibility = new PrivateGameRoomVisibility(request.Pair.Value, request.PublicGroup.Value, request.PrivateGroup.Value);
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            await games.SetRoomVisibilityAsync(game, visibility, cancellationToken);
+            await hub.Clients.All.SendAsync("gameVisibilityChanged", cancellationToken);
+            return Ok(visibility);
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
     [Authorize]
     [HttpGet("api/admin/games/tariffs")]
     public async Task<IActionResult> GetTariffs(CancellationToken cancellationToken)
@@ -79,6 +107,7 @@ public sealed class GameVisibilityController(
 }
 
 public sealed record GameVisibilityRequest(bool? Visible);
+public sealed record PrivateGameRoomVisibilityRequest(bool? Pair, bool? PublicGroup, bool? PrivateGroup);
 public sealed record PrivateTeamGameTariffsRequest(
     int? Batak,
     int? Pisti,

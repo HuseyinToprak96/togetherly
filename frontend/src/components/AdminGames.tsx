@@ -1,23 +1,25 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getGameVisibility, getMemoryMatchSettings, getOkey101Settings, getPrivateTeamGameTariffs, setGameVisibility, setMemoryMatchSettings, setOkey101Settings, setPrivateTeamGameTariffs, type MemoryMatchSettings, type Okey101Ruleset } from '../lib/api'
-import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type GameVisibility, type PrivateTeamGameId, type PrivateTeamGameTariffs } from '../lib/games'
+import { getGameVisibility, getMemoryMatchSettings, getOkey101Settings, getPrivateGamesRoomVisibility, getPrivateTeamGameTariffs, setGameVisibility, setMemoryMatchSettings, setOkey101Settings, setPrivateGameRoomVisibility, setPrivateTeamGameTariffs, type MemoryMatchSettings, type Okey101Ruleset } from '../lib/api'
+import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type GameVisibility, type PrivateGameRoomVisibility, type PrivateGamesRoomVisibility, type PrivateRoomGameId, type PrivateTeamGameId, type PrivateTeamGameTariffs } from '../lib/games'
 import { AdminTabooCards } from './AdminTabooCards'
 import { GameIcon } from './GameIcon'
 
 export function AdminGames() {
   const [visibility, setVisibility] = useState<GameVisibility | null>(null)
+  const [roomVisibility, setRoomVisibility] = useState<PrivateGamesRoomVisibility | null>(null)
   const [tariffs, setTariffs] = useState<PrivateTeamGameTariffs | null>(null)
   const [priceDrafts, setPriceDrafts] = useState<Partial<Record<PrivateTeamGameId, string>>>({})
-  const [busy, setBusy] = useState<GameId | 'tariffs' | null>(null)
+  const [busy, setBusy] = useState<PrivateRoomGameId | 'tariffs' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
 
   const load = async () => {
     setError(null)
     try {
-      const [nextVisibility, nextTariffs] = await Promise.all([getGameVisibility(), getPrivateTeamGameTariffs()])
+      const [nextVisibility, nextTariffs, nextRoomVisibility] = await Promise.all([getGameVisibility(), getPrivateTeamGameTariffs(), getPrivateGamesRoomVisibility()])
       setVisibility(nextVisibility)
+      setRoomVisibility(nextRoomVisibility)
       setTariffs(nextTariffs)
       setPriceDrafts(Object.fromEntries(PRIVATE_TEAM_GAME_IDS.map((id) => [id, String(nextTariffs[id])])))
     }
@@ -26,9 +28,10 @@ export function AdminGames() {
 
   useEffect(() => {
     let active = true
-    Promise.all([getGameVisibility(), getPrivateTeamGameTariffs()]).then(([nextVisibility, nextTariffs]) => {
+    Promise.all([getGameVisibility(), getPrivateTeamGameTariffs(), getPrivateGamesRoomVisibility()]).then(([nextVisibility, nextTariffs, nextRoomVisibility]) => {
       if (!active) return
       setVisibility(nextVisibility)
+      setRoomVisibility(nextRoomVisibility)
       setTariffs(nextTariffs)
       setPriceDrafts(Object.fromEntries(PRIVATE_TEAM_GAME_IDS.map((id) => [id, String(nextTariffs[id])])))
     })
@@ -41,6 +44,16 @@ export function AdminGames() {
     setError(null)
     try { setVisibility(await setGameVisibility(id, visible)) }
     catch (e) { setError(e instanceof Error ? e.message : 'Oyun ayarı değiştirilemedi.') }
+    finally { setBusy(null) }
+  }
+
+  const changeRoomVisibility = async (id: PrivateRoomGameId, next: PrivateGameRoomVisibility) => {
+    setBusy(id)
+    setError(null)
+    try {
+      const updated = await setPrivateGameRoomVisibility(id, next)
+      setRoomVisibility((current) => current ? { ...current, [id]: updated } : current)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Oda görünürlüğü kaydedilemedi.') }
     finally { setBusy(null) }
   }
 
@@ -80,7 +93,7 @@ export function AdminGames() {
       <h2>Oyunlar</h2>
       <p className="account-empty">Gizlenen oyunlar odalarda yeni oyun olarak seçilemez; devam eden oyunlar kapanmaz. İkili ve grup odalarındaki takım oyunlarının ücreti oda başına bir kez alınır; 0 ücretsizdir.</p>
       {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
-      {!visibility || !tariffs ? (
+      {!visibility || !tariffs || !roomVisibility ? (
         error ? <button className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <p className="account-empty">Oyunlar yükleniyor…</p>
       ) : GAMES.map((game) => (
         <article className="admin-item" key={game.id}>
@@ -118,6 +131,30 @@ export function AdminGames() {
         </button>
         {saved && <p role="status">Takım oyunu ücretleri kaydedildi.</p>}
       </>}
+      {roomVisibility && <section className="admin-section">
+        <h3>Özel odalarda oyun görünürlüğü</h3>
+        <p className="account-empty">Seçimler yeni oyunları etkiler; devam eden oyunlar kapanmaz. Oyunların mevcut oda ve oyuncu kuralları korunur.</p>
+        {[...GAMES, { id: 'truth-or-dare' as const, name: 'Doğruluk Cesaretlik' }].map((game) => {
+          const selection = roomVisibility[game.id]
+          const all = selection.pair && selection.publicGroup && selection.privateGroup
+          const some = selection.pair || selection.publicGroup || selection.privateGroup
+          return <fieldset className="admin-item" key={game.id} disabled={busy !== null}>
+            <legend>{game.name}</legend>
+            <label><input type="checkbox" checked={all} aria-checked={some && !all ? 'mixed' : all}
+              ref={(input) => { if (input) input.indeterminate = some && !all }}
+              onChange={(event) => {
+                const checked = event.target.checked
+                void changeRoomVisibility(game.id, { pair: checked, publicGroup: checked, privateGroup: checked })
+              }} /> Tüm özel odalar</label>
+            <label><input type="checkbox" checked={selection.publicGroup}
+              onChange={(event) => void changeRoomVisibility(game.id, { ...selection, publicGroup: event.target.checked })} /> Herkese açık özel odalar</label>
+            <label><input type="checkbox" checked={selection.pair}
+              onChange={(event) => void changeRoomVisibility(game.id, { ...selection, pair: event.target.checked })} /> İkili özel odalar</label>
+            <label><input type="checkbox" checked={selection.privateGroup}
+              onChange={(event) => void changeRoomVisibility(game.id, { ...selection, privateGroup: event.target.checked })} /> Diğer özel odalar</label>
+          </fieldset>
+        })}
+      </section>}
       <Okey101SettingsEditor />
       <MemoryMatchSettingsEditor />
       <AdminTabooCards />

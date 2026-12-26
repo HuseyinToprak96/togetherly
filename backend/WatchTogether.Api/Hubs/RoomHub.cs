@@ -906,6 +906,7 @@ public sealed class RoomHub(
             try
             {
                 EnsureCurrentMember(live, me);
+                if (game is not null) await EnsureRoomGameVisibleAsync(live, game);
                 if (game is not null && !(await gameVisibility.GetAsync(Context.ConnectionAborted))[game] &&
                     !live.IsTestGameEnabled(game))
                     throw new HubException("Bu oyun şu anda kullanılamıyor.");
@@ -1037,7 +1038,7 @@ public sealed class RoomHub(
     public async Task SpinTruthOrDareBottle()
     {
         var (live, me) = Current();
-        if (live.IsPublic || live.IsAdminControlRoom)
+        if (live.IsAdminControlRoom || live.IsPublic && !live.IsGroupRoom)
             throw new HubException("Doğruluk Cesaretlik yalnızca özel odalarda oynanabilir.");
         if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
             throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
@@ -1049,7 +1050,7 @@ public sealed class RoomHub(
             var now = LiveRoom.Now();
             var voiceMembers = live.Members.Values
                 .Where(member => !member.IsAdminMonitor && !member.IsHiddenFromListeners &&
-                    (live.IsOneToOne || member.ExpiresAt is { } expiresAt && expiresAt > now))
+                    live.IsInVoice(member, now))
                 .OrderBy(member => member.ConnectionId, StringComparer.Ordinal)
                 .ToArray();
             if (!voiceMembers.Any(member => member.ConnectionId == Context.ConnectionId))
@@ -1069,17 +1070,22 @@ public sealed class RoomHub(
     public async Task SetTruthOrDareGameOpen(bool open)
     {
         var (live, me) = Current();
-        if (live.IsPublic || live.IsAdminControlRoom)
+        if (live.IsAdminControlRoom || live.IsPublic && !live.IsGroupRoom)
             throw new HubException("Doğruluk Cesaretlik yalnızca özel odalarda oynanabilir.");
-        if (open && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
-            throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
-
-        lock (live.Sync)
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
         {
-            EnsureCurrentMember(live, me);
-            live.TruthOrDareGameOpen = open;
+            if (open && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
+                throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+            if (open) await EnsureRoomGameVisibleAsync(live, GameVisibilityService.TruthOrDare);
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                live.TruthOrDareGameOpen = open;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("truthOrDareGameOpenChanged", open);
         }
-        await Clients.Group(Group(live.Id)).SendAsync("truthOrDareGameOpenChanged", open);
+        finally { socialFeatures.ChangeGate.Release(); }
     }
 
     public async Task SetPublicGameParticipation(bool participate)
@@ -1263,6 +1269,7 @@ public sealed class RoomHub(
             if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
                 throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
             var visibleGames = await gameVisibility.GetAsync(Context.ConnectionAborted);
+            if (live.ActiveGame is { } activeGame) await EnsureRoomGameVisibleAsync(live, activeGame);
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
             try
             {
@@ -1341,6 +1348,7 @@ public sealed class RoomHub(
             throw new HubException("Eşleşme için üye hesabı gerekli.");
         if (consent)
         {
+            await EnsureRoomGameVisibleAsync(live, game);
             if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
                 throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
             if (!(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(game) &&
@@ -1670,6 +1678,7 @@ public sealed class RoomHub(
     public async Task StartOkey101(int expectedMatchFee, int expectedOwnCharge)
     {
         var (live, me) = Current();
+        await EnsureRoomGameVisibleAsync(live, "okey101");
         if (me.AccountId is not { } accountId)
             throw new HubException("Eşli 101 Okey için üye hesabı gerekli.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
@@ -1841,6 +1850,7 @@ public sealed class RoomHub(
             throw new HubException("Onay için üye hesabı gerekli.");
         if (consent)
         {
+            await EnsureRoomGameVisibleAsync(live, "okey101");
             if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted) ||
                 !(await gameVisibility.GetAsync(Context.ConnectionAborted))["okey101"] &&
                 !live.IsTestGameEnabled("okey101"))
@@ -2038,6 +2048,7 @@ public sealed class RoomHub(
     public async Task StartBackgammon(bool playInRoom = false)
     {
         var (live, me) = Current();
+        await EnsureRoomGameVisibleAsync(live, "backgammon");
         if (live.IsOneToOne && !playInRoom)
         {
             await StartRoomPairGame(live, me, "backgammon");
@@ -2085,6 +2096,7 @@ public sealed class RoomHub(
             throw new HubException("Eşleşme için üye hesabı gerekli.");
         if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
             throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+        await EnsureRoomGameVisibleAsync(live, game);
         if (!(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(game) &&
             !live.IsTestGameEnabled(game))
             throw new HubException("Bu oyun şu anda kullanılamıyor.");
@@ -2239,6 +2251,7 @@ public sealed class RoomHub(
             }
             if (!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomGames, Context.ConnectionAborted))
                 throw new HubException("Oyunlar yönetici tarafından kapatıldı.");
+            await EnsureRoomGameVisibleAsync(live, game);
             if (!(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(game) &&
                 !live.IsTestGameEnabled(game))
                 throw new HubException("Bu oyun şu anda kullanılamıyor.");
@@ -2346,6 +2359,7 @@ public sealed class RoomHub(
     public async Task StartTaboo()
     {
         var (live, me) = Current();
+        await EnsureRoomGameVisibleAsync(live, "taboo");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -2646,6 +2660,7 @@ public sealed class RoomHub(
     public async Task StartMemoryMatch(bool playInRoom = false)
     {
         var (live, me) = Current();
+        await EnsureRoomGameVisibleAsync(live, "memory-match");
         if (live.IsOneToOne && !playInRoom)
         {
             await StartRoomPairGame(live, me, "memory-match");
@@ -5545,9 +5560,16 @@ public sealed class RoomHub(
             throw new HubException(activity == "youtube"
                 ? "YouTube özelliği yönetici tarafından kapatıldı."
                 : "Oyunlar yönetici tarafından kapatıldı.");
+        if (activity != "youtube") await EnsureRoomGameVisibleAsync(live, activity);
         if (activity != "youtube" && !(await gameVisibility.GetAsync(Context.ConnectionAborted)).GetValueOrDefault(activity) &&
             !live.IsTestGameEnabled(activity))
             throw new HubException("Bu oyun şu anda kullanılamıyor.");
+    }
+
+    private async Task EnsureRoomGameVisibleAsync(LiveRoom live, string game)
+    {
+        if (!await gameVisibility.IsVisibleInRoomAsync(game, live, Context.ConnectionAborted))
+            throw new HubException("Bu oyun bu oda türünde kullanılamıyor.");
     }
 
     internal static bool ContainsSendingMediaSdp(JsonElement payload, string kind)

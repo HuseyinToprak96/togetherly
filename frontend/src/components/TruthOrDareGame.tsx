@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Member, TruthOrDareBottleView } from '../lib/types'
 import { Avatar } from '../lib/Avatar'
 import './TruthOrDareGame.css'
@@ -101,7 +101,8 @@ export function TruthOrDareGame({ open, participants, bottle, connected, onSpin,
       {orderedParticipants.length < 2 ? (
         <p className="truth-dare-empty" role="status">Oynamak için odanın sesinde en az iki kişi olmalı.</p>
       ) : (
-        <div className="truth-dare-arena" aria-label={`${orderedParticipants.length} kişi şişenin çevresinde`}>
+        <div className="truth-dare-arena" aria-label={`${orderedParticipants.length} kişi şişenin çevresinde`}
+          style={{ '--truth-player-count': orderedParticipants.length } as CSSProperties}>
           <div className="truth-dare-ring" aria-hidden="true" />
           {orderedParticipants.map((member, index) => {
             const radians = -Math.PI / 2 + index * 2 * Math.PI / orderedParticipants.length

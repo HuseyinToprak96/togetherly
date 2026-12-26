@@ -1313,6 +1313,114 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+{
+    var bottlePresence = new RoomPresence();
+    var bottleClients = new TestCallerClients(hub.Proxy);
+    async Task VerifyBottleRoom(bool isPublic, bool isPair, RoomCardKind? cardKind, bool ownerPresent)
+    {
+        var id = Guid.NewGuid();
+        var live = bottlePresence.GetOrCreate(id, isPublic, false, ownerPresent ? Guid.NewGuid() : null, isPair);
+        live.CardKind = cardKind;
+        var caller = $"bottle-{id:N}";
+        var participant = $"bottle-peer-{id:N}";
+        var spectator = $"bottle-listener-{id:N}";
+        live.Members[caller] = new LiveMember(caller, "Bir", false, false, false, Guid.NewGuid(),
+            ExpiresAt: LiveRoom.Now() + 60_000, SeatIndex: 0);
+        live.Members[participant] = new LiveMember(participant, "İki", false, false, false, Guid.NewGuid(),
+            ExpiresAt: LiveRoom.Now() + 60_000, SeatIndex: 1);
+        live.Members[spectator] = new LiveMember(spectator, "Dinleyici", false, false, false, Guid.NewGuid(),
+            ExpiresAt: isPublic ? LiveRoom.Now() + 60_000 : null);
+        bottlePresence.Track(caller, id);
+        var gameHub = new RoomHub(rooms, bottlePresence, usage, wallet, moderation, games, tabooCards, avatars,
+            privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+        {
+            Context = new TestContext(caller),
+            Clients = bottleClients
+        };
+        await gameHub.SetTruthOrDareGameOpen(true);
+        await gameHub.SpinTruthOrDareBottle();
+        var firstTarget = live.TruthOrDareBottle!.TargetConnectionId;
+        await gameHub.SpinTruthOrDareBottle();
+        var secondTarget = live.TruthOrDareBottle!.TargetConnectionId;
+        Check(live.TruthOrDareGameOpen && firstTarget != secondTarget &&
+              (isPair || firstTarget != spectator && secondTarget != spectator) &&
+              bottleClients.GroupEvents.Contains(($"room:{id}", "truthOrDareBottleSpun")) &&
+              bottleClients.GroupEvents.Contains(($"room:{id}", "truthOrDareGameOpenChanged")),
+            $"bottle game synchronizes voice participants in room public={isPublic}, pair={isPair}, card={cardKind}");
+    }
+    await VerifyBottleRoom(false, true, null, true);
+    await VerifyBottleRoom(false, false, null, true);
+    await VerifyBottleRoom(true, false, RoomCardKind.Daily, true);
+    await VerifyBottleRoom(true, false, RoomCardKind.Daily, false);
+    await VerifyBottleRoom(true, false, RoomCardKind.Unlimited, true);
+    await VerifyBottleRoom(true, false, null, true);
+
+    foreach (var adminControl in new[] { false, true })
+    {
+        var deniedRoomId = Guid.NewGuid();
+        var deniedRoom = bottlePresence.GetOrCreate(deniedRoomId, true, false, adminControl ? Guid.NewGuid() : null, false,
+            isAdminControlRoom: adminControl);
+        var connection = $"bottle-denied-{deniedRoomId:N}";
+        deniedRoom.Members[connection] = new LiveMember(connection, "Dinleyici", false, false, false);
+        bottlePresence.Track(connection, deniedRoomId);
+        var gameHub = new RoomHub(rooms, bottlePresence, usage, wallet, moderation, games, tabooCards, avatars,
+            privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+        {
+            Context = new TestContext(connection),
+            Clients = bottleClients
+        };
+        try { await gameHub.SetTruthOrDareGameOpen(true); throw new Exception("platform room accepted bottle game"); }
+        catch (HubException) { }
+        try { await gameHub.SpinTruthOrDareBottle(); throw new Exception("platform room accepted bottle spin"); }
+        catch (HubException) { }
+        Check(!deniedRoom.TruthOrDareGameOpen && deniedRoom.TruthOrDareBottle is null,
+            "platform and admin control rooms cannot open or spin the private-room bottle game");
+    }
+    As(gamesController, other);
+    Check(await gamesController.SetRoomVisibility(GameVisibilityService.TruthOrDare,
+        new(false, true, true), default) is ForbidResult,
+        "non-admins cannot change game room visibility");
+    As(gamesController, admin);
+    Check(await gamesController.SetRoomVisibility("unknown", new(true, true, true), default) is BadRequestObjectResult &&
+          await gamesController.SetRoomVisibility("backgammon", new(null, true, true), default) is BadRequestObjectResult,
+        "game room visibility rejects unknown games and incomplete choices");
+    Check(await gamesController.SetRoomVisibility(GameVisibilityService.TruthOrDare,
+        new(false, true, false), default) is OkObjectResult,
+        "admin can configure bottle game visibility independently by room type");
+    var pair = bottlePresence.GetOrCreate(Guid.NewGuid(), false, false, Guid.NewGuid(), true);
+    var publicGroup = bottlePresence.GetOrCreate(Guid.NewGuid(), true, false, Guid.NewGuid(), false);
+    var privateGroup = bottlePresence.GetOrCreate(Guid.NewGuid(), false, false, Guid.NewGuid(), false);
+    var platformRoom = bottlePresence.GetOrCreate(Guid.NewGuid(), true, false, null, false);
+    Check(!await games.IsVisibleInRoomAsync(GameVisibilityService.TruthOrDare, pair) &&
+          await games.IsVisibleInRoomAsync(GameVisibilityService.TruthOrDare, publicGroup) &&
+          !await games.IsVisibleInRoomAsync(GameVisibilityService.TruthOrDare, privateGroup) &&
+          await games.IsVisibleInRoomAsync("backgammon", pair) &&
+          await games.IsVisibleInRoomAsync("backgammon", platformRoom),
+        "game room visibility applies only to the selected game and private room categories");
+    const string hiddenBottleCaller = "hidden-bottle-player";
+    pair.Members[hiddenBottleCaller] = new LiveMember(hiddenBottleCaller, "Bir", false, false, false);
+    bottlePresence.Track(hiddenBottleCaller, pair.Id);
+    var hiddenBottleHub = new RoomHub(rooms, bottlePresence, usage, wallet, moderation, games, tabooCards, avatars,
+        privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+    {
+        Context = new TestContext(hiddenBottleCaller),
+        Clients = bottleClients
+    };
+    try { await hiddenBottleHub.SetTruthOrDareGameOpen(true); throw new Exception("hidden bottle game opened"); }
+    catch (HubException) { }
+    Check(!pair.TruthOrDareGameOpen, "server rejects opening a game hidden for the room type");
+    await gamesController.SetRoomVisibility("backgammon", new(false, true, true), default);
+    try { await hiddenBottleHub.SetActiveGame("backgammon"); throw new Exception("hidden game selected"); }
+    catch (HubException) { }
+    Check(pair.ActiveGame is null, "server rejects selecting another game hidden for the room type");
+    try { await hiddenBottleHub.StartBackgammon(); throw new Exception("hidden game started"); }
+    catch (HubException error)
+    {
+        Check(error.Message.Contains("oda türünde"), "server rejects directly starting a hidden game");
+    }
+    await gamesController.SetRoomVisibility("backgammon", new(true, true, true), default);
+    await gamesController.SetRoomVisibility(GameVisibilityService.TruthOrDare, new(true, true, true), default);
+}
 var dailySeenMember = Guid.NewGuid();
 var dailySeenOther = Guid.NewGuid();
 var dailySeenGuest = Guid.NewGuid();

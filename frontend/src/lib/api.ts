@@ -1,4 +1,4 @@
-﻿import type { GameId, GameVisibility, PrivateTeamGameTariffs } from './games'
+﻿import type { GameId, GameVisibility, PrivateGameRoomVisibility, PrivateGamesRoomVisibility, PrivateRoomGameId, PrivateTeamGameTariffs } from './games'
 import type { RoomIconId } from './roomIcons'
 import type { ActivePairGame } from './types'
 
@@ -1038,6 +1038,12 @@ export const updatePrivateBotRoom = (id: string, speakers: number, listeners: nu
 export const closePrivateBotRoom = (id: string) =>
   request<void>(`/api/admin/private-room-bots/rooms/${encodeURIComponent(id)}`, { method: 'DELETE' })
 export const getGameVisibility = () => request<GameVisibility>('/api/games/visibility', { cache: 'no-store' })
+export const getPrivateGamesRoomVisibility = () =>
+  request<PrivateGamesRoomVisibility>('/api/games/room-visibility', { cache: 'no-store' })
+export const setPrivateGameRoomVisibility = (game: PrivateRoomGameId, visibility: PrivateGameRoomVisibility) =>
+  request<PrivateGameRoomVisibility>(`/api/admin/games/${encodeURIComponent(game)}/room-visibility`, {
+    method: 'PUT', body: JSON.stringify(visibility),
+  })
 export const setGameVisibility = (game: GameId, visible: boolean) =>
   request<GameVisibility>(`/api/admin/games/${encodeURIComponent(game)}/visibility`, {
     method: 'PUT',

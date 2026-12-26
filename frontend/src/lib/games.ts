@@ -14,6 +14,9 @@ export const GAMES = [
 
 export type GameId = typeof GAMES[number]['id']
 export type GameVisibility = Record<GameId, boolean>
+export type PrivateRoomGameId = GameId | 'truth-or-dare'
+export type PrivateGameRoomVisibility = { pair: boolean; publicGroup: boolean; privateGroup: boolean }
+export type PrivateGamesRoomVisibility = Record<PrivateRoomGameId, PrivateGameRoomVisibility>
 export const PRIVATE_TEAM_GAME_IDS = ['batak', 'pisti', 'draw-guess', 'team-quiz', 'team-ludo', 'word-chain'] as const
 export type PrivateTeamGameId = typeof PRIVATE_TEAM_GAME_IDS[number]
 export type PrivateTeamGameTariffs = Record<PrivateTeamGameId, number>

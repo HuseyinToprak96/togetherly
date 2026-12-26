@@ -30,6 +30,7 @@ const api = moduleUrl(`
   export async function getCurrentAccount() {}
   export async function getMyLikeCount() { return { count: 0 } }
   export async function getGameVisibility() {}
+  export async function getPrivateGamesRoomVisibility() {}
   export async function getOperationTariffs() {}
 `)
 const typing = moduleUrl('const noop=()=>{}; export function useTypingState(){return {names:[],update:noop,clear:noop}}')
