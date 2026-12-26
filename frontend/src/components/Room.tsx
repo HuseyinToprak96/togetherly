@@ -1235,24 +1235,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </button>
           )}
-          {privateRoom && canModerate && gamesEnabled && (
+          {privateRoom && gamesEnabled && (canModerate || (!state.isPublic && !state.isAdminControlRoom)) && (
             <button type="button" className="ghost-button room-toolbar-icon"
               aria-label="Oyunlar" title="Oyunlar" aria-expanded={showGames}
               aria-haspopup="dialog" aria-controls="room-games-panel" onClick={() => setShowGames(true)}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M7.5 8h9c2.2 0 3.6 1.4 4.1 3.5l.8 3.7c.5 2.2-1.6 3.6-3.3 2.3L15.5 16h-7l-2.6 1.5c-1.7 1.3-3.8-.1-3.3-2.3l.8-3.7C3.9 9.4 5.3 8 7.5 8Z" />
                 <path d="M7 11v4m-2-2h4m7-.8h.01M18 14h.01" />
-              </svg>
-            </button>
-          )}
-          {state && !state.isPublic && !state.isAdminControlRoom && gamesEnabled && (
-            <button type="button" className="ghost-button room-toolbar-icon"
-              aria-label={state.truthOrDareGameOpen ? 'Doğruluk Cesaretlik oyununu kapat' : 'Doğruluk Cesaretlik'}
-              title="Doğruluk Cesaretlik" aria-haspopup="dialog" aria-expanded={Boolean(state.truthOrDareGameOpen)}
-              onClick={() => void room.setTruthOrDareGameOpen(!state.truthOrDareGameOpen).catch(() => undefined)}>
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 3h6v3l2 2v10a3 3 0 0 1-3 3h-4a3 3 0 0 1-3-3V8l2-2V3Z" />
-                <path d="M9 6h6M8 11h8M10 15h4" />
               </svg>
             </button>
           )}
@@ -1487,7 +1476,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           )}
         </dialog>
       )}
-      {showGames && privateRoom && canModerate && gamesEnabled && (
+      {showGames && privateRoom && gamesEnabled && (canModerate || (!state.isPublic && !state.isAdminControlRoom)) && (
         <dialog ref={gamesDialogRef} className="room-settings-panel" id="room-games-panel" aria-labelledby="room-games-title"
           onClose={() => setShowGames(false)}
           onClick={(event) => {
@@ -1505,11 +1494,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </svg>
             </button>
           </header>
-          {room.gameVisibilityError && <div>
+          {canModerate && room.gameVisibilityError && <div>
             <TransientError message={room.gameVisibilityError}><p className="form-error" role="alert">{room.gameVisibilityError}</p></TransientError>
             <button className="secondary-button" onClick={() => void refreshGameVisibility()}>Tekrar dene</button>
           </div>}
-          {!room.gameVisibility && displayedRoomGames.length === 0 ? (
+          {canModerate && (!room.gameVisibility && displayedRoomGames.length === 0 ? (
             <p className="room-settings-description">Oyunlar yükleniyor…</p>
           ) : displayedRoomGames.length === 0 && (state.isPublic || state.isAdminControlRoom) ? (
             <p className="room-settings-description">Şu anda gösterilecek oyun yok.</p>
@@ -1524,7 +1513,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               <span className="room-choice-icon game-choice-icon" aria-hidden="true"><GameIcon id={game.id} /></span>
               <span><strong>{game.name}</strong><small>{state.activeGame === game.id ? 'Odada oynanıyor' : game.description}</small></span>
             </button>
-          ))}
+          )))}
           {!state.isPublic && !state.isAdminControlRoom && (
             <button
               type="button"
@@ -1543,7 +1532,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </span>
             </button>
           )}
-          {canUseYouTube && !canManageRoom && (
+          {canModerate && canUseYouTube && !canManageRoom && (
             <p className="room-settings-description">YouTube açıkken oyun seçimini oda yöneticisi veya moderatör yapabilir.</p>
           )}
         </dialog>
