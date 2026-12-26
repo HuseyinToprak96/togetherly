@@ -507,7 +507,7 @@ export function RoomPeopleGrid({
             : null
 
           return (
-            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}${canLikeMember ? '' : ' without-like-button'}`} key={member.connectionId}>
+            <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}`} key={member.connectionId}>
               <button
                 type="button"
                 className="room-person-trigger"
@@ -555,17 +555,18 @@ export function RoomPeopleGrid({
                     likeCount={likeCounts[member.connectionId] ?? 0}
                     liked={likedMemberConnectionIds.includes(member.connectionId)}
                     disabled={!connected || !canLikeMember}
+                    showCount
                     unavailableReason={!canLikeMember ? 'Kendini beğenemezsin.' : undefined} onLike={onLikeMember} />}
-                  <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
+                  {!canShowLikeButton && <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} showHeart liked={likedMemberConnectionIds.includes(member.connectionId)} />}
                 </div>
               ) : (
-                <>
+                <div className="room-seat-reactions">
                   {canLikeMember && onLikeMember && <RoomLikeButton targetConnectionId={member.connectionId}
                     likeCount={likeCounts[member.connectionId] ?? 0}
                     liked={likedMemberConnectionIds.includes(member.connectionId)}
-                    disabled={!connected} onLike={onLikeMember} />}
-                  <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} />
-                </>
+                    disabled={!connected} showCount onLike={onLikeMember} />}
+                  {!canLikeMember && <RoomLikeCount count={likeCounts[member.connectionId] ?? 0} showHeart liked={likedMemberConnectionIds.includes(member.connectionId)} />}
+                </div>
               )}
               <RoomLikeEffects effects={roomLikes} targetConnectionId={member.connectionId} />
             </article>

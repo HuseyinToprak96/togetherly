@@ -1194,7 +1194,6 @@ select:focus { outline: 1px solid #6f7450; }
 .room-like-button.liked svg { fill: currentColor; stroke: currentColor; }
 .room-like-button:disabled { opacity: .5; }
 .room-like-count { position: absolute; z-index: 5; right: 44px; bottom: 13px; min-width: 24px; height: 22px; display: grid; place-items: center; padding: 2px 6px; border: 1px solid rgba(255,77,105,.32); border-radius: 11px; color: #ff6a83; background: rgba(15,13,17,.88); font-size: 10px; font-weight: 750; line-height: 1; text-align: center; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
-.room-person-card.without-like-button > .room-like-count { right: 8px; }
 .room-like-effect { position: absolute; z-index: 4; top: 38%; left: 50%; color: #ff3158; font-size: 30px; line-height: 1; pointer-events: none; text-shadow: 0 2px 10px rgba(255,25,70,.7); animation: room-like-rise 2s ease-out forwards; }
 .room-like-effect > svg { display: block; width: 30px; height: 30px; fill: currentColor; filter: drop-shadow(0 2px 10px rgba(255,25,70,.7)); }
 .room-person-card > .room-like-effect { top: 50%; left: 50%; width: 80%; height: 80%; display: grid; place-items: center; animation: room-like-card-rise 2s cubic-bezier(.16,.72,.18,1) forwards; }
@@ -1329,10 +1328,7 @@ select:focus { outline: 1px solid #6f7450; }
 .private-room-people .room-person-video video { display: block; object-fit: cover; }
 .private-room-people .room-person-copy { position: absolute; right: 8px; bottom: 8px; left: 8px; justify-content: center; max-width: none; height: 34px; padding: 4px 42px 4px 10px; border-radius: 20px; background: rgba(0,0,0,.68); text-align: center; }
 .private-room-people .room-person-copy strong { color: #fff; font-size: clamp(11px, 2.4vw, 16px); font-weight: 500; text-align: center; }
-.private-room-people .room-seat-reactions { right: 8px; bottom: 46px; max-width: calc(100% - 16px); gap: 5px; }
-.private-room-people .room-seat-reactions .room-like-button { width: 32px; height: 32px; }
-.private-room-people .room-seat-reactions .room-like-button svg { width: 18px; height: 18px; }
-.private-room-people .room-seat-reactions .room-like-count { font-size: 12px; }
+.private-room-people .room-seat-reactions { right: 8px; bottom: 46px; max-width: calc(100% - 16px); }
 .private-room-people .room-seat-mic-indicator { right: 8px; bottom: 8px; }
 .private-room-people .room-seat-mic-indicator.is-open { color: #caffd8; background: #245c39; }
 .room-person-video { display: block; flex: none; width: 96px; height: 76px; overflow: hidden; border-radius: 10px; background: #000; }
@@ -2472,11 +2468,17 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seat .seat-manage-remove { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: #363740; font-size: 19px; line-height: 1; }
 .room-seat .seat-manage-remove { position: absolute; top: 6px; right: 6px; z-index: 1; }
 .room-seat.occupied { --seat-unit: min(1cqi, 1cqb); --seat-inset: clamp(3px, calc(var(--seat-unit) * 3), 8px); --seat-name-font: clamp(10px, calc(var(--seat-unit) * 9), 22px); --seat-name-padding: clamp(2px, calc(var(--seat-unit) * 2), 6px); --seat-name-height: calc(var(--seat-name-font) * 1.2 + var(--seat-name-padding) * 2); position: relative; container-type: size; border-color: rgba(var(--accent-rgb),.23); background: radial-gradient(ellipse at 50% 20%, rgba(var(--accent-rgb),.13), transparent 65%), #1b1c22; }
-.room-seat-reactions { position: absolute; z-index: 5; right: var(--seat-inset); bottom: calc(var(--seat-inset) + var(--seat-name-height)); display: flex; max-width: calc(100% - var(--seat-inset) * 2); align-items: center; gap: clamp(2px, calc(var(--seat-unit) * 2), 8px); color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.8); }
-.room-seat-reactions .room-like-button { position: static; flex: none; width: clamp(32px, calc(var(--seat-unit) * 24), 48px); height: clamp(32px, calc(var(--seat-unit) * 24), 48px); padding: 0; border: 0; border-radius: 0; color: #df8297; background: transparent; box-shadow: none; }
+.room-seat-reactions { position: absolute; z-index: 5; right: var(--seat-inset, 8px); bottom: calc(var(--seat-inset, 8px) + var(--seat-name-height, 0px)); display: flex; max-width: calc(100% - var(--seat-inset, 8px) * 2); min-height: 32px; align-items: center; border-radius: 12px; color: #fff; background: rgba(15,13,17,.75); }
+.room-seat-reactions .room-like-button { position: static; flex: none; width: 32px; height: 32px; padding: 6px; border: 0; color: #fff; background: transparent; box-shadow: none; }
+.room-seat-reactions .room-like-button.has-count { display: flex; width: auto; max-width: 100%; gap: 5px; padding: 6px 8px; font-size: clamp(11px, calc(var(--seat-unit, 1px) * 9), 16px); font-weight: 750; line-height: 1; }
+.room-seat-reactions .room-like-button.has-count span { min-width: 0; overflow: hidden; color: #fff; text-overflow: ellipsis; white-space: nowrap; }
+.room-seat-reactions .room-like-button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .room-seat-reactions .room-like-button:disabled { opacity: 1; }
-.room-seat-reactions .room-like-button svg { width: clamp(18px, calc(var(--seat-unit) * 18), 32px); height: clamp(18px, calc(var(--seat-unit) * 18), 32px); }
-.room-seat-reactions .room-like-count { position: static; display: block; min-width: 0; height: auto; overflow: hidden; padding: 0; border: 0; border-radius: 0; color: #fff; background: transparent; font-size: clamp(10px, calc(var(--seat-unit) * 9), 20px); text-overflow: ellipsis; white-space: nowrap; box-shadow: none; }
+.room-seat-reactions .room-like-button.liked { color: #ff4384; }
+.room-seat-reactions .room-like-button svg { flex: none; width: 20px; height: 20px; }
+.room-seat-reactions .room-like-count { position: static; display: flex; min-width: 0; height: auto; align-items: center; gap: 5px; overflow: hidden; padding: 6px 8px; border: 0; color: #fff; background: transparent; font-size: clamp(11px, calc(var(--seat-unit, 1px) * 9), 16px); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; box-shadow: none; }
+.room-seat-reactions .room-like-count svg { flex: none; width: 20px; height: 20px; fill: transparent; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+.room-seat-reactions .room-like-count.liked svg { fill: #ff4384; stroke: #ff4384; }
 .room-seat.occupied > .room-like-effect { top: 50%; left: 50%; width: 80%; height: 80%; display: grid; place-items: center; animation: room-like-card-rise 2s cubic-bezier(.16,.72,.18,1) forwards; }
 .room-seat strong { max-width: 100%; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .room-seat small { color: var(--muted); font-size: 11px; }

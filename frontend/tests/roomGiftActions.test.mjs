@@ -150,6 +150,16 @@ test('private room shows a disabled heart for the current account and an active 
   assert.match(hearts[1], /1 beğeni\. Kalbe tıklayarak beğen/)
   assert.doesNotMatch(hearts[1], /disabled/)
   assert.match(hearts[2], /disabled=""/)
+  assert.equal((markup.match(/class="room-like-button(?: liked)? has-count"/g) ?? []).length, 3)
+})
+
+test('public listener cards show a heart and count without offering a like action', () => {
+  const markup = renderToStaticMarkup(createElement(RoomPeopleGridWithLikes, {
+    members: [other], me: 'me', myAccountId: 'one', selectedMemberId: null, onSelectMember: noop,
+    listenerMemberIds: ['other'], connected: true, onLikeMember: noop, likeCounts: { other: 23 },
+  }))
+  assert.doesNotMatch(markup, /class="room-like-button/)
+  assert.match(markup, /class="room-like-count" aria-label="23 beğeni"><svg[^>]*>[\s\S]*<\/svg>23<\/span>/)
 })
 
 test('public account moderation appears only for other real account members when the admin callback is supplied', () => {

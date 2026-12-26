@@ -85,9 +85,11 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                   likeCount={likeCounts[occupant.connectionId] ?? 0}
                   liked={likedMemberConnectionIds.includes(occupant.connectionId)}
                   disabled={!connected || !canLikeOccupant}
+                  unavailableReason={!canLikeOccupant ? 'Kendini beğenemezsin.' : undefined}
+                  showCount
                   onLike={onLikeMember}
                 />}
-                <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} />
+                {!onLikeMember && <RoomLikeCount count={likeCounts[occupant.connectionId] ?? 0} showHeart liked={likedMemberConnectionIds.includes(occupant.connectionId)} />}
               </div>
               <RoomLikeEffects effects={roomLikes} targetConnectionId={occupant.connectionId} />
               <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={occupant.connectionId} />
