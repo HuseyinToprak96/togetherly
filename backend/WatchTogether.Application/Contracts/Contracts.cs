@@ -17,7 +17,9 @@ public record CreateRoomRequest(
     int? ExpectedPrice = null,
     string? PublicCategory = null,
     string? RoomIcon = null,
-    string? RoomCardDay = null);
+    string? RoomCardDay = null,
+    string? PairDurationOption = null,
+    int? PairDurationHours = null);
 public record JoinRoomRequest(string DisplayName);
 public record AddQueueItemRequest(string Url, string? Title, string? Provider, string AddedBy);
 public record RoomDto(
@@ -48,7 +50,8 @@ public record RoomDto(
     long? DailyOwnerReturnUntil = null,
     bool DailyOwnerPresent = false,
     string[]? TestGameIds = null,
-    DateTime? CreatedAt = null);
+    DateTime? CreatedAt = null,
+    long? PairRoomExpiresAt = null);
 public record RoomSummaryDto(
     Guid Id,
     string Name,
@@ -77,7 +80,8 @@ public record RoomSummaryDto(
     bool AdminBackgroundEnabled = false,
     RoomCardKind? CardKind = null,
     long? CardRoomExpiresAt = null,
-    int CameraCount = 0);
+    int CameraCount = 0,
+    long? PairRoomExpiresAt = null);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner, bool IsInRoom = false);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,
@@ -158,6 +162,8 @@ public interface IRoomService
     Task<bool> TransferDailyRoomOwnerAsync(Guid roomId, Guid? previousOwner, Guid? nextOwner, bool bypassGracePeriod = false);
     Task<IReadOnlyList<Guid>> GetExpiredCardRoomIdsAsync(long now);
     Task<bool> CloseExpiredCardRoomAsync(Guid roomId, long now);
+    Task<IReadOnlyList<Guid>> GetExpiredPairRoomIdsAsync(long now);
+    Task<bool> CloseExpiredPairRoomAsync(Guid roomId, long now);
     Task<bool> RenameAsync(Guid roomId, Guid accountId, string name);
     Task<RoomDto?> JoinAsync(string code, JoinRoomRequest request, Guid? accountId = null);
     Task<IReadOnlyList<RoomSummaryDto>> GetPublicRoomsAsync();

@@ -75,7 +75,8 @@ public sealed record RoomSnapshot(
     string[]? TestGameIds = null,
     MeetingPointView? MeetingPoint = null,
     TruthOrDareBottleView? TruthOrDareBottle = null,
-    bool TruthOrDareGameOpen = false);
+    bool TruthOrDareGameOpen = false,
+    long? PairRoomExpiresAt = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -105,7 +106,8 @@ public sealed class RoomHub(
     CardRoomTimeExtensions? cardTimeExtensions = null,
     DailyOwnerReturnScheduler? dailyOwnerScheduler = null,
     GameAnalyticsService? gameAnalytics = null,
-    MeetingPointRoomService? meetingPointService = null) : Hub
+    MeetingPointRoomService? meetingPointService = null,
+    PairRoomTimeExtensions? pairRoomTimeExtensions = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -384,6 +386,7 @@ public sealed class RoomHub(
                 live.RoomYouTubeEnabled = room.CanUseYouTube;
                 live.CardKind = room.CardKind;
                 live.CardRoomExpiresAt = room.CardRoomExpiresAt;
+                live.PairRoomExpiresAt = room.PairRoomExpiresAt;
             }
             if (room.CanUseYouTube && await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted))
             {
@@ -608,6 +611,7 @@ public sealed class RoomHub(
             }
 
             LiveMember member;
+            Dictionary<string, int>? joinedCinemaSeats = null;
             bool otherParticipantPresent;
             lock (live.Sync)
             {
@@ -651,6 +655,18 @@ public sealed class RoomHub(
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()) };
                 if (member.IsRoomOwner) live.OwnerInitialSeatPending = false;
                 live.Members[Context.ConnectionId] = member;
+                if (live.IsOneToOne && live.CanUseYouTube && live.CinemaMode &&
+                    IsPairParticipant(member) && !member.IsHiddenFromListeners)
+                {
+                    var occupiedSeats = live.CinemaSeats.Values.ToHashSet();
+                    var availableSeat = Enumerable.Range(0, live.CinemaSeatCount)
+                        .Cast<int?>().FirstOrDefault(index => !occupiedSeats.Contains(index!.Value));
+                    if (availableSeat is { } seat)
+                    {
+                        live.CinemaSeats[member.ConnectionId] = seat;
+                        joinedCinemaSeats = new Dictionary<string, int>(live.CinemaSeats);
+                    }
+                }
                 otherParticipantPresent = otherParticipantId is { } otherId &&
                     live.Members.Values.Any(existing => existing.AccountId == otherId);
             }
@@ -682,6 +698,8 @@ public sealed class RoomHub(
             }
             else
                 await Clients.OthersInGroup(Group(room.Id)).SendAsync("signalPeerJoined", member.ConnectionId);
+            if (joinedCinemaSeats is not null)
+                await Clients.Group(Group(room.Id)).SendAsync("cinemaSeatsChanged", joinedCinemaSeats);
             if (live.IsDailyCardRoom && reconnectingOwner is not null)
                 await Clients.Group(Group(room.Id)).SendAsync("dailyOwnerReturnChanged", (long?)null);
             if (!isHiddenFromListeners && !otherParticipantPresent && otherParticipantId is { } recipientAccountId &&
@@ -760,7 +778,8 @@ public sealed class RoomHub(
                     TestGameIds: live.TestGameIds.ToArray(),
                     MeetingPoint: meetingPointView,
                     TruthOrDareBottle: live.TruthOrDareBottle,
-                    TruthOrDareGameOpen: live.TruthOrDareGameOpen);
+                    TruthOrDareGameOpen: live.TruthOrDareGameOpen,
+                    PairRoomExpiresAt: live.PairRoomExpiresAt);
             }
         }
         finally
@@ -3337,6 +3356,51 @@ public sealed class RoomHub(
             await rooms.RevokeModeratorAsync(live.Id, accountId);
     }
 
+    public async Task<long> ExtendPairRoomTime(Guid operationId, string optionId, int hours, int expectedPrice)
+    {
+        if (pairRoomTimeExtensions is null) throw new HubException("İkili oda süre uzatma özelliği kullanılamıyor.");
+        var (live, member) = Current();
+        if (!live.IsOneToOne || member.AccountId is not { } accountId)
+            throw new HubException("İkili oda süresini yalnızca katılımcılar uzatabilir.");
+
+        await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+            try
+            {
+                lock (live.Sync)
+                {
+                    if (live.IsClosed || !live.Members.TryGetValue(member.ConnectionId, out var current) ||
+                        current.AccountId != accountId)
+                        throw new HubException("Odaya erişimin sona erdi.");
+                }
+                FirebasePairRoomExtensionResult result;
+                try
+                {
+                    result = await pairRoomTimeExtensions.ExtendAsync(
+                        live.Id, accountId, operationId, optionId, hours, expectedPrice);
+                }
+                catch (GoldWalletInsufficientFundsException exception)
+                {
+                    throw new HubException(exception.Message);
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or GoldTransactionConflictException or ArgumentException)
+                {
+                    throw new HubException(exception.Message);
+                }
+
+                lock (live.Sync) live.PairRoomExpiresAt = result.ExpiresAt;
+                await Clients.Group(Group(live.Id)).SendAsync("pairRoomExpiryChanged", result.ExpiresAt);
+                if (result.Price > 0)
+                    await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(accountId));
+                return result.ExpiresAt;
+            }
+            finally { live.ActivityChange.Release(); }
+        }
+        finally { socialFeatures.ChangeGate.Release(); }
+    }
+
     public async Task SetRoomLocked(bool locked)
     {
         var (live, me) = Current();
@@ -4069,7 +4133,8 @@ public sealed class RoomHub(
                     var occupiedSeats = live.CinemaSeats.Values.ToHashSet();
                     var now = LiveRoom.Now();
                     var membersInVoice = live.Members.Values
-                        .Where(member => (live.UsesVoiceSeats || live.IsOneToOne) && live.IsInVoice(member, now))
+                        .Where(member => (live.UsesVoiceSeats || live.IsOneToOne && IsPairParticipant(member) &&
+                            !member.IsHiddenFromListeners) && live.IsInVoice(member, now))
                         .OrderBy(member => member.SeatIndex is null ? 1 : 0)
                         .ThenBy(member => member.SeatIndex)
                         .ThenBy(member => member.IsRoomOwner ? 0 : 1)
@@ -4329,6 +4394,8 @@ public sealed class RoomHub(
                     if (!live.CanUseYouTube || !live.CinemaMode) throw new HubException("Sinema koltukları yalnızca film modunda kullanılabilir.");
                     if (seatIndex is { } index)
                     {
+                        if (live.IsOneToOne && (!IsPairParticipant(current) || current.IsHiddenFromListeners))
+                            throw new HubException("Bu sinema koltukları oda katılımcılarına ayrılmıştır.");
                         if (index < 0 || index >= live.CinemaSeatCount) throw new HubException("Koltuk bulunamadı.");
                         if (ReservedCinemaSeatIndexes(live, LiveRoom.Now()).Contains(index))
                             throw new HubException("Bu koltuk, odaya geri dönecek bir katılımcı için ayrıldı.");
@@ -5215,13 +5282,20 @@ public sealed class RoomHub(
                             live.OwnerReconnectUntil = LiveRoom.Now() + 30_000L;
                     }
                 }
+                var closeAdminRoom = live.IsPublic && !live.IsDailyCardRoom && live.CardKind is null &&
+                    departing is { IsRoomOwner: true, AccountId: { } adminOwnerId } &&
+                    !live.Members.Values.Any(member => member.ConnectionId != Context.ConnectionId &&
+                        member.AccountId == adminOwnerId && !member.IsAdminMonitor) &&
+                    await moderation.IsAdministratorAsync(adminOwnerId);
+                if (closeAdminRoom)
+                    await CloseOwnedRoomLockedAsync(live, departing!.AccountId!.Value);
                 try
                 {
-                    if (departing is not null) await RevokeDepartingModeratorAsync(live, departing);
+                    if (!closeAdminRoom && departing is not null) await RevokeDepartingModeratorAsync(live, departing);
                 }
                 finally
                 {
-                    if (presence.ForConnection(Context.ConnectionId) == live)
+                    if (!closeAdminRoom && presence.ForConnection(Context.ConnectionId) == live)
                         await LeaveLockedAsync(live, Context.ConnectionId, connectionLost: true);
                 }
             }

@@ -271,6 +271,7 @@ export type RoomSnapshot = {
   ownerAccountId: string | null
   cardKind?: 0 | 1 | null
   cardRoomExpiresAt?: number | null
+  pairRoomExpiresAt?: number | null
   dailyOwnerReturnUntil?: number | null
   pairGameTable?: RoomPairGameView | null
   pairGameQueue?: RoomPairGameQueue | null

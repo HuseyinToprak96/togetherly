@@ -30,6 +30,10 @@ public sealed record FirebaseRoomInviteRecord(
     long CreatedAt,
     bool RequiresAcceptance = false);
 public sealed record FirebaseRoomPermission(Guid AccountId, bool CanInvite, bool CanKick);
+public sealed record FirebasePairRoomExtension(
+    Guid Id, Guid AccountId, Guid RoomId, int Hours, int Price, long CreatedAt, int ExpectedPrice = -1);
+public sealed record FirebasePairRoomExtensionResult(
+    Guid AccountId, int Hours, int Price, long ExpiresAt, int ExpectedPrice = -1);
 public sealed record FirebaseModerationReportRecord(
     Guid Id,
     Guid ReporterAccountId,
@@ -68,6 +72,9 @@ public sealed class FirebaseRoomRecord
     public Dictionary<string, FirebaseCardTimeExtensionResult> CardTimeExtensions { get; set; } = new();
     public string? Category { get; set; }
     public bool IsOneToOne { get; set; }
+    public long? PairRoomExpiresAt { get; set; }
+    public FirebasePairRoomExtension? PendingPairRoomExtension { get; set; }
+    public Dictionary<string, FirebasePairRoomExtensionResult> PairRoomExtensions { get; set; } = new();
     public string? RoomIcon { get; set; }
     public bool IsPairVisible { get; set; }
     public bool AdminBackgroundEnabled { get; set; }

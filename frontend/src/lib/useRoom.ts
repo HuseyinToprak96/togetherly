@@ -332,6 +332,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })
     connection.on('roomTestGamesChanged', (testGameIds: RoomSnapshot['testGameIds']) =>
       update((r) => ({ ...r, testGameIds: testGameIds ?? [] })))
+    connection.on('pairRoomExpiryChanged', (pairRoomExpiresAt: number) =>
+      update((r) => ({ ...r, pairRoomExpiresAt })))
     connection.on('roomLockChanged', (isLocked: boolean) => {
       update((r) => ({ ...r, isLocked }))
       announceSetting(isLocked ? 'Oda kilitlendi.' : 'Oda kilidi açıldı.')
@@ -674,6 +676,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       next: (currentItemId: string) => invoke('Next', currentItemId).catch(() => undefined),
       trackEnded: (currentItemId: string) => invoke('TrackEnded', currentItemId).catch(() => undefined),
       startCountdown: () => invoke('StartCountdown').catch(() => undefined),
+      extendPairRoomTime: (operationId: string, optionId: string, hours: number, price: number) =>
+        invoke<number>('ExtendPairRoomTime', operationId, optionId, hours, price),
       setMedia: async (mic: boolean, cam: boolean) => {
         const connection = connectionRef.current
         if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')

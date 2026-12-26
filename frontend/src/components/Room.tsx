@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
@@ -271,8 +271,23 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [walletError, setWalletError] = useState<string | null>(null)
   const [walletRetry, setWalletRetry] = useState(0)
   const [clockNow, setClockNow] = useState(() => Date.now())
+  const [pairRoomDurations, setPairRoomDurations] = useState<PairRoomDurationSettings | null>(null)
+  const [pairExpiryPromptDismissed, setPairExpiryPromptDismissed] = useState<number | null>(null)
+  const [pairExpiryExtensionBusy, setPairExpiryExtensionBusy] = useState(false)
+  const [pairExpiryExtensionError, setPairExpiryExtensionError] = useState<string | null>(null)
+  const pairExpiryOperation = useRef<{ optionId: 'short' | 'long'; operationId: string } | null>(null)
   const shouldLoadRoomRights = Boolean(state && !state.isOneToOne && state.cardKind !== 0 &&
     (state.cardKind != null || state.isPublic))
+  useEffect(() => {
+    if (status !== 'online' || !state?.isOneToOne || state.pairRoomExpiresAt == null) return
+    let active = true
+    void getPairRoomDurations().then((settings) => {
+      if (active) setPairRoomDurations(settings)
+    }).catch((error: unknown) => {
+      if (active) setPairExpiryExtensionError(error instanceof Error ? error.message : 'Uzatma seçenekleri alınamadı.')
+    })
+    return () => { active = false }
+  }, [status, state?.isOneToOne, state?.pairRoomExpiresAt])
   useEffect(() => {
     if (status !== 'online' || !me?.accountId || !shouldLoadRoomRights) return
     let active = true
@@ -514,6 +529,28 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
   const tabooActive = gamesEnabled && state?.activeGame === 'taboo'
   const serverNow = state ? clockNow + state.serverOffset : clockNow
+  const pairRoomSecondsRemaining = state?.isOneToOne && state.pairRoomExpiresAt != null
+    ? Math.max(0, Math.ceil((state.pairRoomExpiresAt - serverNow) / 1000))
+    : null
+  const showPairExpiryPrompt = pairRoomSecondsRemaining !== null && pairRoomSecondsRemaining > 0 &&
+    pairRoomSecondsRemaining <= 300 && pairExpiryPromptDismissed !== state?.pairRoomExpiresAt
+  const extendPairRoom = async (optionId: 'short' | 'long', option: PairRoomDurationSettings['short']) => {
+    if (!state || pairExpiryExtensionBusy) return
+    setPairExpiryExtensionBusy(true)
+    setPairExpiryExtensionError(null)
+    try {
+      const price = socialFeatures?.gold ? option.price : 0
+      const operationId = pairExpiryOperation.current?.optionId === optionId
+        ? pairExpiryOperation.current.operationId : crypto.randomUUID()
+      pairExpiryOperation.current = { optionId, operationId }
+      const expiry = await room.extendPairRoomTime(operationId, optionId, option.hours, price)
+      if (expiry == null) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+      pairExpiryOperation.current = null
+      setPairExpiryPromptDismissed(state.pairRoomExpiresAt ?? null)
+    } catch (error) {
+      setPairExpiryExtensionError(error instanceof Error ? error.message : 'Oda süresi uzatılamadı.')
+    } finally { setPairExpiryExtensionBusy(false) }
+  }
   const visibleRoomMembers = state?.members.filter((member) => !member.isHiddenFromListeners)
     .map((member) => !cameraEnabled && member.cam ? { ...member, cam: false } : member) ?? []
   const cameraMembers = state?.members.map((member) => !cameraEnabled && member.cam ? { ...member, cam: false } : member) ?? []
@@ -1715,8 +1752,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} founderCannotLeave={isOwner}
             hideVoiceTimers={state.cardKind === 0}
             onSelectSeat={room.selectCinemaSeat}
-            onAddSeat={canManageSeats && state.ownerAccountId ? room.addCinemaSeat : undefined}
-            onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeCinemaSeat : undefined}
+            onAddSeat={canManageSeats && state.ownerAccountId && !state.isOneToOne ? room.addCinemaSeat : undefined}
+            onRemoveSeat={canManageSeats && state.ownerAccountId && !state.isOneToOne ? room.removeCinemaSeat : undefined}
             onSelectMember={setSelectedMemberId} videoStreams={cameraEnabled ? call.streams : undefined}
               localStream={cameraEnabled && call.cam ? call.localStream : null} speakingMembers={call.speakingMembers}
               roomGiftEffects={room.roomGiftEffects} />}
@@ -1772,6 +1809,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         currentTime={clockNow + state.serverOffset}
+        pairRoomExpiresAt={state.isOneToOne ? state.pairRoomExpiresAt : null}
         hideVoiceTimers={state.cardKind === 0}
         walletBalance={socialFeatures?.gold && !walletError ? room.walletBalance : null}
         memberTimeExtensionPrice={operationTariffs?.memberTimeExtension ?? null}
@@ -1793,7 +1831,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         visibleMembers={state.isOneToOne ? visibleRoomMembers : tabooActive
           ? visibleRoomMembers.filter((member) => (member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}
-        cinemaSeats={!state.isOneToOne && canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
+        cinemaSeats={canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
         guests={listenerMembers}
         additionalGuests={state.additionalListeners}
         publicListenerGuests
@@ -2191,6 +2229,42 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onSpin={room.spinTruthOrDareBottle}
         onClose={() => void room.setTruthOrDareGameOpen(false).catch(() => undefined)}
       />
+      {showPairExpiryPrompt && state.isOneToOne && state.pairRoomExpiresAt != null && pairRoomSecondsRemaining !== null &&
+        pairRoomSecondsRemaining > 0 && (
+        <div className="pair-room-expiry-backdrop">
+          <section className="pair-room-expiry-prompt" role="alertdialog" aria-modal="true"
+            aria-labelledby="pair-room-expiry-title" aria-describedby="pair-room-expiry-description">
+            <h2 id="pair-room-expiry-title">İkili oda süresi dolmak üzere</h2>
+            <p id="pair-room-expiry-description">
+              Odanın kapanmasına {Math.floor(pairRoomSecondsRemaining / 60)} dakika {pairRoomSecondsRemaining % 60} saniye kaldı.
+              Devam etmek için süreyi uzatabilirsin.
+            </p>
+            {pairExpiryExtensionError && <p className="pair-room-expiry-error" role="alert">{pairExpiryExtensionError}</p>}
+            {!pairRoomDurations && <p>Uzatma seçenekleri yükleniyor…</p>}
+            {pairRoomDurations && (
+              <div className="pair-room-expiry-options">
+                {(['short', 'long'] as const).map((optionId) => {
+                  const option = pairRoomDurations[optionId]
+                  const price = socialFeatures?.gold ? option.price : 0
+                  return <button key={optionId} type="button" className="primary-button"
+                    disabled={status !== 'online' || !me?.accountId || !socialFeatures || pairExpiryExtensionBusy}
+                    onClick={() => void extendPairRoom(optionId, option)}>
+                    {pairExpiryExtensionBusy ? 'Uzatılıyor…' : `${option.hours} saat · ${price} altın`}
+                  </button>
+                })}
+                {!me?.accountId && <small>Süre uzatmak için hesapla oturum açmalısın.</small>}
+              </div>
+            )}
+            <button type="button" className="secondary-button"
+              disabled={pairExpiryExtensionBusy}
+              onClick={() => {
+                setPairExpiryPromptDismissed(state.pairRoomExpiresAt ?? null)
+              }}>
+              Şimdilik uzatma
+            </button>
+          </section>
+        </div>
+      )}
     </main>
   )
 }

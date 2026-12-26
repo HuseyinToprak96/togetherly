@@ -28,6 +28,7 @@ import {
   getMyLikeCount,
   getMyRooms,
   getOperationTariffs,
+  getPairRoomDurations,
   getOwnedAvatars,
   getPublicRooms,
   getVisiblePairRooms,
@@ -57,6 +58,7 @@ import {
   type GoldPackage,
   type ModerationAccess,
   type MessageAccess,
+  type PairRoomDurationSettings,
   type RoomCreateOptions,
   type RoomInfo,
   type RoomRights,
@@ -409,10 +411,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [editingUsername, setEditingUsername] = useState(false)
   const [roomName, setRoomName] = useState('')
   const [createType, setCreateType] = useState<'open' | 'oneToOne'>('open')
+  const [pairDurations, setPairDurations] = useState<PairRoomDurationSettings | null>(null)
+  const [pairDurationOption, setPairDurationOption] = useState<'short' | 'long'>('short')
+  const [pairDurationError, setPairDurationError] = useState<string | null>(null)
   const [roomIcon, setRoomIcon] = useState<RoomIconId>('friends')
   const [publicSeatCount, setPublicSeatCount] = useState(10)
   const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const loadPairDurations = useCallback(async () => {
+    try { setPairDurations(await getPairRoomDurations()); setPairDurationError(null) }
+    catch (e) { setPairDurationError(e instanceof Error ? e.message : 'İkili oda süreleri alınamadı.') }
+  }, [])
+  useEffect(() => { if (showCreateForm) void loadPairDurations() }, [showCreateForm, loadPairDurations])
   const [roomCardChoice, setRoomCardChoice] = useState<RoomCardChoice | null>(null)
   const createDialogRef = useRef<HTMLDialogElement>(null)
   const creationRequestRef = useRef(false)
@@ -1094,14 +1104,17 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       if (!socialFeatures) throw new Error('Oda oluşturma ayarları yüklenemedi.')
       if (!socialFeatures[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'])
         throw new Error('Bu oda türünü oluşturma yönetici tarafından kapatıldı.')
+      const access = moderationAccess ?? await getModerationAccess()
       if (createType === 'oneToOne' && !selectedFriendId) throw new Error('Özel oda için arkadaşlarından birini seç.')
+      if (createType === 'oneToOne' && !access.isAdmin && !pairDurations) throw new Error('İkili oda süreleri alınamadı.')
       if (createType === 'open' && (!Number.isInteger(publicSeatCount) || publicSeatCount < 2 || publicSeatCount > 20))
         throw new Error('Koltuk sayısı 2 ile 20 arasında olmalı.')
       const confirmedFrom = onConfirmRoomCreation()
       if (confirmedFrom === false) return
       const options = createType === 'open'
         ? { isPublic: true, publicSeatCount, publicSeatsRequired: true }
-        : { isOneToOne: true, invitedFriendAccountId: selectedFriendId, roomIcon }
+        : { isOneToOne: true, invitedFriendAccountId: selectedFriendId, roomIcon,
+          pairDurationOption, pairDurationHours: pairDurations?.[pairDurationOption].hours ?? 12 }
       if (!account) throw new Error('Oda oluşturmak için giriş yap.')
       const hostName = account.displayName
       const cleanName = roomName.trim() || undefined
@@ -1114,21 +1127,20 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       if (!pending && createType === 'open' && (await getMyRooms()).some((room) => room.isPublic && room.isOwner))
         throw new Error('Aynı anda yalnızca bir herkese açık oda oluşturabilirsin.')
       const tariffs = await getOperationTariffs()
-      const access = pending ? null : moderationAccess ?? await getModerationAccess()
-      const price = pending?.price ?? (access?.isPrimaryAdmin ? 0 :
-        createType === 'oneToOne' ? tariffs.privateRoomCreation : tariffs.roomCreation)
+      const price = pending?.price ?? (access.isAdmin ? 0 :
+        createType === 'oneToOne' ? (goldEnabled ? pairDurations![pairDurationOption].price : 0) : tariffs.roomCreation)
       const draft: RoomCreationDraft = { accountId: account.id, hostName, cleanName, options, confirmedFrom, key, storageKey, price }
       if (pending) {
         await finishRoomCreation(draft, pending.roomCardDay, pending)
         return
       }
-      if (createType === 'open') {
-        const [rights, wallet] = await Promise.all([getRoomRights(), !access?.isPrimaryAdmin && goldEnabled && price > 0 ? getWallet() : Promise.resolve(null)])
+      if (createType === 'open' && !access.isAdmin) {
+        const [rights, wallet] = await Promise.all([getRoomRights(), goldEnabled && price > 0 ? getWallet() : Promise.resolve(null)])
         if (rights.cards.length) {
-          setRoomCardChoice({ ...draft, cards: rights.cards, goldBalance: wallet?.balance ?? null, freeCreation: access?.isPrimaryAdmin === true })
+          setRoomCardChoice({ ...draft, cards: rights.cards, goldBalance: wallet?.balance ?? null, freeCreation: false })
           return
         }
-        if (price === 0 && !access?.isPrimaryAdmin) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
+        if (price === 0) throw new Error('Herkese açık oda oluşturmak için oda kartın olmalı.')
       }
       if (price > 0 && !window.confirm(`Oda oluşturmak ${price} altın. Devam edilsin mi?`)) return
       await finishRoomCreation(draft)
@@ -1763,8 +1775,21 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     {socialFeaturesError && <div><p className="form-error" role="alert">Oda oluşturma ayarları alınamadı: {socialFeaturesError}</p><button type="button" className="secondary-button" onClick={refreshSocialFeatures}>Tekrar dene</button></div>}
                     {socialFeatures && !socialFeatures[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'] &&
                       <p className="account-empty">Bu oda türünü oluşturma yönetici tarafından kapatıldı.</p>}
+                    {createType === 'open' && moderationAccess?.isAdmin &&
+                      <p className="account-empty">Adminlerin açtığı herkese açık odalar süresizdir ve admin odadan ayrılınca kapanır.</p>}
                     {createType === 'oneToOne' && (
                       <>
+                        {moderationAccess?.isAdmin ? <p className="account-empty">Admin tarafından açılan ikili odalar süresizdir.</p> : (
+                          <fieldset className="room-icon-options">
+                            <legend>Oda süresi</legend>
+                            {pairDurationError && <p className="form-error" role="alert">{pairDurationError} <button type="button" onClick={() => void loadPairDurations()}>Tekrar dene</button></p>}
+                            {pairDurations && (['short', 'long'] as const).map((option) => <label key={option}>
+                              <input type="radio" name="pair-duration" checked={pairDurationOption === option}
+                                onChange={() => setPairDurationOption(option)} />
+                              <span>{pairDurations[option].hours} saat · {goldEnabled ? pairDurations[option].price : 0} altın</span>
+                            </label>)}
+                          </fieldset>
+                        )}
                         <label>
                           Davet edilecek arkadaş
                           <select value={selectedFriendId} onChange={(event) => setSelectedFriendId(event.target.value)} required>
@@ -1819,7 +1844,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     )}
                     <button className="primary-button" disabled={busy || accountLoading ||
                       !socialFeatures?.[createType === 'open' ? 'public-room-creation' : 'pair-room-creation'] ||
-                      (createType === 'oneToOne' && friends.length === 0)}>
+                      (createType === 'oneToOne' && (friends.length === 0 || !pairDurations && !moderationAccess?.isAdmin))}>
                       {busy ? 'Bekle…' : 'Oda oluştur'}
                     </button>
                   </form>

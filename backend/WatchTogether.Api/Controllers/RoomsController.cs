@@ -48,6 +48,7 @@ public sealed class RoomsController(
         try
         {
             var normalized = request with { OwnerAccountId = ownerId };
+            var roomAdmin = await moderation.IsAdministratorAsync(ownerId, HttpContext.RequestAborted);
             var previous = request.OperationId is { } id && id != Guid.Empty
                 ? await creationPayments.FindAsync(ownerId, id) : null;
             if (previous is null)
@@ -64,11 +65,31 @@ public sealed class RoomsController(
                 await RoomCreationCooldown.GetActiveUntilAsync(database, ownerId, now) is { } cooldownUntil)
                 return Conflict(new { detail = RoomCreationCooldown.GetMessage(cooldownUntil, now) });
             var tariffs = await features.GetEffectiveOperationTariffsAsync();
-            var price = previous?.Price ?? (moderation.IsAdmin(ownerId) ? 0 :
+            var price = previous?.Price ?? (roomAdmin ? 0 :
                 normalized.IsOneToOne ? tariffs.PrivateRoomCreation : tariffs.RoomCreation);
+            if (normalized.IsOneToOne)
+            {
+                if (roomAdmin)
+                    normalized = normalized with { PairDurationOption = null, PairDurationHours = null };
+                else if (request.PairDurationOption is not ("short" or "long") || request.PairDurationHours is null)
+                    return BadRequest(new { detail = "İkili oda için süre seçmelisin." });
+                if (!roomAdmin && previous is null)
+                {
+                    var settings = await features.GetPairRoomDurationSettingsAsync(HttpContext.RequestAborted);
+                    var selected = request.PairDurationOption == "short" ? settings.Short : settings.Long;
+                    if (selected.Hours != request.PairDurationHours)
+                        return Conflict(new { detail = "İkili oda süresi değişti; güncel seçenekleri seçip tekrar dene." });
+                    price = moderation.IsAdmin(ownerId) || !await features.IsEnabledAsync(SocialFeatureSettings.Gold)
+                        ? 0 : selected.Price;
+                }
+            }
+            else if (request.PairDurationOption is not null || request.PairDurationHours is not null)
+                return BadRequest(new { detail = "Süre seçimi yalnızca ikili odalar için kullanılabilir." });
+            if (roomAdmin && normalized.IsPublic && !normalized.IsOneToOne && request.RoomCardDay is not null)
+                return BadRequest(new { detail = "Admin herkese açık odaları süresizdir; oda kartı kullanılamaz." });
             if (request.RoomCardDay is not null && (!normalized.IsPublic || normalized.IsOneToOne))
                 return BadRequest(new { detail = "Oda kartı yalnızca herkese açık kullanıcı odası için kullanılabilir." });
-            if (normalized.IsPublic && !normalized.IsOneToOne && !moderation.IsAdmin(ownerId) &&
+            if (normalized.IsPublic && !normalized.IsOneToOne && !roomAdmin &&
                 price == 0 && request.RoomCardDay is null)
                 return Conflict(new { detail = "Herkese açık oda oluşturmak için oda kartı gerekli." });
             if (request.ExpectedPrice != price && (request.ExpectedPrice is not null || price > 0))

@@ -52,6 +52,45 @@ public sealed class AdminRoomsController(
             .ToArray());
     }
 
+    [HttpPut("{roomId:guid}/inappropriate-name")]
+    public async Task<IActionResult> SetInappropriateName(Guid roomId, CancellationToken cancellationToken)
+    {
+        if (!IsPrimaryAdmin()) return Forbid();
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        LiveRoom? live = null;
+        try
+        {
+            var path = $"rooms/{roomId:N}";
+            var record = await database.GetAsync<FirebaseRoomRecord>(path, cancellationToken);
+            if (record is null || record.IsPublic || record.IsAdminControlRoom || record.IsClosed)
+                return NotFound();
+
+            live = presence.ForRoom(roomId);
+            if (live?.IsClosed == true) return NotFound();
+            if (live is not null) await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                var renamed = false;
+                await database.UpdateAsync<FirebaseRoomRecord>(path, current =>
+                {
+                    renamed = !current.IsPublic && !current.IsAdminControlRoom && !current.IsClosed;
+                    if (renamed) current.Name = "UYGUNSUZ";
+                    return current;
+                }, cancellationToken);
+                if (!renamed) return NotFound();
+
+                if (live is not null)
+                {
+                    lock (live.Sync) live.Name = "UYGUNSUZ";
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("roomNameChanged", "UYGUNSUZ", cancellationToken);
+                }
+                return NoContent();
+            }
+            finally { if (live is not null) live.ActivityChange.Release(); }
+        }
+        finally { presence.AdminRoomChange.Release(); }
+    }
+
     [HttpDelete("{roomId:guid}")]
     public async Task<IActionResult> Close(Guid roomId, CancellationToken cancellationToken)
     {

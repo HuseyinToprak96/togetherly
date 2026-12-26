@@ -74,6 +74,62 @@ for (const candidate of browserCandidates) {
   try { await access(candidate); browser = candidate; break } catch { /* Try the next browser. */ }
 }
 
+test('public and pair room names remain visible beside toolbar actions', { skip: !browser && 'Chrome is not installed' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'togetherly-room-header-'))
+  try {
+    const file = join(dir, 'header.html')
+    await writeFile(file, `<!doctype html><meta charset="UTF-8">
+      <link rel="stylesheet" href="${new URL('../src/index.css', import.meta.url)}">
+      <link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
+      <style>@media (min-width: 641px) { .app-shell { width: 1024px !important; } }</style>
+      ${['public-seat-room', ''].map((roomClass) => `
+        <main class="app-shell ${roomClass}" style="width:320px">
+          <header class="topbar">
+            <div class="brand room-brand"><span class="live-dot"></span>
+              <span class="room-header-name"><span class="room-header-name-clip"><span>Film Gecesi</span></span></span>
+            </div>
+            <div class="top-actions">
+              <div class="room-wallet-balance"><span>🪙</span><strong>5000</strong><span>altın</span></div>
+              <div class="notification-host"><button class="notification-bell"></button></div>
+              ${'<button class="ghost-button room-toolbar-icon"></button>'.repeat(4)}
+            </div>
+          </header>
+        </main>`).join('')}
+      <pre id="result"></pre><script>
+        document.querySelector('#result').textContent = JSON.stringify([...document.querySelectorAll('.app-shell')].map(room => {
+          const clip = room.querySelector('.room-header-name-clip');
+          const actions = room.querySelector('.top-actions');
+          const header = room.querySelector('.topbar');
+          return { width: clip.clientWidth, textWidth: clip.firstElementChild.scrollWidth, display: getComputedStyle(clip).display,
+            textDisplay: getComputedStyle(clip.firstElementChild).display,
+            headerWidth: header.clientWidth, scrollWidth: header.scrollWidth,
+            overlap: clip.getBoundingClientRect().right > actions.getBoundingClientRect().left &&
+              clip.getBoundingClientRect().top < actions.getBoundingClientRect().bottom &&
+              clip.getBoundingClientRect().bottom > actions.getBoundingClientRect().top };
+        }));
+      </script>`)
+    for (const width of [500, 1024]) {
+      const result = spawnSync(browser, ['--headless', '--disable-gpu', '--disable-dev-shm-usage',
+        ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--window-size=${width},800`,
+        `--user-data-dir=${join(dir, `profile-${width}`)}`, '--dump-dom', pathToFileURL(file).href],
+      { encoding: 'utf8', timeout: 30000 })
+      assert.equal(result.status, 0, result.stderr)
+      const match = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)
+      assert.ok(match, 'browser did not return room header measurements')
+      for (const header of JSON.parse(match[1])) {
+        assert.equal(header.display, 'block', JSON.stringify(header))
+        assert.equal(header.textDisplay, 'block', JSON.stringify(header))
+        assert.ok(header.textWidth > 0, JSON.stringify(header))
+        assert.ok(header.width >= Math.min(header.textWidth, 80), JSON.stringify(header))
+        assert.ok(header.scrollWidth <= header.headerWidth, JSON.stringify(header))
+        assert.equal(header.overlap, false, JSON.stringify(header))
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('long room titles actually move inside the header without moving short names', { skip: !browser && 'Chrome is not installed' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'togetherly-title-'))
   try {

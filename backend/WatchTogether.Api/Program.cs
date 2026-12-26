@@ -153,6 +153,7 @@ builder.Services.AddSingleton<WebPushQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<WebPushQueue>());
 builder.Services.AddScoped<RoomUsageService>();
 builder.Services.AddScoped<CardRoomTimeExtensions>();
+builder.Services.AddScoped<PairRoomTimeExtensions>();
 builder.Services.AddScoped<RoomCardService>();
 builder.Services.AddHostedService<RoomCardDistributionService>();
 builder.Services.AddScoped<RoomCreationPayments>();

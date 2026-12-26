@@ -6,6 +6,8 @@ public sealed record SocialTariff(int Price, int? DurationMinutes);
 public sealed record GiftTariff(string Id, string Name, int Amount, int Fee);
 public sealed record GiftPrice(int Amount, int Fee);
 public sealed record DailyRoomUsageLimits(int VoiceJoins = 10, int TimeExtensions = 5);
+public sealed record PairRoomDurationOption(int Hours, int Price);
+public sealed record PairRoomDurationSettings(PairRoomDurationOption Short, PairRoomDurationOption Long);
 public sealed record WelcomePopupSettings(bool Enabled, string Title, string Message, long Revision);
 public sealed record OperationTariffs(
     int Camera = 0,
@@ -90,6 +92,25 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     ];
 
     public SemaphoreSlim ChangeGate { get; } = new(1, 1);
+    public async Task<PairRoomDurationSettings> GetPairRoomDurationSettingsAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = await database.GetAsync<PairRoomDurationSettings>("settings/pairRoomDurations", cancellationToken)
+            ?? new(new(12, 50), new(24, 80));
+        if (!ValidPairRoomDurationSettings(settings))
+            throw new InvalidOperationException("İkili oda süre ayarları geçersiz.");
+        return settings;
+    }
+
+    public static bool ValidPairRoomDurationSettings(PairRoomDurationSettings? settings) =>
+        settings?.Short is { Hours: >= 1 and <= 720, Price: >= 0 and <= 1000000 } &&
+        settings.Long is { Hours: >= 1 and <= 720, Price: >= 0 and <= 1000000 } &&
+        settings.Short.Hours < settings.Long.Hours;
+
+    public Task SetPairRoomDurationSettingsAsync(PairRoomDurationSettings settings, CancellationToken cancellationToken = default)
+    {
+        if (!ValidPairRoomDurationSettings(settings)) throw new ArgumentException("İkili oda süre ayarları geçersiz.");
+        return database.PatchRootAsync(new Dictionary<string, object?> { ["settings/pairRoomDurations"] = settings }, cancellationToken);
+    }
     public async Task<RoomPollSettings> GetRoomPollSettingsAsync(CancellationToken cancellationToken = default)
     {
         var settings = await database.GetAsync<RoomPollSettings>(RoomPollSettingsPath, cancellationToken) ?? new();

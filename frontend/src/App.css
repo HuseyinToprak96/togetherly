@@ -1345,6 +1345,13 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-copy strong { overflow: hidden; color: var(--ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .room-person-copy small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .room-person-copy .room-person-expiry { color: var(--lime); }
+.room-person-copy .pair-room-person-expiry.urgent { color: #ff5a61; font-weight: 700; }
+.pair-room-expiry-backdrop { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; padding: 20px; background: rgba(0,0,0,.68); }
+.pair-room-expiry-prompt { width: min(100%, 420px); display: grid; gap: 14px; padding: 24px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel, #17181d); color: var(--text, #f7f7f8); box-shadow: 0 20px 80px rgba(0,0,0,.45); }
+.pair-room-expiry-prompt h2, .pair-room-expiry-prompt p { margin: 0; }
+.pair-room-expiry-options { display: grid; gap: 10px; }
+.pair-room-expiry-options small { color: var(--muted); }
+.pair-room-expiry-error { color: #ff858a; }
 .room-person-status { display: flex; flex: none; gap: 3px; color: var(--muted); font-size: 11px; }
 .room-person-status i { font-style: normal; }
 .room-guests-backdrop { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.68); }
@@ -1774,7 +1781,6 @@ select:focus { outline: 1px solid #6f7450; }
   .room-pill { order: 3; width: 100%; justify-content: center; }
   .room-settings-panel { padding: 16px; }
   #room-settings-panel { --settings-padding: 16px; }
-  .brand span:last-child { display: none; }
   .room-content { width: calc(100% - 24px); margin-top: 16px; }
   .cinema-stage { width: calc(100% - 24px); margin-top: 16px; }
   .room-call-dock { max-width: calc(100vw - 24px); }
@@ -2547,6 +2553,9 @@ select:focus { outline: 1px solid #6f7450; }
 @media (max-width: 640px) {
   .app-shell:not(.public-seat-room) > .topbar .top-actions { order: 1; width: 100%; justify-content: center; }
   .app-shell:not(.public-seat-room) > .topbar .room-brand { order: 2; flex: 0 0 100%; min-width: 0; justify-content: center; }
+  .public-seat-room > .topbar { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .public-seat-room > .topbar .top-actions { order: 1; justify-content: center; }
+  .public-seat-room > .topbar .room-brand { order: 2; justify-content: center; }
   .topbar .room-brand .room-header-name { max-width: calc(100vw - 56px); padding: 4px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); }
   .voice-avatar-preview { padding: 12px; }
   .voice-avatar-preview-stage { gap: 6px; }

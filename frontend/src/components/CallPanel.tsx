@@ -317,6 +317,7 @@ export function RoomPeopleGrid({
   canReport,
   onReport,
   currentTime,
+  pairRoomExpiresAt,
   walletBalance,
   memberTimeExtensionPrice,
   myAccountId,
@@ -384,6 +385,7 @@ export function RoomPeopleGrid({
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
   currentTime: number
+  pairRoomExpiresAt?: number | null
   walletBalance: number | null
   memberTimeExtensionPrice: number | null
   myAccountId?: string | null
@@ -505,6 +507,9 @@ export function RoomPeopleGrid({
           const remainingSeconds = !hideVoiceTimers && member.expiresAt != null
             ? Math.max(0, Math.ceil((member.expiresAt - currentTime) / 1000))
             : null
+          const pairRoomRemaining = pairRoomExpiresAt != null
+            ? Math.max(0, Math.ceil((pairRoomExpiresAt - currentTime) / 1000))
+            : null
 
           return (
             <article className={`room-person-card${speakingMembers.includes(member.connectionId) ? ' speaking' : ''}`} key={member.connectionId}>
@@ -533,6 +538,13 @@ export function RoomPeopleGrid({
                 </span>}
                 <span className="room-person-copy">
                   <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  {pairRoomRemaining !== null && (
+                    <small className={`room-person-expiry pair-room-person-expiry${pairRoomRemaining <= 300 ? ' urgent' : ''}`}
+                      role="timer"
+                      aria-label={`Oda süresine kalan ${Math.floor(pairRoomRemaining / 60)} dakika ${pairRoomRemaining % 60} saniye`}>
+                      ⏱ {Math.floor(pairRoomRemaining / 60)}:{String(pairRoomRemaining % 60).padStart(2, '0')}
+                    </small>
+                  )}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
                   </small>}

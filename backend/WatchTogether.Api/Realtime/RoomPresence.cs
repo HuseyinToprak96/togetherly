@@ -63,6 +63,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool IsPrivateGroupRoom => !IsPublic && !IsOneToOne && OwnerAccountId is not null;
     public RoomCardKind? CardKind { get; set; }
     public long? CardRoomExpiresAt { get; set; }
+    public long? PairRoomExpiresAt { get; set; }
     public bool IsDailyCardRoom => CardKind == RoomCardKind.Daily;
     public bool CanUseYouTube { get; set; } = canUseYouTube;
     public bool RoomYouTubeEnabled { get; set; } = canUseYouTube;

@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getRoomCardSettings, getRoomPollSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setRoomCardSettings, setRoomPollSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getPairRoomDurations, getRoomCardSettings, getRoomPollSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setPairRoomDurations, setRoomCardSettings, setRoomPollSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type PairRoomDurationSettings as PairDurationSettings, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -52,6 +52,63 @@ const OPERATION_PRICES: { id: keyof OperationTariffs; name: string }[] = [
   { id: 'okey101Flag', name: 'Takım oyunu eşleşme bayrağı gönderme' },
   { id: 'okey101Match', name: '101 Okey eşleşme ücreti · oyuncu başı' },
 ]
+
+function PairRoomDurationSettings() {
+  const [values, setValues] = useState({ shortHours: '', shortPrice: '', longHours: '', longPrice: '' })
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const apply = (settings: PairDurationSettings) => {
+    setValues({ shortHours: String(settings.short.hours), shortPrice: String(settings.short.price),
+      longHours: String(settings.long.hours), longPrice: String(settings.long.price) })
+    setLoaded(true); setError(null)
+  }
+  const load = async () => {
+    try { apply(await getPairRoomDurations()) }
+    catch (e) { setError(e instanceof Error ? e.message : 'İkili oda süreleri alınamadı.') }
+  }
+  useEffect(() => {
+    let active = true
+    void getPairRoomDurations().then((settings) => { if (active) apply(settings) })
+      .catch((e: unknown) => { if (active) setError(e instanceof Error ? e.message : 'İkili oda süreleri alınamadı.') })
+    return () => { active = false }
+  }, [])
+  const save = async () => {
+    const shortHours = Number(values.shortHours), longHours = Number(values.longHours)
+    const shortPrice = Number(values.shortPrice), longPrice = Number(values.longPrice)
+    if (Object.values(values).some((value) => value === '') ||
+      ![shortHours, longHours, shortPrice, longPrice].every(Number.isInteger) ||
+      shortHours < 1 || longHours > 720 || shortHours >= longHours ||
+      shortPrice < 0 || shortPrice > 1000000 || longPrice < 0 || longPrice > 1000000) {
+      setError('Süreler 1-720 saat, ücretler 0-1000000 altın arasında olmalı ve uzun süre kısa süreden fazla olmalı.')
+      return
+    }
+    setBusy(true); setSaved(false); setError(null)
+    try {
+      apply(await setPairRoomDurations({ short: { hours: shortHours, price: shortPrice }, long: { hours: longHours, price: longPrice } }))
+      setSaved(true)
+    } catch (e) { setError(e instanceof Error ? e.message : 'İkili oda süreleri kaydedilemedi.') }
+    finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>İki kişilik oda süresi ve ücreti</h2>
+    <p className="account-empty">Ayar değişiklikleri yeni odalarda geçerlidir; açık odaların süreleri ve ücretleri değişmez.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    {!loaded ? <button type="button" className="secondary-button" onClick={() => void load()}>Tekrar dene</button> : <>
+      {([
+        ['shortHours', 'Kısa seçenek · süre (saat)', 1, 720], ['shortPrice', 'Kısa seçenek · ücret (altın)', 0, 1000000],
+        ['longHours', 'Uzun seçenek · süre (saat)', 1, 720], ['longPrice', 'Uzun seçenek · ücret (altın)', 0, 1000000],
+      ] as const).map(([key, label, min, max]) => <div className="admin-social-tariff" key={key}>
+        <label htmlFor={`pair-duration-${key}`}>{label}</label>
+        <input id={`pair-duration-${key}`} type="number" min={min} max={max} step="1" value={values[key]} disabled={busy}
+          onChange={(event) => { setSaved(false); setValues((current) => ({ ...current, [key]: event.target.value })) }} />
+      </div>)}
+      <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+      {saved && <p role="status">İkili oda süreleri kaydedildi.</p>}
+    </>}
+  </section>
+}
 
 function RoomPollSettings() {
   const [enabled, setEnabled] = useState(true)
@@ -595,6 +652,7 @@ export function AdminSocialFeatures() {
     </section>
     <FriendRequestLimitSettings />
     <DailyRoomUsageLimitSettings />
+    <PairRoomDurationSettings />
     <RoomPollSettings />
     <RoomCardSettings />
     <section className="admin-section">

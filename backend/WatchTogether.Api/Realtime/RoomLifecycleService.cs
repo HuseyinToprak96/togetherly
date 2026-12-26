@@ -19,7 +19,9 @@ public sealed class RoomLifecycleService(
     private readonly ConcurrentDictionary<Guid, byte> _unplayable = new();
     private readonly ConcurrentDictionary<Guid, long> _durationRetryAt = new();
     private readonly ConcurrentDictionary<Guid, IReadOnlyList<string>> _pendingCardClosures = new();
+    private readonly ConcurrentDictionary<Guid, IReadOnlyList<string>> _pendingPairClosures = new();
     private long _nextCardRoomScan;
+    private long _nextPairRoomScan;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -28,6 +30,7 @@ public sealed class RoomLifecycleService(
             try
             {
                 await ProcessExpiredCardRoomsAsync(stoppingToken);
+                await ProcessExpiredPairRoomsAsync(stoppingToken);
                 await ProcessDailyOwnerGracePeriodsAsync(stoppingToken);
                 await ProcessExpiredMembersAsync(stoppingToken);
                 await ProcessExpiredPollsAsync(stoppingToken);
@@ -417,6 +420,109 @@ public sealed class RoomLifecycleService(
             foreach (var connectionId in closure.Value)
                 await hub.Groups.RemoveFromGroupAsync(connectionId, group, cancellationToken);
             _pendingCardClosures.TryRemove(closure.Key, out _);
+        }
+    }
+
+    private async Task ProcessExpiredPairRoomsAsync(CancellationToken cancellationToken)
+    {
+        var now = LiveRoom.Now();
+        using var scope = scopeFactory.CreateScope();
+        var roomService = scope.ServiceProvider.GetRequiredService<IRoomService>();
+        var dueIds = presence.Rooms
+            .Where(room => room.IsOneToOne && !room.IsClosed && room.PairRoomExpiresAt <= now)
+            .Select(room => room.Id).ToHashSet();
+        if (now >= _nextPairRoomScan)
+        {
+            var database = scope.ServiceProvider.GetRequiredService<FirebaseRealtimeDatabase>();
+            var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
+            foreach (var stored in records?.Values ?? Enumerable.Empty<FirebaseRoomRecord>())
+            {
+                if (!stored.IsOneToOne || stored.IsClosed) continue;
+                var live = presence.ForRoom(stored.Id);
+                if (live is not null) await live.ActivityChange.WaitAsync(cancellationToken);
+                try
+                {
+                    if (stored.PendingPairRoomExtension is { } operation &&
+                        operation.CreatedAt <= now - 10_000)
+                    {
+                        try
+                        {
+                            var result = await scope.ServiceProvider.GetRequiredService<PairRoomTimeExtensions>()
+                                .ResumeAsync(operation);
+                            if (result.Price > 0)
+                            {
+                                await hub.Clients.Group(RoomHub.AccountGroup(operation.AccountId)).SendAsync(
+                                    "walletBalanceChanged",
+                                    await scope.ServiceProvider.GetRequiredService<GoldWalletService>()
+                                        .GetBalanceAsync(operation.AccountId), cancellationToken);
+                            }
+                        }
+                        catch (GoldWalletInsufficientFundsException exception)
+                        {
+                            logger.LogWarning(exception, "Pair room {RoomId} extension {OperationId} was rejected.", stored.Id, operation.Id);
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                        {
+                            logger.LogError(exception, "Could not recover pair room {RoomId} extension {OperationId}.", stored.Id, operation.Id);
+                        }
+                    }
+
+                    var current = await database.GetAsync<FirebaseRoomRecord>($"rooms/{stored.Id:N}", cancellationToken);
+                    if (current is null || current.IsClosed) continue;
+                    if (live is not null)
+                    {
+                        var expiryChanged = false;
+                        lock (live.Sync)
+                        {
+                            if (!live.IsClosed && live.PairRoomExpiresAt != current.PairRoomExpiresAt)
+                            {
+                                live.PairRoomExpiresAt = current.PairRoomExpiresAt;
+                                expiryChanged = true;
+                            }
+                        }
+                        if (expiryChanged)
+                            await hub.Clients.Group($"room:{stored.Id}")
+                                .SendAsync("pairRoomExpiryChanged", current.PairRoomExpiresAt, cancellationToken);
+                    }
+                    if (current.PairRoomExpiresAt is { } expiry && expiry <= now) dueIds.Add(stored.Id);
+                }
+                finally { live?.ActivityChange.Release(); }
+            }
+            _nextPairRoomScan = now + 10_000;
+        }
+
+        foreach (var id in dueIds)
+        {
+            var live = presence.ForRoom(id);
+            if (live is not null) await live.ActivityChange.WaitAsync(cancellationToken);
+            try
+            {
+                if (!await roomService.CloseExpiredPairRoomAsync(id, now))
+                {
+                    var current = await scope.ServiceProvider.GetRequiredService<FirebaseRealtimeDatabase>()
+                        .GetAsync<FirebaseRoomRecord>($"rooms/{id:N}", cancellationToken);
+                    if (live is not null && current is { IsClosed: false } &&
+                        live.PairRoomExpiresAt != current.PairRoomExpiresAt)
+                    {
+                        lock (live.Sync) live.PairRoomExpiresAt = current.PairRoomExpiresAt;
+                        await hub.Clients.Group($"room:{id}")
+                            .SendAsync("pairRoomExpiryChanged", current.PairRoomExpiresAt, cancellationToken);
+                    }
+                    continue;
+                }
+                if (live is not null && presence.BeginAdminClose(live))
+                    _pendingPairClosures[id] = presence.FinishAdminClose(live);
+                logger.LogInformation("Expired pair room {RoomId} closed.", id);
+            }
+            finally { live?.ActivityChange.Release(); }
+        }
+        foreach (var closure in _pendingPairClosures)
+        {
+            var group = $"room:{closure.Key}";
+            await hub.Clients.Group(group).SendAsync("roomClosed", cancellationToken);
+            foreach (var connectionId in closure.Value)
+                await hub.Groups.RemoveFromGroupAsync(connectionId, group, cancellationToken);
+            _pendingPairClosures.TryRemove(closure.Key, out _);
         }
     }
 

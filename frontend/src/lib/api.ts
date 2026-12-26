@@ -58,6 +58,7 @@ export type RoomInfo = {
   isAdminControlRoom?: boolean
   cardKind?: 0 | 1 | null
   cardRoomExpiresAt?: number | null
+  pairRoomExpiresAt?: number | null
 }
 export type RoomTheme = { id: string; name: string; uploaded: boolean; price: number; order: number; isDark: boolean }
 export type RoomThemeCatalog = { enabled: boolean; themes: RoomTheme[] }
@@ -95,6 +96,8 @@ export type RoomCreateOptions = {
   operationId?: string
   expectedPrice?: number
   roomCardDay?: string
+  pairDurationOption?: 'short' | 'long'
+  pairDurationHours?: number
 }
 export type RoomRights = {
   voiceRemaining: number
@@ -197,6 +200,10 @@ export type BulkRightsAmounts = {
   dailyCards: number; unlimitedCards: number; voiceJoins: number; timeExtensions: number; friendRequests: number; gold: number
 }
 export type RoomPollSettings = { enabled: boolean; durationSeconds: number }
+export type PairRoomDurationSettings = { short: { hours: number; price: number }; long: { hours: number; price: number } }
+export const getPairRoomDurations = () => request<PairRoomDurationSettings>('/api/social/pair-room-durations', { cache: 'no-store' })
+export const setPairRoomDurations = (settings: PairRoomDurationSettings) =>
+  request<PairRoomDurationSettings>('/api/admin/social/pair-room-durations', { method: 'PUT', body: JSON.stringify(settings) })
 export const getRoomPollSettings = () => request<RoomPollSettings>('/api/social/room-poll', { cache: 'no-store' })
 export const setRoomPollSettings = (settings: RoomPollSettings) =>
   request<RoomPollSettings>('/api/admin/social/room-poll', { method: 'PUT', body: JSON.stringify(settings) })
@@ -988,6 +995,8 @@ export const getPublicRoomReportAlerts = () => request<PublicRoomReportSummary[]
 export const getAdminRooms = () => request<AdminManagedRoom[]>('/api/admin/rooms', { cache: 'no-store' })
 export const closeAdminRoom = (id: string) =>
   request<void>(`/api/admin/rooms/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const markAdminRoomInappropriate = (id: string) =>
+  request<void>(`/api/admin/rooms/${encodeURIComponent(id)}/inappropriate-name`, { method: 'PUT' })
 export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequired: boolean, activity: 'chat' | 'game' | 'youtube', game?: string, category?: string | null) =>
   request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired, activity, game, category }) })
 export const setAdminPublicRoomDetails = (id: string, name: string, category: string | null) =>

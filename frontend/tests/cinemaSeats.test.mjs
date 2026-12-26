@@ -61,3 +61,11 @@ test('cinema seats show the participant remaining time', () => {
   }))
   assert.match(markup, /cinema-seat-expiry[^]*Koltuk süresi 120 saniye[^]*2:00/)
 })
+
+test('pair cinema hides seated participant cards and does not offer unsupported seat management', async () => {
+  const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  assert.match(roomSource, /cinemaSeats=\{canUseYouTube && state\.cinemaMode \? state\.cinemaSeats : undefined\}/)
+  assert.match(roomSource, /onAddSeat=\{canManageSeats && state\.ownerAccountId && !state\.isOneToOne \? room\.addCinemaSeat : undefined\}/)
+  assert.match(roomSource, /onRemoveSeat=\{canManageSeats && state\.ownerAccountId && !state\.isOneToOne \? room\.removeCinemaSeat : undefined\}/)
+  assert.match(roomSource, /state\.isPublic && \(state\.ownerAccountId \|\| state\.cardKind === 0\) && state\.cinemaMode && state\.canUseYouTube \? 'cinema'/)
+})

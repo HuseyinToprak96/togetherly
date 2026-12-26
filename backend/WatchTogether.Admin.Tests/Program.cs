@@ -3422,33 +3422,129 @@ var mismatchedRequest = new CreateRoomRequest("Mismatch", "Creator", IsPublic: t
 Check((await creationController.Create(mismatchedRequest)).Result is ConflictObjectResult,
     "new room creation requires confirmation of the current tariff");
 CreationAs(admin);
+await database.TryCreateAsync($"wallets/{admin:N}", new FirebaseWalletRecord { Balance = 5 });
 var adminCreate = new CreateRoomRequest("Admin free", "Admin", IsPublic: true, ExpectedPrice: 0);
-Check((await creationController.Create(adminCreate)).Result is CreatedAtActionResult &&
-      await wallet.GetBalanceAsync(admin) == 0, "admin can create a room for free under a paid tariff");
+var adminPublicCreation = await creationController.Create(adminCreate);
+var adminPublicRoom = (RoomDto)((CreatedAtActionResult)adminPublicCreation.Result!).Value!;
+Check(adminPublicCreation.Result is CreatedAtActionResult &&
+      await wallet.GetBalanceAsync(admin) == 5 && adminPublicRoom.CardRoomExpiresAt is null,
+    "admin-created public rooms are free and indefinite");
+var adminRoomHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
+    database: database)
+{
+    Context = new TestContext("admin-owned-public-room", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups
+};
+await adminRoomHub.JoinRoom(adminPublicRoom.JoinCode, "Admin");
+await adminRoomHub.OnDisconnectedAsync(null);
+Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{adminPublicRoom.Id:N}") is { IsClosed: true } &&
+      await rooms.GetByCodeAsync(adminPublicRoom.JoinCode, admin) is null,
+    "admin-owned public rooms close and cannot be rejoined after their admin leaves");
+Check(((TestCallerClients)adminRoomHub.Clients).GroupEvents.Contains(
+        ($"room:{adminPublicRoom.Id}", "roomClosed")),
+    "admin-owned public room notifies members when closed");
 var creationFriend = Guid.NewGuid();
 var nonMutualCreationFriend = Guid.NewGuid();
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
+    [$"accounts/{admin:N}"] = new FirebaseAccountRecord(admin, "", "", "Admin", "", 0),
     [$"accounts/{creationFriend:N}"] = new FirebaseAccountRecord(creationFriend, "", "", "Friend", "", 0),
     [$"accounts/{nonMutualCreationFriend:N}"] = new FirebaseAccountRecord(nonMutualCreationFriend, "", "", "One-way friend", "", 0),
+    [$"friendships/{admin:N}/{creationFriend:N}"] = true,
+    [$"friendships/{creationFriend:N}/{admin:N}"] = true,
     [$"friendships/{creationOwner:N}/{creationFriend:N}"] = true,
     [$"friendships/{creationFriend:N}/{creationOwner:N}"] = true,
     [$"friendships/{creationOwner:N}/{nonMutualCreationFriend:N}"] = true
 });
+await database.UpdateAsync<RoomCreationCooldownRecord>($"roomCreationCooldowns/{admin:N}",
+    cooldown => cooldown with { Until = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 1 });
+CreationAs(admin);
+var adminPairCreation = await creationController.Create(new CreateRoomRequest("Admin pair", "Admin", IsOneToOne: true,
+    InvitedFriendAccountId: creationFriend, ExpectedPrice: 0));
+var adminPairRoom = (RoomDto)((CreatedAtActionResult)adminPairCreation.Result!).Value!;
+Check(adminPairRoom.PairRoomExpiresAt is null,
+    "admin-created pair rooms are indefinite without a duration choice");
+var adminPairHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars,
+    privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy,
+    database: database)
+{
+    Context = new TestContext("admin-owned-pair-room", new ClaimsPrincipal(new ClaimsIdentity([
+        new Claim(ClaimTypes.NameIdentifier, admin.ToString()),
+        new Claim("username_unique", "true")
+    ], "test"))),
+    Clients = new TestCallerClients(hub.Proxy),
+    Groups = hub.Groups
+};
+await adminPairHub.JoinRoom(adminPairRoom.JoinCode, "Admin");
+await adminPairHub.OnDisconnectedAsync(null);
+Check(await database.GetAsync<FirebaseRoomRecord>($"rooms/{adminPairRoom.Id:N}") is { IsClosed: false, PairRoomExpiresAt: null },
+    "admin-created pair rooms stay open when the admin disconnects");
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs(RoomCreation: 4, PrivateRoomCreation: 2));
+await socialFeatures.SetPairRoomDurationSettingsAsync(new PairRoomDurationSettings(new(12, 2), new(24, 3)));
 CreationAs(creationOwner);
 var privateCreation = new CreateRoomRequest("Private", "Creator", IsOneToOne: true,
-    InvitedFriendAccountId: creationFriend, OperationId: Guid.NewGuid(), ExpectedPrice: 4);
+    InvitedFriendAccountId: creationFriend, OperationId: Guid.NewGuid(), ExpectedPrice: 4,
+    PairDurationOption: "short", PairDurationHours: 12);
 Check((await creationController.Create(privateCreation)).Result is ConflictObjectResult,
-    "private room creation checks its separate tariff");
+    "pair room creation checks the configured plan price");
 var invitationEventsBefore = hub.GroupEvents.Count;
 var privateRoomCreationResult = await creationController.Create(privateCreation with { ExpectedPrice = 2 });
 Check(privateRoomCreationResult.Result is CreatedAtActionResult &&
       await wallet.GetBalanceAsync(creationOwner) == 5,
     "private room creation charges its own confirmed tariff");
+var createdPairRoom = (RoomDto)((CreatedAtActionResult)privateRoomCreationResult.Result!).Value!;
+var pairExtensions = new PairRoomTimeExtensions(database, wallet, socialFeatures, moderation);
+var pairExtensionOperation = Guid.NewGuid();
+var pairExpiryBeforeExtension = createdPairRoom.PairRoomExpiresAt!.Value;
+var pairExtension = await pairExtensions.ExtendAsync(createdPairRoom.Id, creationOwner, pairExtensionOperation,
+    "short", 12, 2);
+var repeatedPairExtension = await pairExtensions.ExtendAsync(createdPairRoom.Id, creationOwner,
+    pairExtensionOperation, "short", 12, 2);
+Check(pairExtension.ExpiresAt == pairExpiryBeforeExtension + 12 * 3_600_000L &&
+      repeatedPairExtension == pairExtension && await wallet.GetBalanceAsync(creationOwner) == 3,
+    "pair room extensions charge once and retry idempotently");
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{createdPairRoom.Id:N}", room =>
+{
+    room.AcceptedAccountIds.Add(creationFriend);
+    return room;
+});
+await wallet.CreditAsync(creationFriend, 3, "pair-extension-test-fund", "Test bakiyesi");
+var invitedPairExtension = await pairExtensions.ExtendAsync(createdPairRoom.Id, creationFriend, Guid.NewGuid(),
+    "long", 24, 3);
+var oldOperationRetry = await pairExtensions.ExtendAsync(createdPairRoom.Id, creationOwner, pairExtensionOperation,
+    "short", 12, 2);
+Check(invitedPairExtension.ExpiresAt == pairExtension.ExpiresAt + 24 * 3_600_000L &&
+      oldOperationRetry.ExpiresAt == invitedPairExtension.ExpiresAt && await wallet.GetBalanceAsync(creationFriend) == 0,
+    "either accepted pair participant can extend and old retries preserve the current expiry");
 Check(hub.GroupEvents.Skip(invitationEventsBefore)
         .SequenceEqual([(RoomHub.AccountGroup(creationFriend), "roomInvitationReceived")]),
     "one-to-one room creation notifies only the invited friend");
+await socialFeatures.SetPairRoomDurationSettingsAsync(new PairRoomDurationSettings(new(12, 50), new(24, 80)));
+var expiredPairRoom = await rooms.CreateAsync(new CreateRoomRequest("Expired pair", "Creator", creationOwner,
+    IsOneToOne: true, InvitedFriendAccountId: creationFriend, PairDurationOption: "short", PairDurationHours: 12));
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{expiredPairRoom.Id:N}", room =>
+{
+    room.PairRoomExpiresAt = LiveRoom.Now() - 1;
+    room.PendingPairRoomExtension = new(Guid.NewGuid(), creationOwner, expiredPairRoom.Id, 12, 50,
+        LiveRoom.Now(), 50);
+    return room;
+});
+Check(!await rooms.CloseExpiredPairRoomAsync(expiredPairRoom.Id, LiveRoom.Now()),
+    "expired pair rooms wait while an extension payment is pending");
+await database.UpdateAsync<FirebaseRoomRecord>($"rooms/{expiredPairRoom.Id:N}", room =>
+{
+    room.PendingPairRoomExtension = null;
+    return room;
+});
+Check(await rooms.CloseExpiredPairRoomAsync(expiredPairRoom.Id, LiveRoom.Now()) &&
+      await database.GetAsync<FirebaseRoomRecord>($"rooms/{expiredPairRoom.Id:N}") is null &&
+      await database.GetAsync<Guid?>($"joinCodes/{expiredPairRoom.JoinCode}") is null,
+    "expired pair rooms are removed with their join code");
 await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 CreationAs(creationOwner);
 Check(await rooms.CloseOwnedPublicRoomAsync(creationOwner, paidCreated.Id), "paid public room closes before opening another");
@@ -4039,9 +4135,19 @@ Check(managedRooms.Single(room => room.Id == managedPrivateRoom.Id) is
     "primary admin can see personally owned private rooms in the all-rooms panel");
 As(adminRoomsController, other);
 Check(await adminRoomsController.List(default) is ForbidResult &&
-      await adminRoomsController.Close(managedPrivateRoom.Id, default) is ForbidResult,
+      await adminRoomsController.Close(managedPrivateRoom.Id, default) is ForbidResult &&
+      await adminRoomsController.SetInappropriateName(managedPrivateRoom.Id, default) is ForbidResult,
     "only the primary admin can view and close every room type");
 As(adminRoomsController, admin);
+var privateRoomNameEvents = hub.GroupEvents.Count;
+Check(await adminRoomsController.SetInappropriateName(managedPrivateRoom.Id, default) is NoContentResult &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{managedPrivateRoom.Id:N}")) is { Name: "UYGUNSUZ" } &&
+      managedPrivateLive.Name == "UYGUNSUZ" &&
+      hub.GroupEvents.Skip(privateRoomNameEvents).Contains(($"room:{managedPrivateRoom.Id}", "roomNameChanged")),
+    "primary admin can mark an open private room name inappropriate and notify its occupants");
+Check(await adminRoomsController.SetInappropriateName(openMicRoom.Id, default) is NotFoundResult &&
+      (await database.GetAsync<FirebaseRoomRecord>($"rooms/{openMicRoom.Id:N}"))!.Name == "Renamed microphone",
+    "inappropriate-name moderation cannot change a public room");
 Check(await adminRoomsController.Close(managedPrivateRoom.Id, default) is NoContentResult &&
       (await database.GetAsync<FirebaseRoomRecord>($"rooms/{managedPrivateRoom.Id:N}")) is { IsClosed: true, ClosedByAdmin: true } &&
       await rooms.GetByCodeAsync(managedPrivateRoom.JoinCode) is null &&
@@ -6592,7 +6698,9 @@ var pairCinemaRoom = presence.GetOrCreate(Guid.NewGuid(), false, true, pairCinem
 pairCinemaRoom.Members["pair-cinema-owner"] = new LiveMember("pair-cinema-owner", "Pair owner", false, false, true,
     pairCinemaOwner, IsRoomOwner: true);
 pairCinemaRoom.Members["pair-cinema-guest"] = new LiveMember("pair-cinema-guest", "Pair guest", false, false, false,
-    pairCinemaGuest);
+    pairCinemaGuest, CanKick: true);
+pairCinemaRoom.Members["pair-cinema-admin"] = new LiveMember("pair-cinema-admin", "Admin", false, false, false,
+    Guid.NewGuid(), IsHiddenFromListeners: true);
 presence.Track("pair-cinema-owner", pairCinemaRoom.Id);
 presence.Track("pair-cinema-guest", pairCinemaRoom.Id);
 var pairCinemaHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
@@ -6606,7 +6714,57 @@ Check(pairCinemaRoom.CinemaSeats.Count == 2 &&
       pairCinemaRoom.CinemaSeats.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(["pair-cinema-owner", "pair-cinema-guest"]) &&
       pairCinemaRoom.CinemaSeats.Values.Distinct().Count() == 2 &&
       pairCinemaRoom.Members.Values.All(member => member.SeatIndex is null),
-    "entering one-to-one cinema mode seats both voice participants without changing their voice state");
+    "entering one-to-one cinema mode seats both participants without exposing a hidden admin or changing voice state");
+Check(!presence.IsGameFlagAvailable(pairCinemaRoom.Id, "cinema"),
+    "two-person rooms never expose cinema flags");
+presence.Track("pair-cinema-admin", pairCinemaRoom.Id);
+var pairCinemaAdminHub = ManagedHub("pair-cinema-admin", pairCinemaRoom.Members["pair-cinema-admin"].AccountId);
+try { await pairCinemaAdminHub.SelectCinemaSeat(0); throw new Exception("observer selected a pair cinema seat"); }
+catch (HubException exception) when (exception.Message.Contains("oda katılımcılarına ayrılmıştır")) { }
+
+var joiningCinemaOwner = Guid.NewGuid();
+var joiningCinemaFriend = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{joiningCinemaOwner:N}"] = new FirebaseAccountRecord(joiningCinemaOwner, "", "", "Cinema owner", "", 0),
+    [$"accounts/{joiningCinemaFriend:N}"] = new FirebaseAccountRecord(joiningCinemaFriend, "", "", "Cinema friend", "", 0),
+    [$"friendships/{joiningCinemaOwner:N}/{joiningCinemaFriend:N}"] = true,
+    [$"friendships/{joiningCinemaFriend:N}/{joiningCinemaOwner:N}"] = true
+});
+var joiningCinemaRecord = await rooms.CreateAsync(new CreateRoomRequest("Pair cinema joins", "Owner",
+    joiningCinemaOwner, IsOneToOne: true, InvitedFriendAccountId: joiningCinemaFriend));
+Check(await rooms.AcceptInvitationAsync(joiningCinemaRecord.Id, joiningCinemaFriend) &&
+      await rooms.SetYouTubeEnabledAsync(joiningCinemaRecord.Id, joiningCinemaOwner, true),
+    "pair cinema room accepts its invitation and enables YouTube");
+var joiningCinemaOwnerHub = PrivateLeaveHub("joining-cinema-owner", joiningCinemaOwner);
+var joiningCinemaFriendHub = PrivateLeaveHub("joining-cinema-friend", joiningCinemaFriend);
+await joiningCinemaOwnerHub.JoinRoom(joiningCinemaRecord.JoinCode, "Owner");
+await joiningCinemaOwnerHub.SetCinemaMode(true);
+var joiningCinemaSnapshot = await joiningCinemaFriendHub.JoinRoom(joiningCinemaRecord.JoinCode, "Friend");
+Check(joiningCinemaSnapshot.CinemaSeats is { Count: 2 } &&
+      joiningCinemaSnapshot.CinemaSeats.ContainsKey("joining-cinema-owner") &&
+      joiningCinemaSnapshot.CinemaSeats.ContainsKey("joining-cinema-friend") &&
+      ((TestCallerClients)joiningCinemaFriendHub.Clients).GroupEvents
+          .Contains(($"room:{joiningCinemaRecord.Id}", "cinemaSeatsChanged")),
+    "joining an active pair cinema seats the participant and broadcasts the updated seats");
+await joiningCinemaFriendHub.LeaveRoom();
+var rejoiningCinemaHub = PrivateLeaveHub("rejoining-cinema-friend", joiningCinemaFriend);
+var rejoiningCinemaSnapshot = await rejoiningCinemaHub.JoinRoom(joiningCinemaRecord.JoinCode, "Friend");
+Check(rejoiningCinemaSnapshot.CinemaSeats is { Count: 2 } &&
+      rejoiningCinemaSnapshot.CinemaSeats.ContainsKey("rejoining-cinema-friend") &&
+      !rejoiningCinemaSnapshot.CinemaSeats.ContainsKey("joining-cinema-friend"),
+    "rejoining an active pair cinema restores the participant to an available seat");
+var replacingCinemaHub = PrivateLeaveHub("replacing-cinema-friend", joiningCinemaFriend);
+var replacingCinemaSnapshot = await replacingCinemaHub.JoinRoom(joiningCinemaRecord.JoinCode, "Friend");
+Check(replacingCinemaSnapshot.CinemaSeats is { Count: 2 } &&
+      replacingCinemaSnapshot.CinemaSeats.ContainsKey("replacing-cinema-friend") &&
+      !replacingCinemaSnapshot.CinemaSeats.ContainsKey("rejoining-cinema-friend"),
+    "replacing a pair connection moves its cinema seat to the new connection");
+await replacingCinemaHub.SetCinemaMode(false);
+Check(presence.ForRoom(joiningCinemaRecord.Id) is { CinemaMode: false, CinemaSeats.Count: 0 },
+    "either pair manager can return to song mode and clear cinema seats");
+await replacingCinemaHub.LeaveRoom();
+await joiningCinemaOwnerHub.LeaveRoom();
 foreach (var cardKind in new[] { RoomCardKind.Daily, RoomCardKind.Unlimited })
 {
     var cinemaCardOwner = Guid.NewGuid();

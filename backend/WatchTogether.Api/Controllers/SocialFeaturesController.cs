@@ -73,6 +73,31 @@ public sealed class SocialFeaturesController(
         return Ok(await features.GetRoomPollSettingsAsync(cancellationToken));
     }
 
+    [HttpGet("api/social/pair-room-durations")]
+    public async Task<IActionResult> GetPairRoomDurations(CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetPairRoomDurationSettingsAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/social/pair-room-durations")]
+    public async Task<IActionResult> SetPairRoomDurations(PairRoomDurationSettings? settings, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken)) return Forbid();
+        if (!SocialFeatureSettings.ValidPairRoomDurationSettings(settings))
+            return BadRequest(new { detail = "Süreler 1-720 saat, ücretler 0-1000000 altın arasında olmalı ve uzun süre kısa süreden fazla olmalı." });
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        try
+        {
+            await features.SetPairRoomDurationSettingsAsync(settings!, cancellationToken);
+            await roomHub.Clients.All.SendAsync("socialFeaturesChanged", cancellationToken);
+            return Ok(settings);
+        }
+        finally { features.ChangeGate.Release(); }
+    }
+
     [Authorize]
     [HttpPut("api/admin/social/room-poll")]
     public async Task<IActionResult> SetRoomPoll(RoomPollSettingsRequest request, CancellationToken cancellationToken)
