@@ -72,11 +72,16 @@ function save(message: OutboxMessage) {
   changed()
 }
 
-export function enqueueMessage(accountId: string, friendId: string, friendName: string, text: string, replyToMessageId?: string) {
+export function enqueueMessage(
+  accountId: string, friendId: string, friendName: string, text: string, replyToMessageId?: string,
+  terms?: Omit<QueuedMessageTerms, 'operationId'>,
+) {
   const previous = readOutbox(accountId)
   if (!globalThis.crypto?.randomUUID) throw new Error('Mesaj kuyruğu için güvenli bağlantı gerekli.')
+  const id = crypto.randomUUID()
   const message: OutboxMessage = {
-    id: crypto.randomUUID(), accountId, friendId, friendName, text, replyToMessageId,
+    id, accountId, friendId, friendName, text, replyToMessageId,
+    terms: terms ? { ...terms, operationId: id } : undefined,
     createdAt: previous.reduce((latest, item) => Math.max(latest, item.createdAt + 1), Date.now()),
   }
   save(message)

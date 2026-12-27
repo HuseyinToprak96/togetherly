@@ -1609,46 +1609,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {accountId && !isGuestAccount && taskStatusError && <p className="form-error" role="alert">{taskStatusError}</p>}
       {accountId && !isGuestAccount && gameStatusError && <p className="form-error" role="alert">{gameStatusError}</p>}
       <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
-        <button
-          id="rooms-tab"
-          className={`lobby-tab${activeTab === 'rooms' ? ' active' : ''}`}
-          role="tab"
-          aria-selected={activeTab === 'rooms'}
-          aria-controls="rooms-panel"
-          aria-label="Odalar"
-          title="Odalar"
-          onClick={() => { setRoomSection('public'); setActiveTab('rooms') }}
-        >
-          <ActionIcon name="rooms" />
-        </button>
-        <button
-          id="messages-tab"
-          className={`lobby-tab${activeTab === 'messages' ? ' active' : ''}`}
-          role="tab"
-          aria-selected={activeTab === 'messages'}
-          aria-controls="messages-panel"
-          aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}${unreadRoomChatCount > 0 ? `, odada ${unreadRoomChatCount} yeni mesaj` : ''}`}
-          title="Mesajlar"
-          onClick={() => { setMessageCategory('direct'); setActiveTab('messages') }}
-        >
-          <ActionIcon name="message" />
-          {(unreadMessageCount > 0 || unreadRoomChatCount > 0) && (
-            <span className="lobby-tab-count">{unreadRoomChatCount > 0
-              ? `${unreadRoomChatCount} oda${unreadMessageCount > 0 ? ` · ${unreadMessageCount} kişi` : ''}`
-              : unreadMessageCount}</span>
-          )}
-        </button>
         {visibleTaskStatus?.enabled && <button
           id="tasks-tab"
           className={`lobby-tab${activeTab === 'tasks' ? ' active' : ''}`}
           role="tab"
           aria-selected={activeTab === 'tasks'}
           aria-controls="tasks-panel"
-          aria-label={`Görevler${visibleTaskStatus.isNew ? ', yeni görevler' : ''}`}
-          title="Görevler"
+          aria-label={`Günlük görevler${visibleTaskStatus.isNew ? ', yeni görevler' : ''}`}
+          title="Günlük görevler"
           onClick={() => setActiveTab((current) => current === 'tasks' ? 'rooms' : 'tasks')}
         >
           <ActionIcon name="tasks" />
+          <span className="lobby-tab-label">Görevler</span>
           {visibleTaskStatus.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
         </button>}
         <button
@@ -1662,7 +1634,39 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           onClick={() => setActiveTab('games')}
         >
           <ActionIcon name="games" />
+          <span className="lobby-tab-label">Oyunlar</span>
           {visibleGameStatus?.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
+        </button>
+        <button
+          id="rooms-tab"
+          className={`lobby-tab lobby-rooms-tab${activeTab === 'rooms' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'rooms'}
+          aria-controls="rooms-panel"
+          aria-label="Odalar"
+          title="Odalar"
+          onClick={() => { setRoomSection('public'); setActiveTab('rooms') }}
+        >
+          <span className="lobby-rooms-orb"><ActionIcon name="rooms" /></span>
+          <span className="lobby-tab-label">Odalar</span>
+        </button>
+        <button
+          id="messages-tab"
+          className={`lobby-tab${activeTab === 'messages' ? ' active' : ''}`}
+          role="tab"
+          aria-selected={activeTab === 'messages'}
+          aria-controls="messages-panel"
+          aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}${unreadRoomChatCount > 0 ? `, odada ${unreadRoomChatCount} yeni mesaj` : ''}`}
+          title="Mesajlar"
+          onClick={() => { setMessageCategory('direct'); setActiveTab('messages') }}
+        >
+          <ActionIcon name="message" />
+          <span className="lobby-tab-label">Mesajlar</span>
+          {(unreadMessageCount > 0 || unreadRoomChatCount > 0) && (
+            <span className="lobby-tab-count">{unreadRoomChatCount > 0
+              ? `${unreadRoomChatCount} oda${unreadMessageCount > 0 ? ` · ${unreadMessageCount} kişi` : ''}`
+              : unreadMessageCount}</span>
+          )}
         </button>
         <button
           id="profile-tab"
@@ -1675,6 +1679,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           onClick={() => { setProfileSubtab('friends'); setActiveTab('profile') }}
         >
           <ActionIcon name="profile" />
+          <span className="lobby-tab-label">Profilim</span>
         </button>
       </nav>
       <div className={`lobby-content${activeTab === 'rooms' && roomSection === 'private' ? ' private-rooms-content' : ''}`}>

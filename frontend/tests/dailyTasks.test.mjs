@@ -39,7 +39,7 @@ test('daily tasks show completed, active and locked progress in order', async ()
   }
 })
 
-test('task tab is icon-only, toggles closed and displays a new badge only for unseen tasks', async () => {
+test('task tab is labeled, toggles closed and displays a new badge only for unseen tasks', async () => {
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /lobby-page-title/)
   assert.match(source, /aria-label="Odalar"/)
@@ -48,7 +48,7 @@ test('task tab is icon-only, toggles closed and displays a new badge only for un
   assert.match(tab, /<ActionIcon name="tasks" \/>/)
   assert.match(tab, /visibleTaskStatus\.isNew && <span className="lobby-task-new"[^>]*>Yeni<\/span>/)
   assert.match(tab, /current === 'tasks' \? 'rooms' : 'tasks'/)
-  assert.doesNotMatch(tab, />Görevler</)
+  assert.match(tab, /className="lobby-tab-label">Görevler</)
 })
 
 test('daily games have a dedicated main-navigation tab and server-backed one-try scoring', async () => {

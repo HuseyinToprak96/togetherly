@@ -42,6 +42,7 @@ import {
   giftRoomCard,
   type DirectMessage,
   type DirectMessagesRead,
+  type QueuedMessageTerms,
   type FriendRequest,
   type FriendPoke,
   type FriendMissedCall,
@@ -1029,10 +1030,12 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
   }
 
-  const queueMessage = (draft: string, clearDraft: boolean) => {
+  const queueMessage = (
+    draft: string, clearDraft: boolean, terms?: Omit<QueuedMessageTerms, 'operationId'>,
+  ) => {
     if (!conversation) return
     try {
-      outbox.enqueue(conversation.friendId, conversation.friendName, draft.trim(), directReplyTarget?.id)
+      outbox.enqueue(conversation.friendId, conversation.friendName, draft.trim(), directReplyTarget?.id, terms)
       if (clearDraft) setMessageDraft('')
       setDirectReplyTarget(null)
       stopTyping()
@@ -1066,10 +1069,36 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       return
     }
     const submittedDraft = messageDraft
-    stopTyping()
     setMessageError(null)
     if (!editingDirectMessageId) {
-      queueMessage(messageDraft, true)
+      if (messageBusy) return
+      const target = conversation
+      setMessageBusy(true)
+      try {
+        if (!navigator.onLine) {
+          queueMessage(submittedDraft, true)
+          return
+        }
+        const access = await getMessageAccess(target.friendId)
+        if (conversationRef.current?.friendId !== target.friendId) return
+        const confirmStart = !access.active && access.price > 0
+        if (confirmStart) {
+          const duration = access.durationMinutes === null ? '' : ` · ${access.durationMinutes} dakika`
+          if (!window.confirm(`Mesajlaşma süresi dolmuş. ${access.price} altın${duration} karşılığında süreyi uzatıp mesajı göndermek istiyor musun?`))
+            return
+        }
+        if (conversationRef.current?.friendId !== target.friendId) return
+        queueMessage(submittedDraft, true, {
+          expectedPrice: access.price,
+          expectedDurationMinutes: access.durationMinutes,
+          confirmStart,
+        })
+      } catch (e) {
+        if (conversationRef.current?.friendId === target.friendId)
+          setMessageError(e instanceof Error ? `Mesajlaşma süresi kontrol edilemedi: ${e.message}` : 'Mesajlaşma süresi kontrol edilemedi.')
+      } finally {
+        setMessageBusy(false)
+      }
       return
     }
     if (messageBusy) {
@@ -1077,6 +1106,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       return
     }
     setMessageBusy(true)
+    stopTyping()
     try {
       const message = await editDirectMessage(conversation.friendId, editingDirectMessageId, messageDraft.trim())
       if (conversationRef.current?.friendId === conversation.friendId) {
@@ -1233,6 +1263,13 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               </button> : null}
               <button className="notification-dismiss" aria-label="Mesaj penceresini kapat" onClick={closeConversation}>×</button>
             </header>
+            {features?.gold && messageAccess && (() => {
+              const status = messageAccessStatus(messageAccess, messageClock)
+              if (!status) return null
+              return <small className="direct-message-access-status">{status.active
+                ? `Kalan sohbet süresi: ${status.remaining}`
+                : `Sohbet süresi aktif değil · ${messageAccess.price} altın · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>
+            })()}
             {roomCardGiftOpen && (
               <div className="direct-room-card-gift-panel" aria-label="Oda kartı hediye gönder">
                 <header><strong>Oda kartı gönder</strong>
@@ -1353,13 +1390,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {messageError && <TransientError message={messageError} onDismiss={() => setMessageError(null)}><p className="form-error small">{messageError}</p></TransientError>}
             {outbox.error && <p className="form-error small" role="alert">{outbox.error}</p>}
             {readError && <div><TransientError message={readError}><p className="form-error small">{readError}</p></TransientError><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
-            {features?.gold && messageAccess && (() => {
-              const status = messageAccessStatus(messageAccess, messageClock)
-              if (!status) return null
-              return <small className="account-empty">{status.active
-                ? `Kalan sohbet süresi: ${status.remaining}`
-                : `Sohbet süresi aktif değil · ${messageAccess.price} altın · ${messageAccess.durationMinutes === null ? 'sınırsız' : `${messageAccess.durationMinutes} dakika`}`}</small>
-            })()}
             {features?.['direct-messages'] === false && <p className="account-empty">Mesaj gönderme yönetici tarafından kapatıldı.</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
               {directReplyTarget && <div className="message-reply-composer">
@@ -1377,11 +1407,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 placeholder="Mesaj yaz…"
                 aria-label="Mesaj yaz"
                 autoComplete="off"
-                disabled={features?.['direct-messages'] === false}
+                disabled={features?.['direct-messages'] === false || messageBusy}
               />
               {editingDirectMessageId && <button type="button" className="secondary-button" disabled={messageBusy} onClick={() => { setEditingDirectMessageId(null); setMessageDraft(''); }}>İptal</button>}
-              <button className="primary-button" disabled={features?.['direct-messages'] === false}>
-                {editingDirectMessageId ? 'Kaydet' : 'Gönder'}
+              <button className="primary-button" disabled={features?.['direct-messages'] === false || messageBusy}>
+                {messageBusy ? 'Kontrol ediliyor…' : editingDirectMessageId ? 'Kaydet' : 'Gönder'}
               </button>
             </form>
           </section>

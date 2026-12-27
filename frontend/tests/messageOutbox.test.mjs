@@ -83,6 +83,19 @@ test('messages survive a lost response and replay in order with unique stable ID
   assert.deepEqual(outbox.readOutbox('account-a'), [])
 })
 
+test('preapproved access terms are stored with the generated operation ID', () => {
+  const h = harness()
+  h.access.set('friend', { active: false, price: 5, durationMinutes: 30 })
+  outbox.enqueueMessage('account-a', 'friend', 'Ada', 'ilk mesaj', undefined, {
+    expectedPrice: 5, expectedDurationMinutes: 30, confirmStart: true,
+  })
+  const [message] = outbox.readOutbox('account-a')
+  assert.ok(message.id)
+  assert.deepEqual(message.terms, {
+    operationId: message.id, expectedPrice: 5, expectedDurationMinutes: 30, confirmStart: true,
+  })
+})
+
 test('a sender that loses its cross-tab lock leaves the acknowledged operation for safe replay', async () => {
   const h = harness()
   let ownsLock = true

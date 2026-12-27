@@ -227,12 +227,12 @@ test('app height follows the visible mobile viewport and cleans up listeners', (
   assert.equal(viewportListeners.size, 0)
 })
 
-test('message send button remains available while sending or with an empty draft', async () => {
+test('message send button is disabled while checking access or sending', async () => {
   const source = await readFile(new URL('../src/components/Notifications.tsx', import.meta.url), 'utf8')
   const tree = ts.createSourceFile('Notifications.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   function find(node) {
     if (ts.isJsxElement(node) && node.openingElement.tagName.getText(tree) === 'button' &&
-        node.getText(tree).includes("editingDirectMessageId ? 'Kaydet' : 'Gönder'")) return node
+        node.getText(tree).includes("messageBusy ? 'Kontrol ediliyor…' : editingDirectMessageId ? 'Kaydet' : 'Gönder'")) return node
     return ts.forEachChild(node, find)
   }
   const button = find(tree)
@@ -241,14 +241,16 @@ test('message send button remains available while sending or with an empty draft
     compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
   }).outputText
   const { createElement } = await import('react')
-  const render = new Function('React', 'features', 'editingDirectMessageId', code)
-  assert.deepEqual(render({ createElement }, { 'direct-messages': true }, null).props.children, 'Gönder')
-  assert.equal(render({ createElement }, { 'direct-messages': true }, null).props.disabled, false)
-  assert.equal(render({ createElement }, { 'direct-messages': false }, null).props.disabled, true)
-  assert.equal(render({ createElement }, { 'direct-messages': true }, 'id').props.children, 'Kaydet')
+  const render = new Function('React', 'features', 'editingDirectMessageId', 'messageBusy', code)
+  assert.deepEqual(render({ createElement }, { 'direct-messages': true }, null, false).props.children, 'Gönder')
+  assert.equal(render({ createElement }, { 'direct-messages': true }, null, false).props.disabled, false)
+  assert.equal(render({ createElement }, { 'direct-messages': true }, null, true).props.children, 'Kontrol ediliyor…')
+  assert.equal(render({ createElement }, { 'direct-messages': true }, null, true).props.disabled, true)
+  assert.equal(render({ createElement }, { 'direct-messages': false }, null, false).props.disabled, true)
+  assert.equal(render({ createElement }, { 'direct-messages': true }, 'id', false).props.children, 'Kaydet')
 })
 
-test('empty submissions show an error and repeated sends are queued while another send is busy', async () => {
+test('paid first-message approval gates queueing; declining leaves the draft unsent', async () => {
   const source = await readFile(new URL('../src/components/Notifications.tsx', import.meta.url), 'utf8')
   const tree = ts.createSourceFile('Notifications.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   function find(node) {
@@ -269,14 +271,26 @@ test('empty submissions show an error and repeated sends are queued while anothe
   const messages = []
   const queued = []
   const makeHandler = new Function('conversation', 'messageDraft', 'messageBusy', 'editingDirectMessageId',
-    'setMessageError', 'stopTyping', 'outbox', 'setMessageDraft', 'setDirectReplyTarget', 'directReplyTarget', code)
+    'setMessageError', 'stopTyping', 'outbox', 'setMessageDraft', 'setDirectReplyTarget', 'directReplyTarget',
+    'conversationRef', 'getMessageAccess', 'setMessageBusy', 'navigator', 'window', code)
   const event = { preventDefault() {} }
-  const run = (draft) => makeHandler({ friendId: 'friend', friendName: 'Ada' }, draft, true, null,
+  const target = { friendId: 'friend', friendName: 'Ada' }
+  const draftChanges = []
+  const createHandler = (draft, approved) => makeHandler(target, draft, false, null,
     (value) => messages.push(value), () => {}, { enqueue: (...args) => queued.push(args) },
-    () => {}, () => {}, null)(event)
-  await run('hello')
-  await run('hello')
-  await run('  ')
-  assert.deepEqual(queued.map((args) => args[2]), ['hello', 'hello'])
-  assert.deepEqual(messages, [null, null, 'Önce bir mesaj yaz.'])
+    (value) => draftChanges.push(value), () => {}, null,
+    { current: target }, async () => ({ active: false, price: 5, durationMinutes: 30 }),
+    () => {}, { onLine: true }, { confirm: () => approved })
+  await createHandler('mesajım', false)(event)
+  assert.equal(queued.length, 0)
+  assert.deepEqual(draftChanges, [])
+  assert.deepEqual(messages, [null])
+  await createHandler('mesajım', true)(event)
+  assert.equal(queued.length, 1)
+  assert.deepEqual(queued[0], ['friend', 'Ada', 'mesajım', undefined, {
+    expectedPrice: 5, expectedDurationMinutes: 30, confirmStart: true,
+  }])
+  assert.deepEqual(draftChanges, [''])
+  await createHandler('  ', true)(event)
+  assert.equal(messages.at(-1), 'Önce bir mesaj yaz.')
 })

@@ -61,7 +61,11 @@ test('message list and open conversation show paid status without displaying fre
   assert.equal(row(paid, 60_000).props.children, 'Süre aktif değil')
   assert.equal(dialog(React, messageAccessStatus, { gold: true }, { ...paid, price: 0 }, 0), null)
   assert.equal(dialog(React, messageAccessStatus, { gold: false }, paid, 0), false)
-  assert.equal(dialog(React, messageAccessStatus, { gold: true }, paid, 1_000).props.children, 'Kalan sohbet süresi: 59 sn')
+  const activeStatus = dialog(React, messageAccessStatus, { gold: true }, paid, 1_000)
+  assert.equal(activeStatus.props.children, 'Kalan sohbet süresi: 59 sn')
+  assert.equal(activeStatus.props.className, 'direct-message-access-status')
+  const notifications = await readFile(new URL('../src/components/Notifications.tsx', import.meta.url), 'utf8')
+  assert.ok(notifications.indexOf('direct-message-access-status') < notifications.indexOf('className="direct-message-list"'))
 })
 
 test('message list refreshes individual access on messages and ignores stale responses', async () => {

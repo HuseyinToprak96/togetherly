@@ -48,6 +48,22 @@ test('failed session restoration returns to login and inline login opens rooms',
   assert.match(source, /setAuthDialogOpen\(false\)\s+if \(!authDialogOpen\) setActiveTab\('rooms'\)/)
 })
 
+test('bottom navigation orders daily features around the centered rooms tab', async () => {
+  const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  const start = source.indexOf('<nav className="lobby-tabs"')
+  const end = source.indexOf('</nav>', start)
+  assert.ok(start >= 0 && end > start)
+  const nav = source.slice(start, end)
+  const ids = [...nav.matchAll(/id="(tasks|games|rooms|messages|profile)-tab"/g)].map((match) => match[1])
+  assert.deepEqual(ids, ['tasks', 'games', 'rooms', 'messages', 'profile'])
+  assert.match(nav, /visibleTaskStatus\?\.enabled/)
+  assert.match(nav, /lobby-rooms-orb/)
+  assert.match(css, /\.lobby-tabs \{[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/)
+  assert.match(css, /#rooms-tab \{ grid-column: 3; \}/)
+  assert.match(css, /prefers-reduced-motion: reduce[^}]*lobby-rooms-orb \{ animation: none;/)
+})
+
 test('bottom navigation returns to the default room, message and profile sections on every click', async () => {
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
   const tree = ts.createSourceFile('Lobby.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)

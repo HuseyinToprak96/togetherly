@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AUTH_TOKEN_KEY, getCurrentAccount, type DirectMessage } from './api'
+import { AUTH_TOKEN_KEY, getCurrentAccount, type DirectMessage, type QueuedMessageTerms } from './api'
 import { enqueueMessage, OUTBOX_CHANGED, processOutbox, readOutbox, retryMessage, withOutboxLock, type OutboxMessage } from './messageOutbox'
 
 type Identity = { token: string; accountId: string; verified: boolean }
@@ -108,10 +108,13 @@ export function useMessageOutbox(sessionToken: string | null, onSent: (message: 
     }
   }, [accountId, sessionToken, verified, setError])
 
-  const enqueue = useCallback((friendId: string, friendName: string, text: string, replyToMessageId?: string) => {
+  const enqueue = useCallback((
+    friendId: string, friendName: string, text: string, replyToMessageId?: string,
+    terms?: Omit<QueuedMessageTerms, 'operationId'>,
+  ) => {
     if (!accountId || !sessionToken || localStorage.getItem(AUTH_TOKEN_KEY) !== sessionToken)
       throw new Error('Hesap bilgisi henüz hazır değil; mesajın kaydedilmedi.')
-    enqueueMessage(accountId, friendId, friendName, text, replyToMessageId)
+    enqueueMessage(accountId, friendId, friendName, text, replyToMessageId, terms)
   }, [accountId, sessionToken])
 
   const retry = useCallback((message: OutboxMessage) => {
