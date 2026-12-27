@@ -21,10 +21,12 @@ public sealed record DailyGameView(
     long? ElapsedMilliseconds,
     int? Rank,
     DailyGameLeader[] Leaders,
-    bool HasMoreLeaders);
+    bool HasMoreLeaders,
+    string? Difficulty = null);
 public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false);
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
-public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution);
+public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution,
+    string? Difficulty = null);
 public sealed record DailyGameDraft(DailyGamePuzzleRecord Puzzle, string Difficulty, bool Approved, bool Frozen, int Revision);
 public sealed record DailyGamePrizeAward(Guid AccountId, string Game, bool Permanent);
 public sealed record DailyGameGoldAward(Guid AccountId, string Game, int Amount, bool FirstPlace);
@@ -86,7 +88,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
             var puzzle = await GetPuzzleAsync(period, type, cancellationToken);
             games.Add(new DailyGameView(type, puzzle.ZipCheckpoints, puzzle.SudokuPuzzle,
                 userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders.ToArray(),
-                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count));
+                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count, puzzle.Difficulty));
         }
         return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay);
     }
@@ -321,20 +323,49 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         if (puzzle is null)
         {
             var draft = await FreezeDraftAsync(period, game, cancellationToken);
-            var generated = draft?.Puzzle ?? CreatePuzzle(period, game);
+            var generated = draft is null
+                ? CreatePuzzle(period, game)
+                : draft.Puzzle with { Difficulty = draft.Difficulty };
             if (await database.TryCreateAsync(path, generated, cancellationToken)) puzzle = generated;
             else puzzle = await database.GetAsync<DailyGamePuzzleRecord>(path, cancellationToken);
         }
         if (puzzle is null || puzzle.Type != game)
             throw new InvalidOperationException("Günlük bulmaca kaydı doğrulanamadı.");
+        if (puzzle.Difficulty is null)
+        {
+            var draft = await database.GetAsync<DailyGameDraft>($"dailyGameDrafts/{period}/{game}", cancellationToken);
+            var matchesDraft = draft is not null && (game == "zip"
+                ? draft.Puzzle.ZipCheckpoints is { } draftCheckpoints &&
+                  puzzle.ZipCheckpoints is { } puzzleCheckpoints &&
+                  draftCheckpoints.SequenceEqual(puzzleCheckpoints)
+                : draft.Puzzle.SudokuPuzzle == puzzle.SudokuPuzzle);
+            var difficulty = draft is not null && matchesDraft
+                ? draft.Difficulty
+                : InferDifficulty(puzzle);
+            if (difficulty is not null) puzzle = puzzle with { Difficulty = difficulty };
+        }
         return PuzzleCache.GetOrAdd((period, game), puzzle);
+    }
+
+    private static string? InferDifficulty(DailyGamePuzzleRecord puzzle)
+    {
+        if (puzzle.Type == "zip")
+            return puzzle.ZipCheckpoints?.Length switch { 25 => "easy", 36 => "medium", 49 => "hard", _ => null };
+        return puzzle.SudokuPuzzle?.Count(value => value != '0') switch
+        {
+            24 or 28 => "easy",
+            22 => "medium",
+            18 => "hard",
+            _ => null
+        };
     }
 
     private static DailyGamePuzzleRecord CreatePuzzle(string period, string game)
     {
         var seedBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"togetherly-daily:{period}:{game}"));
         var random = new StableRandom(BitConverter.ToUInt32(seedBytes, 0));
-        return game == "zip" ? CreateZip(random, DailyZipDifficulty(period)) : CreateMiniSudoku(random);
+        var difficulty = game == "zip" ? DailyZipDifficulty(period) : DailySudokuDifficulty(period);
+        return game == "zip" ? CreateZip(random, difficulty) : CreateSudoku(random, difficulty);
     }
 
     private static string DailyZipDifficulty(string period)
@@ -366,7 +397,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         var number = 1;
         for (var index = 0; index < path.Count - 1; index += step) clues[path[index]] = number++;
         clues[path[^1]] = number;
-        return new DailyGamePuzzleRecord("zip", clues, null, null);
+        return new DailyGamePuzzleRecord("zip", clues, null, null, difficulty);
     }
 
     private static DailyGamePuzzleRecord CreateMiniSudoku(StableRandom random)

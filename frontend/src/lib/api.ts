@@ -164,6 +164,7 @@ export const markDailyTasksSeen = (period: string) => request<void>('/api/daily-
 export type DailyGameLeader = { displayName: string; elapsedMilliseconds: number; rank: number }
 export type DailyGameEntry = {
   type: 'zip' | 'sudoku'
+  difficulty?: 'easy' | 'medium' | 'hard' | 'custom' | null
   zipCheckpoints: number[] | null
   sudokuPuzzle: string | null
   startedAt: number | null
@@ -265,7 +266,9 @@ export type Friend = { id: string; displayName: string; friendCode: string; avat
 export type SocialFeatureId = 'private-calls' | 'pokes' | 'direct-messages' | 'group-messages' | 'friend-requests'
 export type RoomFeatureId = 'room-lock' | 'screen-share'
 export type RoomCreationFeatureId = 'public-room-creation' | 'pair-room-creation'
-export type ButtonFeatureId = 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera' | 'vs-rooms-tab'
+export type ButtonFeatureId =
+  | 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera' | 'vs-rooms-tab'
+  | 'room-song-mode' | 'room-cinema-mode' | 'room-karaoke-mode'
 export type NotificationFeatureId =
   | 'notify-friend-requests' | 'notify-room-invites' | 'notify-room-arrivals'
   | 'notify-friend-pokes' | 'notify-missed-calls' | 'notify-direct-messages' | 'notify-friend-public-rooms'

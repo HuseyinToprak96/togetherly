@@ -4441,6 +4441,8 @@ public sealed class RoomHub(
     public async Task SetKaraokeMode(bool enabled)
     {
         var (live, me) = Current();
+        if (enabled && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomKaraokeMode, Context.ConnectionAborted))
+            throw new HubException("Karaoke modu yönetici tarafından kapatıldı.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -4490,6 +4492,8 @@ public sealed class RoomHub(
     public async Task SetCinemaMode(bool enabled)
     {
         var (live, me) = Current();
+        if (enabled && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomCinemaMode, Context.ConnectionAborted))
+            throw new HubException("Film modu yönetici tarafından kapatıldı.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {

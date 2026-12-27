@@ -64,12 +64,16 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string RoomGames = "room-games";
     public const string RoomYouTube = "room-youtube";
     public const string RoomCamera = "room-camera";
+    public const string RoomSongMode = "room-song-mode";
+    public const string RoomCinemaMode = "room-cinema-mode";
+    public const string RoomKaraokeMode = "room-karaoke-mode";
     public const string VsRoomsTab = "vs-rooms-tab";
     public const string PublicRoomCreation = "public-room-creation";
     public const string PairRoomCreation = "pair-room-creation";
     public const string ModernAppearance = "modern-appearance";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, GroupMessages, FriendRequests];
-    private static readonly string[] ButtonFeatures = [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera, VsRoomsTab];
+    private static readonly string[] ButtonFeatures =
+        [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera, RoomSongMode, RoomCinemaMode, RoomKaraokeMode, VsRoomsTab];
     private static readonly string[] NotificationFeatures =
     [
         NotifyFriendRequests, NotifyRoomInvites, NotifyRoomArrivals, NotifyFriendPokes,

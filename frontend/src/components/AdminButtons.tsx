@@ -11,6 +11,7 @@ import {
   setRoomThemesEnabled,
   setSocialFeature,
   type AdminRoomJoinRequest,
+  type ButtonFeatureId,
   type SocialFeatures,
 } from '../lib/api'
 import { GAMES, type GameId, type GameVisibility } from '../lib/games'
@@ -92,7 +93,7 @@ export function AdminButtons({ accountName, onEnterRoom }: Props) {
     }
   }, [])
 
-  const toggleFeature = async (id: 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera' | 'vs-rooms-tab' | 'pokes' | 'private-calls') => {
+  const toggleFeature = async (id: ButtonFeatureId | 'pokes' | 'private-calls') => {
     if (!features) return
     setBusy(id)
     setError(null)
@@ -162,6 +163,9 @@ export function AdminButtons({ accountName, onEnterRoom }: Props) {
           <ToggleRow label="Yönetici çağırma simgesi" description="Oda ayarlarından yöneticilere katılma isteği gönder." enabled={features['admin-room-requests']} disabled={busy !== null} onToggle={() => void toggleFeature('admin-room-requests')} />
           <ToggleRow label="Oyunlar" description="Odalardaki oyun simgesini ve oyunları devre dışı bırak." enabled={features['room-games']} disabled={busy !== null} onToggle={() => void toggleFeature('room-games')} />
           <ToggleRow label="YouTube" description="Odalarda YouTube oynatma ve video kontrollerini devre dışı bırak." enabled={features['room-youtube']} disabled={busy !== null} onToggle={() => void toggleFeature('room-youtube')} />
+          <ToggleRow label="Şarkı modu" description="Özel odalardaki mod seçicisinde Şarkı modu seçeneğini göster veya gizle." enabled={features['room-song-mode']} disabled={busy !== null} onToggle={() => void toggleFeature('room-song-mode')} />
+          <ToggleRow label="Film modu" description="Özel odalardaki mod seçicisinde Film modu seçeneğini göster veya gizle." enabled={features['room-cinema-mode']} disabled={busy !== null} onToggle={() => void toggleFeature('room-cinema-mode')} />
+          <ToggleRow label="Karaoke modu" description="Özel odalardaki mod seçicisinde Karaoke modu seçeneğini göster veya gizle." enabled={features['room-karaoke-mode']} disabled={busy !== null} onToggle={() => void toggleFeature('room-karaoke-mode')} />
           <ToggleRow label="Kamera" description="Tüm odalardaki kamera simgelerini ve kamera yayınını devre dışı bırak." enabled={features['room-camera']} disabled={busy !== null} onToggle={() => void toggleFeature('room-camera')} />
           <ToggleRow label="Temalar" description="Özel odalardaki tema seçimini devre dışı bırak." enabled={themesEnabled === true} disabled={busy !== null || themesEnabled === null} onToggle={() => void toggleThemes()} />
           {games && GAMES.map((game) => (

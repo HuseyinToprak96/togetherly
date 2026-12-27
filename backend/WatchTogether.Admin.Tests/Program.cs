@@ -1157,12 +1157,24 @@ foreach (var difficulty in new[] { "easy", "medium", "hard" })
 {
     var zipDraft = DailyGameService.GenerateDraft("zip", difficulty);
     var sudokuDraft = DailyGameService.GenerateDraft("sudoku", difficulty);
+    var maxCluesPerUnit = difficulty switch { "medium" => 3, "hard" => 2, _ => 6 };
+    var sudokuClues = sudokuDraft.SudokuPuzzle!;
+    var rowsRespectLimit = Enumerable.Range(0, 6)
+        .All(row => sudokuClues.Skip(row * 6).Take(6).Count(value => value != '0') <= maxCluesPerUnit);
+    var columnsRespectLimit = Enumerable.Range(0, 6)
+        .All(column => Enumerable.Range(0, 6).Count(row => sudokuClues[row * 6 + column] != '0') <= maxCluesPerUnit);
+    var boxesRespectLimit = Enumerable.Range(0, 3).SelectMany(boxRow =>
+            Enumerable.Range(0, 2).Select(boxColumn => (boxRow, boxColumn)))
+        .All(box => Enumerable.Range(0, 2).SelectMany(row => Enumerable.Range(0, 3)
+                .Select(column => sudokuClues[(box.boxRow * 2 + row) * 6 + box.boxColumn * 3 + column]))
+            .Count(value => value != '0') <= maxCluesPerUnit);
     Check(DailyGameService.ValidateDraft("zip", zipDraft).ZipCheckpoints!.Count(x => x > 0) ==
           13 &&
           zipDraft.ZipCheckpoints!.Length == (difficulty == "easy" ? 25 : difficulty == "medium" ? 36 : 49) &&
           DailyGameService.ValidateDraft("sudoku", sudokuDraft).SudokuSolution == sudokuDraft.SudokuSolution &&
-          sudokuDraft.SudokuPuzzle!.Count(x => x == '0') == (difficulty == "easy" ? 8 : difficulty == "medium" ? 14 : 18),
-        $"{difficulty} daily games are solvable with distinct clue counts");
+          rowsRespectLimit && columnsRespectLimit && boxesRespectLimit &&
+          sudokuDraft.SudokuPuzzle!.Count(x => x == '0') == (difficulty == "easy" ? 12 : difficulty == "medium" ? 18 : 24),
+        $"{difficulty} daily Sudoku has one solution and respects its per-region clue limit");
 }
 foreach (var size in new[] { 5, 6, 7 })
 {
@@ -1208,13 +1220,21 @@ var tomorrow = await reviewGames.GetScheduledDraftsAsync("20420602");
 var later = await reviewGames.GetScheduledDraftsAsync("20420603");
 var tomorrowSaved = await reviewGames.UpdateDraftAsync(tomorrow.Period, "zip", tomorrow.Games["zip"].Revision, null, "easy", false);
 var laterSaved = await reviewGames.UpdateDraftAsync(later.Period, "zip", later.Games["zip"].Revision, null, "hard", false);
+var tomorrowSudokuSaved = await reviewGames.UpdateDraftAsync(tomorrow.Period, "sudoku",
+    tomorrow.Games["sudoku"].Revision, null, "hard", false);
+var laterSudokuSaved = await reviewGames.UpdateDraftAsync(later.Period, "sudoku",
+    later.Games["sudoku"].Revision, null, "easy", false);
 var reloadedTomorrow = await reviewGames.GetScheduledDraftsAsync("20420602");
 var reloadedLater = await reviewGames.GetScheduledDraftsAsync("20420603");
 Check(reloadedTomorrow.Games["zip"].Puzzle.ZipCheckpoints!.SequenceEqual(tomorrowSaved.Puzzle.ZipCheckpoints!) &&
       reloadedLater.Games["zip"].Puzzle.ZipCheckpoints!.SequenceEqual(laterSaved.Puzzle.ZipCheckpoints!) &&
       reloadedTomorrow.Games["zip"].Puzzle.ZipCheckpoints!.Length == 25 &&
-      reloadedLater.Games["zip"].Puzzle.ZipCheckpoints!.Length == 49,
-    "different future dates retain their independently generated games");
+      reloadedLater.Games["zip"].Puzzle.ZipCheckpoints!.Length == 49 &&
+      reloadedTomorrow.Games["sudoku"].Difficulty == "hard" &&
+      reloadedTomorrow.Games["sudoku"].Puzzle.SudokuPuzzle == tomorrowSudokuSaved.Puzzle.SudokuPuzzle &&
+      reloadedLater.Games["sudoku"].Difficulty == "easy" &&
+      reloadedLater.Games["sudoku"].Puzzle.SudokuPuzzle == laterSudokuSaved.Puzzle.SudokuPuzzle,
+    "different future dates retain their independently generated games and Sudoku difficulties");
 foreach (var invalidPeriod in new[] { "20420601", "20420531", "20420230", "2042/06/02", "../zip" })
 {
     try { await reviewGames.GetScheduledDraftsAsync(invalidPeriod); throw new Exception("invalid scheduled date accepted"); }
@@ -1233,13 +1253,16 @@ try
 catch (DailyGameDraftConflictException) { }
 var tomorrowPublished = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
 Check(tomorrowPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(tomorrowSaved.Puzzle.ZipCheckpoints!) &&
-      tomorrowPublished.Games.Single(game => game.Type == "sudoku").SudokuPuzzle == tomorrow.Games["sudoku"].Puzzle.SudokuPuzzle,
-    "scheduled games publish unchanged at their date and cannot be edited after noon");
+      tomorrowPublished.Games.Single(game => game.Type == "sudoku").SudokuPuzzle == tomorrowSudokuSaved.Puzzle.SudokuPuzzle &&
+      tomorrowPublished.Games.Single(game => game.Type == "sudoku").Difficulty == "hard",
+    "scheduled games and Sudoku difficulty publish unchanged at their date and cannot be edited after noon");
 reviewClock.Now = DateTimeOffset.Parse("2042-06-03T09:00:00Z");
 var laterPublished = await reviewGames.GetOverviewAsync(null, reviewClock.Now);
-Check(laterPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(laterSaved.Puzzle.ZipCheckpoints!),
+Check(laterPublished.Games.Single(game => game.Type == "zip").ZipCheckpoints!.SequenceEqual(laterSaved.Puzzle.ZipCheckpoints!) &&
+      laterPublished.Games.Single(game => game.Type == "sudoku").Difficulty == "easy",
     "a later date publishes its own scheduled game");
 var autoSizes = new HashSet<int>();
+var autoSudokuDifficulties = new HashSet<string>();
 for (var day = 0; day < 15; day++)
 {
     reviewClock.Now = DateTimeOffset.Parse("2044-04-01T07:00:00Z").AddDays(day);
@@ -1252,8 +1275,15 @@ for (var day = 0; day < 15; day++)
           DailyGameService.ValidateDraft("zip", new DailyGamePuzzleRecord("zip", fallbackZip, null, null)).ZipCheckpoints!.Length == expectedSize,
         "automatic daily Zip difficulty matches the draft and no-draft fallback");
     autoSizes.Add(expectedSize);
+    var sudokuView = fallback.Games.Single(game => game.Type == "sudoku");
+    var automaticSudokuDraft = (await reviewGames.GetReviewDraftsAsync())!.Games["sudoku"];
+    Check(sudokuView.Difficulty == automaticSudokuDraft.Difficulty,
+        "automatic daily Sudoku uses the same selected difficulty as its review draft");
+    autoSudokuDifficulties.Add(automaticSudokuDraft.Difficulty);
 }
 Check(autoSizes.SetEquals(new[] { 25, 36, 49 }), "automatic Zip difficulty can select all three board sizes");
+Check(autoSudokuDifficulties.SetEquals(new[] { "easy", "medium", "hard" }),
+    "automatic daily Sudoku difficulty can select all three levels");
 reviewClock.Now = DateTimeOffset.Parse("2041-03-20T07:00:00Z");
 var review = (await reviewGames.GetReviewDraftsAsync())!;
 var repeatedReview = (await reviewGames.GetReviewDraftsAsync())!;
@@ -4015,9 +4045,26 @@ var roomFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesCh
 Check(await socialController.Set(SocialFeatureSettings.RoomLock, new(false), default) is OkObjectResult &&
       await socialController.Set(SocialFeatureSettings.ScreenShare, new(true), default) is OkObjectResult,
     "admin can change room feature visibility");
+var roomModeFeatures = new[]
+{
+    SocialFeatureSettings.RoomSongMode, SocialFeatureSettings.RoomCinemaMode, SocialFeatureSettings.RoomKaraokeMode
+};
+var roomModeDefaults = await Task.WhenAll(roomModeFeatures.Select(feature => socialFeatures.IsEnabledAsync(feature)));
+Check(roomModeFeatures.All(feature => SocialFeatureSettings.IsKnown(feature) &&
+          SocialFeatureSettings.IsButtonFeature(feature)) &&
+      roomModeDefaults.All(enabled => enabled),
+    "song, cinema and karaoke modes are independently configurable buttons and enabled by default");
+foreach (var feature in roomModeFeatures)
+{
+    Check(await socialController.Set(feature, new(false), default) is OkObjectResult &&
+          !await socialFeatures.IsEnabledAsync(feature) &&
+          await socialController.Set(feature, new(true), default) is OkObjectResult &&
+          await socialFeatures.IsEnabledAsync(feature),
+        $"{feature} can be toggled in admin button settings");
+}
 var persistedFeatures = await new SocialFeatureSettings(database).GetAsync();
 Check(!persistedFeatures[SocialFeatureSettings.RoomLock] && persistedFeatures[SocialFeatureSettings.ScreenShare] &&
-      hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == roomFeatureEvents + 2,
+      hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == roomFeatureEvents + 2 + roomModeFeatures.Length * 2,
     "room feature visibility persists and is broadcast");
 var notificationFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
 Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, new(false), default) is OkObjectResult &&
@@ -7228,6 +7275,14 @@ var cinemaOwnerHub = ManagedHub("cinema-0", cinemaOwner);
 var cinemaGuestHub = ManagedHub("cinema-1", cinemaRoom.Members["cinema-1"].AccountId);
 var cinemaListenerHub = ManagedHub("cinema-2", cinemaRoom.Members["cinema-2"].AccountId);
 var cinemaUnseatedHub = ManagedHub("cinema-3", cinemaRoom.Members["cinema-3"].AccountId);
+await socialFeatures.SetAsync(SocialFeatureSettings.RoomKaraokeMode, false);
+try { await cinemaOwnerHub.SetKaraokeMode(true); throw new Exception("disabled karaoke mode was enabled"); }
+catch (HubException exception) when (exception.Message.Contains("yönetici tarafından kapatıldı")) { }
+await socialFeatures.SetAsync(SocialFeatureSettings.RoomKaraokeMode, true);
+await socialFeatures.SetAsync(SocialFeatureSettings.RoomCinemaMode, false);
+try { await cinemaOwnerHub.SetCinemaMode(true); throw new Exception("disabled cinema mode was enabled"); }
+catch (HubException exception) when (exception.Message.Contains("yönetici tarafından kapatıldı")) { }
+await socialFeatures.SetAsync(SocialFeatureSettings.RoomCinemaMode, true);
 var permissionTrack = Guid.NewGuid();
 cinemaRoom.Playback = new PlaybackState(permissionTrack, false, 60, LiveRoom.Now());
 foreach (var target in new[] { 30d, 90d })

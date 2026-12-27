@@ -116,6 +116,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const me = state?.members.find((member) => member.connectionId === state.you)
   const gamesEnabled = socialFeatures?.['room-games'] !== false
   const youtubeEnabled = socialFeatures?.['room-youtube'] !== false
+  const songModeEnabled = socialFeatures?.['room-song-mode'] !== false
+  const cinemaModeEnabled = socialFeatures?.['room-cinema-mode'] !== false
+  const karaokeModeEnabled = socialFeatures?.['room-karaoke-mode'] !== false
   const cameraEnabled = socialFeatures?.['room-camera'] !== false
   const canUseYouTube = Boolean(state?.canUseYouTube && youtubeEnabled)
   const isGroupRoom = Boolean(state?.isPublic && (state.ownerAccountId || state.cardKind === 0))
@@ -1817,9 +1820,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               <select aria-label="Oynatıcı modu" disabled={activityBusy || status !== 'online'}
                 value={state.karaokeMode ? 'karaoke' : state.cinemaMode ? 'cinema' : 'song'}
                 onChange={(event) => void changePlayerMode(event.currentTarget.value as 'song' | 'cinema' | 'karaoke')}>
-                <option value="song">Şarkı modu</option>
-                <option value="cinema">Film modu</option>
-                <option value="karaoke">Karaoke modu</option>
+                {(songModeEnabled || (!state.cinemaMode && !state.karaokeMode)) &&
+                  <option value="song">Şarkı modu</option>}
+                {(cinemaModeEnabled || state.cinemaMode && !state.karaokeMode) &&
+                  <option value="cinema">Film modu</option>}
+                {(karaokeModeEnabled || state.karaokeMode) &&
+                  <option value="karaoke">Karaoke modu</option>}
               </select>
             </label>}
             {state.karaokeMode && <>

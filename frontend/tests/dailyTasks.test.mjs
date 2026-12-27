@@ -90,6 +90,7 @@ test('daily games have a dedicated main-navigation tab and server-backed one-try
   assert.match(games, /await markDailyGamesSeen\(result\.period\)/)
   assert.match(games, /togetherly:daily-games-seen/)
   assert.match(games, /unlocked={isMember && game\.elapsedMilliseconds !== null}/)
+  assert.match(games, /difficultyLabels\[game\.difficulty\]/)
   assert.match(games, /Sıralama kendi bulmacanı tamamlayınca açılır/)
 })
 

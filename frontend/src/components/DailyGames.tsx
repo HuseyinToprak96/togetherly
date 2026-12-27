@@ -10,6 +10,7 @@ const gameLabels = {
   zip: { name: 'İz Rotası', icon: '⌁', detail: 'Tek çizgiyle tüm kareleri tamamla.' },
   sudoku: { name: 'Sayı Örgüsü', icon: '▦', detail: 'Her satır, sütun ve 2×3 kutuda 1–6.' },
 } as const
+const difficultyLabels = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', custom: 'Özel' } as const
 
 type PracticeSession = {
   type: DailyGameEntry['type']
@@ -240,7 +241,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
           return <button type="button" className={`daily-game-card daily-game-card-${game.type}`} key={game.type} onClick={() => void start(game.type)} disabled={busy}>
             <span className={`daily-game-icon ${game.type}`} aria-hidden="true">{label.icon}</span>
             <span className="daily-game-card-copy"><strong>{label.name}</strong>
-              <small>{game.elapsedMilliseconds !== null
+              <small>{game.difficulty ? `${difficultyLabels[game.difficulty]} · ` : ''}{game.elapsedMilliseconds !== null
                 ? `Tamamlandı · ${formatDailyGameTime(game.elapsedMilliseconds)}`
                 : game.startedAt !== null ? 'Devam et · süren işliyor' : label.detail}</small>
             </span>
@@ -407,7 +408,8 @@ function DailyGameScreen({
     <button className="daily-game-back" type="button" onClick={onBack}>‹ Oyunlara dön</button>
     <header className="daily-game-screen-heading">
       <div><span className="daily-games-kicker">BUGÜNÜN BULMACASI</span><h2>{label.name}</h2>
-        <p>{game.type === 'zip' ? '1’den başlayarak sürükle; tüm karelerden geçip son sayıda bitir.' : label.detail}</p></div>
+        <p>{game.difficulty ? `${difficultyLabels[game.difficulty]} seviye · ` : ''}
+          {game.type === 'zip' ? '1’den başlayarak sürükle; tüm karelerden geçip son sayıda bitir.' : label.detail}</p></div>
       {started && <time className="daily-game-timer">{formatDailyGameTime(elapsed)}</time>}
     </header>
     {!started ? <div className="daily-game-start-card">

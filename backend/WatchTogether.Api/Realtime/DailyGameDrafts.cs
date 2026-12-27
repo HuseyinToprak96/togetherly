@@ -40,7 +40,7 @@ public sealed partial class DailyGameService
             var path = DraftPath(period, game);
             if (await database.GetAsync<DailyGameDraft>(path, cancellationToken) is null)
             {
-                var difficulty = game == "zip" ? DailyZipDifficulty(period) : "medium";
+                var difficulty = game == "zip" ? DailyZipDifficulty(period) : DailySudokuDifficulty(period);
                 var puzzle = GenerateDraft(game, difficulty);
                 EnsureEditablePeriod(period, CurrentTime);
                 await database.TryCreateAsync(path, new DailyGameDraft(puzzle, difficulty, false, false, 0), cancellationToken);
@@ -96,7 +96,11 @@ public sealed partial class DailyGameService
                 throw new DailyGameDraftConflictException("Bulmaca başka bir yönetici tarafından değiştirildi; listeyi yenile.");
             return current with
             {
-                Puzzle = puzzle ?? current.Puzzle, Difficulty = difficulty ?? (puzzle is null ? current.Difficulty : "custom"),
+                Puzzle = (puzzle ?? current.Puzzle) with
+                {
+                    Difficulty = difficulty ?? (puzzle is null ? current.Difficulty : "custom")
+                },
+                Difficulty = difficulty ?? (puzzle is null ? current.Difficulty : "custom"),
                 Approved = approve && puzzle is null, Revision = current.Revision + 1
             };
         }, cancellationToken);
@@ -226,26 +230,56 @@ public sealed partial class DailyGameService
         var random = new StableRandom(BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4)));
         if (game == "zip")
             return CreateZip(random, difficulty);
-        var hidden = difficulty == "easy" ? 8 : difficulty == "medium" ? 14 : 18;
-        for (var attempt = 0; attempt < 30; attempt++)
+        return CreateSudoku(random, difficulty);
+    }
+
+    private static string DailySudokuDifficulty(string period)
+    {
+        var seed = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"togetherly-daily-sudoku-difficulty:{period}"));
+        return new StableRandom(BitConverter.ToUInt32(seed, 0)).Next(3) switch
+        {
+            0 => "easy",
+            1 => "medium",
+            _ => "hard"
+        };
+    }
+
+    private static DailyGamePuzzleRecord CreateSudoku(StableRandom random, string difficulty)
+    {
+        if (difficulty == "easy")
+            return CreateMiniSudoku(random) with { Difficulty = difficulty };
+
+        var clueLimit = difficulty == "medium" ? 3 : 2;
+        for (var attempt = 0; attempt < 1000; attempt++)
         {
             var solution = CreateMiniSudoku(random).SudokuSolution!;
-            var cells = solution.ToCharArray();
+            var cells = new char[36];
+            Array.Fill(cells, '0');
+            var rowCounts = new int[6];
+            var columnCounts = new int[6];
+            var boxCounts = new int[6];
             var order = Enumerable.Range(0, 36).ToArray();
             for (var index = order.Length - 1; index > 0; index--)
             {
                 var swap = random.Next(index + 1);
                 (order[index], order[swap]) = (order[swap], order[index]);
             }
-            var removed = 0;
+            var clueCount = 0;
             foreach (var index in order)
             {
-                var value = cells[index];
-                cells[index] = '0';
-                if (SolveSudoku(new string(cells)).Count == 1) removed++;
-                else cells[index] = value;
-                if (removed == hidden) return new DailyGamePuzzleRecord("sudoku", null, new string(cells), solution);
+                var row = index / 6;
+                var column = index % 6;
+                var box = row / 2 * 2 + column / 3;
+                if (rowCounts[row] == clueLimit || columnCounts[column] == clueLimit ||
+                    boxCounts[box] == clueLimit) continue;
+                cells[index] = solution[index];
+                rowCounts[row]++;
+                columnCounts[column]++;
+                boxCounts[box]++;
+                if (++clueCount == clueLimit * 6) break;
             }
+            if (clueCount == clueLimit * 6 && SolveSudoku(new string(cells)).Count == 1)
+                return new DailyGamePuzzleRecord("sudoku", null, new string(cells), solution, difficulty);
         }
         throw new InvalidOperationException("Seçilen zorlukta bulmaca üretilemedi; tekrar dene.");
     }

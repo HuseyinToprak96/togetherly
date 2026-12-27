@@ -90,6 +90,7 @@ export function AdminDailyGames() {
   return <section className="admin-section admin-daily-tasks">
     <h2>Günlük oyun planlama</h2>
     <p className="account-empty">Bir yayın tarihi seçip oyunları önceden üret ve kaydet. Kaydedilen oyunlar o gün Türkiye saatiyle 12.00'de, onaylanmasa da yayınlanır.</p>
+    <p className="account-empty">Sayı Örgüsü zorluğu her gün rastgele belirlenir; seçtiğin tarih için buradan farklı bir zorluk ayarlayabilirsin.</p>
     <label>Yayın tarihi
       <input type="date" value={dateValue(period || review?.period || '')} min={dateValue(nextPeriod)} disabled={busy}
         onChange={(event) => {
