@@ -59,13 +59,6 @@ public sealed class UsernameRegistry(FirebaseRealtimeDatabase db)
             await db.DeleteIfEqualAsync(path, currentOwner, cancellationToken);
         }
 
-        var accounts = await db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
-        if (accounts?.Values.Any(account =>
-                account.Id != accountId &&
-                TryNormalize(account.DisplayName, out var existingName) &&
-                existingName == normalized) == true)
-            return false;
-
         if (await db.TryCreateAsync(path, accountId.ToString("N"), cancellationToken))
             return true;
 

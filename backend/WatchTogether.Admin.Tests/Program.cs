@@ -8920,14 +8920,21 @@ using (var authenticationProvider = authenticationServices.BuildServiceProvider(
           handler.AccountsRootReads == readsBeforeAuthentication,
         "authenticating a legacy username checks its registry entry without loading every account");
     var usernameRegistry = authenticationProvider.GetRequiredService<UsernameRegistry>();
+    readsBeforeAuthentication = handler.AccountsRootReads;
     Check(await usernameRegistry.TryClaimAsync(legacyMemberName, legacyMemberId),
-        "explicit legacy username migration claims an available name");
+        "explicit legacy username migration claims an available name without scanning accounts");
+    Check(handler.AccountsRootReads == readsBeforeAuthentication,
+        "claiming a legacy username never reads the full account tree");
     readsBeforeAuthentication = handler.AccountsRootReads;
     legacyAuthentication = await AuthenticateToken(legacyMemberToken);
     Check(legacyAuthentication.Succeeded &&
           legacyAuthentication.Principal?.FindFirst("username_unique")?.Value == "True" &&
           handler.AccountsRootReads == readsBeforeAuthentication,
         "subsequent requests use the account's indexed username claim");
+    var duplicateUsernameId = Guid.NewGuid();
+    Check(!await usernameRegistry.TryClaimAsync(legacyMemberName, duplicateUsernameId) &&
+          handler.AccountsRootReads == readsBeforeAuthentication,
+        "legacy duplicate usernames cannot take an existing claim and do not scan accounts");
 }
 As(authController, affectedAvatarAccount);
 Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&
