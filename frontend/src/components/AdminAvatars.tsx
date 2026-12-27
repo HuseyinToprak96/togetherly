@@ -4,6 +4,7 @@ import { removeAdminAvatar, saveAvatarGroup, setAvatarGroupOrder, setAvatarOptio
 import { Avatar } from '../lib/Avatar'
 import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
 import { useRoomThemes } from '../lib/roomThemes'
+import { prepareAvatarImage } from '../lib/prepareAvatarImage'
 
 function AvatarOptionsEditor({ id, name, groupId, price, themeId, themes, groups, disabled, onSave }: {
   id: string; name: string; groupId: string; price: number; themeId: string | null; themes: RoomTheme[]; groups: AvatarGroup[]; disabled: boolean
@@ -135,16 +136,11 @@ export function AdminAvatars() {
       setError('Yüklemek için bir görsel seç.')
       return
     }
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(avatarFile.type) || avatarFile.size > 256 * 1024) {
-      setError('PNG, JPEG veya WebP biçiminde geçerli bir görsel seç.')
-      return
-    }
-
     setBusy('upload')
     setError(null)
     setMessage(null)
     try {
-      const avatar = await uploadAdminAvatar(avatarName.trim(), avatarFile)
+      const avatar = await uploadAdminAvatar(avatarName.trim(), await prepareAvatarImage(avatarFile))
       setMessage(`“${avatar.name}” avatarı eklendi.`)
       setAvatarName('')
       setAvatarFile(null)
@@ -208,7 +204,7 @@ export function AdminAvatars() {
           <span>Görsel dosyası</span>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" required onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)} />
         </label>
-        <small>PNG, JPEG veya WebP biçimleri desteklenir.</small>
+        <small>PNG, JPEG veya WebP görselleri otomatik olarak uygun boyuta küçültülür.</small>
         <button type="submit" className="primary-button" disabled={busy !== null || !!settingsError || avatarName.trim().length < 2 || !avatarFile}>
           {busy === 'upload' ? 'Yükleniyor…' : 'Avatarı ekle'}
         </button>

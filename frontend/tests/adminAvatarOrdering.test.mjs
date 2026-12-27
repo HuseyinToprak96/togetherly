@@ -22,6 +22,7 @@ const avatars = moduleUrl(`
   export const useAvatarSettings = () => globalThis.avatarOrderSettings
 `)
 const themes = moduleUrl(`export const useRoomThemes = () => ({ catalog: { themes: [] }, error: null, refresh() {} })`)
+const image = moduleUrl(`export const prepareAvatarImage = async (file) => file`)
 const transient = moduleUrl(`export const TransientError = ({ children }) => children`)
 const source = await readFile(new URL('../src/components/AdminAvatars.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
@@ -34,6 +35,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/Avatar'", `from '${avatars}'`)
   .replace("from '../lib/avatars'", `from '${avatars}'`)
   .replace("from '../lib/roomThemes'", `from '${themes}'`)
+  .replace("from '../lib/prepareAvatarImage'", `from '${image}'`)
 const { AdminAvatars } = await import(moduleUrl(compiled))
 
 function find(node, predicate) {
