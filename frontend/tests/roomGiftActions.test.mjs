@@ -487,7 +487,7 @@ test('two-person room card name badges show microphone status', () => {
   assert.match(markup, /class="room-person-copy"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><svg class="app-icon"/)
   assert.match(markup, /class="room-person-copy"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator is-open" role="img" aria-label="Mikrofon açık"/)
   const publicMarkup = render({ showMicrophoneStatus: true, videoStreams: undefined, members: [me, { ...other, mic: true }] })
-  assert.match(publicMarkup, /class="room-person-status" aria-label="Mikrofon açık"><i class="is-open" title="Mikrofon açık"><svg/)
+  assert.match(publicMarkup, /class="room-person-status" aria-label="Mikrofon açık"><i class="room-person-mic is-open" title="Mikrofon açık"><svg/)
   assert.match(markup, /class="room-person-card speaking(?: [^"]*)?"/)
   assert.doesNotMatch(markup, />🎙️/)
 })
