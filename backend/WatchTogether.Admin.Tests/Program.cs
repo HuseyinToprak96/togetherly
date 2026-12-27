@@ -8695,6 +8695,25 @@ Check((await authController.Register(emailFreeRequest)).Result is ConflictObject
 var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
     new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123", true, "long-test-password"))).Result!).Value!;
 Check((await authController.Register(new RegisterRequest(
+    "invalid-referral@example.invalid", "long-test-password", "InvalidReferral1", true, "long-test-password", "NOTACODE"))).Result is BadRequestObjectResult,
+    "registration rejects unknown referral codes");
+var referredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(new RegisterRequest(
+    "referred-test@example.invalid", "long-test-password", "ReferredUser123", true, "long-test-password",
+    registeredResponse.Account.FriendCode))).Result!).Value!;
+var referralWallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{registeredResponse.Account.Id:N}");
+Check(referralWallet?.Balance == 125 &&
+      referralWallet.Transactions.ContainsKey($"referral:{referredResponse.Account.Id:N}") &&
+      (await database.GetAsync<FirebaseAccountRecord>($"accounts/{referredResponse.Account.Id:N}"))?.ReferredByAccountId == registeredResponse.Account.Id,
+    "a valid referral awards 25 gold once and records the referrer on the new account");
+await authController.Login(new LoginRequest("referred-test@example.invalid", "long-test-password"));
+Check((await database.GetAsync<FirebaseWalletRecord>($"wallets/{registeredResponse.Account.Id:N}"))?.Balance == 125,
+    "logging in again does not duplicate a referral reward");
+As(paymentsController, registeredResponse.Account.Id);
+var referralWalletOverview = (WalletOverview)((OkObjectResult)(await paymentsController.GetWallet(default)).Result!).Value!;
+Check(referralWalletOverview.ReferralCode == registeredResponse.Account.FriendCode &&
+      referralWalletOverview.ReferralCount == 1 && referralWalletOverview.ReferralReward == 25,
+    "wallet overview returns the member referral code, earned referrals and reward amount");
+Check((await authController.Register(new RegisterRequest(
     "invalid-username@example.invalid", "long-test-password", "Invalid User", true, "long-test-password"))).Result is BadRequestObjectResult,
     "registration rejects usernames with spaces");
 Check(!registeredResponse.Account.IsGuest &&

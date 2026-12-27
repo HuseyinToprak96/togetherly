@@ -25,14 +25,22 @@ public sealed class PaymentsController(
 
     [Authorize]
     [HttpGet("/api/wallet")]
-    public async Task<ActionResult<WalletOverview>> GetWallet()
+    public async Task<ActionResult<WalletOverview>> GetWallet(CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
             return Unauthorized();
+        var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        if (account is null) return Unauthorized();
+        var transactions = await database.GetAsync<Dictionary<string, FirebaseWalletTransactionRecord>>(
+            $"wallets/{accountId:N}/transactions", cancellationToken);
         var packages = await features.IsEnabledAsync(SocialFeatureSettings.GoldPurchase)
             ? GoldWalletService.Packages
             : [];
-        return Ok(new WalletOverview(await wallet.GetBalanceAsync(accountId), packages));
+        var referralCount = transactions?.Count(transaction =>
+            transaction.Key.StartsWith("referral:", StringComparison.Ordinal) && transaction.Value.Amount == 25) ?? 0;
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new WalletOverview(await wallet.GetBalanceAsync(accountId), packages,
+            account.FriendCode, referralCount));
     }
 
     [Authorize]

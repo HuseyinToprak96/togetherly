@@ -97,7 +97,8 @@ public record RegisterRequest(
     string Password,
     string DisplayName,
     bool IsAdultConfirmed = false,
-    string? ConfirmPassword = null);
+    string? ConfirmPassword = null,
+    string? ReferralCode = null);
 public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
 public record ChangeAboutRequest(string? About);

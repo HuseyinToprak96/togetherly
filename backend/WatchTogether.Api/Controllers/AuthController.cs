@@ -30,10 +30,25 @@ public sealed class AuthController(
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
     [HttpPost("register")]
-    public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request)
+    public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request, CancellationToken cancellationToken = default)
     {
         if (!request.IsAdultConfirmed)
             return BadRequest(new { detail = "Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın." });
+
+        Guid? referrerAccountId = null;
+        if (!string.IsNullOrWhiteSpace(request.ReferralCode))
+        {
+            var referralCode = request.ReferralCode.Trim().ToUpperInvariant();
+            if (referralCode.Length != 8 || referralCode.Any(character => !FriendCodeAlphabet.Contains(character)))
+                return BadRequest(new { detail = "Referans kodu geçersiz." });
+            var owner = await db.GetAsync<string>($"friendCodes/{referralCode}", cancellationToken);
+            if (!Guid.TryParseExact(owner, "N", out var ownerId))
+                return BadRequest(new { detail = "Referans kodu bulunamadı." });
+            var referrer = await db.GetAsync<FirebaseAccountRecord>($"accounts/{ownerId:N}", cancellationToken);
+            if (referrer is null || referrer.IsGuest || referrer.IsBot || referrer.FriendCode != referralCode)
+                return BadRequest(new { detail = "Referans kodu geçersiz." });
+            referrerAccountId = ownerId;
+        }
 
         var email = request.Email?.Trim().ToLowerInvariant() ?? "";
         var displayName = request.DisplayName.Trim();
@@ -49,7 +64,7 @@ public sealed class AuthController(
         var normalizedEmail = email.ToUpperInvariant();
         var account = new Account { Email = email, NormalizedEmail = normalizedEmail, DisplayName = displayName };
         account.PasswordHash = passwordHasher.HashPassword(account, request.Password);
-        var accountRecord = ToRecord(account);
+        var accountRecord = ToRecord(account) with { ReferredByAccountId = referrerAccountId };
         var emailPath = email.Length == 0 ? null : $"emailLookup/{HashEmail(normalizedEmail)}";
         if (emailPath is not null && !await db.TryCreateAsync(emailPath, account.Id.ToString("N")))
             return Conflict(new { detail = "Bu e-posta adresi zaten kayıtlı." });
@@ -73,6 +88,7 @@ public sealed class AuthController(
             await usernames.ReleaseAsync(displayName, account.Id);
             throw;
         }
+        await SettleReferralRewardAsync(accountRecord);
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord)));
     }
 
@@ -102,6 +118,7 @@ public sealed class AuthController(
             return Unauthorized(new { detail = "Kullanıcı adı, e-posta veya şifre hatalı." });
 
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);
+        await SettleReferralRewardAsync(account);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique));
     }
@@ -385,6 +402,13 @@ public sealed class AuthController(
                 account.SessionVersion)
         });
         return new AuthResponse(token, ToDto(account, usernameUnique, balance));
+    }
+
+    private async Task SettleReferralRewardAsync(FirebaseAccountRecord account)
+    {
+        if (account.ReferredByAccountId is not { } referrerId || referrerId == account.Id) return;
+        await wallet.CreditAsync(referrerId, 25, $"referral:{account.Id:N}",
+            $"Referans ödülü · {account.DisplayName}");
     }
 
     public sealed class InvalidRecoveryCodeException : Exception { }

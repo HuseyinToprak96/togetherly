@@ -405,6 +405,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [email, setEmail] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [password, setPassword] = useState('')
+  const [referralCode, setReferralCode] = useState('')
   const [recoveryCode, setRecoveryCode] = useState('')
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [accountName, setAccountName] = useState('')
@@ -473,6 +474,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
   const [walletAccountId, setWalletAccountId] = useState<string | null>(null)
   const [walletError, setWalletError] = useState<string | null>(null)
+  const [referralCopyStatus, setReferralCopyStatus] = useState('')
   const [goldCreditEffect, setGoldCreditEffect] = useState<{ amount: number; id: number } | null>(null)
   const walletBalanceRef = useRef<number | null>(null)
   const goldCreditTimerRef = useRef<number | null>(null)
@@ -1076,6 +1078,17 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     setActiveTab('profile')
     setProfileSubtab('wallet')
     setFocusGoldWallet(true)
+    if (!account || account.isGuest) return
+    const activeAccountId = account.id
+    void getWallet()
+      .then((overview) => {
+        setWalletOverview(overview)
+        setWalletAccountId(activeAccountId)
+        setAccount((current) => current?.id === activeAccountId
+          ? { ...current, goldBalance: overview.balance }
+          : current)
+      })
+      .catch((error: unknown) => setWalletError(error instanceof Error ? error.message : 'Cüzdan yenilenemedi.'))
   }
 
   const requestRoomJoin = (room: RoomInfo) => {
@@ -1302,6 +1315,21 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       .finally(() => setCheckoutBusy(false))
   }
 
+  const copyReferralCode = async () => {
+    const code = walletOverview?.referralCode || account?.friendCode
+    if (!code) {
+      setReferralCopyStatus('Referans kodun yüklenemedi.')
+      return
+    }
+    try {
+      await navigator.clipboard.writeText(code)
+      setReferralCopyStatus('Referans kodu kopyalandı.')
+    } catch (error) {
+      console.error('Referans kodu panoya kopyalanamadı.', error)
+      setReferralCopyStatus('Kopyalanamadı; kodu seçip kendin kopyalayabilirsin.')
+    }
+  }
+
   const authenticate = (e: FormEvent) => {
     e.preventDefault()
     setAuthError(null)
@@ -1334,7 +1362,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       return
     }
     const action = accountMode === 'register'
-      ? registerAccount(password, accountName, confirmPassword, isAdultConfirmed)
+      ? registerAccount(password, accountName, confirmPassword, isAdultConfirmed, referralCode.trim())
       : loginAccount(email, password)
     void action
       .then(async (result) => {
@@ -1539,6 +1567,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               title={USERNAME_VALIDATION_MESSAGE} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe123" />
           </label>
         )}
+        {accountMode === 'register' && (
+          <label>
+            Referans kodu (isteğe bağlı)
+            <input value={referralCode} maxLength={8} autoCapitalize="characters" autoComplete="off"
+              onChange={(event) => setReferralCode(event.target.value.toUpperCase())} placeholder="8 karakterli kod" />
+          </label>
+        )}
         {accountMode === 'login' && (
           <label>
             Kullanıcı adı veya e-posta
@@ -1576,7 +1611,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
       </form>
       <div className="account-auth-links">
-        <button type="button" className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode('') }}>
+        <button type="button" className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode(''); setReferralCode('') }}>
           {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
         </button>
         {accountMode !== 'recover' && <button type="button" className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
@@ -2417,18 +2452,38 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <section className="gold-wallet-card" id="account-wallet-panel" role="tabpanel" aria-labelledby="account-wallet-tab" aria-label="Altın bakiyesi">
               <div className="gold-wallet-heading">
                 <div>
-                  <p className="eyebrow">CÜZDAN</p>
-                  <h3>{account.isGuest ? 'Altın cüzdanı üyeler için' : 'Altın bakiyen'}</h3>
+                  <p className="eyebrow">CÜZDANIN</p>
+                  <h3>{account.isGuest ? 'Altın üyeler için' : 'Altın bakiyen'}</h3>
                 </div>
                 {!account.isGuest && <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0} <span>altın</span></strong>}
               </div>
-              <p className="gold-wallet-copy">
-                Üyelikte 100 altın hediye edilir. İşlem ücretleri yönetim tarafından belirlenir.
-              </p>
               {account.isGuest ? (
                 <p className="account-empty">Altın kazanmak ve satın almak için ücretsiz üyelik oluştur.</p>
               ) : (
                 <>
+                  <section className="wallet-referral-card" aria-labelledby="wallet-referral-title">
+                    <div className="wallet-referral-heading">
+                      <div><p className="eyebrow">DAVET ET · KAZAN</p><h4 id="wallet-referral-title">Arkadaşını davet et</h4></div>
+                      <strong>+{walletOverview?.referralReward ?? 25} altın</strong>
+                    </div>
+                    <p>Arkadaşın kayıt olurken kodunu kullanınca hesabına altın eklenir.</p>
+                    <div className="wallet-referral-code">
+                      <div><small>REFERANS KODUN</small><code>{walletOverview?.referralCode || account.friendCode || 'Yükleniyor…'}</code></div>
+                      <button type="button" className="secondary-button" onClick={() => void copyReferralCode()}>Kodu kopyala</button>
+                    </div>
+                    <div className="wallet-referral-footer">
+                      <span>{walletAccountId === account.id ? walletOverview?.referralCount ?? 0 : 0} kişi kodunla üye oldu</span>
+                      {referralCopyStatus && <span role="status">{referralCopyStatus}</span>}
+                    </div>
+                  </section>
+                  <section className="wallet-earning-methods" aria-labelledby="wallet-earning-title">
+                    <h4 id="wallet-earning-title">Altın kazanma yolları</h4>
+                    <ol>
+                      <li><span>Arkadaşlarını davet et</span><strong>Her yeni üyeye +25 altın</strong></li>
+                      <li><span>Günlük görevleri tamamla</span><strong>Görev ödüllerini kazan</strong></li>
+                      <li><span>Günlük oyunlarda birinci ol</span><strong>Birincilik başına +50 altın</strong></li>
+                    </ol>
+                  </section>
                   {!goldPurchaseEnabled && <p className="account-empty">Altın satın alma şu anda kapalı. Mevcut bakiyeni kullanabilirsin.</p>}
                   {goldPurchaseEnabled && <>
                   <div className="gold-package-list">

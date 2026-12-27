@@ -6,7 +6,12 @@ using WatchTogether.Infrastructure.Persistence;
 namespace WatchTogether.Api.Realtime;
 
 public sealed record GoldPackage(string Id, int Gold, decimal Price);
-public sealed record WalletOverview(int Balance, IReadOnlyList<GoldPackage> Packages);
+public sealed record WalletOverview(
+    int Balance,
+    IReadOnlyList<GoldPackage> Packages,
+    string ReferralCode = "",
+    int ReferralCount = 0,
+    int ReferralReward = 25);
 public sealed record GoldGiftTransferResult(int SenderBalance, int RecipientBalance, int Amount, int Fee, int RecipientAmount);
 public sealed class GoldTransactionConflictException(string message) : Exception(message) { }
 public sealed class GoldWalletInsufficientFundsException(string message) : Exception(message) { }

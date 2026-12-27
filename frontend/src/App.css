@@ -655,7 +655,24 @@ a.mobile-app-store-badge:focus-visible { outline: 2px solid var(--lime); outline
 .gold-wallet-heading h3 { font-size: 17px; }
 .gold-wallet-heading > strong { color: var(--lime); font-size: 22px; white-space: nowrap; }
 .gold-wallet-heading > strong span { color: var(--muted); font-size: 11px; font-weight: 500; }
-.gold-wallet-copy { margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.wallet-referral-card { margin-top: 16px; padding: 16px; border: 1px solid rgba(var(--accent-rgb),.24); border-radius: 14px; background: linear-gradient(135deg, rgba(var(--accent-rgb),.14), rgba(var(--accent-rgb),.035) 65%); }
+.wallet-referral-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wallet-referral-heading .eyebrow { margin-bottom: 4px; }
+.wallet-referral-heading h4, .wallet-earning-methods h4 { margin: 0; color: var(--ink); font-size: 15px; }
+.wallet-referral-heading > strong { padding: 7px 10px; border-radius: 999px; color: #174e2d; background: #a9edb7; font-size: 13px; white-space: nowrap; }
+.wallet-referral-card > p { margin: 10px 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.wallet-referral-code { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: rgba(0,0,0,.12); }
+.wallet-referral-code > div { display: grid; gap: 4px; min-width: 0; }
+.wallet-referral-code small { color: var(--muted); font-size: 9px; font-weight: 750; letter-spacing: .1em; }
+.wallet-referral-code code { overflow-wrap: anywhere; color: var(--lime); font-size: 18px; font-weight: 800; letter-spacing: .12em; }
+.wallet-referral-code .secondary-button { flex: 0 0 auto; }
+.wallet-referral-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; color: var(--muted); font-size: 11px; }
+.wallet-earning-methods { margin-top: 18px; padding: 14px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--panel); }
+.wallet-earning-methods ol { display: grid; gap: 9px; padding: 0; margin: 12px 0 0; list-style: none; counter-reset: earning; }
+.wallet-earning-methods li { display: flex; align-items: center; justify-content: space-between; gap: 12px; counter-increment: earning; color: var(--ink); font-size: 12px; }
+.wallet-earning-methods li::before { content: counter(earning); display: grid; flex: 0 0 24px; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: var(--lime); background: rgba(var(--accent-rgb),.14); font-size: 11px; font-weight: 800; }
+.wallet-earning-methods li span { flex: 1; }
+.wallet-earning-methods li strong { color: var(--muted); font-size: 11px; font-weight: 600; text-align: right; }
 .owned-room-info small.friend-online { color: #4ade80; font-weight: 600; }
 .wallet-history { margin-top: 20px; }
 .wallet-history-list { list-style: none; padding: 0; margin: 10px 0 0; }
@@ -960,6 +977,7 @@ button.group-member-profile { cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.04em; font-size: 19px; }
 .topbar .room-brand { flex: 1; min-width: 0; gap: 8px; }
 .topbar .room-brand .room-header-name { display: flex; flex: 0 1 auto; min-width: 0; overflow: hidden; font-size: clamp(14px, 1.8vw, 19px); font-weight: 750; line-height: 1.2; }
+.topbar.public-room-topbar .room-header-name { padding: 5px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); }
 .room-header-name-clip { display: block; min-width: 0; overflow: hidden; white-space: nowrap; }
 .room-header-name-clip > span { display: block; width: max-content; }
 .room-header-name-scroll { animation: room-title-scroll var(--room-title-duration) ease-in-out infinite alternate; }
@@ -1945,6 +1963,9 @@ select:focus { outline: 1px solid #6f7450; }
   .gold-package-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .gold-checkout-fields { grid-template-columns: 1fr; }
   .gold-checkout-fields .gold-checkout-wide { grid-column: auto; }
+  .wallet-referral-code { align-items: flex-start; flex-direction: column; }
+  .wallet-referral-code .secondary-button { width: 100%; }
+  .wallet-earning-methods li { align-items: flex-start; }
   .public-rooms-card, .account-card { padding: 20px; }
   .room-create-fields { align-items: stretch; flex-direction: column; }
   .room-create-fields-stacked .primary-button { align-self: stretch; }
@@ -2721,10 +2742,16 @@ select:focus { outline: 1px solid #6f7450; }
 @media (max-width: 640px) {
   .app-shell:not(.public-seat-room) > .topbar .top-actions { order: 1; width: 100%; justify-content: center; }
   .app-shell:not(.public-seat-room) > .topbar .room-brand { order: 2; flex: 0 0 100%; min-width: 0; justify-content: center; }
-  .public-seat-room > .topbar { display: grid; grid-template-columns: minmax(0, 1fr); }
-  .public-seat-room > .topbar .top-actions { order: 1; justify-content: center; }
-  .public-seat-room > .topbar .room-brand { order: 2; justify-content: center; }
-  .topbar .room-brand .room-header-name { max-width: calc(100vw - 56px); padding: 4px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); }
+  .app-shell > .topbar.public-room-topbar { display: flex; flex-wrap: nowrap; gap: 5px; height: auto; min-height: 56px; padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); }
+  .app-shell > .topbar.public-room-topbar .room-brand { order: 0; flex: 1 1 auto; min-width: 0; justify-content: flex-start; gap: 3px; }
+  .app-shell > .topbar.public-room-topbar .top-actions { order: 1; flex: 0 0 auto; width: auto; flex-wrap: nowrap; justify-content: flex-end; gap: 3px; }
+  .app-shell > .topbar.public-room-topbar .top-actions > .ghost-button,
+  .app-shell > .topbar.public-room-topbar .notification-host .notification-bell { flex: none; width: 30px; height: 30px; padding: 4px; }
+  .app-shell > .topbar.public-room-topbar .room-header-name { flex: 1 1 0; max-width: none; min-width: 0; padding: 4px 7px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); }
+  .public-seat-room > .topbar:not(.public-room-topbar) { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .public-seat-room > .topbar:not(.public-room-topbar) .top-actions { order: 1; justify-content: center; }
+  .public-seat-room > .topbar:not(.public-room-topbar) .room-brand { order: 2; justify-content: center; }
+  .app-shell:not(.public-room-themed) > .topbar:not(.public-room-topbar) .room-brand .room-header-name { max-width: calc(100vw - 56px); padding: 4px 12px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 999px; background: rgba(var(--accent-rgb),.07); }
   .voice-avatar-preview { padding: 12px; }
   .voice-avatar-preview-stage { gap: 6px; }
   .voice-avatar-preview-card { min-height: 130px; }
@@ -2927,6 +2954,8 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .lobby-gold-chip,
 :root[data-app-theme="day"] .gold-wallet-card { border-color: var(--line); background: #e8e5de; }
 :root[data-app-theme="day"] .gold-package span { color: #536474; }
+:root[data-app-theme="day"] .wallet-referral-heading > strong { color: #174e2d; }
+:root[data-app-theme="day"] .wallet-referral-code { background: rgba(255,255,255,.55); }
 :root[data-app-theme="day"] .wallet-history-list li { border-color: var(--line); }
 :root[data-app-theme="day"] .room-seat { background: #e8e5e0; }
 :root[data-app-theme="day"] .friend-request-inbox-heading > span { color: #fff; }

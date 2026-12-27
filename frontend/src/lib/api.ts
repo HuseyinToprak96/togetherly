@@ -252,7 +252,13 @@ export type Account = {
 export type AuthResponse = { token: string; account: Account }
 export type GoldPackage = { id: string; gold: number; price: number }
 export type GiftTariff = { id: string; name: string; amount: number; fee: number }
-export type WalletOverview = { balance: number; packages: GoldPackage[] }
+export type WalletOverview = {
+  balance: number
+  packages: GoldPackage[]
+  referralCode: string
+  referralCount: number
+  referralReward: number
+}
 export type WalletTransaction = { type: string; amount: number; description: string; createdAt: number }
 export type AvatarOwnership = { owned: Record<string, number>; balance: number }
 export type Friend = { id: string; displayName: string; friendCode: string; avatarId?: string | null; isOnline: boolean; canPoke?: boolean }
@@ -1153,9 +1159,11 @@ export const setBanModerator = (email: string, enabled: boolean) =>
     body: JSON.stringify({ email, enabled }),
   })
 
-export const registerAccount = (password: string, displayName: string, confirmPassword: string, isAdultConfirmed: boolean) =>
+export const registerAccount = (
+  password: string, displayName: string, confirmPassword: string, isAdultConfirmed: boolean, referralCode?: string,
+) =>
   request<AuthResponse>('/api/auth/register', {
-    method: 'POST', body: JSON.stringify({ password, displayName, confirmPassword, isAdultConfirmed }),
+    method: 'POST', body: JSON.stringify({ password, displayName, confirmPassword, isAdultConfirmed, referralCode }),
   })
 
 export const changeUsername = (displayName: string) =>

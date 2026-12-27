@@ -170,3 +170,14 @@ test('registration and profile username fields enforce the 15-character alphanum
   assert.match(lobby, /if \(!isValidUsername\(newUsername\)\)/)
   assert.match(usernameValidation, /\\p\{L\}\\p\{Nd\}\]\{2,15\}/)
 })
+
+test('wallet displays referral details and all documented gold earning paths', () => {
+  assert.match(lobby, /Referans kodu \(isteğe bağlı\)/)
+  assert.match(lobby, /registerAccount\(password, accountName, confirmPassword, isAdultConfirmed, referralCode\.trim\(\)\)/)
+  assert.match(lobby, /walletOverview\?\.referralCode \|\| account\.friendCode/)
+  assert.match(lobby, /walletOverview\?\.referralReward \?\? 25/)
+  assert.match(lobby, /Her yeni üyeye \+25 altın/)
+  assert.match(lobby, /Günlük görevleri tamamla/)
+  assert.match(lobby, /Günlük oyunlarda birinci ol/)
+  assert.doesNotMatch(lobby, /Üyelikte 100 altın hediye edilir\. İşlem ücretleri yönetim tarafından belirlenir\./)
+})

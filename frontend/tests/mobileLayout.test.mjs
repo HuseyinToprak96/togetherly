@@ -23,6 +23,9 @@ test('mobile room title keeps its layout and scrolls overflowing text', async ()
   assert.match(styles, /prefers-reduced-motion: reduce[^}]*\.room-header-name-scroll \{ animation: none;/)
   assert.match(room, /className="room-header-name" title=\{state\.name\}/)
   assert.match(room, /observeRoomTitleOverflow\(roomTitleViewport\.current, roomTitleText\.current, setRoomTitleOverflow\)/)
+  assert.match(room, /className=\{`topbar\$\{state\.isPublic \? ' public-room-topbar' : ''\}`\}/)
+  assert.match(styles, /\.app-shell > \.topbar\.public-room-topbar \.room-brand \{ order: 0;/)
+  assert.match(styles, /\.app-shell > \.topbar\.public-room-topbar \.top-actions \{ order: 1;/)
 })
 
 test('room title overflow is remeasured on resizing and the observer is cleaned up', async () => {
@@ -84,14 +87,14 @@ test('public and pair room names remain visible beside toolbar actions', { skip:
       <style>@media (min-width: 641px) { .app-shell { width: 1024px !important; } }</style>
       ${['public-seat-room', ''].map((roomClass) => `
         <main class="app-shell ${roomClass}" style="width:320px">
-          <header class="topbar">
+          <header class="topbar ${roomClass ? 'public-room-topbar' : ''}">
             <div class="brand room-brand"><span class="live-dot"></span>
               <span class="room-header-name"><span class="room-header-name-clip"><span>Film Gecesi</span></span></span>
             </div>
             <div class="top-actions">
               <div class="room-wallet-balance"><span>🪙</span><strong>5000</strong><span>altın</span></div>
               <div class="notification-host"><button class="notification-bell"></button></div>
-              ${'<button class="ghost-button room-toolbar-icon"></button>'.repeat(4)}
+              ${'<button class="ghost-button room-toolbar-icon"></button>'.repeat(3)}
             </div>
           </header>
         </main>`).join('')}

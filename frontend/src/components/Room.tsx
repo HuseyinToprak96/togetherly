@@ -1286,7 +1286,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           </div></TransientError>
         )}
       </div>
-      <header className="topbar">
+      <header className={`topbar${state.isPublic ? ' public-room-topbar' : ''}`}>
         <div className="brand room-brand">
           {!privateRoom && <span className="brand-mark">◒</span>}
           <span className={`live-dot ${status}`} aria-hidden="true" />

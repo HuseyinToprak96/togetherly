@@ -19,7 +19,8 @@ public sealed record FirebaseAccountRecord(
     string? About = null,
     bool TemporaryAvatar = false,
     bool IsBot = false,
-    Dictionary<string, bool>? SeenUpdateNotesVersions = null);
+    Dictionary<string, bool>? SeenUpdateNotesVersions = null,
+    Guid? ReferredByAccountId = null);
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
