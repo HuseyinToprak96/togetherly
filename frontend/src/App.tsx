@@ -220,7 +220,7 @@ function App() {
   }
 
   const enterRoom = async (code: string, name: string, beforeEnter?: () => Promise<void>, confirmedFrom?: string,
-    returnToAdminRoomCode?: string, isAdminControlRoom = false): Promise<boolean> => {
+    returnToAdminRoomCode?: string, isAdminControlRoom = false, preserveReturn = false): Promise<boolean> => {
     if (callActiveRef.current) {
       setRoomEntryError('Arama devam ederken odalara katılamazsın.')
       return false
@@ -251,10 +251,10 @@ function App() {
       setRoomMinimized(false)
       setMinimizedRoom(null)
       setInviteCode(code)
-      setReturnToAdmin(adminPage)
+      setReturnToAdmin(preserveReturn ? returnToAdmin : adminPage)
       const returnRoom = returnToAdminRoomCode
         ? { code: returnToAdminRoomCode, name: 'Yönetim odası', isAdminControlRoom: true }
-        : session?.isAdminControlRoom && !isAdminControlRoom ? session : null
+        : session?.isAdminControlRoom && !isAdminControlRoom ? session : preserveReturn ? returnToAdminRoom : null
       setReturnToAdminRoom(returnRoom)
       setSession({ code, name, isAdminControlRoom })
       return true
@@ -332,6 +332,7 @@ function App() {
                 onLeave={leaveRoom}
                 onEnterRoom={(code, returnToAdminRoomCode, isAdminControlRoom) =>
                   enterRoom(code, session.name, undefined, undefined, returnToAdminRoomCode, isAdminControlRoom)}
+                onSwipePublicRoom={(code) => enterRoom(code, session.name, undefined, session.code, undefined, false, true)}
                 onSessionReplaced={handleRoomSessionReplaced}
               />
               </Suspense>

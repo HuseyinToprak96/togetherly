@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getPublicRooms, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
@@ -49,6 +49,7 @@ import { PlaylistLibrary } from './PlaylistLibrary'
 import { AdminControlRoom } from './AdminControlRoom'
 import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
+import { canStartPublicRoomSwipe, publicRoomSwipeDirection, nextPublicRoom } from '../lib/publicRoomSwipe'
 
 type Props = {
   code: string
@@ -58,6 +59,7 @@ type Props = {
   returnToAdminRoom?: boolean
   onLeave: () => void
   onEnterRoom: (joinCode: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
+  onSwipePublicRoom: (joinCode: string) => Promise<boolean>
   onSessionReplaced: () => void
   onMinimize: (summary: MinimizedRoomSummary) => void
   onRoomSummaryChange: (summary: MinimizedRoomSummary) => void
@@ -71,7 +73,7 @@ const MeetingPointRoom = lazy(() => import('./MeetingPointRoom').then((module) =
 const meetingPointTableForSeat = (seat: number | null | undefined) =>
   seat == null || seat < 0 || seat > 9 ? -1 : seat < 2 ? 0 : seat < 4 ? 1 : seat < 6 ? 2 : 3
 
-export function Room({ code, name, backgrounded = false, returnToAdmin = false, returnToAdminRoom = false, onLeave, onEnterRoom, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
+export function Room({ code, name, backgrounded = false, returnToAdmin = false, returnToAdminRoom = false, onLeave, onEnterRoom, onSwipePublicRoom, onSessionReplaced, onMinimize, onRoomSummaryChange, onUnreadChatCountChange, onRegisterCallLeave, notificationHostRef }: Props) {
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const room = useRoom(code, name)
@@ -80,6 +82,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const isMeetingPoint = state?.roomId.toLowerCase() === MEETING_POINT_ROOM_ID
   const roomTitleViewport = useRef<HTMLSpanElement>(null)
   const roomTitleText = useRef<HTMLSpanElement>(null)
+  const swipeStart = useRef<{ x: number; y: number } | null>(null)
+  const swipeBusy = useRef(false)
+  const swipeContext = useRef<{ enabled: boolean; roomId: string | null }>({ enabled: false, roomId: null })
+  useEffect(() => () => { swipeContext.current.enabled = false }, [])
   const [roomTitleOverflow, setRoomTitleOverflow] = useState(0)
   useLayoutEffect(() => {
     if (!roomTitleViewport.current || !roomTitleText.current) return
@@ -640,6 +646,32 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
     : null
   const publicAdminRoom = Boolean(state?.isPublic && !isGroupRoom)
+  const swipeEnabled = Boolean(publicAdminRoom && !state?.isAdminControlRoom && adminAccess?.isAdmin && !backgrounded && status === 'online')
+  useLayoutEffect(() => {
+    swipeContext.current = { enabled: swipeEnabled, roomId: state?.roomId ?? null }
+  }, [swipeEnabled, state?.roomId])
+  const startSwipe = (target: EventTarget | null, root: HTMLElement, x: number, y: number) => {
+    swipeStart.current = swipeEnabled && !swipeBusy.current && canStartPublicRoomSwipe(target, root) ? { x, y } : null
+  }
+  const finishSwipe = (x: number, y: number) => {
+    const start = swipeStart.current
+    swipeStart.current = null
+    if (!start || !swipeEnabled || !state || swipeBusy.current) return
+    const direction = publicRoomSwipeDirection(start.x, start.y, x, y)
+    if (direction === null) return
+    const roomId = state.roomId
+    swipeBusy.current = true
+    void getPublicRooms().then(async (rooms) => {
+      if (!swipeContext.current.enabled || swipeContext.current.roomId !== roomId) return
+      const next = nextPublicRoom(rooms, roomId, direction)
+      if (next) await onSwipePublicRoom(next.joinCode)
+      else setSocialError('Geçiş yapılabilecek başka Public oda bulunamadı.')
+    }).catch((error: unknown) => {
+      if (swipeContext.current.enabled && swipeContext.current.roomId === roomId)
+        setSocialError(error instanceof Error ? error.message : 'Odalar arasında geçiş yapılamadı.')
+    })
+      .finally(() => { swipeBusy.current = false })
+  }
   const canAdminSeats = publicAdminRoom && canAccessAdminSection(adminAccess, 'public-rooms')
   const canAdminBan = publicAdminRoom && adminAccess?.isAdmin === true && canAccessAdminSection(adminAccess, 'ban')
   const canAdminKick = canAdminSeats || canAdminBan
@@ -1218,6 +1250,17 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   return (
     <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
+      onTouchStart={(event) => {
+        if (event.touches.length !== 1) { swipeStart.current = null; return }
+        startSwipe(event.target, event.currentTarget, event.touches[0].clientX, event.touches[0].clientY)
+      }}
+      onTouchEnd={(event) => {
+        if (event.touches.length || event.changedTouches.length !== 1) { swipeStart.current = null; return }
+        finishSwipe(event.changedTouches[0].clientX, event.changedTouches[0].clientY)
+      }}
+      onTouchCancel={() => { swipeStart.current = null }}
+      onMouseDown={(event) => { if (event.button === 0) startSwipe(event.target, event.currentTarget, event.clientX, event.clientY) }}
+      onMouseUp={(event) => { if (event.button === 0) finishSwipe(event.clientX, event.clientY) }}
       data-room-one-to-one={state.isOneToOne ? '' : undefined} data-audit-room-id={state.roomId}>
       {status === 'online' && state.cardKind === 0 && state.dailyOwnerReturnUntil != null &&
         <OwnerReturnCountdown key={state.dailyOwnerReturnUntil} deadline={state.dailyOwnerReturnUntil} serverOffset={state.serverOffset} />}
