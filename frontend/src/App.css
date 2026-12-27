@@ -1368,6 +1368,9 @@ select:focus { outline: 1px solid #6f7450; }
 .pair-room-expiry-error { color: #ff858a; }
 .room-person-status { display: flex; flex: none; align-items: center; gap: 3px; color: var(--muted); font-size: 11px; }
 .room-person-status i { font-style: normal; }
+.room-person-status i.is-open,
+.room-seat-name .room-seat-mic-indicator.is-open,
+.cinema-seat-name .cinema-seat-mic.is-open { color: #8de2b5; }
 .room-guests-backdrop { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.68); }
 .room-guests-dialog { width: min(680px, 100%); max-height: 80dvh; overflow-y: auto; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
 .room-guests-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -2601,6 +2604,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seats .room-seat-name { position: absolute; right: var(--seat-inset); bottom: var(--seat-inset); left: var(--seat-inset); display: flex; align-items: center; gap: 2px; height: var(--seat-name-height); padding: var(--seat-name-padding) 6px; border-radius: 20px; color: #fff; background: rgba(0,0,0,.68); font-size: var(--seat-name-font); line-height: 1.2; text-align: center; }
 .room-seats .room-seat-name strong { flex: 1; min-width: 0; font-size: inherit; font-weight: 500; }
 .room-seats .room-seat-name .room-seat-mic-indicator { position: static; display: grid; flex: none; width: min(20px, calc(var(--seat-name-height) - 4px)); height: min(20px, calc(var(--seat-name-height) - 4px)); border: 0; color: inherit; background: transparent; font-size: min(16px, var(--seat-name-font)); }
+.room-seats .room-seat-name .room-seat-mic-indicator.is-open { color: #8de2b5; }
 .room-seats .room-seat-details { position: absolute; top: 8px; left: 8px; padding: 4px 7px; border-radius: 6px; background: rgba(0,0,0,.7); }
 .group-room-seats .room-seat-avatar-wrap.with-video video { object-fit: cover; }
 .room-seat-item { min-width: 0; }

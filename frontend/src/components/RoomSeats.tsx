@@ -76,7 +76,9 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                   </span>
                   <span className="room-seat-name">
                     <strong>{privateRoom ? privateMemberName(occupant) : `${occupant.displayName}${occupant.connectionId === me ? ' (sen)' : ''}`}</strong>
-                    {!occupant.mic && <span className="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><Icon name="microphone-off" /></span>}
+                    <span className={`room-seat-mic-indicator${occupant.mic ? ' is-open' : ''}`} role="img" aria-label={occupant.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>
+                      <Icon name={occupant.mic ? 'microphone' : 'microphone-off'} />
+                    </span>
                   </span>
                 </button>
               )}

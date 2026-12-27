@@ -312,14 +312,17 @@ test('public and private seats render DJ avatars in the same card frame', () => 
   }
 })
 
-test('public and private seat name badges contain the muted microphone at the end', () => {
+test('public and private seat name badges show microphone state at the end', () => {
   for (const privateRoom of [false, true]) {
-    const markup = renderToStaticMarkup(createElement(RoomSeats, {
+    const muted = renderToStaticMarkup(createElement(RoomSeats, {
       seatCount: 2, members: [{ ...me, seatIndex: 0 }, { ...other, mic: true, seatIndex: 1 }],
       me: 'me', privateRoom,
     }))
-    assert.match(markup, /class="room-seat-name"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator"[^>]*aria-label="Mikrofon kapalı"/)
-    assert.equal((markup.match(/class="room-seat-mic-indicator"/g) ?? []).length, 1)
+    assert.match(muted, /class="room-seat-name"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><svg/)
+    const unmuted = renderToStaticMarkup(createElement(RoomSeats, {
+      seatCount: 2, members: [{ ...me, mic: true, seatIndex: 0 }], me: 'me', privateRoom,
+    }))
+    assert.match(unmuted, /class="room-seat-mic-indicator is-open" role="img" aria-label="Mikrofon açık"><svg/)
   }
 })
 
@@ -480,6 +483,8 @@ test('two-person room card name badges show microphone status', () => {
   const markup = render({ showMicrophoneStatus: true, videoStreams: {}, speakingMembers: ['other'], members: [me, { ...other, mic: true }] })
   assert.match(markup, /class="room-person-copy"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><svg class="app-icon"/)
   assert.match(markup, /class="room-person-copy"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator is-open" role="img" aria-label="Mikrofon açık"/)
+  const publicMarkup = render({ showMicrophoneStatus: true, videoStreams: undefined, members: [me, { ...other, mic: true }] })
+  assert.match(publicMarkup, /class="room-person-status" aria-label="Mikrofon açık"><i class="is-open" title="Mikrofon açık"><svg/)
   assert.match(markup, /class="room-person-card speaking(?: [^"]*)?"/)
   assert.doesNotMatch(markup, />🎙️/)
 })

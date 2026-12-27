@@ -557,7 +557,9 @@ export function RoomPeopleGrid({
                   ...(member.cam ? ['Kamera açık'] : []),
                 ].join(', ')}>
                   {member.cam && <i title="Kamera açık">📹</i>}
-                  {showMemberMicrophoneStatus && !member.mic && <i title="Mikrofon kapalı"><MemberActionIcon name="microphone-off" /></i>}
+                  {showMemberMicrophoneStatus && <i className={member.mic ? 'is-open' : ''} title={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>
+                    <MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} />
+                  </i>}
                 </span>}
               </button>
               {privateRoom && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />}
