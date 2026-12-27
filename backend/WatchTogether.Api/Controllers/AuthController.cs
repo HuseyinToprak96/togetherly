@@ -340,8 +340,9 @@ public sealed class AuthController(
 
         var avatarWallet = await wallet.GetAvatarWalletAsync(accountId);
         var price = await avatars.GetPriceAsync(request.AvatarId, cancellationToken);
+        var administrator = await moderation.IsAdministratorAsync(accountId, cancellationToken);
         var temporary = price > 0 && !avatarWallet.OwnedAvatars.ContainsKey(request.AvatarId!);
-        if (temporary && await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
+        if (temporary && !administrator && await features.IsEnabledAsync(SocialFeatureSettings.Gold, cancellationToken))
             return BadRequest(new { detail = "Bu avatarı önce satın almalısın." });
         if (price == 0)
             await wallet.AddAvatarAsync(accountId, request.AvatarId!, purchase: false);

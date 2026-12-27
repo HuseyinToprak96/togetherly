@@ -71,16 +71,26 @@ test('avatar package mappings follow the catalog for free, owned and paid avatar
   assert.equal(groups.free.find((avatar) => avatar.id === 'bee').themeId, null)
 })
 
-test('tabs omit empty, removed and role-inaccessible groups, including owned or current restricted avatars', () => {
+test('admins can see all nonremoved avatars, including hidden groups and admin-only portraits', () => {
   const catalogGroups = [{ id: 'general', name: 'Genel' }, { id: 'admins', name: 'Yönetim' },
-    { id: 'root', name: 'Asıl Admin' }, { id: 'empty', name: 'Boş' }, { id: 'removed', name: 'Kaldırılan' }]
+    { id: 'root', name: 'Asıl Admin' }, { id: 'hidden', name: 'Gizli', hidden: true },
+    { id: 'empty', name: 'Boş' }, { id: 'removed', name: 'Kaldırılan' }]
   const settings = { 'admin-gold': { groupId: 'admins', price: 0 }, 'admin-crimson': { groupId: 'admins', price: 0 },
-    'admin-sovereign': { groupId: 'root', price: 0 }, bee: { groupId: 'removed', price: 3 } }
+    'admin-sovereign': { groupId: 'root', price: 0 }, bee: { groupId: 'removed', price: 3 },
+    fox: { groupId: 'hidden', price: 0 } }
   const tabsFor = (admin, primary) => avatarGroupTabs(catalogGroups,
-    Object.values(groupAvatars('bee', { bee: 1, 'admin-sovereign': 2 }, { bee: true }, [], admin, primary, settings)).flat())
+    Object.values(groupAvatars('bee', { bee: 1, 'admin-sovereign': 2 }, { bee: true }, [], admin, primary, settings)).flat(), admin)
   assert.deepEqual(tabsFor(false, false).map((group) => group.id), ['general'])
-  assert.deepEqual(tabsFor(true, false).map((group) => group.id), ['admins'])
-  assert.deepEqual(tabsFor(true, true).map((group) => group.id), ['admins', 'root'])
+  assert.deepEqual(tabsFor(true, false).map((group) => group.id), ['general', 'admins', 'root', 'hidden'])
+  assert.deepEqual(tabsFor(true, true).map((group) => group.id), ['general', 'admins', 'root', 'hidden'])
+  for (const [admin, primary] of [[true, false], [true, true]]) {
+    const choices = Object.values(groupAvatars('fox', {}, {}, [
+      { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' },
+    ], admin, primary)).flat()
+    assert.ok(choices.some((option) => option.id === 'bee'))
+    assert.ok(choices.some((option) => option.id === 'admin-sovereign'))
+    assert.ok(choices.some((option) => option.id.startsWith('upload-')))
+  }
 })
 
 test('avatar tabs preserve the catalog order while omitting hidden and empty groups', () => {
@@ -161,14 +171,14 @@ test('admin portraits are hidden from non-admin choices, including owned and cur
   }
 })
 
-test('root and delegated admins can select only their three or two role avatars, never normal or uploaded ones', () => {
+test('root and delegated admins can select admin-only and regular avatars', () => {
   const custom = { id: 'upload-0123456789abcdef0123456789abcdef', name: 'Yüklenen', imageUrl: '/avatar' }
   const owned = { fox: 1, 'aurora-fox': 2, 'admin-sovereign': 3, [custom.id]: 4 }
   const choices = (isAdmin, primary) => Object.values(groupAvatars('fox', owned, {}, [custom], isAdmin, primary))
     .flat().map((option) => option.id).sort()
-  assert.deepEqual(choices(true, false), ['admin-crimson', 'admin-gold'])
-  assert.deepEqual(choices(true, true), ['admin-crimson', 'admin-gold', 'admin-sovereign'])
-  assert.deepEqual(choices(false, true), ['admin-crimson', 'admin-gold', 'admin-sovereign'])
+  assert.ok(choices(true, false).includes('fox') && choices(true, false).includes('admin-sovereign'))
+  assert.ok(choices(true, true).includes('fox') && choices(true, true).includes('admin-sovereign'))
+  assert.ok(choices(false, true).includes('fox') && choices(false, true).includes('admin-sovereign'))
   const normal = choices(false, false)
   assert.ok(normal.includes('fox') && normal.includes('aurora-fox') && normal.includes(custom.id))
   assert.ok(!normal.some((id) => id.startsWith('admin-')))

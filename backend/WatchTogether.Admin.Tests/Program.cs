@@ -4875,9 +4875,15 @@ foreach (var avatarId in new[] { "admin-gold", "admin-crimson" })
 }
 foreach (var avatarId in new[] { "admin-sovereign", "bee" })
 {
-    try { await publicPlayerHub.SetAvatar(avatarId); throw new Exception("delegated admin bypassed role avatar limits"); }
-    catch (HubException) { }
+    await publicPlayerHub.SetAvatar(avatarId);
+    Check(publicGameLive.Members["public-player-one"].AvatarId == avatarId,
+        "delegated admins can use root and regular avatars in a room");
 }
+await avatars.SaveOptionsAsync("aurora-fox", new("general", 10));
+await publicPlayerHub.SetAvatar("aurora-fox");
+Check(publicGameLive.Members["public-player-one"].AvatarId == "aurora-fox",
+    "delegated admins can select paid avatars in a room without owning them");
+await database.DeleteAsync("settings/avatarOptions/aurora-fox");
 await database.DeleteAsync($"moderation/admins/{publicPlayerOne:N}");
 foreach (var avatarId in new[] { "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
     await wallet.AddAvatarAsync(publicPlayerOne, avatarId, purchase: false);
@@ -9282,19 +9288,24 @@ Check((await authController.MarkUpdateNotesSeen(new UpdateNotesSeenRequest("bad.
     Check(await avatarController.Add("Test avatar", null, default) is BadRequestObjectResult,
         "assigned avatar menu reaches normal request validation");
     As(authController, delegatedId);
-    foreach (var avatarId in new[] { "admin-gold", "admin-crimson" })
+    foreach (var avatarId in new[] { "admin-gold", "admin-crimson", "admin-sovereign", "bee" })
         Check((await authController.ChangeAvatar(new(avatarId), default)).Result is OkObjectResult,
-            "delegated administrators can select admin portraits");
-    Check((await authController.ChangeAvatar(new("admin-sovereign"), default)).Result is ObjectResult { StatusCode: 403 } &&
-          (await authController.ChangeAvatar(new("bee"), default)).Result is ObjectResult { StatusCode: 403 } &&
-          await authController.PurchaseAvatar("aurora-fox", default) is ObjectResult { StatusCode: 403 },
-        "delegated admin cannot select the root portrait or select or buy normal portraits");
+            "delegated administrators can select admin and regular portraits");
+    await avatars.SaveOptionsAsync("aurora-fox", new("general", 13));
+    var delegatedBalance = await wallet.GetBalanceAsync(delegatedId);
+    Check((await authController.ChangeAvatar(new("aurora-fox"), default)).Result is OkObjectResult &&
+          await wallet.GetBalanceAsync(delegatedId) == delegatedBalance &&
+          (await database.GetAsync<FirebaseAccountRecord>($"accounts/{delegatedId:N}")) is
+              { AvatarId: "aurora-fox", TemporaryAvatar: true } &&
+          !(await wallet.GetAvatarWalletAsync(delegatedId)).OwnedAvatars.ContainsKey("aurora-fox"),
+        "delegated administrators can select paid avatars without paying or gaining permanent ownership");
+    await database.DeleteAsync("settings/avatarOptions/aurora-fox");
     Check(await moderation.CanSelectAvatarAsync(admin, "admin-sovereign") &&
           await moderation.CanSelectAvatarAsync(admin, "admin-gold") &&
           await moderation.CanSelectAvatarAsync(admin, "admin-crimson") &&
-          !await moderation.CanSelectAvatarAsync(admin, "bee") &&
-          !await moderation.CanSelectAvatarAsync(delegatedId, "upload-0123456789abcdef0123456789abcdef"),
-        "root is restricted to three portraits and administrators cannot use uploaded artwork");
+          await moderation.CanSelectAvatarAsync(admin, "bee") &&
+          await moderation.CanSelectAvatarAsync(delegatedId, "upload-0123456789abcdef0123456789abcdef"),
+        "primary and delegated administrators can select regular, admin-only, and uploaded avatars");
     As(roleController, admin);
     Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["members", "ban"]), default) is NoContentResult &&
           !await moderation.CanAccessAdminMenuAsync(delegatedId, "avatars") &&

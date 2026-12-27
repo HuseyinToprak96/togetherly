@@ -90,11 +90,9 @@ export function groupAvatars(
   const administrator = isAdmin || isPrimaryAdmin
   const options: AvatarChoice[] = [
     ...AVATAR_OPTIONS.filter((option) =>
-      (administrator
-        ? 'adminOnly' in option && (!('primaryAdminOnly' in option) || isPrimaryAdmin)
-        : !('adminOnly' in option)) &&
+      (administrator || !('adminOnly' in option)) &&
       option.id !== DEFAULT_AVATAR_ID && !removed[option.id]),
-    ...(administrator ? [] : customAvatars),
+    ...(!administrator ? customAvatars : customAvatars.filter((avatar) => !removed[avatar.id])),
   ].map((option) => ({ ...option, groupId: settings[option.id]?.groupId ?? 'general', price: settings[option.id]?.price ?? 0,
     themeId: settings[option.id]?.themeId ?? null }))
   return {
@@ -105,8 +103,9 @@ export function groupAvatars(
   }
 }
 
-export function avatarGroupTabs(groups: AvatarGroup[], choices: AvatarChoice[]) {
-  return groups.filter((group) => !group.hidden).map((group) => ({ ...group, avatars: choices.filter((choice) => choice.groupId === group.id) }))
+export function avatarGroupTabs(groups: AvatarGroup[], choices: AvatarChoice[], includeHidden = false) {
+  return groups.filter((group) => includeHidden || !group.hidden)
+    .map((group) => ({ ...group, avatars: choices.filter((choice) => choice.groupId === group.id) }))
     .filter((group) => group.avatars.length > 0)
 }
 

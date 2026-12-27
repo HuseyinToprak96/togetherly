@@ -35,6 +35,5 @@ public static class AvatarCatalog
         avatarId == "admin-sovereign";
 
     public static bool IsAllowedForRole(string? avatarId, bool isAdmin, bool isPrimaryAdmin) =>
-        avatarId is not null && (isPrimaryAdmin ? IsAdminOnly(avatarId) :
-            isAdmin ? IsAdminOnly(avatarId) && !IsPrimaryAdminOnly(avatarId) : !IsAdminOnly(avatarId));
+        avatarId is not null && (isAdmin || isPrimaryAdmin ? IsSelectable(avatarId) : !IsAdminOnly(avatarId));
 }

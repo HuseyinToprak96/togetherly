@@ -5386,6 +5386,7 @@ public sealed class RoomHub(
         if (!await moderation.CanSelectAvatarAsync(me.AccountId.Value, avatarId, Context.ConnectionAborted))
             throw new HubException("Bu avatarı seçme yetkin yok.");
         if (await avatars.GetPriceAsync(avatarId, Context.ConnectionAborted) > 0 &&
+            !await moderation.IsAdministratorAsync(me.AccountId.Value, Context.ConnectionAborted) &&
             !(await wallet.GetAvatarWalletAsync(me.AccountId.Value)).OwnedAvatars.ContainsKey(avatarId))
         {
             if (await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold, Context.ConnectionAborted))

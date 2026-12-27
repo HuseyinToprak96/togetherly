@@ -1248,7 +1248,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     try {
       const option = Object.values(avatarGroups).flat().find((item) => item.id === avatarId)
       if (!option) throw new Error('Bu avatar artık seçilemiyor.')
-      if (goldEnabled && option.price > 0 && !(avatarId in (ownedAvatars ?? {}))) {
+      if (!moderationAccess?.isAdmin && goldEnabled && option.price > 0 && !(avatarId in (ownedAvatars ?? {}))) {
         if (account.isGuest) throw new Error('Avatar satın almak için üye olmalısın.')
         if (!window.confirm(`Emin misin? ${option.name} avatarı için ${option.price} altın harcanacak. Satın almak istiyor musun?`)) return
         const result = await purchaseAvatar(avatarId, option.price)
@@ -1276,7 +1276,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const renderAvatarChoice = (option: { id: string; name: string; shape?: string; price: number; themeId: string | null }, selectedAvatarId: string | null | undefined) => {
     const selected = avatarIdForDisplay(selectedAvatarId, account?.displayName ?? '') === option.id
-    const paid = goldEnabled && option.price > 0 && !(option.id in (ownedAvatars ?? {}))
+    const paid = !moderationAccess?.isAdmin && goldEnabled && option.price > 0 &&
+      !(option.id in (ownedAvatars ?? {}))
     const packageTheme = roomThemes?.themes.find((theme) => theme.id === option.themeId)
     return (
       <button
@@ -1285,7 +1286,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         aria-pressed={selected}
         aria-label={`${option.name} avatarını önizle${packageTheme ? `, ${packageTheme.name} oda arka planı dahil` : ''}${paid ? `, ${option.price} altın` : ''}`}
         className={`avatar-choice${selected ? ' selected' : ''}${option.shape === 'featured' ? ' featured-avatar-choice' : ''}`}
-        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || (option.price > 0 && !socialFeatures)}
+        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars ||
+          (!moderationAccess?.isAdmin && option.price > 0 && !socialFeatures)}
         onClick={() => setAvatarPreviewId(option.id)}
       >
         <Avatar avatarId={option.id} name={option.name} />
@@ -1633,13 +1635,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const currentAvatarId = account ? avatarIdForDisplay(account.avatarId, account.displayName) : DEFAULT_AVATAR_ID
   const avatarGroups = groupAvatars(currentAvatarId, ownedAvatars ?? {}, removedAvatars ?? {}, customAvatars,
     moderationAccess?.isAdmin === true, moderationAccess?.isPrimaryAdmin === true, avatarOptions)
-  const avatarTabs = avatarGroupTabs(avatarCatalogGroups, Object.values(avatarGroups).flat())
+  const avatarTabs = avatarGroupTabs(avatarCatalogGroups, Object.values(avatarGroups).flat(), moderationAccess?.isAdmin === true)
   const selectedAvatarTab = avatarTabs.find((group) => group.id === avatarGroup) ?? avatarTabs[0]
   const avatarPreview = avatarPreviewId
     ? Object.values(avatarGroups).flat().find((option) => option.id === avatarPreviewId)
     : undefined
   const avatarPreviewSelected = avatarPreview?.id === currentAvatarId
-  const avatarPreviewPaid = Boolean(avatarPreview && goldEnabled && avatarPreview.price > 0 &&
+  const avatarPreviewPaid = Boolean(!moderationAccess?.isAdmin && avatarPreview && goldEnabled && avatarPreview.price > 0 &&
     !(avatarPreview.id in (ownedAvatars ?? {})))
   const avatarPreviewTheme = avatarPreview?.themeId
     ? roomThemes?.themes.find((theme) => theme.id === avatarPreview.themeId)
@@ -2394,7 +2396,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <div className="avatar-preview-actions">
                       <button type="button" className="secondary-button" onClick={() => setAvatarPreviewId(null)}>Geri</button>
                       <button type="button" className="primary-button"
-                        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || avatarPreviewSelected || (avatarPreviewPaid && account.isGuest)}
+                        disabled={avatarBusy || !!avatarSettingsError || !ownedAvatars || avatarPreviewSelected ||
+                          (avatarPreviewPaid && account.isGuest)}
                         onClick={() => void selectAvatar(avatarPreview.id)}>
                         {avatarPreviewSelected ? 'Kullanılıyor' : avatarPreviewPaid
                           ? account.isGuest ? 'Üyelik gerekli' : `Satın Al · ${avatarPreview.price} altın`

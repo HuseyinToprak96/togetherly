@@ -1,4 +1,5 @@
 using WatchTogether.Domain.Entities;
+using WatchTogether.Api.Realtime;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Moderation;
@@ -29,8 +30,10 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
     public async Task<bool> CanSelectAvatarAsync(Guid accountId, string? avatarId, CancellationToken cancellationToken = default)
     {
         var primary = IsAdmin(accountId);
+        var administrator = primary || await IsAdministratorAsync(accountId, cancellationToken);
+        if (administrator && AvatarVisibilityService.IsUploadedAvatarId(avatarId)) return true;
         return AvatarCatalog.IsAllowedForRole(avatarId,
-            primary || await IsAdministratorAsync(accountId, cancellationToken), primary);
+            administrator, primary);
     }
 
     public async Task<bool> CanAccessAdminMenuAsync(Guid accountId, string menu, CancellationToken cancellationToken = default) =>
