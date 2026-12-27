@@ -631,7 +631,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     try {
       return await connection.invoke<T>(method, ...args)
     } catch (e) {
-      setError(errorMessage(e))
+      if (method !== 'SendGoldTip') setError(errorMessage(e))
       throw e
     }
   }, [])

@@ -8,6 +8,7 @@ import { iconsModule } from './helpers/icons.mjs'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+const useRoomSource = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const roomHubSource = await readFile(new URL('../../backend/WatchTogether.Api/Hubs/RoomHub.cs', import.meta.url), 'utf8')
 const stylesSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const avatarStub = 'data:text/javascript,export const DEFAULT_AVATAR_ID="default";export function Avatar(){return null};export function isPhotoAvatarId(){return false};export function avatarIdForDisplay(id){return id};export function useAvatarSettings(){return {removed:{},options:{}}}'
@@ -70,6 +71,8 @@ test('profile gold tip is one gold, reuses an operation on retry, and confirms w
   assert.match(source, /1 altın gönderildi/)
   assert.match(roomSource, /togetherly:gold-tip:[\s\S]*sessionStorage\.getItem\(operationKey\) \?\? crypto\.randomUUID\(\)/)
   assert.match(roomHubSource, /SendGoldTip\(string targetConnectionId, Guid operationId\)[\s\S]*SendGiftAsync\(senderId, target\.AccountId!\.Value, 1, 0/)
+  assert.match(roomSource, /catch \(error\) \{\s*setSocialError\(errorMessage\(error\)\)/)
+  assert.match(useRoomSource, /if \(method !== 'SendGoldTip'\) setError\(errorMessage\(e\)\)/)
 })
 
 test('gift stays on the hair and is broadcast for the recipient', () => {
