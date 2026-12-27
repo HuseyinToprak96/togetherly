@@ -628,6 +628,17 @@ var avatars = new AvatarVisibilityService(database);
 var tabooCardsController = new AdminTabooCardsController(tabooCards, moderation);
 var socialFeatures = new SocialFeatureSettings(database);
 var wallet = new GoldWalletService(database, socialFeatures);
+var balanceReadDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), config);
+var balanceReadAccount = Guid.NewGuid();
+await balanceReadDatabase.TryCreateAsync($"wallets/{balanceReadAccount:N}", new
+{
+    balance = 19,
+    dailyTasks = new { current = new { taskCurrents = "unreadable auxiliary data" } }
+});
+Check(await new GoldWalletService(balanceReadDatabase, new SocialFeatureSettings(balanceReadDatabase))
+          .GetBalanceAsync(balanceReadAccount) == 19,
+    "wallet balance reads do not deserialize unrelated daily task records");
 await CheckMeetingPoint();
 
 async Task CheckMeetingPoint()

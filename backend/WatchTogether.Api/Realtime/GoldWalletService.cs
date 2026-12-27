@@ -43,7 +43,7 @@ public sealed class GoldWalletService(FirebaseRealtimeDatabase database, SocialF
     }
 
     public async Task<int> GetBalanceAsync(Guid accountId) =>
-        (await database.GetAsync<FirebaseWalletRecord>(WalletPath(accountId)))?.Balance ?? 0;
+        await database.GetAsync<int>($"{WalletPath(accountId)}/balance");
 
     public async Task<int> CreditAsync(Guid accountId, int amount, string transactionId, string description)
     {

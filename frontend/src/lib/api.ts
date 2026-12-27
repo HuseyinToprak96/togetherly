@@ -521,7 +521,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         ? 'Bu işlem için yetkin yok veya arkadaşlık koşulu karşılanmadı.'
         : response.status === 404
           ? 'Oda kodu bulunamadı veya oda artık mevcut değil.'
-          : 'Sunucuya ulaşılamadı. Biraz sonra tekrar dene.'
+          : response.status === 429
+            ? 'Çok sık istek gönderildi. Biraz sonra tekrar dene.'
+            : response.status >= 500
+              ? 'Sunucuda geçici bir hata oluştu. Lütfen tekrar dene.'
+              : 'İstek tamamlanamadı. Lütfen tekrar dene.'
     throw new ApiError(detail ?? fallback, response.status)
   }
   if (response.status === 204) return undefined as T

@@ -375,6 +375,7 @@ public sealed class AuthController(
 
     private async Task<AuthResponse> CreateSessionAsync(FirebaseAccountRecord account, bool usernameUnique = true)
     {
+        var balance = await wallet.GetBalanceAsync(account.Id);
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
         await db.PatchRootAsync(new Dictionary<string, object?>
         {
@@ -383,7 +384,7 @@ public sealed class AuthController(
                 DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds(),
                 account.SessionVersion)
         });
-        return new AuthResponse(token, ToDto(account, usernameUnique, await wallet.GetBalanceAsync(account.Id)));
+        return new AuthResponse(token, ToDto(account, usernameUnique, balance));
     }
 
     public sealed class InvalidRecoveryCodeException : Exception { }

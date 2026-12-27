@@ -84,6 +84,23 @@ test('failed catalog requests are not retained in the cache', async () => {
   }
 })
 
+test('server errors are distinguished from network failures', async () => {
+  const originalFetch = globalThis.fetch
+  const originalStorage = globalThis.localStorage
+  globalThis.localStorage = { getItem: () => null }
+  globalThis.fetch = async () => new Response('', { status: 500 })
+
+  try {
+    await assert.rejects(api.loginAccount('member@example.com', 'password'),
+      (error) => error instanceof api.ApiError &&
+        error.status === 500 &&
+        error.message === 'Sunucuda geçici bir hata oluştu. Lütfen tekrar dene.')
+  } finally {
+    globalThis.fetch = originalFetch
+    globalThis.localStorage = originalStorage
+  }
+})
+
 test('invalidating while a request is pending prevents its stale response from repopulating the cache', async () => {
   const originalFetch = globalThis.fetch
   const originalStorage = globalThis.localStorage
