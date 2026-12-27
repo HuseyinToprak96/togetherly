@@ -108,7 +108,6 @@ export function TeamPistiTable({ game, members, myAccountId, connected, canStart
       </div>
     </div>
     {playerIndex >= 0 && <div className="pisti-hand-area">
-      <div className="pisti-hand-label"><div><strong>Kartların</strong><small>Ortadakiyle aynı sayıyı veya valeyi atıp kartları al.</small></div><span>{game.hand.length} kart</span></div>
       <div className="pisti-hand-scroll"><div className="pisti-hand">{game.hand.map((card) =>
         <button type="button" className="pisti-hand-card" key={card.id} aria-label={`${card.rank} ${card.suit}`}
           disabled={!canPlay} onClick={() => onPlay(card.id)}><PlayingCard card={card} /></button>)}</div></div>

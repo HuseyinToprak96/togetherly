@@ -82,7 +82,7 @@
   .drawguess-header > div:first-child > span, .pisti-score small, .pisti-score b, .batak-scoreboard small, .batak-scoreboard > span,
   .teamquiz-scores small, .teamquiz-scores b, .drawguess-scores small, .drawguess-scores b, .teamludo-score small, .teamludo-score b,
   .wordchain-score small, .wordchain-score b, .teamquiz-player div > span, .drawguess-player div > span,
-  .drawguess-turn small, .drawguess-hint, .teamquiz-next, .pisti-hand-label small, .pisti-hand-label > span,
+  .drawguess-turn small, .drawguess-hint, .teamquiz-next,
   .batak-hand-heading small, .batak-hand-heading > span, .batak-actions > span,
   .private-team-lobby > p:not(.private-team-lobby-eyebrow), .private-team-lobby > small, .private-team-lobby-seats span,
   .wordchain-prompt > small, .wordchain-next-letter) { color: var(--muted); }

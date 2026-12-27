@@ -64,11 +64,12 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string RoomGames = "room-games";
     public const string RoomYouTube = "room-youtube";
     public const string RoomCamera = "room-camera";
+    public const string VsRoomsTab = "vs-rooms-tab";
     public const string PublicRoomCreation = "public-room-creation";
     public const string PairRoomCreation = "pair-room-creation";
     public const string ModernAppearance = "modern-appearance";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, GroupMessages, FriendRequests];
-    private static readonly string[] ButtonFeatures = [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera];
+    private static readonly string[] ButtonFeatures = [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera, VsRoomsTab];
     private static readonly string[] NotificationFeatures =
     [
         NotifyFriendRequests, NotifyRoomInvites, NotifyRoomArrivals, NotifyFriendPokes,
@@ -160,7 +161,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public static bool IsKnown(string feature) => Features.Contains(feature);
     public static bool IsButtonFeature(string feature) => ButtonFeatures.Contains(feature);
     public static bool HasTariff(string feature) => TariffFeatures.Contains(feature);
-    private static bool DefaultEnabled(string feature) => feature is not (ScreenShare or ModernAppearance or GoldPurchase);
+    private static bool DefaultEnabled(string feature) => feature is not (ScreenShare or ModernAppearance or GoldPurchase or VsRoomsTab);
 
     public async Task<GiftTariff[]> GetGiftsAsync(CancellationToken cancellationToken = default)
     {

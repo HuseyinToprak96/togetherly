@@ -92,11 +92,14 @@ export function AdminButtons({ accountName, onEnterRoom }: Props) {
     }
   }, [])
 
-  const toggleFeature = async (id: 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera' | 'pokes' | 'private-calls') => {
+  const toggleFeature = async (id: 'admin-room-requests' | 'room-games' | 'room-youtube' | 'room-camera' | 'vs-rooms-tab' | 'pokes' | 'private-calls') => {
     if (!features) return
     setBusy(id)
     setError(null)
-    try { setFeatures(await setSocialFeature(id, !features[id])) }
+    try {
+      setFeatures(await setSocialFeature(id, !features[id]))
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    }
     catch (e) { setError(e instanceof Error ? e.message : 'Buton ayarı değiştirilemedi.') }
     finally { setBusy(null) }
   }
@@ -155,6 +158,7 @@ export function AdminButtons({ accountName, onEnterRoom }: Props) {
       {features && (
         <>
           <h3>Oda özellikleri</h3>
+          <ToggleRow label="VS sekmesi" description="Odalar ekranındaki VS maçları sekmesini göster." enabled={features['vs-rooms-tab'] === true} disabled={busy !== null} onToggle={() => void toggleFeature('vs-rooms-tab')} />
           <ToggleRow label="Yönetici çağırma simgesi" description="Oda ayarlarından yöneticilere katılma isteği gönder." enabled={features['admin-room-requests']} disabled={busy !== null} onToggle={() => void toggleFeature('admin-room-requests')} />
           <ToggleRow label="Oyunlar" description="Odalardaki oyun simgesini ve oyunları devre dışı bırak." enabled={features['room-games']} disabled={busy !== null} onToggle={() => void toggleFeature('room-games')} />
           <ToggleRow label="YouTube" description="Odalarda YouTube oynatma ve video kontrollerini devre dışı bırak." enabled={features['room-youtube']} disabled={busy !== null} onToggle={() => void toggleFeature('room-youtube')} />

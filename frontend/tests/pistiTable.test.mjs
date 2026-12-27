@@ -59,6 +59,21 @@ test('three-player pişti displays individual scores and captured cards', () => 
   assert.ok(tree.some((node) => node.props?.children === 12))
 })
 
+test('hand shows playable cards without the redundant heading, instructions or count', () => {
+  for (const hand of [[], [{ id: 'spades-5', suit: 'spades', rank: 5 }]]) {
+    const game = {
+      round: 1, phase: 'playing', players: [{ accountId: 'me', cardCount: hand.length }, { accountId: 'p2', cardCount: 4 }],
+      turn: 'me', teamScores: [0, 0], captured: [0, 0], stockCount: 32, pile: [], hand, lastCapture: null,
+    }
+    const tree = nodes(TeamPistiTable({ game, members: [], myAccountId: 'me', connected: true }))
+    assert.ok(!tree.some((node) => node.props?.className === 'pisti-hand-label'))
+    assert.ok(tree.some((node) => node.props?.className === 'pisti-hand'))
+    const cards = tree.filter((node) => node.props?.className === 'pisti-hand-card')
+    assert.equal(cards.length, hand.length)
+    if (cards.length) assert.equal(cards[0].props.disabled, false)
+  }
+})
+
 test('public pişti allows a game to start with exactly two or four selected players', () => {
   for (const count of [0, 1, 2, 3, 4]) {
     const tree = nodes(PrivateTeamGameLobby({

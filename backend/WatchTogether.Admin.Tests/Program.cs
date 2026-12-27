@@ -3041,6 +3041,28 @@ Check(walletHistory.Length == 0, "wallet history only returns the signed-in acco
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
 var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
+Check(!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.VsRoomsTab) &&
+      !(await socialFeatures.GetAsync())[SocialFeatureSettings.VsRoomsTab],
+    "VS rooms tab defaults to hidden even when other settings exist");
+As(socialController, other);
+Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(true), default) is ForbidResult,
+    "non-admins cannot enable the VS rooms tab");
+var vsButtonsAdmin = Guid.NewGuid();
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{vsButtonsAdmin:N}"] = new FirebaseDelegatedAdminRecord(
+        vsButtonsAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["buttons"])
+});
+As(socialController, vsButtonsAdmin);
+var vsEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
+Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(true), default) is OkObjectResult &&
+      (await new SocialFeatureSettings(database).GetAsync())[SocialFeatureSettings.VsRoomsTab] &&
+      hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == vsEvents + 1,
+    "button administrators can enable and broadcast the persistent VS tab setting");
+Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(false), default) is OkObjectResult &&
+      !await new SocialFeatureSettings(database).IsEnabledAsync(SocialFeatureSettings.VsRoomsTab),
+    "button administrators can hide the VS tab again");
+await database.PatchRootAsync(new Dictionary<string, object?> { [$"moderation/admins/{vsButtonsAdmin:N}"] = null });
 Check(!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.ModernAppearance) &&
       !(await socialFeatures.GetAsync())[SocialFeatureSettings.ModernAppearance],
     "modern appearance is disabled by default");
@@ -3279,7 +3301,7 @@ Check(await wallet.GetBalanceAsync(giftingSender) == 70 && await wallet.GetBalan
 await socialFeatures.SetGiftsAsync(defaultGifts);
 As(socialController, other);
 var defaultFeatures = await socialFeatures.GetAsync();
-Check(defaultFeatures.Where(item => item.Key is not (SocialFeatureSettings.ScreenShare or SocialFeatureSettings.ModernAppearance or SocialFeatureSettings.GoldPurchase)).All(item => item.Value) &&
+Check(defaultFeatures.Where(item => item.Key is not (SocialFeatureSettings.ScreenShare or SocialFeatureSettings.ModernAppearance or SocialFeatureSettings.GoldPurchase or SocialFeatureSettings.VsRoomsTab)).All(item => item.Value) &&
       !defaultFeatures[SocialFeatureSettings.ScreenShare] &&
       !defaultFeatures[SocialFeatureSettings.ModernAppearance] &&
       await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomLock) &&

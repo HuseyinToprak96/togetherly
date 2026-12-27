@@ -1567,8 +1567,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-game-active .pisti-heading { min-width: 0; }
 .room-game-active .batak-header p,
 .room-game-active .pisti-heading > div:first-child > span,
-.room-game-active .batak-hand-heading small,
-.room-game-active .pisti-hand-label small { color: #c0c9ed; }
+.room-game-active .batak-hand-heading small { color: #c0c9ed; }
 .room-game-active .batak-header .batak-eyebrow,
 .room-game-active .pisti-eyebrow { color: #96aaff; }
 .room-game-active .batak-scoreboard,

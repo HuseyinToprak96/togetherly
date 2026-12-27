@@ -359,6 +359,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
   const goldPurchaseEnabled = socialFeatures?.['gold-purchase'] === true
+  const vsTabEnabled = socialFeatures?.['vs-rooms-tab'] === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'tasks' | 'games' | 'profile'>(
     () => localStorage.getItem(AUTH_TOKEN_KEY) ? 'rooms' : 'profile',
@@ -368,6 +369,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [friendSearch, setFriendSearch] = useState('')
   const visibleProfileSubtab = !goldEnabled && (profileSubtab === 'wallet' || profileSubtab === 'gold-history') ? 'friends' : profileSubtab
   const [roomSection, setRoomSection] = useState<'public' | 'private' | 'vs'>('public')
+  const visibleRoomSection = roomSection === 'vs' && !vsTabEnabled ? 'public' : roomSection
   const [vsMatches, setVsMatches] = useState<PairGameMatchListItem[]>([])
   const [vsMatchesLoading, setVsMatchesLoading] = useState(true)
   const [vsMatchesError, setVsMatchesError] = useState<string | null>(null)
@@ -973,6 +975,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   }, [])
 
   useEffect(() => {
+    if (!vsTabEnabled) setRoomSection((section) => section === 'vs' ? 'public' : section)
+  }, [vsTabEnabled])
+
+  useEffect(() => {
+    if (!vsTabEnabled) return
     let cancelled = false
     let timer = 0
     const refresh = async () => {
@@ -993,7 +1000,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [vsMatchesRefresh])
+  }, [vsMatchesRefresh, vsTabEnabled])
 
   useEffect(() => {
     let cancelled = false
@@ -1762,9 +1769,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
       <nav className="room-section-tabs" role="tablist" aria-label="Oda türü">
         <button
-          className={roomSection === 'public' ? 'active' : ''}
+          className={visibleRoomSection === 'public' ? 'active' : ''}
           role="tab"
-          aria-selected={roomSection === 'public'}
+          aria-selected={visibleRoomSection === 'public'}
           aria-label={`Public Odalar, ${publicRooms.length} oda`}
           onClick={() => setRoomSection('public')}
         >
@@ -1779,7 +1786,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         >
           Özel Odalar <span className="room-section-count" aria-hidden="true">{privateRooms.length}</span>
         </button>
-        <button
+        {vsTabEnabled && <button
           type="button"
           className={roomSection === 'vs' ? 'active' : ''}
           role="tab"
@@ -1792,7 +1799,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         >
           <ActionIcon name="versus" /> <span>VS</span>
           {vsMatches.length > 0 && <span className="room-section-count" aria-hidden="true">{vsMatches.length}</span>}
-        </button>
+        </button>}
       </nav>
 
       {invited && (
@@ -1944,7 +1951,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 )}
                 {showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
             </dialog>
-      {roomSection === 'vs' ? (
+      {visibleRoomSection === 'vs' ? (
         <section className="room-section-vs" id="vs-rooms-panel" role="tabpanel" aria-labelledby="vs-rooms-tab">
           {vsMatchesError && <div role="alert" className="form-error">
             VS maçları güncellenemedi: {vsMatchesError}
@@ -1956,7 +1963,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               ? <PairGameMatchList matches={vsMatches} />
               : !vsMatchesError && <p className="account-empty">Şu anda aktif VS maçı yok.</p>}
         </section>
-      ) : roomSection === 'public' ? (
+      ) : visibleRoomSection === 'public' ? (
         <>
           <section className="public-rooms-card">
             <div className="public-room-list">

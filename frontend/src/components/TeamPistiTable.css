@@ -46,10 +46,6 @@
 .pisti-team-capture span { display: flex; justify-content: space-between; gap: 8px; }
 .pisti-team-capture strong { color: #f4e3b2; }
 .pisti-hand-area { margin-top: 16px; }
-.pisti-hand-label { display: flex; justify-content: space-between; align-items: end; gap: 10px; margin-bottom: 8px; }
-.pisti-hand-label > div { display: grid; gap: 3px; }
-.pisti-hand-label strong { font-size: 14px; }
-.pisti-hand-label small, .pisti-hand-label > span { color: #a9a9a4; font-size: 11px; }
 .pisti-hand-scroll { overflow-x: auto; padding: 4px 3px 10px; }
 .pisti-hand { display: flex; width: max-content; min-width: 100%; justify-content: center; padding: 2px 6px; }
 .pisti-hand-card { flex: 0 0 61px; width: 61px; height: 87px; margin-left: -5px; padding: 0; border: 0; border-radius: 6px; background: transparent; transition: transform .15s; }
