@@ -9,6 +9,8 @@ declare global {
     seekTo(seconds: number, allowSeekAhead?: boolean): void
     getCurrentTime(): number
     getDuration(): number
+    setVolume(volume: number): void
+    getVolume(): number
     getVideoUrl(): string
     getPlayerState(): number
     getIframe(): HTMLIFrameElement

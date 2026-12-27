@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Application.Contracts;
 using WatchTogether.Infrastructure.Persistence;
 using WatchTogether.Domain.Entities;
 
@@ -19,7 +20,9 @@ public sealed class SocialFeaturesController(
     IHubContext<PrivateCallHub> callHub,
     AvatarVisibilityService avatars,
     RoomPresence presence,
-    FirebaseRealtimeDatabase? database = null) : ControllerBase
+    FirebaseRealtimeDatabase? database = null,
+    IRoomService? rooms = null,
+    ILogger<SocialFeaturesController>? logger = null) : ControllerBase
 {
     [HttpGet("api/welcome-popup")]
     public async Task<IActionResult> GetWelcomePopup(CancellationToken cancellationToken)
@@ -426,10 +429,19 @@ public sealed class SocialFeaturesController(
             try
             {
                 RoomActivity? activity = null;
+                LiveMember[] returnedMembers = [];
+                bool karaokeEnded = false;
+                bool cinemaEnded = false;
+                bool seatCountChanged = false;
                 lock (live.Sync)
                 {
                     if (live.CanUseYouTube)
                     {
+                        karaokeEnded = live.KaraokeMode;
+                        cinemaEnded = live.CinemaMode;
+                        (returnedMembers, seatCountChanged) = live.RestoreCinemaSeats();
+                        live.KaraokeMode = false;
+                        live.KaraokeSingerConnectionId = null;
                         live.Playback = new PlaybackState(live.Playback.ItemId, false, live.CurrentPosition(), LiveRoom.Now());
                         live.CanUseYouTube = false;
                         live.CinemaMode = false;
@@ -437,6 +449,29 @@ public sealed class SocialFeaturesController(
                         activity = new RoomActivity(false, live.ActiveGame, live.Playback,
                             live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                     }
+                }
+                if (seatCountChanged && live.OwnerAccountId is { } ownerId && rooms is not null)
+                {
+                    try
+                    {
+                        if (!await rooms.SetSeatCountAsync(live.Id, ownerId, live.MicrophoneSeats))
+                            logger?.LogWarning("Could not persist restored voice seat count for room {RoomId}.", live.Id);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        logger?.LogWarning(exception, "Could not persist restored voice seat count for room {RoomId}.", live.Id);
+                    }
+                }
+                foreach (var member in returnedMembers)
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("memberUpdated", member, cancellationToken);
+                if (seatCountChanged)
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("seatCountChanged", live.MicrophoneSeats, cancellationToken);
+                if (karaokeEnded)
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("karaokeChanged", false, (string?)null, cancellationToken);
+                if (cinemaEnded)
+                {
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("cinemaSeatsChanged", new Dictionary<string, int>(), cancellationToken);
+                    await roomHub.Clients.Group($"room:{live.Id}").SendAsync("cinemaModeChanged", false, cancellationToken);
                 }
                 if (activity is not null)
                     await roomHub.Clients.Group($"room:{live.Id}").SendAsync("roomActivityChanged", activity, cancellationToken);

@@ -23,6 +23,16 @@ test('open direct conversation shows live friend presence from refreshed friend 
   assert.match(css, /\.direct-message-heading \.message-presence \{ margin-top: 4px; \}/)
 })
 
+test('conversation reopening keeps session avatars and uses the selected friend avatar immediately', () => {
+  const close = notifications.slice(notifications.indexOf('const closeConversation ='), notifications.indexOf("  useEffect(() => {\n    if (!conversation)"))
+  const sessionReset = notifications.slice(notifications.indexOf('const syncSession ='), notifications.indexOf("window.addEventListener(SESSION_CHANGED_EVENT"))
+  assert.doesNotMatch(close, /setFriendAvatars/)
+  assert.match(sessionReset, /setFriendAvatars\(\{\}\)/)
+  assert.match(notifications, /avatarId !== undefined\) setFriendAvatars\(\(current\) => \(\{ \.\.\.current, \[friendId\]: avatarId \}\)\)/)
+  assert.match(notifications, /openConversation\(detail\.friendId, detail\.friendName, detail\.avatarId\)/)
+  assert.equal((lobby.match(/friendName: friend\.displayName, avatarId: friend\.avatarId/g) ?? []).length, 2)
+})
+
 test('long direct-message names cannot push header actions outside the dialog', () => {
   assert.match(notifications, /<h2 title=\{conversation\.friendName\}>\{conversation\.friendName\}<\/h2>/)
   assert.match(css, /\.direct-message-dialog \{[^}]*min-width:\s*0/)

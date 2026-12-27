@@ -38,6 +38,8 @@ test('reuses the YouTube player when loading the next synchronized video', async
     pauseVideo() {}
     seekTo() {}
     getCurrentTime() { return 0 }
+    getVolume() { return this.volume ?? 80 }
+    setVolume(volume) { this.volume = volume }
     getVideoUrl() { return this.currentUrl ?? 'https://www.youtube.com/watch?v=video-one' }
     getPlayerState() { return 2 }
     destroy() {}
@@ -58,6 +60,9 @@ test('reuses the YouTube player when loading the next synchronized video', async
 
     adapter.loadVideo('video-two', 0, true)
     await ready
+    assert.equal(adapter.getVolume(), 80)
+    adapter.setVolume(25)
+    assert.equal(adapter.getVolume(), 25)
     assert.equal(adapter.isCurrentVideo(), false)
     instances[0].currentUrl = 'https://www.youtube.com/watch?v=video-two'
     assert.equal(adapter.isCurrentVideo(), true)

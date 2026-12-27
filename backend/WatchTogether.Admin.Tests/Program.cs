@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -2626,6 +2627,8 @@ using (var botServices = new ServiceCollection()
         Groups = botHubContext.Groups,
     };
     var adminBackgroundSnapshot = await adminBackgroundHub.JoinRoom("PUB003", "Admin");
+    try { await adminBackgroundHub.SetKaraokeMode(true); throw new Exception("built-in music room allowed karaoke"); }
+    catch (HubException) { }
     var adminBackgroundRecord = await botDatabase.GetAsync<FirebaseRoomRecord>($"rooms/{musicSnapshot.RoomId:N}");
     var adminBackgroundCard = ((RoomSummaryDto[])((OkObjectResult)(await botRoomsController.Public()).Result!).Value!)
         .Single(item => item.Id == musicSnapshot.RoomId);
@@ -3041,6 +3044,23 @@ Check(walletHistory.Length == 0, "wallet history only returns the signed-in acco
 var settingsCalls = new PrivateCallRegistry();
 var settingsCallHub = new TestPrivateCallHubContext();
 var socialController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, presence);
+var karaokeFeaturePresence = new RoomPresence();
+var karaokeFeatureRoom = karaokeFeaturePresence.GetOrCreate(Guid.NewGuid(), true, true, Guid.NewGuid(), false);
+karaokeFeatureRoom.KaraokeMode = true;
+karaokeFeatureRoom.CinemaMode = true;
+karaokeFeatureRoom.CinemaSeats["feature-singer"] = 0;
+karaokeFeatureRoom.KaraokeSingerConnectionId = "feature-singer";
+karaokeFeatureRoom.Members["feature-singer"] = new LiveMember("feature-singer", "Singer", true, false, false, Guid.NewGuid(),
+    ExpiresAt: LiveRoom.Now() + 300_000);
+var karaokeFeatureController = new SocialFeaturesController(socialFeatures, settingsCalls, moderation, hub, settingsCallHub, avatars, karaokeFeaturePresence);
+As(karaokeFeatureController, admin);
+var youtubeFeatureWasEnabled = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube);
+await karaokeFeatureController.Set(SocialFeatureSettings.RoomYouTube, new(false), default);
+Check(!karaokeFeatureRoom.CanUseYouTube && !karaokeFeatureRoom.KaraokeMode &&
+      karaokeFeatureRoom.KaraokeSingerConnectionId is null && !karaokeFeatureRoom.CinemaMode &&
+      karaokeFeatureRoom.Members["feature-singer"] is { Mic: true, SeatIndex: not null },
+    "globally disabling YouTube clears karaoke and restores occupied voice seats");
+await karaokeFeatureController.Set(SocialFeatureSettings.RoomYouTube, new(youtubeFeatureWasEnabled), default);
 Check(!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.VsRoomsTab) &&
       !(await socialFeatures.GetAsync())[SocialFeatureSettings.VsRoomsTab],
     "VS rooms tab defaults to hidden even when other settings exist");
@@ -7230,6 +7250,166 @@ try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 90)); thro
 catch (HubException exception) when (exception.Message.Contains("kurucu ve moderatörler")) { }
 try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("guest changed cinema mode"); }
 catch (HubException) { }
+try { await cinemaGuestHub.SetKaraokeMode(true); throw new Exception("guest changed karaoke mode"); }
+catch (HubException) { }
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = true };
+try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("invite-only moderator changed cinema mode"); }
+catch (HubException) { }
+try { await cinemaGuestHub.SetKaraokeMode(true); throw new Exception("invite-only moderator changed karaoke mode"); }
+catch (HubException) { }
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = false };
+cinemaRoom.CinemaSeatCount = 0;
+try { await cinemaOwnerHub.SetKaraokeMode(true); throw new Exception("karaoke entered without enough cinema seats"); }
+catch (HubException) { }
+Check(!cinemaRoom.KaraokeMode && !cinemaRoom.CinemaMode && cinemaRoom.Members["cinema-0"].SeatIndex == 0,
+    "a failed karaoke seat transfer leaves the prior mode and seats intact");
+cinemaRoom.CinemaSeatCount = 20;
+await cinemaOwnerHub.SetKaraokeMode(true);
+Check(cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats["cinema-0"] == 0 &&
+      cinemaRoom.Members["cinema-0"].SeatIndex is null,
+    "entering karaoke transfers speakers to cinema seats");
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanKick = true };
+await cinemaGuestHub.SetCinemaMode(true);
+await cinemaGuestHub.SetKaraokeMode(true);
+await cinemaGuestHub.SetKaraokeSinger("cinema-1");
+Check(cinemaRoom.KaraokeMode && cinemaRoom.KaraokeSingerConnectionId == "cinema-1",
+    "kick-authorized moderators can manage cinema and karaoke");
+await cinemaGuestHub.SetKaraokeSinger(null);
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanKick = false };
+try { await cinemaOwnerHub.SetKaraokeSinger("missing"); throw new Exception("missing singer accepted"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetKaraokeSinger("cinema-1");
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = true };
+try { await cinemaGuestHub.SetKaraokeSinger("cinema-1"); throw new Exception("invite-only moderator changed karaoke singer"); }
+catch (HubException) { }
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = false };
+var karaokeEvents = ((TestCallerClients)cinemaOwnerHub.Clients).GroupPayloads;
+Check(karaokeEvents.Last(entry => entry.Method == "karaokeChanged").Args is [true, "cinema-1"],
+    "karaoke broadcasts its mode and singer as two positional arguments");
+await cinemaOwnerHub.SetMicrophoneLocked(true);
+try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("karaoke bypassed microphone lock"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetMicrophoneLocked(false);
+try { await cinemaGuestHub.SetMedia(true, false); throw new Exception("karaoke allowed an unseated microphone"); }
+catch (HubException) { }
+await cinemaGuestHub.SelectCinemaSeat(7);
+await cinemaGuestHub.SetMedia(true, false);
+using (var karaokeAudio = JsonDocument.Parse("""{"description":{"sdp":"v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendonly\r\n"}}"""))
+    await cinemaGuestHub.Signal("cinema-0", karaokeAudio.RootElement);
+Check(cinemaRoom.KaraokeMode && cinemaRoom.KaraokeSingerConnectionId == "cinema-1" &&
+      cinemaRoom.Members["cinema-1"] is { Mic: true, SeatIndex: null, ExpiresAt: not null },
+    "karaoke permits cinema-seat participants to speak and selects one existing singer");
+var karaokeTempAccount = Guid.NewGuid();
+cinemaRoom.Members["karaoke-departing"] = new LiveMember("karaoke-departing", "Singer", false, false, false, karaokeTempAccount);
+presence.Track("karaoke-departing", cinemaRoom.Id);
+await cinemaOwnerHub.SetKaraokeSinger("karaoke-departing");
+await ManagedHub("karaoke-departing", karaokeTempAccount).OnDisconnectedAsync(null);
+Check(cinemaRoom.KaraokeMode && cinemaRoom.KaraokeSingerConnectionId is null,
+    "disconnecting the selected singer clears the selection");
+foreach (var disableKaraoke in new[] { false, true })
+{
+    var raceOwner = Guid.NewGuid();
+    var raceSinger = Guid.NewGuid();
+    var raceRoom = presence.GetOrCreate(Guid.NewGuid(), false, true, raceOwner, true);
+    raceRoom.CinemaMode = true;
+    raceRoom.KaraokeMode = true;
+    raceRoom.KaraokeSingerConnectionId = "race-departing";
+    raceRoom.Members["race-owner"] = new LiveMember("race-owner", "Owner", false, false, true, raceOwner, IsRoomOwner: true);
+    raceRoom.Members["race-departing"] = new LiveMember("race-departing", "Singer", false, false, false, raceSinger);
+    raceRoom.Members["race-next"] = new LiveMember("race-next", "Next", false, false, false, Guid.NewGuid());
+    presence.Track("race-owner", raceRoom.Id);
+    presence.Track("race-departing", raceRoom.Id);
+    var raceProxy = new BlockingKaraokeProxy();
+    var raceOwnerHub = ManagedHub("race-owner", raceOwner);
+    raceOwnerHub.Clients = new TestCallerClients(raceProxy);
+    var raceDepartingHub = ManagedHub("race-departing", raceSinger);
+    raceDepartingHub.Clients = new TestCallerClients(raceProxy);
+    var disconnect = raceDepartingHub.OnDisconnectedAsync(null);
+    await raceProxy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    var competingChange = disableKaraoke
+        ? raceOwnerHub.SetKaraokeMode(false)
+        : raceOwnerHub.SetKaraokeSinger("race-next");
+    Check(!competingChange.IsCompleted && raceRoom.KaraokeSingerConnectionId is null,
+        "singer changes and karaoke shutdown wait for the departing singer's broadcast");
+    raceProxy.Release.TrySetResult();
+    await Task.WhenAll(disconnect, competingChange).WaitAsync(TimeSpan.FromSeconds(10));
+    var changes = raceProxy.Events.Where(entry => entry.Method == "karaokeChanged").ToArray();
+    Check(changes.Length == 2 && changes[0].Args is [true, null] &&
+          (disableKaraoke ? changes[1].Args is [false, null] && !raceRoom.KaraokeMode :
+              changes[1].Args is [true, "race-next"] && raceRoom.KaraokeSingerConnectionId == "race-next"),
+        "a departure cannot overwrite a later singer selection or karaoke shutdown");
+    presence.Untrack("race-owner");
+    raceRoom.Members.Clear();
+}
+var inactiveSingerAccount = Guid.NewGuid();
+var inactiveSingerRoom = presence.GetOrCreate(Guid.NewGuid(), false, true, Guid.NewGuid(), true);
+inactiveSingerRoom.KaraokeSingerConnectionId = "inactive-singer";
+inactiveSingerRoom.Members["inactive-singer"] = new LiveMember(
+    "inactive-singer", "Singer", false, false, false, inactiveSingerAccount);
+presence.Track("inactive-singer", inactiveSingerRoom.Id);
+var inactiveSingerHub = ManagedHub("inactive-singer", inactiveSingerAccount);
+await inactiveSingerHub.OnDisconnectedAsync(null);
+Check(inactiveSingerRoom.KaraokeSingerConnectionId is null &&
+      !((TestCallerClients)inactiveSingerHub.Clients).GroupEvents.Any(entry => entry.Method == "karaokeChanged"),
+    "clearing an inactive karaoke singer never re-enables karaoke on clients");
+foreach (var disableKaraoke in new[] { false, true })
+{
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+        GoogleCredential.FromAccessToken("test"), config);
+    var raceOwner = Guid.NewGuid();
+    var raceSinger = Guid.NewGuid();
+    var raceNext = Guid.NewGuid();
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [MeetingPoint.AccessPath(raceOwner)] = true,
+        [MeetingPoint.AccessPath(raceNext)] = true
+    });
+    var racePresence = new RoomPresence();
+    var raceRoom = racePresence.GetOrCreate(MeetingPoint.RoomId, true, true, raceOwner, false);
+    raceRoom.CinemaMode = true;
+    raceRoom.KaraokeMode = true;
+    raceRoom.KaraokeSingerConnectionId = "meeting-race-singer";
+    raceRoom.Members["meeting-race-owner"] = new LiveMember("meeting-race-owner", "Owner", false, false, true, raceOwner, IsRoomOwner: true);
+    raceRoom.Members["meeting-race-singer"] = new LiveMember("meeting-race-singer", "Singer", false, false, false, raceSinger);
+    raceRoom.Members["meeting-race-next"] = new LiveMember("meeting-race-next", "Next", false, false, false, raceNext);
+    racePresence.Track("meeting-race-owner", raceRoom.Id);
+    racePresence.Track("meeting-race-singer", raceRoom.Id);
+    var raceProxy = new BlockingKaraokeProxy();
+    var raceContext = new ProxyRoomHubContext(raceProxy);
+    var raceController = new AdminMeetingPointController(isolatedDatabase, moderation, racePresence, raceContext);
+    As(raceController, admin);
+    var raceOwnerHub = new RoomHub(rooms, racePresence, usage, wallet, moderation, games, tabooCards, avatars,
+        privateCalls, socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+    {
+        Context = new TestContext("meeting-race-owner"),
+        Clients = new TestCallerClients(raceProxy),
+        Groups = raceContext.Groups
+    };
+    var removal = raceController.SetAllUsersAccess(new(false), default);
+    await raceProxy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    var competingChange = disableKaraoke
+        ? raceOwnerHub.SetKaraokeMode(false)
+        : raceOwnerHub.SetKaraokeSinger("meeting-race-next");
+    Check(!competingChange.IsCompleted, "meeting point removal serializes the singer broadcast with mode and singer changes");
+    raceProxy.Release.TrySetResult();
+    await Task.WhenAll(removal, competingChange).WaitAsync(TimeSpan.FromSeconds(10));
+    var changes = raceProxy.Events.Where(entry => entry.Method == "karaokeChanged").ToArray();
+    Check(changes.Length == 2 && changes[0].Args is [true, null] &&
+          (disableKaraoke ? changes[1].Args is [false, null] && !raceRoom.KaraokeMode :
+              changes[1].Args is [true, "meeting-race-next"] && raceRoom.KaraokeSingerConnectionId == "meeting-race-next"),
+        "meeting point removal cannot publish a stale karaoke state");
+}
+await cinemaOwnerHub.SetCinemaMode(true);
+Check(!cinemaRoom.KaraokeMode && cinemaRoom.KaraokeSingerConnectionId is null &&
+      cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"].Mic,
+    "entering cinema clears karaoke without moving or muting occupants");
+await cinemaOwnerHub.SetKaraokeMode(true);
+Check(cinemaRoom.KaraokeMode && cinemaRoom.CinemaSeats["cinema-1"] == 7 && cinemaRoom.Members["cinema-1"].Mic,
+    "entering karaoke from cinema preserves occupants and their microphones");
+await cinemaOwnerHub.SetKaraokeMode(false);
+Check(!cinemaRoom.KaraokeMode && !cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats.Count == 0 &&
+      cinemaRoom.Members["cinema-1"] is { Mic: true, SeatIndex: not null },
+    "leaving karaoke returns cinema occupants to voice seats");
 await cinemaOwnerHub.SetCinemaMode(true);
 Check(cinemaRoom.CinemaSeats["cinema-0"] == 0 && cinemaRoom.Members["cinema-0"].SeatIndex is null &&
       cinemaRoom.MicrophoneSeats == 2,
@@ -7281,7 +7461,22 @@ Check(await rooms.AcceptInvitationAsync(joiningCinemaRecord.Id, joiningCinemaFri
 var joiningCinemaOwnerHub = PrivateLeaveHub("joining-cinema-owner", joiningCinemaOwner);
 var joiningCinemaFriendHub = PrivateLeaveHub("joining-cinema-friend", joiningCinemaFriend);
 await joiningCinemaOwnerHub.JoinRoom(joiningCinemaRecord.JoinCode, "Owner");
+await joiningCinemaOwnerHub.SetKaraokeMode(true);
+await joiningCinemaOwnerHub.SetKaraokeSinger("joining-cinema-owner");
+var blockedJoinGroup = new BlockingRoomGroupManager(joiningCinemaFriendHub.Groups, $"room:{joiningCinemaRecord.Id}");
+joiningCinemaFriendHub.Groups = blockedJoinGroup;
+var joiningKaraoke = joiningCinemaFriendHub.JoinRoom(joiningCinemaRecord.JoinCode, "Friend");
+await blockedJoinGroup.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+var racingSingerChange = joiningCinemaOwnerHub.SetKaraokeSinger(null);
+Check(!racingSingerChange.IsCompleted, "singer changes wait for a joining member's group registration and snapshot");
+blockedJoinGroup.Release.TrySetResult();
+var joiningKaraokeSnapshot = await joiningKaraoke;
+await racingSingerChange;
+joiningCinemaFriendHub.Groups = blockedJoinGroup.Inner;
+Check(joiningKaraokeSnapshot.KaraokeMode && joiningKaraokeSnapshot.KaraokeSingerConnectionId == "joining-cinema-owner",
+    "joining receives the current karaoke mode and singer in the snapshot");
 await joiningCinemaOwnerHub.SetCinemaMode(true);
+await joiningCinemaFriendHub.LeaveRoom();
 var joiningCinemaSnapshot = await joiningCinemaFriendHub.JoinRoom(joiningCinemaRecord.JoinCode, "Friend");
 Check(joiningCinemaSnapshot.CinemaSeats is { Count: 2 } &&
       joiningCinemaSnapshot.CinemaSeats.ContainsKey("joining-cinema-owner") &&
@@ -7451,6 +7646,31 @@ try { await cinemaUnseatedHub.SetMedia(true, false); throw new Exception("unseat
 catch (HubException) { }
 try { await cinemaUnseatedHub.SetMedia(false, true); throw new Exception("unseated listener opened a camera outside cinema mode"); }
 catch (HubException) { }
+await cinemaOwnerHub.SetYouTubeEnabled(true);
+await cinemaOwnerHub.SetKaraokeMode(true);
+await cinemaOwnerHub.SetKaraokeSinger("cinema-3");
+await cinemaUnseatedHub.SelectCinemaSeat(19);
+await cinemaUnseatedHub.SetMedia(true, false);
+await cinemaOwnerHub.SetYouTubeEnabled(false);
+Check(!cinemaRoom.KaraokeMode && cinemaRoom.KaraokeSingerConnectionId is null &&
+      cinemaRoom.Members["cinema-3"] is { Mic: true, SeatIndex: not null },
+    "disabling YouTube clears karaoke and returns cinema occupants to voice seats");
+try { await cinemaOwnerHub.SetKaraokeMode(true); throw new Exception("karaoke allowed with YouTube off"); }
+catch (HubException) { }
+await cinemaOwnerHub.SetYouTubeEnabled(true);
+await cinemaOwnerHub.SetKaraokeMode(true);
+await cinemaOwnerHub.SetKaraokeSinger("cinema-3");
+await cinemaUnseatedHub.SetMedia(true, false);
+await cinemaOwnerHub.SetActiveGame("backgammon");
+Check(!cinemaRoom.KaraokeMode && cinemaRoom.KaraokeSingerConnectionId is null &&
+      !cinemaRoom.CanUseYouTube && cinemaRoom.Members["cinema-3"].SeatIndex is not null,
+    "replacing YouTube with a game clears karaoke and restores voice seats");
+await cinemaOwnerHub.SetYouTubeEnabled(true);
+await cinemaOwnerHub.SetCinemaMode(true);
+await cinemaOwnerHub.SetActiveGame("backgammon");
+Check(!cinemaRoom.CinemaMode && cinemaRoom.CinemaSeats.Count == 0 &&
+      cinemaRoom.Members["cinema-0"].SeatIndex is not null,
+    "replacing cinema with a game returns occupants to voice seats");
 cinemaRoom.CanUseYouTube = false;
 try { await cinemaOwnerHub.ShuffleCinemaSeats(); throw new Exception("cinema shuffle allowed with YouTube off"); }
 catch (HubException) { }
@@ -8082,6 +8302,34 @@ Check(orphanedDailyLive.OwnerAccountId == replacementDailyOwner &&
       replacementOwner == replacementDailyOwner &&
       hub.Proxy.Arguments.Any(item => item.Method == "roomNameChanged" && Equals(item.Args[0], "Kahra Odası")),
     "the new daily room founder becomes owner and renames the room to their name");
+Check(await rooms.SetYouTubeEnabledAsync(orphanedDailyRoom.Id, replacementDailyOwner, true),
+    "daily replacement race room enables YouTube");
+orphanedDailyLive.CanUseYouTube = true;
+orphanedDailyLive.RoomYouTubeEnabled = true;
+await replacementFounderHub.SetKaraokeMode(true);
+await replacementFounderHub.SetKaraokeSinger("replacement-founder");
+var dailyRaceModerator = Guid.NewGuid();
+orphanedDailyLive.Members["daily-race-moderator"] = new LiveMember(
+    "daily-race-moderator", "Moderator", false, false, false, dailyRaceModerator, CanKick: true);
+presence.Track("daily-race-moderator", orphanedDailyLive.Id);
+var dailyRaceProxy = new BlockingKaraokeProxy();
+var replacementConnection = ManagedHub("replacement-founder-new", replacementDailyOwner);
+replacementConnection.Clients = new TestCallerClients(dailyRaceProxy);
+var dailyModeratorHub = ManagedHub("daily-race-moderator", dailyRaceModerator);
+dailyModeratorHub.Clients = new TestCallerClients(dailyRaceProxy);
+var replacingFounder = replacementConnection.JoinRoom(orphanedDailyRoom.JoinCode, "Kahra");
+await dailyRaceProxy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+var dailySingerChange = dailyModeratorHub.SetKaraokeSinger("daily-race-moderator");
+Check(!dailySingerChange.IsCompleted, "daily owner replacement keeps singer updates behind the departure broadcast");
+dailyRaceProxy.Release.TrySetResult();
+await Task.WhenAll(replacingFounder, dailySingerChange).WaitAsync(TimeSpan.FromSeconds(10));
+Check(orphanedDailyLive.OwnerAccountId == replacementDailyOwner &&
+      orphanedDailyLive.Members.ContainsKey("replacement-founder-new") &&
+      orphanedDailyLive.KaraokeSingerConnectionId == "daily-race-moderator",
+    "daily owner replacement preserves ownership and the later karaoke singer without deadlock");
+presence.Untrack("daily-race-moderator");
+orphanedDailyLive.Members.Remove("daily-race-moderator");
+orphanedDailyLive.KaraokeSingerConnectionId = null;
 var switchingDailyOwner = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{switchingDailyOwner:N}",
     new FirebaseAccountRecord(switchingDailyOwner, "", "", "Switching founder", "", 0));
@@ -8672,6 +8920,20 @@ Check(uploadedAvatarImage.ContentType == "image/png" && uploadedAvatarImage.File
 var uploadedAvatarAccount = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{uploadedAvatarAccount:N}", new FirebaseAccountRecord(
     uploadedAvatarAccount, "", "", "Uploaded", "", 0, AvatarId: uploadedAvatarId));
+var uploadedAvatarHub = ManagedHub("uploaded-avatar-test", uploadedAvatarAccount);
+uploadedAvatarHub.Context = new TestContext("uploaded-avatar-test", new ClaimsPrincipal(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, uploadedAvatarAccount.ToString()), new Claim("username_unique", "true"),
+    new Claim("avatar_id", uploadedAvatarId)
+], "test")));
+var uploadedSnapshot = await uploadedAvatarHub.JoinRoom(created.JoinCode, "Uploaded");
+Check(uploadedSnapshot.Members.Single(member => member.ConnectionId == "uploaded-avatar-test").AvatarId == uploadedAvatarId,
+    "uploaded avatars remain visible when entering a room");
+await uploadedAvatarHub.LeaveRoom();
+await avatarController.SetOptions(uploadedAvatarId, new("general", 0), default);
+var freeUploadedSnapshot = await uploadedAvatarHub.JoinRoom(created.JoinCode, "Uploaded");
+Check(freeUploadedSnapshot.Members.Single(member => member.ConnectionId == "uploaded-avatar-test").AvatarId == uploadedAvatarId,
+    "free uploaded avatars remain visible when reentering a room");
+await uploadedAvatarHub.LeaveRoom();
 Check(await avatarController.Remove(uploadedAvatarId, default) is OkObjectResult &&
       !await avatars.IsSelectableAsync(uploadedAvatarId) &&
       (await database.GetAsync<FirebaseAccountRecord>($"accounts/{uploadedAvatarAccount:N}"))?.AvatarId == "default-profile",
@@ -8679,6 +8941,15 @@ Check(await avatarController.Remove(uploadedAvatarId, default) is OkObjectResult
 Check(await avatarController.Remove("default-profile", default) is BadRequestObjectResult &&
       await avatarController.Remove("unknown", default) is BadRequestObjectResult,
     "system default and unknown avatars cannot be removed");
+var authPolicy = (EnableRateLimitingAttribute)Attribute.GetCustomAttribute(typeof(AuthController), typeof(EnableRateLimitingAttribute))!;
+Check(authPolicy.PolicyName == "account-auth" &&
+      new[] { nameof(AuthController.Me), nameof(AuthController.GetUpdateNotesSeen), nameof(AuthController.MarkUpdateNotesSeen),
+          nameof(AuthController.OwnedAvatars), nameof(AuthController.PurchaseAvatar), nameof(AuthController.ChangeAvatar) }
+          .All(name => Attribute.GetCustomAttribute(typeof(AuthController).GetMethod(name)!, typeof(EnableRateLimitingAttribute))
+              is EnableRateLimitingAttribute { PolicyName: "account-profile" }) &&
+      Attribute.GetCustomAttribute(typeof(AuthController).GetMethod(nameof(AuthController.Login))!, typeof(EnableRateLimitingAttribute)) is null &&
+      Attribute.GetCustomAttribute(typeof(AuthController).GetMethod(nameof(AuthController.Recover))!, typeof(EnableRateLimitingAttribute)) is null,
+    "routine profile and avatar requests use a separate limiter while login and recovery remain protected");
 var affectedAvatarAccount = Guid.NewGuid();
 var unaffectedAvatarAccount = Guid.NewGuid();
 await database.TryCreateAsync($"accounts/{affectedAvatarAccount:N}", new FirebaseAccountRecord(
@@ -9622,6 +9893,44 @@ sealed class TestApplicationLifetime : Microsoft.Extensions.Hosting.IHostApplica
     public CancellationToken ApplicationStopped => CancellationToken.None;
     public void StopApplication() { }
 }
+sealed class BlockingRoomGroupManager(IGroupManager inner, string roomGroup) : IGroupManager
+{
+    public IGroupManager Inner => inner;
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public async Task AddToGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default)
+    {
+        if (groupName == roomGroup)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+        await inner.AddToGroupAsync(connectionId, groupName, cancellationToken);
+    }
+    public Task RemoveFromGroupAsync(string connectionId, string groupName, CancellationToken cancellationToken = default) =>
+        inner.RemoveFromGroupAsync(connectionId, groupName, cancellationToken);
+}
+sealed class BlockingKaraokeProxy : IClientProxy
+{
+    private int _block = 1;
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public List<(string Method, object?[] Args)> Events { get; } = [];
+    public async Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
+    {
+        if (method == "karaokeChanged" && args is [true, null] && Interlocked.Exchange(ref _block, 0) == 1)
+        {
+            Entered.TrySetResult();
+            await Release.Task.WaitAsync(cancellationToken);
+        }
+        Events.Add((method, args));
+    }
+}
+sealed class ProxyRoomHubContext(IClientProxy proxy) : IHubContext<RoomHub>
+{
+    public IHubClients Clients => new TestClients(proxy);
+    public IGroupManager Groups { get; } = new TestHubContext();
+}
 sealed class TestPrivateCallHubContext : IHubContext<PrivateCallHub>
 {
     public TestProxy Proxy { get; } = new();
@@ -9643,6 +9952,7 @@ sealed class TestClients(IClientProxy proxy, List<(string Group, string Method)>
 sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
 {
     public List<(string Group, string Method)> GroupEvents { get; } = [];
+    public List<(string Group, string Method, object?[] Args)> GroupPayloads { get; } = [];
     public List<(string Group, string Method)> OtherGroupEvents { get; } = [];
     public List<(string Connection, string Method, object?[] Args)> ClientEvents { get; } = [];
     public IClientProxy All => proxy;
@@ -9651,7 +9961,7 @@ sealed class TestCallerClients(IClientProxy proxy) : IHubCallerClients
     public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Client(string connectionId) => new TestClientProxy(proxy, connectionId, ClientEvents);
     public IClientProxy Clients(IReadOnlyList<string> connectionIds) => proxy;
-    public IClientProxy Group(string groupName) => new TestGroupProxy(proxy, groupName, GroupEvents);
+    public IClientProxy Group(string groupName) => new TestGroupProxy(proxy, groupName, GroupEvents, GroupPayloads);
     public IClientProxy GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => proxy;
     public IClientProxy Groups(IReadOnlyList<string> groupNames) => proxy;
     public IClientProxy OthersInGroup(string groupName) => new TestGroupProxy(proxy, groupName, OtherGroupEvents);
@@ -9666,11 +9976,13 @@ sealed class TestClientProxy(IClientProxy inner, string connectionId, List<(stri
         return inner.SendCoreAsync(method, args, cancellationToken);
     }
 }
-sealed class TestGroupProxy(IClientProxy inner, string groupName, List<(string Group, string Method)> events) : IClientProxy
+sealed class TestGroupProxy(IClientProxy inner, string groupName, List<(string Group, string Method)> events,
+    List<(string Group, string Method, object?[] Args)>? payloads = null) : IClientProxy
 {
     public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
     {
         events.Add((groupName, method));
+        payloads?.Add((groupName, method, args));
         return inner.SendCoreAsync(method, args, cancellationToken);
     }
 }

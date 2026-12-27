@@ -2127,7 +2127,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   <button
                     className="secondary-button friend-message-button"
                     onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
-                      detail: { friendId: friend.id, friendName: friend.displayName },
+                      detail: { friendId: friend.id, friendName: friend.displayName, avatarId: friend.avatarId },
                     }))}
                   >
                     Mesajı aç
@@ -2608,7 +2608,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       aria-label={`${friend.displayName} kişisine mesaj yaz`}
                       title="Mesaj yaz"
                       onClick={() => window.dispatchEvent(new CustomEvent('togetherly:open-direct-message', {
-                        detail: { friendId: friend.id, friendName: friend.displayName },
+                        detail: { friendId: friend.id, friendName: friend.displayName, avatarId: friend.avatarId },
                       }))}
                     >
                       <ActionIcon name="message" />

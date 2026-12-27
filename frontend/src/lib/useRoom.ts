@@ -96,6 +96,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let cinemaSeatsDuringJoin: Record<string, number> | null = null
     let cinemaSeatCountDuringJoin: number | null = null
     let cinemaModeDuringJoin: boolean | null = null
+    let karaokeDuringJoin: { karaokeMode: boolean; karaokeSingerConnectionId: string | null } | null = null
+    const getKaraokeDuringJoin = () => karaokeDuringJoin
     let microphoneLockDuringJoin: boolean | null = null
     let cameraLockDuringJoin: boolean | null = null
     let ownerReturnDuringJoin: number | null | undefined
@@ -236,6 +238,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       cinemaModeDuringJoin = cinemaMode
       update((r) => ({ ...r, cinemaMode }))
       announceSetting(cinemaMode ? 'Film modu açıldı.' : 'Film modu kapatıldı.')
+    })
+    connection.on('karaokeChanged', (karaokeMode: boolean, karaokeSingerConnectionId: string | null) => {
+      karaokeDuringJoin = { karaokeMode, karaokeSingerConnectionId }
+      update((r) => ({ ...r, karaokeMode, karaokeSingerConnectionId, cinemaMode: karaokeMode || r.cinemaMode }))
     })
     connection.on('microphoneLockChanged', (microphoneLocked: boolean) => {
       microphoneLockDuringJoin = microphoneLocked
@@ -437,6 +443,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       cinemaSeatsDuringJoin = null
       cinemaSeatCountDuringJoin = null
       cinemaModeDuringJoin = null
+      karaokeDuringJoin = null
       microphoneLockDuringJoin = null
       cameraLockDuringJoin = null
       ownerReturnDuringJoin = undefined
@@ -481,6 +488,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setHiddenPeerConnectionIds([...hiddenPeers])
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
+      const joinedKaraoke = getKaraokeDuringJoin()
       setRoom({
         ...rest,
         memberLikeCounts: snapshot.memberLikeCounts ?? {},
@@ -490,7 +498,9 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         additionalListeners: listenersDuringJoin ?? snapshot.additionalListeners,
         cinemaSeats: cinemaSeatsDuringJoin ?? snapshot.cinemaSeats,
         cinemaSeatCount: cinemaSeatCountDuringJoin ?? snapshot.cinemaSeatCount,
-        cinemaMode: cinemaModeDuringJoin ?? snapshot.cinemaMode,
+        cinemaMode: joinedKaraoke?.karaokeMode || (cinemaModeDuringJoin ?? snapshot.cinemaMode),
+        karaokeMode: joinedKaraoke?.karaokeMode ?? snapshot.karaokeMode ?? false,
+        karaokeSingerConnectionId: joinedKaraoke ? joinedKaraoke.karaokeSingerConnectionId : snapshot.karaokeSingerConnectionId ?? null,
         microphoneLocked: microphoneLockDuringJoin ?? snapshot.microphoneLocked,
         cameraLocked: cameraLockDuringJoin ?? snapshot.cameraLocked,
         dailyOwnerReturnUntil: ownerReturnDuringJoin !== undefined ? ownerReturnDuringJoin : snapshot.dailyOwnerReturnUntil ?? null,
@@ -719,6 +729,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       addCinemaSeat: () => invokeCinema('AddCinemaSeat'),
       removeCinemaSeat: (index: number) => invokeCinema('RemoveCinemaSeat', index),
       setCinemaMode: (enabled: boolean) => invokeCinema('SetCinemaMode', enabled),
+      setKaraokeMode: (enabled: boolean) => invokeCinema('SetKaraokeMode', enabled),
+      setKaraokeSinger: (connectionId: string | null) => invokeCinema('SetKaraokeSinger', connectionId),
       postCinemaFlag: () => invokeCinema('PostTeamGameFlag', 'cinema', 0),
       cancelCinemaFlag: () => invokeCinema('CancelOkey101Flag'),
       setMicrophoneLocked: (locked: boolean) => invoke('SetMicrophoneLocked', locked),

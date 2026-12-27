@@ -320,6 +320,8 @@ export type RoomSnapshot = {
   cinemaSeats: Record<string, number>
   cinemaSeatCount: number
   cinemaMode: boolean
+  karaokeMode: boolean
+  karaokeSingerConnectionId: string | null
   canManageCinema: boolean
   microphoneLocked: boolean
   cameraLocked: boolean

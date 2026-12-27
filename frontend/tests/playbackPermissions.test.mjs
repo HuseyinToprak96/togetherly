@@ -7,6 +7,11 @@ const react = 'data:text/javascript,export const useState=(...a)=>globalThis.pla
 const media = 'data:text/javascript,export const detectMedia=url=>({kind:"youtube",id:url,url})'
 const players = 'data:text/javascript,export const createAdapter=(...a)=>globalThis.playerFactory(...a)'
 const extension = 'data:text/javascript,export const useExtensionAvailable=()=>false'
+const volumeSource = await readFile(new URL('../src/lib/karaokeVolume.ts', import.meta.url), 'utf8')
+const volumeCompiled = ts.transpileModule(volumeSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText
+const volume = `data:text/javascript;base64,${Buffer.from(volumeCompiled).toString('base64')}`
 const source = await readFile(new URL('../src/components/Player.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -16,6 +21,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/media'", `from '${media}'`)
   .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError(props){return props.children}'")
   .replace("from '../lib/players'", `from '${players}'`)
+  .replace("from '../lib/karaokeVolume'", `from '${volume}'`)
   .replace("from '../lib/useExtension'", `from '${extension}'`)
 const { Player } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
@@ -72,9 +78,11 @@ function harness(t, initial = {}) {
   let created = 0
   let events
   const adapter = {
-    canSeek: true, position: 100, length: 300, currentVideo: true, isPaused: false, seeks: [], loads: [], plays: 0, blocked: false,
+    canSeek: true, position: 100, length: 300, volume: 80, currentVideo: true, isPaused: false, seeks: [], loads: [], plays: 0, blocked: false,
     time() { return this.position },
     duration() { return this.length },
+    getVolume() { return this.volume },
+    setVolume(volume) { this.volume = volume },
     isCurrentVideo() { return this.currentVideo },
     paused() { return this.isPaused },
     seek(time) { this.seeks.push(time); this.position = time },
@@ -123,6 +131,16 @@ function findNodes(node, predicate, result = []) {
   }
   return result
 }
+
+test('karaoke applies its volume on player readiness and restores it when the mode changes', (t) => {
+  const player = harness(t, { karaokeMode: true, karaokeVolume: 25 })
+  assert.equal(player.adapter.volume, 25)
+  player.render({ karaokeVolume: 35 })
+  assert.equal(player.adapter.volume, 35)
+  player.render({ karaokeMode: false })
+  assert.equal(player.adapter.volume, 80)
+  assert.equal(player.changes.length, 0)
+})
 
 test('public song mode renders its own controls and seeks only in the permitted direction', (t) => {
   const player = harness(t, { songMode: true, canSeekForward: true })

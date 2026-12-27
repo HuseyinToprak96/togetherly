@@ -161,6 +161,22 @@ function harness({ failStart = false } = {}) {
   }
 }
 
+test('karaoke mode and singer follow live events and join races', async () => {
+  const h = harness()
+  h.hub.snapshot = { karaokeMode: true, karaokeSingerConnectionId: 'old-singer' }
+  assert.equal((await h.settle()).room.karaokeSingerConnectionId, 'old-singer')
+  h.hub.event('karaokeChanged', true, 'new-singer')
+  assert.equal(h.render().room.karaokeSingerConnectionId, 'new-singer')
+  assert.equal(h.render().room.cinemaMode, true)
+  h.hub.joinEvent = () => h.hub.event('karaokeChanged', false, null)
+  h.hub.reconnecting()
+  h.hub.reconnected()
+  const room = (await h.settle()).room
+  assert.equal(room.karaokeMode, false)
+  assert.equal(room.karaokeSingerConnectionId, null)
+  h.dispose()
+})
+
 test('daily founder deadline follows events, join races and reconnect snapshots', async () => {
   const h = harness()
   h.hub.snapshot = { dailyOwnerReturnUntil: 10000 }

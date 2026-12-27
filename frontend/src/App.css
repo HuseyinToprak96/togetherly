@@ -967,6 +967,8 @@ button.group-member-profile { cursor: pointer; }
 .minimized-room-heading { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .minimized-room-info strong { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .minimized-room-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.minimized-room-counts .room-card-counts-stack { min-width: 0; max-width: 100%; }
+.minimized-room-counts .room-card-counts { max-width: 100%; flex-wrap: wrap; gap: 4px 10px; }
 .minimized-room-unread { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--lime); font-size: 12px; }
 .minimized-room-unread svg { width: 17px; height: 17px; }
 .minimized-room-bar .secondary-button { flex: none; padding: 9px 12px; }
@@ -1644,6 +1646,10 @@ select:focus { outline: 1px solid #6f7450; }
 .room-activity { margin-top: 20px; }
 .cinema-stage { width: min(1120px, calc(100% - 32px)); margin: 20px auto 0; }
 .cinema-mode-toggle { margin-top: 12px; }
+.karaoke-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 12px; }
+.karaoke-controls label { display: grid; gap: 4px; max-width: 100%; }
+.karaoke-controls select, .karaoke-controls input { max-width: 100%; }
+.karaoke-controls p { flex-basis: 100%; margin: 0; font-size: 13px; }
 .cinema-seats { max-width: 720px; margin: 18px auto 0; }
 .cinema-seats-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .cinema-seats-heading h2 { font-size: 15px; }

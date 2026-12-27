@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { TransientError } from './TransientError'
 import { detectMedia } from '../lib/media'
 import { createAdapter, type PlayerAdapter } from '../lib/players'
+import { createKaraokeVolume } from '../lib/karaokeVolume'
 import { useExtensionAvailable } from '../lib/useExtension'
 import type { Playback, QueueItem } from '../lib/types'
 
@@ -14,6 +15,8 @@ type Props = {
   onCountdown: () => void
   queueOnly?: boolean
   songMode?: boolean
+  karaokeMode?: boolean
+  karaokeVolume?: number
   canSeekForward?: boolean
   canRewind?: boolean
   canSeek?: boolean
@@ -32,11 +35,13 @@ function formatSongTime(seconds: number) {
     : `${minutes}:${remaining}`
 }
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, canSeekForward = false, canRewind = false, canSeek = true, backgrounded = false }: Props) {
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, karaokeMode = false, karaokeVolume = 25, canSeekForward = false, canRewind = false, canSeek = true, backgrounded = false }: Props) {
   const itemUrl = item?.url
   const itemId = item?.id
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<PlayerAdapter | null>(null)
+  const karaokeVolumeControl = useRef(createKaraokeVolume())
+  const karaokeSettings = useRef({ karaokeMode, karaokeVolume })
   const readyRef = useRef(false)
   const suppressUntil = useRef(0)
   /** False while the player is still moving towards the state we just applied (its events are echoes, not user actions). */
@@ -56,6 +61,11 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const media = useMemo(() => (itemUrl ? detectMedia(itemUrl) : null), [itemUrl])
   const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, backgrounded })
   const playerItemId = media?.kind === 'youtube' ? null : itemId
+
+  const applyKaraokeVolume = () => {
+    const adapter = adapterRef.current
+    karaokeVolumeControl.current(readyRef.current ? adapter : null, karaokeSettings.current.karaokeMode, karaokeSettings.current.karaokeVolume)
+  }
 
   useEffect(() => {
     latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, backgrounded }
@@ -137,6 +147,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
       ready: () => {
         readyRef.current = true
         setPlayerError(null)
+        applyKaraokeVolume()
         applyRoomState()
       },
       play: () => {
@@ -180,6 +191,12 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [media?.kind, playerItemId])
+
+  useEffect(() => {
+    karaokeSettings.current = { karaokeMode, karaokeVolume }
+    applyKaraokeVolume()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [karaokeMode, karaokeVolume])
 
   useEffect(() => {
     if (!media || !itemId) return

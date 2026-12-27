@@ -107,6 +107,7 @@ public sealed class AdminMeetingPointController(
         {
             LiveMember[] removed;
             LiveMember? newHost = null;
+            bool karaokeSingerLeft = false;
             lock (live.Sync)
             {
                 removed = live.Members.Values.Where(member => member.AccountId == accountId).ToArray();
@@ -114,6 +115,11 @@ public sealed class AdminMeetingPointController(
                 {
                     presence.QueueTaskRoomTime(live, member, LiveRoom.Now());
                     live.Members.Remove(member.ConnectionId);
+                    if (live.KaraokeSingerConnectionId == member.ConnectionId)
+                    {
+                        live.KaraokeSingerConnectionId = null;
+                        karaokeSingerLeft = live.KaraokeMode;
+                    }
                     presence.Untrack(member.ConnectionId);
                 }
                 if (removed.Any(member => member.IsHost) && live.Members.Values.FirstOrDefault() is { } first)
@@ -122,6 +128,8 @@ public sealed class AdminMeetingPointController(
                     live.Members[first.ConnectionId] = newHost;
                 }
             }
+            if (karaokeSingerLeft)
+                await hub.Clients.Group($"room:{live.Id}").SendAsync("karaokeChanged", true, (string?)null, cancellationToken);
             foreach (var member in removed)
             {
                 await hub.Groups.RemoveFromGroupAsync(member.ConnectionId, $"room:{live.Id}", cancellationToken);

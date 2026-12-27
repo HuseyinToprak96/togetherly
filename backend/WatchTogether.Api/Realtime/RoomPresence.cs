@@ -70,6 +70,8 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public bool RoomYouTubeEnabled { get; set; } = canUseYouTube;
     public bool AdminBackgroundEnabled { get; set; }
     public bool CinemaMode { get; set; }
+    public bool KaraokeMode { get; set; }
+    public string? KaraokeSingerConnectionId { get; set; }
     public bool MicrophoneLocked { get; set; }
     public bool CameraLocked { get; set; }
     public string? ActiveGame { get; set; }
@@ -159,6 +161,49 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
                CanUseYouTube && CinemaMode && CinemaSeats.ContainsKey(member.ConnectionId)) &&
               (member.ExpiresAt is null || member.ExpiresAt > now)
             : member.ExpiresAt is { } expiry && expiry > now));
+
+    // Called with Sync held when an administrator forcibly disables YouTube.
+    public (LiveMember[] Members, bool SeatCountChanged) RestoreCinemaSeats()
+    {
+        if (!CinemaMode) return ([], false);
+        var oldCount = MicrophoneSeats;
+        var changed = new List<LiveMember>();
+        if (UsesVoiceSeats)
+        {
+            var now = Now();
+            var reserved = DisconnectedVoice.Values
+                .Where(saved => saved.ReconnectUntil > now && saved.ExpiresAt > now && !saved.InTabooVoice && saved.SeatIndex is not null)
+                .Select(saved => saved.SeatIndex!.Value).ToHashSet();
+            var ownerConnected = OwnerAccountId is { } ownerId && Members.Values.Any(member => member.AccountId == ownerId);
+            if (!ownerConnected && OwnerInitialSeatPending) reserved.Add(0);
+            if (!ownerConnected && OwnerReconnectUntil > now && DisconnectedOwner?.SeatIndex is { } ownerSeat) reserved.Add(ownerSeat);
+            var cinemaIds = CinemaSeats.Keys.ToHashSet(StringComparer.Ordinal);
+            var participants = Members.Values.Where(member => cinemaIds.Contains(member.ConnectionId) || member.SeatIndex is not null)
+                .OrderBy(member => member.IsRoomOwner ? 0 : 1)
+                .ThenBy(member => member.SeatIndex ?? CinemaSeats.GetValueOrDefault(member.ConnectionId, int.MaxValue))
+                .ToArray();
+            var available = new Queue<int>(Enumerable.Range(0, 20).Where(seat => !reserved.Contains(seat)));
+            foreach (var member in participants)
+            {
+                var updated = available.Count > 0
+                    ? member with { SeatIndex = available.Dequeue(), SeatCooldownUntil = null }
+                    : member with { SeatIndex = null, Mic = false, Cam = false, ExpiresAt = null };
+                Members[member.ConnectionId] = updated;
+                changed.Add(updated);
+            }
+            if (participants.Length > 0)
+            {
+                var used = reserved.Where(seat => seat is >= 0 and < 20)
+                    .Concat(changed.Where(member => member.SeatIndex is not null).Select(member => member.SeatIndex!.Value));
+                MicrophoneSeats = Math.Max(MicrophoneSeatsBeforeCinema ?? 1, Math.Max(1, used.DefaultIfEmpty(-1).Max() + 1));
+                if (changed.Any(member => member.IsRoomOwner && member.SeatIndex is not null)) OwnerInitialSeatPending = false;
+            }
+        }
+        CinemaSeats.Clear();
+        CinemaMode = false;
+        MicrophoneSeatsBeforeCinema = null;
+        return (changed.ToArray(), MicrophoneSeats != oldCount);
+    }
 
     public LiveMember[] RestoreTabooVoiceSeats()
     {

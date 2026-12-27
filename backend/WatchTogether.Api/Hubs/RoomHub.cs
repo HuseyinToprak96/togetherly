@@ -79,7 +79,9 @@ public sealed record RoomSnapshot(
     long? PairRoomExpiresAt = null,
     string? GroupTwoPlayerMode = null,
     TournamentView? Tournament = null,
-    long? PistiStartAt = null);
+    long? PistiStartAt = null,
+    bool KaraokeMode = false,
+    string? KaraokeSingerConnectionId = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -379,6 +381,9 @@ public sealed class RoomHub(
         var savedAvatar = Context.User?.FindFirstValue("avatar_id");
         if (accountId is { } avatarAccount && await avatars.GetPriceAsync(savedAvatar, Context.ConnectionAborted) > 0)
             savedAvatar = await avatars.GetAccountAvatarAsync(avatarAccount, Context.ConnectionAborted);
+        var validSavedAvatar = AvatarCatalog.IsValid(savedAvatar) ||
+            (AvatarVisibilityService.IsUploadedAvatarId(savedAvatar) &&
+             await avatars.IsSelectableAsync(savedAvatar, Context.ConnectionAborted));
         var replacingSameRoom = false;
         if (accountId is { } joiningAccount)
             replacingSameRoom = await ReplaceAccountSessionsAsync(joiningAccount, room.Id, room.IsAdminControlRoom, forceVisibleAdmin);
@@ -656,9 +661,7 @@ public sealed class RoomHub(
                     Context.User?.FindFirstValue("friend_code"),
                     null,
                     reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0,
-                    savedAvatar is not null && AvatarCatalog.IsValid(savedAvatar)
-                        ? savedAvatar
-                        : null,
+                    validSavedAvatar ? savedAvatar : null,
                     IsGuest: bool.TryParse(Context.User?.FindFirstValue("is_guest"), out var isGuest) && isGuest,
                     About: Context.User?.FindFirstValue("about"),
                     SeatCooldownUntil: accountId is { } memberId && live.SeatCooldowns.TryGetValue(memberId, out var cooldownUntil) && cooldownUntil > LiveRoom.Now()
@@ -810,7 +813,9 @@ public sealed class RoomHub(
                     GroupTwoPlayerMode: live.GroupTwoPlayerMode,
                     Tournament: live.Tournament?.ViewFor(member.AccountId,
                         live.TournamentWatches.TryGetValue(Context.ConnectionId, out var watchedMatch) ? watchedMatch : null),
-                    PistiStartAt: live.PistiStartAt);
+                    PistiStartAt: live.PistiStartAt,
+                    KaraokeMode: live.KaraokeMode,
+                    KaraokeSingerConnectionId: live.KaraokeSingerConnectionId);
             }
         }
         finally
@@ -850,9 +855,6 @@ public sealed class RoomHub(
         {
             if (enabled && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomYouTube, Context.ConnectionAborted))
                 throw new HubException("YouTube özelliği yönetici tarafından kapatıldı.");
-            if (!enabled && live.CinemaMode)
-                await SetCinemaMode(false);
-
             await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
             try
             {
@@ -861,15 +863,24 @@ public sealed class RoomHub(
                     throw new HubException("YouTube ayarını değiştirme yetkin yok.");
                 if (enabled && !live.CanUseYouTube && live.IsOneToOne)
                     await PurchaseActivity(live, accountId, "youtube", expectedPrice);
+                if (!enabled && live.CinemaMode)
+                    await SetCinemaModeLocked(live, me, false);
                 if (!await rooms.SetYouTubeEnabledAsync(live.Id, accountId, enabled))
                     throw new HubException("YouTube ayarını değiştirme yetkin yok.");
 
                 RoomActivity activity;
                 LiveMember[] restoredMembers;
+                bool karaokeEnded = false;
                 lock (live.Sync)
                 {
                     restoredMembers = enabled && live.ActiveGame == "taboo" ? live.RestoreTabooVoiceSeats() : [];
                     if (!enabled) PausePlayback(live);
+                    if (!enabled && live.KaraokeMode)
+                    {
+                        karaokeEnded = true;
+                        live.KaraokeMode = false;
+                        live.KaraokeSingerConnectionId = null;
+                    }
                     live.CanUseYouTube = enabled;
                     live.RoomYouTubeEnabled = enabled;
                     if (enabled)
@@ -881,6 +892,8 @@ public sealed class RoomHub(
                     }
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
+                if (karaokeEnded)
+                    await Clients.Group(Group(live.Id)).SendAsync("karaokeChanged", false, (string?)null);
                 await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
@@ -959,12 +972,15 @@ public sealed class RoomHub(
                     if (me.AccountId is not { } payerId) throw new HubException("Etkinlik için üye hesabı gerekli.");
                     await PurchaseActivity(live, payerId, game, expectedPrice);
                 }
+                if (game is not null && live.CanUseYouTube && live.CinemaMode)
+                    await SetCinemaModeLocked(live, me, false);
                 if (game is not null && live.CanUseYouTube &&
                     (me.AccountId is not { } managerId || !await rooms.SetYouTubeEnabledAsync(live.Id, managerId, false)))
                     throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
 
                 RoomActivity activity;
                 LiveMember[] restoredMembers;
+                bool karaokeEnded = false;
                 string? previousActiveGame;
                 Guid? previousAnalyticsMatchId;
                 GameAnalyticsParticipant[]? elementAnalyticsPlayers = null;
@@ -977,7 +993,14 @@ public sealed class RoomHub(
                     if (game is not null && live.CanUseYouTube)
                     {
                         PausePlayback(live);
+                        if (live.KaraokeMode)
+                        {
+                            karaokeEnded = true;
+                            live.KaraokeMode = false;
+                            live.KaraokeSingerConnectionId = null;
+                        }
                         live.CanUseYouTube = false;
+                        live.RoomYouTubeEnabled = false;
                     }
                     if (live.ActiveGame != game)
                     {
@@ -1069,6 +1092,8 @@ public sealed class RoomHub(
                         await StopRoomPairGame(pairedRoomGameTable, live.Id);
                 }
                 await RemoveUnavailableOkey101FlagsAsync(live);
+                if (karaokeEnded)
+                    await Clients.Group(Group(live.Id)).SendAsync("karaokeChanged", false, (string?)null);
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
@@ -4356,8 +4381,6 @@ public sealed class RoomHub(
         var (live, me) = Current();
         if (cam && !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.RoomCamera, Context.ConnectionAborted))
             throw new HubException("Kamera özelliği yönetici tarafından kapatıldı.");
-        if (mic && live.ListenerOnly)
-            throw new HubException("Bu odada yalnızca dinleyici olarak bulunabilirsin.");
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -4368,6 +4391,8 @@ public sealed class RoomHub(
                 if (!live.Members.TryGetValue(me.ConnectionId, out var current) || live.IsClosed)
                     throw new HubException("Önce odaya katılmalısın.");
                 var now = LiveRoom.Now();
+                if (mic && live.ListenerOnly)
+                    throw new HubException("Bu odada yalnızca dinleyici olarak bulunabilirsin.");
                 var hasCinemaSeat = live.CanUseYouTube && live.CinemaMode && live.CinemaSeats.ContainsKey(current.ConnectionId);
                 if (cam && live.CameraLocked && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick))
                     throw new HubException("Kameralar oda kurucusu tarafından kilitlendi.");
@@ -4413,15 +4438,72 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
+    public async Task SetKaraokeMode(bool enabled)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                EnsureKaraokeManager(live, me);
+                if (enabled && (!live.CanUseYouTube || live.IsAdminControlRoom ||
+                    live.IsPublic && !live.IsGroupRoom))
+                    throw new HubException("Karaoke yalnızca YouTube açık özel odalarda kullanılabilir.");
+                if (live.KaraokeMode == enabled) return;
+            }
+            await SetCinemaModeLocked(live, me, enabled, karaoke: enabled);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task SetKaraokeSinger(string? connectionId)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                EnsureKaraokeManager(live, me);
+                if (!live.KaraokeMode || !live.CanUseYouTube)
+                    throw new HubException("Karaoke açık değil.");
+                if (connectionId is not null && !live.Members.ContainsKey(connectionId))
+                    throw new HubException("Şarkıcı odada bulunmuyor.");
+                if (live.KaraokeSingerConnectionId == connectionId) return;
+                live.KaraokeSingerConnectionId = connectionId;
+            }
+            await Clients.Group(Group(live.Id)).SendAsync("karaokeChanged", true, connectionId);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    private void EnsureKaraokeManager(LiveRoom live, LiveMember me)
+    {
+        if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
+            throw new HubException("Önce odaya katılmalısın.");
+        if (current.AccountId is not { } accountId ||
+            (!current.IsRoomOwner && !current.CanKick && !moderation.IsAdmin(accountId)))
+            throw new HubException("Karaokeyi yalnızca oda yöneticisi değiştirebilir.");
+    }
+
     public async Task SetCinemaMode(bool enabled)
     {
         var (live, me) = Current();
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
+            await SetCinemaModeLocked(live, me, enabled);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    private async Task SetCinemaModeLocked(LiveRoom live, LiveMember me, bool enabled, bool karaoke = false)
+    {
             Dictionary<string, int>? cinemaSeats = null;
             LiveMember[] movedFromVoiceSeats = [];
             LiveMember[] returnedToVoiceSeats = [];
+            bool karaokeChanged = false;
             int? microphoneSeatCount = null;
             int currentMicrophoneSeatCount = 0;
             Guid? seatCountActor = null;
@@ -4433,7 +4515,9 @@ public sealed class RoomHub(
                 if (!live.CanUseYouTube) throw new HubException("YouTube açık değil.");
                 if (current.AccountId is not { } accountId ||
                     (!current.IsRoomOwner && !current.CanKick && !moderation.IsAdmin(accountId)))
-                    throw new HubException("Film modunu yalnızca oda yöneticisi değiştirebilir.");
+                    throw new HubException(live.KaraokeMode || karaoke
+                        ? "Karaoke modunu yalnızca oda yöneticisi değiştirebilir."
+                        : "Film modunu yalnızca oda yöneticisi değiştirebilir.");
                 if (enabled && !live.CinemaMode)
                 {
                     var occupiedSeats = live.CinemaSeats.Values.ToHashSet();
@@ -4523,6 +4607,12 @@ public sealed class RoomHub(
                     }
                     cinemaSeats = new Dictionary<string, int>();
                 }
+                if (enabled)
+                {
+                    karaokeChanged = live.KaraokeMode != karaoke;
+                    live.KaraokeMode = karaoke;
+                    if (!karaoke) live.KaraokeSingerConnectionId = null;
+                }
             }
             if (persistMicrophoneSeatCount && microphoneSeatCount is { } seatCountToPersist && seatCountActor is { } actorAccountId &&
                 !await rooms.SetSeatCountAsync(live.Id, actorAccountId, seatCountToPersist))
@@ -4542,6 +4632,9 @@ public sealed class RoomHub(
                     }
                     live.CinemaSeats.Clear();
                     live.CinemaMode = false;
+                    karaokeChanged = live.KaraokeMode;
+                    live.KaraokeMode = false;
+                    live.KaraokeSingerConnectionId = null;
                     live.MicrophoneSeatsBeforeCinema = null;
                 }
                 foreach (var member in returnedToVoiceSeats)
@@ -4551,12 +4644,12 @@ public sealed class RoomHub(
             }
             foreach (var member in movedFromVoiceSeats)
                 await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
+            if (karaokeChanged)
+                await Clients.Group(Group(live.Id)).SendAsync("karaokeChanged", karaoke, (string?)null);
             if (cinemaSeats is not null)
                 await Clients.Group(Group(live.Id)).SendAsync("cinemaSeatsChanged", cinemaSeats);
             await Clients.Group(Group(live.Id)).SendAsync("cinemaModeChanged", enabled);
             if (!enabled) await RemoveUnavailableOkey101FlagsAsync(live);
-        }
-        finally { live.ActivityChange.Release(); }
     }
 
     private static HashSet<int> ReservedCinemaSeatIndexes(LiveRoom live, long now)
@@ -5620,6 +5713,7 @@ public sealed class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
+    // The caller holds ActivityChange through the removal and all resulting broadcasts.
     private async Task LeaveLockedAsync(LiveRoom live, string connectionId, bool preserveDailyOwner = false,
         bool connectionLost = false, bool relinquishDailyOwner = false)
     {
@@ -5684,9 +5778,15 @@ public sealed class RoomHub(
         long? pistiStartAt = null;
         Guid[]? publicGameParticipants = null;
         Dictionary<string, int>? cinemaSeats = null;
+        bool karaokeSingerLeft = false;
         lock (live.Sync)
         {
             if (!live.Members.Remove(connectionId, out removed)) return;
+            if (live.KaraokeSingerConnectionId == connectionId)
+            {
+                live.KaraokeSingerConnectionId = null;
+                karaokeSingerLeft = live.KaraokeMode;
+            }
             presence.QueueTaskRoomTime(live, removed, LiveRoom.Now());
             if (presence.ForConnection(connectionId) == live) presence.Untrack(connectionId);
             shifted = preserveDailyOwner ? [] : live.CompactVoiceSeats();
@@ -5725,6 +5825,8 @@ public sealed class RoomHub(
                 live.Members[first.ConnectionId] = newHost;
             }
         }
+        if (karaokeSingerLeft)
+            await Clients.Group(Group(live.Id)).SendAsync("karaokeChanged", true, (string?)null);
         if (dailyOwner is not null && returnUntil is { } deadline)
             dailyOwnerScheduler?.Schedule(live, deadline);
         var table = removed.AccountId is { } departingId ? okey101Matchmaking.GetTableForAccount(departingId) : null;

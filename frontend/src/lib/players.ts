@@ -21,6 +21,8 @@ export interface PlayerAdapter {
   time(): number
   paused(): boolean
   duration?(): number
+  setVolume?(volume: number): void
+  getVolume?(): number
   isCurrentVideo?(): boolean
   destroy(): void
 }
@@ -150,6 +152,8 @@ function youtube(media: MediaInfo, host: HTMLElement, ev: PlayerEvents): PlayerA
     },
     time: () => player?.getCurrentTime() ?? 0,
     duration: () => player?.getDuration() ?? 0,
+    setVolume: (volume) => player?.setVolume(volume),
+    getVolume: () => player?.getVolume() ?? 100,
     isCurrentVideo: () => {
       const currentUrl = player?.getVideoUrl()
       return !!currentUrl && detectMedia(currentUrl)?.id === requestedVideoId

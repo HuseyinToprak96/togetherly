@@ -129,7 +129,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') &&
     state.pairGameTable?.started !== true &&
     (state.pairGameTable != null || !state.backgammon && !state.memoryMatch))
-  const hasCinemaSeat = Boolean(canUseYouTube && state?.cinemaMode && state.cinemaSeats[state.you] != null)
+  const hasCinemaSeat = Boolean(canUseYouTube && (state?.cinemaMode || state?.karaokeMode) && state?.cinemaSeats[state.you] != null)
   const pairManager = Boolean(state?.isOneToOne && me?.canKick)
   const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !pairManager && !me?.canUseMicrophone)
   const allowCamera = Boolean(cameraEnabled && (!state?.cameraLocked || me?.isRoomOwner || pairManager) && ((privateRoom && me?.canUseCamera) || (state?.isPublic && !isGroupRoom && hasCinemaSeat)))
@@ -243,6 +243,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [blockedError, setBlockedError] = useState<string | null>(null)
   const [blockedBusy, setBlockedBusy] = useState(false)
   const [activityBusy, setActivityBusy] = useState(false)
+  const [karaokeVolume, setKaraokeVolume] = useState(25)
   const [adminCallBusy, setAdminCallBusy] = useState(false)
   const [adminVisibilityBusy, setAdminVisibilityBusy] = useState(false)
   const [microphoneLockBusy, setMicrophoneLockBusy] = useState(false)
@@ -322,7 +323,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
   const flagGame = state && !state.isOneToOne
-    ? state.isPublic && (state.ownerAccountId || state.cardKind === 0) && state.cinemaMode && state.canUseYouTube ? 'cinema'
+    ? state.isPublic && (state.ownerAccountId || state.cardKind === 0) && state.cinemaMode && !state.karaokeMode && state.canUseYouTube ? 'cinema'
       : !state.isPublic && state.ownerAccountId && (state.activeGame === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)) ? state.activeGame : null
     : null
   const okeyFlagActive = Boolean(flagGame && state?.roomId && state.activeGame &&
@@ -1009,6 +1010,29 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setActivityBusy(true)
     try { await room.setCinemaMode(!state.cinemaMode) }
     catch (e) { setSocialError(e instanceof Error ? e.message : 'Film modu değiştirilemedi.') }
+    finally { setActivityBusy(false) }
+  }
+
+  const changePlayerMode = async (mode: 'song' | 'cinema' | 'karaoke') => {
+    if (!state || activityBusy) return
+    setActivityBusy(true)
+    setSocialError(null)
+    try {
+      if (mode === 'cinema') await room.setCinemaMode(true)
+      else if (mode === 'karaoke') await room.setKaraokeMode(true)
+      else if (state.karaokeMode) await room.setKaraokeMode(false)
+      else if (state.cinemaMode) await room.setCinemaMode(false)
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Oynatıcı modu değiştirilemedi.')
+    } finally { setActivityBusy(false) }
+  }
+
+  const changeKaraokeSinger = async (connectionId: string) => {
+    if (activityBusy) return
+    setActivityBusy(true)
+    setSocialError(null)
+    try { await room.setKaraokeSinger(connectionId || null) }
+    catch (e) { setSocialError(e instanceof Error ? e.message : 'Şarkıcı seçilemedi.') }
     finally { setActivityBusy(false) }
   }
 
@@ -1752,7 +1776,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
 
       <div className={`room-main-flow${state.isAdminControlRoom ? ' admin-control-room-flow' : ''}`}>
       {canUseYouTube && (
-        <section className="cinema-stage" aria-label={state.cinemaMode ? 'YouTube sineması' : 'YouTube oynatıcı'}>
+        <section className="cinema-stage" aria-label={state.karaokeMode ? 'YouTube karaoke' : state.cinemaMode ? 'YouTube sineması' : 'YouTube oynatıcı'}>
           <div className="player-card">
             <Player
               item={current}
@@ -1762,7 +1786,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               onEnded={handleEnded}
               onCountdown={room.startCountdown}
               queueOnly={state.listenerOnly}
-              songMode={state.isPublic && state.listenerOnly}
+              songMode={state.isPublic && state.listenerOnly && !state.karaokeMode}
+              karaokeMode={state.karaokeMode}
+              karaokeVolume={karaokeVolume}
               canSeekForward={me?.accountId != null && current?.addedByAccountId === me.accountId}
               canRewind={adminAccess?.isAdmin === true}
               canSeek={Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema))}
@@ -1780,11 +1806,41 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </p>}
             {room.countdown && <CountdownOverlay countdown={room.countdown} serverOffset={state.serverOffset} onDone={clearCountdown} />}
           </div>
-          {(state.canManageCinema || canManageRoom) && (
+          {(state.canManageCinema || canManageRoom) && (!privateRoom || state.isAdminControlRoom) && (
             <button type="button" className="secondary-button cinema-mode-toggle" disabled={activityBusy || status !== 'online'} onClick={() => void toggleCinemaMode()}>
               {state.cinemaMode ? 'Şarkı moduna geç' : 'Film moduna geç'}
             </button>
           )}
+          {privateRoom && !state.isAdminControlRoom && <div className="karaoke-controls">
+            {(state.canManageCinema || canManageRoom) && <label>
+              Mod
+              <select aria-label="Oynatıcı modu" disabled={activityBusy || status !== 'online'}
+                value={state.karaokeMode ? 'karaoke' : state.cinemaMode ? 'cinema' : 'song'}
+                onChange={(event) => void changePlayerMode(event.currentTarget.value as 'song' | 'cinema' | 'karaoke')}>
+                <option value="song">Şarkı modu</option>
+                <option value="cinema">Film modu</option>
+                <option value="karaoke">Karaoke modu</option>
+              </select>
+            </label>}
+            {state.karaokeMode && <>
+              {(state.canManageCinema || canManageRoom) ? <label>
+                Şarkıcı
+                <select aria-label="Şarkıcı" disabled={activityBusy || status !== 'online'}
+                  value={state.karaokeSingerConnectionId ?? ''} onChange={(event) => void changeKaraokeSinger(event.currentTarget.value)}>
+                  <option value="">Şarkıcı seç</option>
+                  {state.members.filter((member) => !member.isAdminMonitor).map((member) =>
+                    <option key={member.connectionId} value={member.connectionId}>{member.displayName}</option>)}
+                </select>
+              </label> : <span>Şarkıcı: {state.members.find((member) => member.connectionId === state.karaokeSingerConnectionId)?.displayName ?? 'Henüz seçilmedi'}</span>}
+              <label>
+                Müzik sesi: %{karaokeVolume}
+                <input type="range" min="0" max="100" value={karaokeVolume}
+                  aria-label="Kendi müzik sesin" onChange={(event) => setKaraokeVolume(Number(event.currentTarget.value))} />
+              </label>
+              <p>Müzik sesi yalnızca senin cihazında değişir. Kulaklık ve enstrümantal video önerilir; bazı cihazlar ses ayarını desteklemeyebilir.</p>
+              {state.isPublic && state.seatsRequired && <p>Konuşmak veya şarkı söylemek için bir koltuk seç.</p>}
+            </>}
+          </div>}
           {state.cinemaMode && flagGame === 'cinema' && (me?.isRoomOwner || me?.canKick) && (
             <button type="button" className="secondary-button cinema-flag-button"
               aria-label={flagStatus?.active && flagStatus.game === 'cinema' ? 'Sinema bayrağını kaldır' : 'Sinema bayrağı gönder'}
@@ -1804,7 +1860,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               <MemberActionIcon name="report" />
             </button>
           )}
-          {state.cinemaMode && <CinemaSeats members={cameraMembers} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}
+          {(state.cinemaMode || state.karaokeMode) && <CinemaSeats members={cameraMembers} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}
             currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} founderCannotLeave={isOwner}
             hideVoiceTimers={state.cardKind === 0}
             onSelectSeat={room.selectCinemaSeat}
@@ -1887,7 +1943,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         visibleMembers={state.isOneToOne ? visibleRoomMembers : tabooActive
           ? visibleRoomMembers.filter((member) => (member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
           : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}
-        cinemaSeats={canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
+        cinemaSeats={canUseYouTube && (state.cinemaMode || state.karaokeMode) ? state.cinemaSeats : undefined}
         guests={listenerMembers}
         additionalGuests={state.additionalListeners}
         publicListenerGuests
@@ -1915,14 +1971,14 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onOrderCoffee={room.orderMeetingPointCoffee}
         onRemoveMember={room.removeMeetingPointMemberFromTable}
       /></Suspense>}
-      {!isMeetingPoint && state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && (
+      {!isMeetingPoint && state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && !state.karaokeMode && (
         <RoomSeats
           seatCount={state.microphoneSeats}
           members={cameraMembers}
           me={state.you}
           currentTime={clockNow + state.serverOffset}
           hideVoiceTimers={state.cardKind === 0}
-          disabled={status !== 'online' || call.micBusy || state.cinemaMode || Boolean(tabooActive)}
+          disabled={status !== 'online' || call.micBusy || state.cinemaMode || state.karaokeMode || Boolean(tabooActive)}
           onTakeSeat={room.takeSeat}
           onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
           onSelectMember={setSelectedMemberId}
@@ -1937,7 +1993,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           myAccountId={me?.accountId}
           onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
           connected={status === 'online'}
-          cinemaSeats={canUseYouTube && state.cinemaMode ? state.cinemaSeats : undefined}
+          cinemaSeats={canUseYouTube && (state.cinemaMode || state.karaokeMode) ? state.cinemaSeats : undefined}
         />
       )}
 
@@ -1945,7 +2001,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         <CallPanel call={call} members={cameraMembers} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}
           externalError={room.error} onDismissError={room.clearError}
           mutedPeerIds={mutedTablePeerIds}
-          embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && canUseYouTube && state.cinemaMode}
+          embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && canUseYouTube && (state.cinemaMode || state.karaokeMode)}
           listenerMemberIds={listenerMemberIds}
           timeExtension={timeExtension} microphoneHint={microphoneLockedForMe ? 'Mikrofonlar oda kurucusu tarafından kilitlendi.' : state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
           leaveSeat={state.isPublic && !state.isOneToOne && state.seatsRequired && !state.listenerOnly && me?.seatIndex != null && !(isGroupRoom && isOwner) && (!tabooActive || !isOwner)

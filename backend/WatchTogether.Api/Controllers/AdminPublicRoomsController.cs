@@ -19,7 +19,8 @@ public sealed class AdminPublicRoomsController(
     ModerationService moderation,
     RoomPresence presence,
     IHubContext<RoomHub> hub,
-    GameVisibilityService games) : ControllerBase
+    GameVisibilityService games,
+    ILogger<AdminPublicRoomsController>? logger = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken cancellationToken)
@@ -189,6 +190,10 @@ public sealed class AdminPublicRoomsController(
             if (live is not null)
             {
                 LiveMember[] restoredMembers;
+                LiveMember[] cinemaReturned = [];
+                bool karaokeEnded = false;
+                bool cinemaEnded = false;
+                bool seatCountChanged = false;
                 RoomActivity activity;
                 lock (live.Sync)
                 {
@@ -200,6 +205,11 @@ public sealed class AdminPublicRoomsController(
                         : [];
                     if (request.ActiveGame is not null)
                     {
+                        karaokeEnded = live.KaraokeMode;
+                        cinemaEnded = live.CinemaMode;
+                        (cinemaReturned, seatCountChanged) = live.RestoreCinemaSeats();
+                        live.KaraokeMode = false;
+                        live.KaraokeSingerConnectionId = null;
                         if (live.CanUseYouTube)
                             live.Playback = new PlaybackState(live.Playback.ItemId, false, live.CurrentPosition(), LiveRoom.Now());
                         live.CanUseYouTube = false;
@@ -224,6 +234,29 @@ public sealed class AdminPublicRoomsController(
                 }
                 if (!record.IsClosed)
                     await database.DeleteAsync($"roomGameCheckpoints/{roomId:N}", cancellationToken);
+                if (seatCountChanged && live.OwnerAccountId is { } ownerId && !record.IsClosed)
+                {
+                    try
+                    {
+                        if (!await rooms.SetSeatCountAsync(live.Id, ownerId, live.MicrophoneSeats))
+                            logger?.LogWarning("Could not persist restored voice seat count for room {RoomId}.", live.Id);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        logger?.LogWarning(exception, "Could not persist restored voice seat count for room {RoomId}.", live.Id);
+                    }
+                }
+                foreach (var member in cinemaReturned)
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("memberUpdated", member, cancellationToken);
+                if (seatCountChanged)
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("seatCountChanged", live.MicrophoneSeats, cancellationToken);
+                if (karaokeEnded)
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("karaokeChanged", false, (string?)null, cancellationToken);
+                if (cinemaEnded)
+                {
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("cinemaSeatsChanged", new Dictionary<string, int>(), cancellationToken);
+                    await hub.Clients.Group($"room:{roomId}").SendAsync("cinemaModeChanged", false, cancellationToken);
+                }
                 foreach (var member in restoredMembers)
                     await hub.Clients.Group($"room:{roomId}").SendAsync("memberUpdated", member, cancellationToken);
                 await hub.Clients.Group($"room:{roomId}").SendAsync("roomActivityChanged", activity, cancellationToken);

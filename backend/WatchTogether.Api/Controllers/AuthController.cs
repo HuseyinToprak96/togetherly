@@ -166,6 +166,7 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpGet("me")]
+    [EnableRateLimiting("account-profile")]
     public async Task<ActionResult<AccountDto>> Me()
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
@@ -179,6 +180,7 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpGet("update-notes/seen")]
+    [EnableRateLimiting("account-profile")]
     public async Task<ActionResult<UpdateNotesStatusDto>> GetUpdateNotesSeen([FromQuery] string? version, CancellationToken cancellationToken)
     {
         if (!IsValidUpdateNotesVersion(version))
@@ -193,6 +195,7 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpPut("update-notes/seen")]
+    [EnableRateLimiting("account-profile")]
     public async Task<ActionResult<UpdateNotesStatusDto>> MarkUpdateNotesSeen(
         UpdateNotesSeenRequest request,
         CancellationToken cancellationToken)
@@ -258,6 +261,7 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpGet("avatars/owned")]
+    [EnableRateLimiting("account-profile")]
     public async Task<IActionResult> OwnedAvatars()
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
@@ -270,6 +274,7 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpPost("avatars/{avatarId}/purchase")]
+    [EnableRateLimiting("account-profile")]
     public async Task<IActionResult> PurchaseAvatar(string avatarId, CancellationToken cancellationToken, [FromQuery] int? expectedPrice = null)
     {
         await features.ChangeGate.WaitAsync(cancellationToken);
@@ -312,6 +317,7 @@ public sealed class AuthController(
 
     [Authorize]
     [HttpPut("avatar")]
+    [EnableRateLimiting("account-profile")]
     public async Task<ActionResult<AccountDto>> ChangeAvatar(ChangeAvatarRequest request, CancellationToken cancellationToken)
     {
         await features.ChangeGate.WaitAsync(cancellationToken);

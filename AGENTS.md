@@ -14,6 +14,7 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Herkese açık özel odalardaki Tavla ve Eşini Bul turnuvaları 3–16 oyunculu lig veya eleme biçimindedir; eşleşmeler rastgeledir ve tüm maçlar bitmeden yeni tur başlamaz. Lig eşitlikleri ek maçlarla çözülür; Eşini Bul maçında iki galibiyet gerekir. Aktif oyuncu başka maçları izleyemez ve kopan oyuncuya 60 saniye dönüş süresi tanınır.
 - Alt menüde Odalar her tıklamada Public Odalar'ı, Mesajlar bire bir sohbetleri, Profil ise başlangıçtaki Arkadaşlar bölümünü açar.
 - Asıl ve atanmış adminler Public odalarda iki yana kaydırarak listedeki önceki veya sonraki Public odaya onaysız geçebilir; etkileşimli oyun ve yatay kaydırma alanları korunur.
+- YouTube açık özel odalarda Karaoke modu oda genelinde senkronize edilir ve film modu koltuklarını kullanır; yönetici tek şarkıcı seçer, diğer kişiler de konuşabilir ve müzik sesi her kullanıcı için ayrı ayarlanır.
 - Görsel/etkileşim değişikliklerinde mümkünse uygulama önizlemesini kontrol et; masaüstü ve dar ekran davranışını doğrula.
 
 ## Kod ve doğrulama

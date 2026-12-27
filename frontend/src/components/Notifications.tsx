@@ -96,7 +96,7 @@ type SocialUpdate = {
 const SESSION_CHANGED_EVENT = 'togetherly:session-changed'
 const SOCIAL_UPDATED_EVENT = 'togetherly:notifications-updated'
 const DISPLAY_NAME_KEY = 'togetherly:name'
-type Conversation = { friendId: string; friendName: string }
+type Conversation = { friendId: string; friendName: string; avatarId?: string | null }
 
 function mergeMessages(current: DirectMessage[], incoming: DirectMessage[]): DirectMessage[] {
   const messages = new Map(current.map((message) => [message.id, message]))
@@ -320,12 +320,13 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     })
   }, [open, visibleItems, flags, flagsOpen, pageVisible, showFlagNotifications, seenNotificationIds, seenLoaded, seenError, sessionToken])
 
-  const openConversation = useCallback((friendId: string, friendName: string) => {
+  const openConversation = useCallback((friendId: string, friendName: string, avatarId?: string | null) => {
     stopTyping()
     clearTyping()
     setMessageToast(null)
     if (messageToastTimer.current !== null) window.clearTimeout(messageToastTimer.current)
     const nextConversation = { friendId, friendName }
+    if (avatarId !== undefined) setFriendAvatars((current) => ({ ...current, [friendId]: avatarId }))
     conversationRef.current = nextConversation
     setConversation(nextConversation)
     setMessageError(null)
@@ -350,7 +351,6 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     setConversation(null)
     setRoomCardGiftOpen(false)
     setRoomCardGiftNotice(null)
-    setFriendAvatars({})
     setOlderMessagesLoading(false)
     setOlderMessageError(null)
     scrollPositionAfterPrepend.current = null
@@ -403,7 +403,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   useEffect(() => {
     const handleOpenConversation = (event: Event) => {
       const detail = (event as CustomEvent<Conversation>).detail
-      if (detail?.friendId && detail?.friendName) openConversation(detail.friendId, detail.friendName)
+      if (detail?.friendId && detail?.friendName) openConversation(detail.friendId, detail.friendName, detail.avatarId)
     }
     window.addEventListener('togetherly:open-direct-message', handleOpenConversation)
     return () => window.removeEventListener('togetherly:open-direct-message', handleOpenConversation)

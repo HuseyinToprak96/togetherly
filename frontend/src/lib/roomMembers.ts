@@ -9,10 +9,10 @@ export function listenerAccountId(id: string) {
   return id.replace(/^([0-9a-f]{8})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{4})([0-9a-f]{12})$/i, '$1-$2-$3-$4-$5').toLowerCase()
 }
 
-type PresenceRoom = Pick<RoomSnapshot, 'members' | 'additionalListeners' | 'listenerOnly' | 'isOneToOne' | 'isPublic' | 'seatsRequired' | 'activeGame' | 'canUseYouTube' | 'cinemaMode' | 'cinemaSeats'>
+type PresenceRoom = Pick<RoomSnapshot, 'members' | 'additionalListeners' | 'listenerOnly' | 'karaokeMode' | 'isOneToOne' | 'isPublic' | 'seatsRequired' | 'activeGame' | 'canUseYouTube' | 'cinemaMode' | 'cinemaSeats'>
 
 export function hasActiveCinemaSeat(room: PresenceRoom, member: Member, now: number) {
-  return room.canUseYouTube && room.cinemaMode && room.cinemaSeats[member.connectionId] != null &&
+  return room.canUseYouTube && (room.cinemaMode || room.karaokeMode) && room.cinemaSeats[member.connectionId] != null &&
     (member.expiresAt == null || member.expiresAt > now)
 }
 

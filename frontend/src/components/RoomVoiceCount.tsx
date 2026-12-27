@@ -20,11 +20,12 @@ export function RoomVoiceCount({ count, capacity }: { count: number; capacity?: 
   </span>
 }
 
-export function RoomCardCounts({ voiceCount, voiceCapacity, listenerCount, cameraCount = 0, activity }: {
+export function RoomCardCounts({ voiceCount, voiceCapacity, listenerCount, cameraCount = 0, afterListeners, activity }: {
   voiceCount: number
   voiceCapacity?: number | null
   listenerCount: number
   cameraCount?: number
+  afterListeners?: ReactNode
   activity?: ReactNode
 }) {
   const counts = <>
@@ -33,6 +34,7 @@ export function RoomCardCounts({ voiceCount, voiceCapacity, listenerCount, camer
       <Icon name="headphones" />
       {listenerCount}
     </span>
+    {afterListeners}
     {cameraCount > 0 && <span title="Kamera açık" aria-label={`${cameraCount} kamera açık`}>
       <Icon name="camera" />
       {cameraCount}
