@@ -47,6 +47,18 @@ test('opening pile renders three card backs and one visible card for both player
   }
 })
 
+test('three-player pişti displays individual scores and captured cards', () => {
+  const game = {
+    round: 1, phase: 'playing', players: ['me', 'p2', 'p3'].map((accountId) => ({ accountId, cardCount: 4 })),
+    turn: 'me', teamScores: [0, 0], captured: [0, 0], playerScores: [12, 7, 3], playerCaptured: [15, 10, 8],
+    stockCount: 36, pile: [], hand: [], lastCapture: null,
+  }
+  const tree = nodes(TeamPistiTable({ game, members: [], myAccountId: 'me', connected: true }))
+  assert.ok(tree.some((node) => node.props?.children === '3 OYUNCU · BİREYSEL PİŞTİ'))
+  assert.ok(tree.some((node) => node.props?.children === '15 – 10 – 8'))
+  assert.ok(tree.some((node) => node.props?.children === 12))
+})
+
 test('public pişti allows a game to start with exactly two or four selected players', () => {
   for (const count of [0, 1, 2, 3, 4]) {
     const tree = nodes(PrivateTeamGameLobby({
@@ -57,6 +69,28 @@ test('public pişti allows a game to start with exactly two or four selected pla
     assert.equal(start.props.disabled, count !== 2 && count !== 4)
     assert.equal(tree.find((node) => node.type === PublicGameParticipation).props.maxPlayers, 4)
   }
+})
+
+test('public group pişti accepts three players and displays its server countdown', () => {
+  const tree = nodes(PrivateTeamGameLobby({
+    game: 'pisti', playerCount: 3, isPublic: true, directPairMode: true, flexiblePisti: true,
+    supportsThreePlayers: true, autoStartPisti: true, pistiStartAt: Date.now() + 5000,
+    canStart: false, connected: true, onStart() {}, onSetPublicGameParticipation: async () => {},
+  }))
+  const status = tree.find((node) => node.props?.role === 'status')
+  const participation = tree.find((node) => node.type === PublicGameParticipation)
+  assert.match(status.props.children, /Pişti \d+ saniye içinde başlayacak/)
+  assert.equal(participation.props.maxPlayers, 4)
+  assert.ok(tree.some((node) => node.props?.children === '2, 3 VEYA 4 OYUNCU'))
+})
+
+test('two-person room pişti offers local play and pair matchmaking', () => {
+  const tree = nodes(PrivateTeamGameLobby({
+    game: 'pisti', playerCount: 2, pairMode: true, allowDirectPairPlay: true, canStart: true,
+    connected: true, onStart() {}, onPairConsent: async () => {},
+  }))
+  assert.ok(tree.some((node) => node.type === 'button' && node.props.children === "Bu odada 1'e 1 oyna"))
+  assert.ok(tree.some((node) => node.type === 'button' && node.props.children === 'Eşleşmeye katıl · Ücretsiz'))
 })
 
 test('free pair matchmaking is identified before consent', () => {

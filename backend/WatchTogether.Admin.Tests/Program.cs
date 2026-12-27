@@ -1891,6 +1891,71 @@ Check(roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].Joins == 1 &&
       roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].UniqueUsers == 1,
     "daily room analytics count successful entries and distinct accounts");
 var gameAnalytics = new GameAnalyticsService(reportTestDatabase, NullLogger<GameAnalyticsService>.Instance);
+var pistiTestDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), config);
+var pistiTestAnalytics = new GameAnalyticsService(pistiTestDatabase, NullLogger<GameAnalyticsService>.Instance);
+var directPairPistiRoom = presence.GetOrCreate(Guid.NewGuid(), false, false, null, true, 2, false);
+directPairPistiRoom.ActiveGame = "pisti";
+var directPairPistiIds = new[] { Guid.NewGuid(), Guid.NewGuid() };
+directPairPistiRoom.Members["direct-pisti-one"] =
+    new LiveMember("direct-pisti-one", "Pişti Bir", false, false, true, directPairPistiIds[0]);
+directPairPistiRoom.Members["direct-pisti-two"] =
+    new LiveMember("direct-pisti-two", "Pişti İki", false, false, false, directPairPistiIds[1]);
+presence.Track("direct-pisti-one", directPairPistiRoom.Id);
+presence.Track("direct-pisti-two", directPairPistiRoom.Id);
+var directPairPistiHubs = directPairPistiIds.Select((_, index) => new RoomHub(rooms, presence, usage, wallet,
+    moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, okey101Settings,
+    okey101Matchmaking, durationPolicy)
+{
+    Context = new TestContext(index == 0 ? "direct-pisti-one" : "direct-pisti-two"),
+    Clients = new TestCallerClients(hub.Proxy),
+}).ToArray();
+await directPairPistiHubs[0].SetPrivateTeamGamePairConsent("pisti", true);
+await directPairPistiHubs[1].StartPrivateTeamGame();
+Check(((PistiMatchView)directPairPistiRoom.TeamGame!.Snapshot(directPairPistiIds[1]).State).Players.Length == 2 &&
+      okey101Matchmaking.GetTeamGamePairQueue(directPairPistiRoom.Id, "pisti") is null,
+    "one-to-one Pişti offers direct play and clears a pending pair-match queue when chosen");
+var pistiCountdownPresence = new RoomPresence();
+var pistiCountdownHub = new TestHubContext();
+var pistiCountdownService = new PistiStartCountdownService(pistiCountdownPresence, pistiCountdownHub,
+    pistiTestAnalytics, NullLogger<PistiStartCountdownService>.Instance);
+var threePlayerPistiRoomId = Guid.NewGuid();
+var threePlayerPistiRoom = pistiCountdownPresence.GetOrCreate(threePlayerPistiRoomId, true, false, admin, false, 4, true);
+threePlayerPistiRoom.ActiveGame = "pisti";
+var threePlayerPistiIds = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+for (var index = 0; index < threePlayerPistiIds.Length; index++)
+{
+    var connectionId = $"countdown-pisti-{index}";
+    threePlayerPistiRoom.Members[connectionId] = new LiveMember(connectionId, $"Pişti {index}", false, false,
+        false, threePlayerPistiIds[index], SeatIndex: index);
+    pistiCountdownPresence.Track(connectionId, threePlayerPistiRoomId);
+}
+threePlayerPistiRoom.PublicGameParticipants.AddRange(threePlayerPistiIds);
+threePlayerPistiRoom.PistiStartAt = LiveRoom.Now() - 1;
+await pistiCountdownService.ProcessRoomAsync(threePlayerPistiRoom);
+var threePlayerPistiSnapshot = (PistiMatchView)threePlayerPistiRoom.TeamGame!.Snapshot(threePlayerPistiIds[0]).State;
+Check(threePlayerPistiSnapshot.Players.Length == 3 && threePlayerPistiSnapshot.PlayerScores is { Length: 3 } &&
+      threePlayerPistiSnapshot.PlayerCaptured is { Length: 3 } &&
+      pistiCountdownHub.Proxy.Arguments.Any(item => item.Method == "teamGameChanged"),
+    "three-player pişti starts after its countdown with individual scores and broadcasts");
+var scoredThreePlayerPisti = new TeamPistiMatch(threePlayerPistiIds, _ => 0);
+while (scoredThreePlayerPisti.Snapshot(threePlayerPistiIds[0]).Phase != "finished")
+{
+    var turn = scoredThreePlayerPisti.Snapshot(threePlayerPistiIds[0]);
+    var currentPlayer = turn.Turn;
+    var hand = scoredThreePlayerPisti.Snapshot(currentPlayer).Hand;
+    scoredThreePlayerPisti.Play(currentPlayer, hand[0].Id);
+}
+var completedThreePlayerPisti = scoredThreePlayerPisti.Snapshot(threePlayerPistiIds[0]);
+Check(completedThreePlayerPisti.PlayerCaptured?.Sum() == 52 &&
+      completedThreePlayerPisti.PlayerScores?.Length == 3,
+    "three-player pişti awards captured cards and points individually through game completion");
+var insufficientPistiRoom = pistiCountdownPresence.GetOrCreate(Guid.NewGuid(), true, false, admin, false, 4, true);
+insufficientPistiRoom.ActiveGame = "pisti";
+insufficientPistiRoom.PistiStartAt = LiveRoom.Now() - 1;
+await pistiCountdownService.ProcessRoomAsync(insufficientPistiRoom);
+Check(insufficientPistiRoom.PistiStartAt is null && insufficientPistiRoom.TeamGame is null,
+    "pişti countdown cancels when fewer than two eligible players remain");
 var timeoutPresence = new RoomPresence();
 var timeoutRoom = timeoutPresence.GetOrCreate(Guid.NewGuid(), false, false, admin, false);
 timeoutRoom.ActiveGame = "memory-match";
@@ -5624,10 +5689,18 @@ var pistiPublicHubs = Enumerable.Range(0, 3).Select(index => new RoomHub(rooms, 
     Context = new TestContext($"team-player-{index}"),
     Clients = new TestCallerClients(hub.Proxy),
 }).ToArray();
+var groupPistiCountdownHub = new TestHubContext();
+var groupPistiCountdownService = new PistiStartCountdownService(presence, groupPistiCountdownHub,
+    pistiTestAnalytics, NullLogger<PistiStartCountdownService>.Instance);
 await pistiPublicHubs[0].SetPublicGameParticipation(true);
-await publicTeamGameHub.StartPrivateTeamGame();
+Check(publicTeamLive.PistiStartAt is { } initialPistiStartAt && initialPistiStartAt > LiveRoom.Now(),
+    "public group pişti starts a ten-second countdown with two selected players");
+try { await publicTeamGameHub.StartPrivateTeamGame(); throw new Exception("public group pişti bypassed its countdown"); }
+catch (HubException) { Console.WriteLine("PASS public group pişti waits for its countdown"); }
+lock (publicTeamLive.Sync) publicTeamLive.PistiStartAt = LiveRoom.Now() - 1;
+await groupPistiCountdownService.ProcessRoomAsync(publicTeamLive);
 Check(((PistiMatchView)publicTeamLive.TeamGame!.Snapshot(privateTeamGameOwner).State).Players.Length == 2,
-    "public pişti starts with two selected players");
+    "public group pişti auto-starts with two selected players when the countdown expires");
 await publicTeamGameHub.SetActiveGameWithPrice(null, 0);
 await publicTeamGameHub.SetActiveGameWithPrice("pisti", 0);
 lock (publicTeamLive.Sync)
@@ -5635,13 +5708,23 @@ lock (publicTeamLive.Sync)
         publicTeamLive.Members[$"team-player-{index}"] = publicTeamLive.Members[$"team-player-{index}"] with { SeatIndex = index + 1 };
 await publicTeamGameHub.SetPublicGameParticipation(true);
 await pistiPublicHubs[0].SetPublicGameParticipation(true);
+var countdownBeforeThirdPistiPlayer = publicTeamLive.PistiStartAt;
 await pistiPublicHubs[1].SetPublicGameParticipation(true);
-try { await publicTeamGameHub.StartPrivateTeamGame(); throw new Exception("three-player pişti started"); }
-catch (HubException) { Console.WriteLine("PASS public pişti rejects three players"); }
-await pistiPublicHubs[2].SetPublicGameParticipation(true);
-await publicTeamGameHub.StartPrivateTeamGame();
+Check(publicTeamLive.PistiStartAt is { } threePlayerStartAt &&
+      threePlayerStartAt == countdownBeforeThirdPistiPlayer,
+    "third pişti player joins the existing countdown instead of restarting it");
+lock (publicTeamLive.Sync) publicTeamLive.PistiStartAt = LiveRoom.Now() - 1;
+await groupPistiCountdownService.ProcessRoomAsync(publicTeamLive);
+Check(((PistiMatchView)publicTeamLive.TeamGame!.Snapshot(privateTeamGameOwner).State).Players.Length == 3,
+    "public group pişti auto-starts with three individual players");
+await publicTeamGameHub.SetActiveGameWithPrice(null, 0);
+await publicTeamGameHub.SetActiveGameWithPrice("pisti", 0);
+await publicTeamGameHub.SetPublicGameParticipation(true);
+foreach (var playerHub in pistiPublicHubs) await playerHub.SetPublicGameParticipation(true);
+lock (publicTeamLive.Sync) publicTeamLive.PistiStartAt = LiveRoom.Now() - 1;
+await groupPistiCountdownService.ProcessRoomAsync(publicTeamLive);
 Check(((PistiMatchView)publicTeamLive.TeamGame!.Snapshot(privateTeamGameOwner).State).Players.Length == 4,
-    "public pişti starts with four selected players");
+    "public group pişti auto-starts with four selected players");
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
 await publicTeamGameHub.LeaveRoom();
 await persistentOwnerHub.JoinRoom(persistentRoom.JoinCode, "Owner");

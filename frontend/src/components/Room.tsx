@@ -639,6 +639,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     .filter((member) => !state.isPublic || !state.seatsRequired || member.seatIndex != null)
     .map((member) => member.accountId).filter(Boolean)).size)
   const privateTeamPlayerCount = state?.isPublic
+    && !state.isOneToOne
     ? state.publicGameParticipantAccountIds.length
     : seatedPlayerCount
   const canManageSeats = canManageRoom || me?.canInvite === true
@@ -1975,24 +1976,32 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
-        {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) || state.isPublic && privateTeamGame === 'pisti') && (
+        {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) ||
+          state.isPublic && privateTeamGame === 'pisti' || state.isOneToOne && privateTeamGame === 'pisti') && (
           <div className="private-team-game-room">
             {canModerate && <button type="button" className="secondary-button private-team-game-close"
               onClick={() => void selectGame(null)}>Oyunu kapat</button>}
             {!state.teamGame ? (
               <PrivateTeamGameLobby game={privateTeamGame}
                 playerCount={state.isOneToOne ? Math.min(2, privateTeamPlayerCount) : privateTeamPlayerCount}
-                isPublic={state.isPublic}
+                isPublic={state.isPublic && !state.isOneToOne}
                 publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
                 onSetPublicGameParticipation={room.setPublicGameParticipation}
-                canStart={(canModerate || publicPistiPlayer) && !state.isOneToOne} connected={status === 'online'} onStart={() => void room.startTeamGame()}
-                pairMode={state.isOneToOne} pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
+                canStart={privateTeamGame === 'pisti' && state.isOneToOne ||
+                  !isGroupRoom && (canModerate || publicPistiPlayer) && !state.isOneToOne}
+                connected={status === 'online'} onStart={() => void room.startTeamGame()}
+                pairMode={state.isOneToOne} allowDirectPairPlay={privateTeamGame === 'pisti' && state.isOneToOne}
+                pairQueue={state.teamGamePairQueue} myAccountId={me?.accountId}
                 pairTable={state.teamGamePairTable?.game === privateTeamGame ? state.teamGamePairTable : null}
                 onPairReady={(ready) => room.setTeamGamePairReady(privateTeamGame, ready)}
                 onPairRematch={() => room.rematchTeamGamePairGame(privateTeamGame)}
                 serverOffset={state.serverOffset}
-                directPairMode={['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && state.isPublic}
-                flexiblePisti={privateTeamGame === 'pisti' && state.isPublic}
+                directPairMode={privateTeamGame === 'pisti' && state.isOneToOne ||
+                  ['pisti', 'draw-guess', 'team-quiz'].includes(privateTeamGame) && state.isPublic}
+                flexiblePisti={privateTeamGame === 'pisti' && state.isPublic && !state.isOneToOne}
+                supportsThreePlayers={privateTeamGame === 'pisti' && isGroupRoom}
+                autoStartPisti={privateTeamGame === 'pisti' && isGroupRoom}
+                pistiStartAt={state.pistiStartAt}
                 onPairConsent={(consent) => room.setPrivateTeamGamePairConsent(privateTeamGame, consent)}
                 flagActive={okeyFlagActive}
                 flagFee={operationTariffs?.okey101Flag ?? null}
@@ -2006,7 +2015,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 onPlayCard={room.playBatakCard} onAdvance={room.advanceBatakRound} />
             ) : state.teamGame.game === 'pisti' ? (
               <TeamPistiTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}
-                connected={status === 'online'} canStart={canModerate || publicPistiPlayer} onPlay={room.playPistiCard}
+                connected={status === 'online'} canStart={canModerate || publicPistiPlayer ||
+                  state.isOneToOne && state.teamGamePairTable?.game !== 'pisti'}
+                onPlay={room.playPistiCard}
                 onNewGame={() => void room.startTeamGame()} />
             ) : state.teamGame.game === 'draw-guess' ? (
               <DrawGuessTable game={state.teamGame.state} members={state.members} myAccountId={me?.accountId}

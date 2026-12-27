@@ -1477,6 +1477,71 @@ select:focus { outline: 1px solid #6f7450; }
 .room-game-active .private-team-game-room > .drawguess-game { width: 100%; min-height: 0; flex: 1; overflow: hidden; }
 .room-game-active .batak-arena,
 .room-game-active .pisti-arena { min-height: clamp(260px, calc(var(--app-height) - 330px), 560px); }
+.room-game-active .private-team-game-room > .batak-game,
+.room-game-active .private-team-game-room > .pisti-game {
+  display: grid;
+  grid-template-rows: auto auto minmax(250px, 1fr) auto auto;
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 22px);
+  border-color: #596bb2;
+  border-radius: 22px;
+  color: #f5f7ff;
+  background: radial-gradient(ellipse at 50% 38%, #22295a 0, #171a37 55%, #111525 100%);
+  box-shadow: 0 0 28px #545cff26, inset 0 0 30px #7185ff12;
+}
+.room-game-active .batak-header,
+.room-game-active .pisti-heading { min-width: 0; }
+.room-game-active .batak-header p,
+.room-game-active .pisti-heading > div:first-child > span,
+.room-game-active .batak-hand-heading small,
+.room-game-active .pisti-hand-label small { color: #c0c9ed; }
+.room-game-active .batak-header .batak-eyebrow,
+.room-game-active .pisti-eyebrow { color: #96aaff; }
+.room-game-active .batak-scoreboard,
+.room-game-active .pisti-score {
+  border-color: #7385d766;
+  color: #fff;
+  background: linear-gradient(145deg, #293365, #191d43);
+  box-shadow: 0 0 15px #6278ff24, inset 0 0 12px #8aa1ff14;
+}
+.room-game-active .batak-scoreboard small,
+.room-game-active .pisti-score small { color: #c5d0ff; }
+.room-game-active .batak-info > span,
+.room-game-active .pisti-round-info > span {
+  border-color: #7484c544;
+  color: #ccd4f2;
+  background: #242b50;
+}
+.room-game-active .batak-info strong,
+.room-game-active .pisti-round-info strong { color: #ffe08a; }
+.room-game-active .batak-arena,
+.room-game-active .pisti-arena {
+  height: 100%;
+  min-height: clamp(250px, 38dvh, 440px);
+  border-color: #737ce0;
+  border-width: 6px;
+  border-radius: 24px;
+  box-shadow: 0 0 24px #6573ff38, inset 0 0 34px #071f19aa;
+}
+.room-game-active .batak-player,
+.room-game-active .pisti-player {
+  border-color: #9ab1ff55;
+  background: linear-gradient(145deg, #171d3bed, #10172eea);
+}
+.room-game-active .batak-player.active,
+.room-game-active .pisti-player.active {
+  border-color: #ffe08a;
+  box-shadow: 0 0 0 2px #ffe08a55, 0 0 18px #ffe08a44;
+}
+.room-game-active .batak-actions { align-self: start; }
+.room-game-active .batak-actions > span { color: #e0e6ff; }
+.room-game-active .batak-actions .secondary-button,
+.room-game-active .pisti-game > .primary-button {
+  border-color: #7585df;
+  color: #fff;
+  background: linear-gradient(145deg, #303c83, #20265a);
+}
 @media (max-width: 640px) {
   .room-game-active .room-content { padding: 8px 8px 0; }
   .room-game-active .room-content > .private-team-game-room,
@@ -1486,6 +1551,15 @@ select:focus { outline: 1px solid #6f7450; }
   .room-game-active .room-content > .okey101-game { margin-top: 8px; }
   .room-game-active .batak-arena,
   .room-game-active .pisti-arena { min-height: 220px; }
+  .room-game-active .private-team-game-room > .batak-game,
+  .room-game-active .private-team-game-room > .pisti-game {
+    grid-template-rows: auto auto minmax(210px, 1fr) auto auto;
+    gap: 9px;
+    padding: 10px;
+    border-radius: 17px;
+  }
+  .room-game-active .batak-arena,
+  .room-game-active .pisti-arena { min-height: clamp(210px, 34dvh, 310px); border-width: 4px; }
 }
 .screen-share-panel { margin: 20px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

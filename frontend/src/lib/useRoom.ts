@@ -323,6 +323,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })
     connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
       update((r) => ({ ...r, ...activity,
+        pistiStartAt: r.activeGame === activity.activeGame ? r.pistiStartAt : null,
         publicGameParticipantAccountIds: r.activeGame === activity.activeGame ? r.publicGameParticipantAccountIds : [],
         groupTwoPlayerMode: r.activeGame === activity.activeGame ? r.groupTwoPlayerMode : null,
         tournament: r.activeGame === activity.activeGame ? r.tournament : null,
@@ -378,6 +379,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     })
     connection.on('publicGameParticipantsChanged', (publicGameParticipantAccountIds: string[]) =>
       update((r) => ({ ...r, publicGameParticipantAccountIds })))
+    connection.on('pistiStartAtChanged', (pistiStartAt: number | null) =>
+      update((r) => ({ ...r, pistiStartAt })))
     connection.on('memoryMatchChanged', (memoryMatch: MemoryMatchState) => update((r) => ({ ...r, memoryMatch })))
     connection.on('okey101Changed', (okey101: Okey101State) => update((r) => ({ ...r, okey101 })))
     connection.on('okey101TableChanged', (okey101: Okey101State, peerConnectionIds: string[] = [], peers?: RoomSnapshot['okey101TablePeers']) => {

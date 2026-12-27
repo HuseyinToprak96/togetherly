@@ -15,8 +15,12 @@ type Props = {
   onSetPublicGameParticipation?: (participate: boolean) => Promise<void | undefined>
   onClose?: () => void
   pairMode?: boolean
+  allowDirectPairPlay?: boolean
   directPairMode?: boolean
   flexiblePisti?: boolean
+  supportsThreePlayers?: boolean
+  autoStartPisti?: boolean
+  pistiStartAt?: number | null
   pairQueue?: TeamGamePairQueue | null
   myAccountId?: string | null
   onPairConsent?: (consent: boolean) => Promise<void | undefined>
@@ -31,21 +35,23 @@ type Props = {
 }
 
 export function PrivateTeamGameLobby({
-  game, playerCount, canStart, connected, onStart, onClose, pairMode = false, pairQueue, myAccountId,
+  game, playerCount, canStart, connected, onStart, onClose, pairMode = false, allowDirectPairPlay = false,
+  pairQueue, myAccountId,
   onPairConsent, flagActive = false, flagFee, onPostFlag, onCancelFlag, directPairMode = false,
   isPublic = false, publicGameParticipantAccountIds = [], onSetPublicGameParticipation, flexiblePisti = false,
+  supportsThreePlayers = false, autoStartPisti = false, pistiStartAt = null,
   pairTable = null, onPairReady, onPairRematch, serverOffset = 0,
 }: Props) {
   const [serverNow, setServerNow] = useState(() => Date.now() + serverOffset)
   const pairTableId = pairTable?.id
   const pairTableStarted = pairTable?.started
   useEffect(() => {
-    if (!pairTableId || pairTableStarted) return
+    if ((!pairTableId || pairTableStarted) && pistiStartAt == null) return
     const update = () => setServerNow(Date.now() + serverOffset)
     update()
     const interval = window.setInterval(update, 250)
     return () => window.clearInterval(interval)
-  }, [pairTableId, pairTableStarted, serverOffset])
+  }, [pairTableId, pairTableStarted, pistiStartAt, serverOffset])
   const details = GAMES.find((item) => item.id === game)!
   const consented = pairQueue?.consentedPlayerIds ?? []
   const hasConsented = Boolean(myAccountId && consented.includes(myAccountId))
@@ -57,13 +63,21 @@ export function PrivateTeamGameLobby({
   const rematchSeconds = pairTable
     ? Math.max(0, Math.ceil((pairTable.rematchAvailableAt - serverNow) / 1000))
     : 0
+  const pistiCountdown = pistiStartAt == null
+    ? null
+    : Math.max(0, Math.ceil((pistiStartAt - serverNow) / 1000))
+  const pistiPlayerCountValid = playerCount === 2 || playerCount === 4 || supportsThreePlayers && playerCount === 3
   return <section className="private-team-lobby" aria-labelledby="private-team-lobby-title">
     <div className="private-team-lobby-icon" aria-hidden="true"><span>{details.icon}</span></div>
-    <p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' : flexiblePisti ? '2 VEYA 4 OYUNCU' : directPairMode ? '2 OYUNCU' : 'GRUP ODASI · 4 OYUNCU'}</p>
+    <p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' : supportsThreePlayers ? '2, 3 VEYA 4 OYUNCU' :
+      flexiblePisti ? '2 VEYA 4 OYUNCU' : directPairMode ? '2 OYUNCU' : 'GRUP ODASI · 4 OYUNCU'}</p>
     <h2 id="private-team-lobby-title">{details.name}</h2>
     <p>{details.description}. {pairMode
-      ? 'İkiniz de onaylayınca aynı oyunu seçmiş başka bir ikili odayla eşleşeceksiniz.'
-      : flexiblePisti ? 'İki kişi karşılıklı veya dört kişi iki takım halinde oynayabilir.' :
+      ? allowDirectPairPlay
+        ? 'Başka bir ikili odayla eşleşebilir veya bu odada bire bir oynayabilirsiniz.'
+        : 'İkiniz de onaylayınca aynı oyunu seçmiş başka bir ikili odayla eşleşeceksiniz.'
+      : supportsThreePlayers ? 'İki kişi karşılıklı, üç kişi bireysel veya dört kişi iki takım halinde oynayabilir.' :
+        flexiblePisti ? 'İki kişi karşılıklı veya dört kişi iki takım halinde oynayabilir.' :
         directPairMode ? 'İki oyuncu doğrudan karşılıklı oynayacak.' : 'Oyun başladığında odadaki dört oyuncu iki takıma ayrılır.'}</p>
     <div className="private-team-lobby-seats" aria-label={`${playerCount} oyuncu hazır`}>
       {Array.from({ length: pairMode || directPairMode && !flexiblePisti ? 2 : 4 }, (_, index) =>
@@ -72,7 +86,7 @@ export function PrivateTeamGameLobby({
     <small>{pairMode
       ? playerCount < 2 ? `${2 - playerCount} oyuncu daha gerekli.` : 'İkiniz de odadasınız.'
       : flexiblePisti
-        ? playerCount === 2 || playerCount === 4 ? `${playerCount} oyuncu hazır.` : 'Oynamak için iki veya dört oyuncu gerekli.'
+        ? pistiPlayerCountValid ? `${playerCount} oyuncu hazır.` : supportsThreePlayers ? 'Oynamak için iki, üç veya dört oyuncu gerekli.' : 'Oynamak için iki veya dört oyuncu gerekli.'
       : directPairMode
         ? playerCount < 2 ? `${2 - playerCount} oyuncu daha gerekli.` : 'İki oyuncu hazır.'
         : playerCount < 4 ? `${4 - playerCount} oyuncu daha gerekli.` : 'Dört oyuncu hazır.'}</small>
@@ -83,6 +97,13 @@ export function PrivateTeamGameLobby({
       connected={connected}
       onChange={onSetPublicGameParticipation}
     />}
+    {autoStartPisti && <p className="team-game-pair-consent" role="status" aria-live="polite">
+      {pistiCountdown != null
+        ? `Pişti ${pistiCountdown} saniye içinde başlayacak. Bu sırada üçüncü veya dördüncü oyuncu katılabilir.`
+        : playerCount < 2
+          ? 'İki oyuncu hazır olduğunda 10 saniyelik katılım süresi başlayacak.'
+          : 'Pişti başlamak üzere.'}
+    </p>}
     {pairMode && onPairConsent && <div className="team-game-pair-consent">
       <p role="status" aria-live="polite">
         {pairTable?.matchFinished
@@ -125,11 +146,15 @@ export function PrivateTeamGameLobby({
           onClick={() => void onPairConsent(!hasConsented)}>
           {hasConsented ? 'Onayı geri al' : 'Eşleşmeye katıl · Ücretsiz'}
         </button>}
+      {allowDirectPairPlay && !pairTable && <button type="button" className="secondary-button"
+        disabled={!connected || playerCount !== 2} onClick={onStart}>
+        Bu odada 1'e 1 oyna
+      </button>}
     </div>}
-    {!pairMode && canStart && <button type="button" className="primary-button" disabled={!connected || (flexiblePisti ? playerCount !== 2 && playerCount !== 4 : playerCount < (directPairMode ? 2 : 4))} onClick={onStart}>
+    {!pairMode && canStart && <button type="button" className="primary-button" disabled={!connected || (flexiblePisti ? !pistiPlayerCountValid : playerCount < (directPairMode ? 2 : 4))} onClick={onStart}>
       Oyunu başlat
     </button>}
-    {!pairMode && !canStart && <p className="private-team-lobby-wait">Odayı yöneten kişi oyunu başlatınca burada buluşacağız.</p>}
+    {!pairMode && !canStart && !autoStartPisti && <p className="private-team-lobby-wait">Odayı yöneten kişi oyunu başlatınca burada buluşacağız.</p>}
     {onPostFlag && onCancelFlag && <div className="private-team-lobby-flag">
       {flagActive
         ? <button type="button" className="secondary-button" disabled={!connected} onClick={() => void onCancelFlag()}>Bayrağı kaldır</button>

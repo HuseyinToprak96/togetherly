@@ -9,7 +9,8 @@ public sealed record PistiCardView(string Id, string Suit, int Rank);
 public sealed record PistiPlayerView(Guid AccountId, int CardCount);
 public sealed record PistiCaptureView(int Team, int Points, bool Pisti);
 public sealed record PistiMatchView(int Round, string Phase, PistiPlayerView[] Players, Guid Turn, int[] TeamScores,
-    int[] Captured, int StockCount, PistiCardView?[] Pile, PistiCardView[] Hand, PistiCaptureView? LastCapture);
+    int[] Captured, int StockCount, PistiCardView?[] Pile, PistiCardView[] Hand, PistiCaptureView? LastCapture,
+    int[]? PlayerScores = null, int[]? PlayerCaptured = null);
 public sealed record DrawingPoint(double X, double Y);
 public sealed record DrawingStrokeView(DrawingPoint[] Points, string Color, double Width);
 public sealed record DrawingPlayerView(Guid AccountId, int Score);
@@ -93,11 +94,15 @@ public sealed class PrivateTeamGame
 
     public static PrivateTeamGame Create(string game, IReadOnlyList<Guid> players)
     {
-        var validCount = game is "pisti" or "draw-guess" or "team-quiz"
+        var validCount = game == "pisti"
+            ? players.Count is >= 2 and <= 4
+            : game is "draw-guess" or "team-quiz"
             ? players.Count is 2 or 4
             : players.Count == 4;
         if (!validCount || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Count)
-            throw new InvalidOperationException(game is "pisti" or "draw-guess" or "team-quiz"
+            throw new InvalidOperationException(game == "pisti"
+                ? "Pişti için iki, üç veya dört farklı hesap bulunmalı."
+                : game is "draw-guess" or "team-quiz"
                 ? "Bu oyun için oda içinde iki veya dört farklı hesap bulunmalı."
                 : "Takım oyunları için aynı özel odada dört farklı hesap bulunmalı.");
         return new PrivateTeamGame(game, players.ToArray());
@@ -142,8 +147,8 @@ public sealed class TeamPistiMatch
     private readonly List<PistiCardView>[] _hands;
     private readonly List<PistiCardView> _deck = [];
     private readonly List<PistiCardView> _pile = [];
-    private readonly int[] _scores = [0, 0];
-    private readonly int[] _captured = [0, 0];
+    private readonly int[] _scores;
+    private readonly int[] _captured;
     private int _deckIndex;
     private int _turn;
     private bool _finished;
@@ -153,9 +158,11 @@ public sealed class TeamPistiMatch
 
     public TeamPistiMatch(Guid[] players, Func<int, int>? nextInt = null)
     {
-        if (players.Length is not (2 or 4) || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
-            throw new ArgumentException("Pişti için iki veya dört farklı oyuncu gerekir.", nameof(players));
+        if (players.Length is < 2 or > 4 || players.Any(player => player == Guid.Empty) || players.Distinct().Count() != players.Length)
+            throw new ArgumentException("Pişti için iki, üç veya dört farklı oyuncu gerekir.", nameof(players));
         _players = players;
+        _scores = new int[players.Length == 3 ? 3 : 2];
+        _captured = new int[players.Length == 3 ? 3 : 2];
         _hands = players.Select(_ => new List<PistiCardView>()).ToArray();
         var cards = Suits.SelectMany(suit => Enumerable.Range(1, 13).Select(rank =>
             new PistiCardView($"{suit}-{rank}", suit, rank))).ToList();
@@ -170,9 +177,12 @@ public sealed class TeamPistiMatch
         var seat = Array.IndexOf(_players, accountId);
         return new PistiMatchView(1, _finished ? "finished" : "playing",
             _players.Select((player, index) => new PistiPlayerView(player, _hands[index].Count)).ToArray(),
-            _players[_turn], (int[])_scores.Clone(), (int[])_captured.Clone(), _deck.Count - _deckIndex,
+            _players[_turn], _players.Length == 3 ? [0, 0] : (int[])_scores.Clone(),
+            _players.Length == 3 ? [0, 0] : (int[])_captured.Clone(), _deck.Count - _deckIndex,
             _pile.Select((card, index) => !_initialPileCaptured && index < 3 ? null : card).ToArray(),
-            seat < 0 ? [] : _hands[seat].ToArray(), _lastCapture);
+            seat < 0 ? [] : _hands[seat].ToArray(), _lastCapture,
+            _players.Length == 3 ? (int[])_scores.Clone() : null,
+            _players.Length == 3 ? (int[])_captured.Clone() : null);
     }
 
     public void Play(Guid accountId, string cardId)
@@ -186,7 +196,7 @@ public sealed class TeamPistiMatch
         if (captures)
         {
             var cards = _pile.Append(card).ToArray();
-            var team = seat % 2;
+            var team = _players.Length == 3 ? seat : seat % 2;
             var points = cards.Sum(CardPoints) + (pisti ? 10 : 0);
             _scores[team] += points;
             _captured[team] += cards.Length;
@@ -232,8 +242,9 @@ public sealed class TeamPistiMatch
             _captured[_lastCaptureTeam] += _pile.Count;
             _pile.Clear();
         }
-        var majorityTeam = _captured[0] == _captured[1] ? -1 : _captured[0] > _captured[1] ? 0 : 1;
-        if (majorityTeam >= 0) _scores[majorityTeam] += 3;
+        var majorityTeam = Array.IndexOf(_captured, _captured.Max());
+        if (_captured.Count(captured => captured == _captured[majorityTeam]) == 1)
+            _scores[majorityTeam] += 3;
         _finished = true;
     }
 

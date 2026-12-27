@@ -8,6 +8,8 @@
 .pisti-score small { color: #c7b898; font-size: 9px; font-weight: 700; }
 .pisti-score strong { font-size: 20px; }
 .pisti-score b { color: #b7a785; }
+.pisti-score-individual { gap: 7px; padding: 7px 9px; }
+.pisti-score-individual small { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pisti-round-info { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 10px; }
 .pisti-round-info > span { padding: 6px 9px; border: 1px solid #ffffff18; border-radius: 7px; color: #bcb8ac; background: #24262b; font-size: 10px; }
 .pisti-round-info strong { margin-left: 4px; color: #f4e3b2; }

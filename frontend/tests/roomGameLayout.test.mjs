@@ -49,6 +49,14 @@ test('public private-room two-player games retain room seats, listener dialog, a
   assert.match(roomSource, /guestsOpen=\{showGuests\}/)
 })
 
+test('Batak and Pişti use the in-room game-stage layout and matching live theme', () => {
+  assert.match(cssSource, /\.room-game-active \.private-team-game-room > \.batak-game,[\s\S]*?\.room-game-active \.private-team-game-room > \.pisti-game\s*\{[^}]*display: grid;[^}]*minmax\(250px, 1fr\)/)
+  assert.match(cssSource, /\.room-game-active \.batak-arena,[\s\S]*?\.room-game-active \.pisti-arena\s*\{[^}]*height: 100%;[^}]*min-height: clamp\(250px, 38dvh, 440px\)/)
+  assert.match(cssSource, /\.room-game-active \.batak-player\.active,[\s\S]*?\.room-game-active \.pisti-player\.active\s*\{[^}]*0 0 18px/)
+  assert.match(cssSource, /@media \(max-width: 640px\)[\s\S]*?\.room-game-active \.private-team-game-room > \.batak-game,[\s\S]*?\.room-game-active \.private-team-game-room > \.pisti-game\s*\{[^}]*minmax\(210px, 1fr\)/)
+  assert.match(cssSource, /\.room-game-active \.private-team-game-room > \.batak-game,[\s\S]*?\.room-game-active \.private-team-game-room > \.pisti-game\s*\{[^}]*background: radial-gradient/)
+})
+
 test('game layout gives the table area full available room width and height', () => {
   assert.match(cssSource, /\.app-shell\.room-game-active/)
   assert.match(cssSource, /\.room-game-active \.room-content/)

@@ -75,6 +75,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public string? ActiveGame { get; set; }
     public HashSet<string> TestGameIds { get; } = new(StringComparer.Ordinal);
     public List<Guid> PublicGameParticipants { get; } = [];
+    public long? PistiStartAt { get; set; }
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
     public string? GroupTwoPlayerMode { get; set; }
