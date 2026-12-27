@@ -215,6 +215,15 @@ public sealed class FirebaseDailyTaskProgress
 {
     public int Completed { get; set; }
     public int Current { get; set; }
+    public Dictionary<string, int> TaskCurrents { get; set; } = new();
+    public Dictionary<string, int> TaskRemaindersMilliseconds { get; set; } = new();
+    public Dictionary<string, FirebaseDailyTaskRoomSession> TaskRoomSessions { get; set; } = new();
+    public Dictionary<string, long> TaskRoomSessionMilliseconds { get; set; } = new();
+    public Dictionary<string, bool> TaskCompleted { get; set; } = new();
+    public Dictionary<string, bool> TaskRewardClaimed { get; set; } = new();
+    public Dictionary<string, bool> TaskCountedEvents { get; set; } = new();
+    public Dictionary<string, bool> TaskCountedPeople { get; set; } = new();
+    public Dictionary<string, int> TaskCallSeconds { get; set; } = new();
     public int RemainderMilliseconds { get; set; }
     public long ActiveSince { get; set; }
     public Dictionary<string, bool> CountedPeople { get; set; } = new();

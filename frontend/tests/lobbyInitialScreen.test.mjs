@@ -64,6 +64,18 @@ test('bottom navigation orders daily features around the centered rooms tab', as
   assert.match(css, /prefers-reduced-motion: reduce[^}]*lobby-rooms-orb \{ animation: none;/)
 })
 
+test('wallet balance increases show a visible gold credit effect in lobby and profile', async () => {
+  const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  assert.match(source, /walletBalanceRef\.current = overview\.balance/)
+  assert.match(source, /balance > previous/)
+  assert.match(source, /setGoldCreditEffect\(\{ amount, id: Date\.now\(\) \}\)/)
+  assert.match(source, /\+\{goldCreditEffect\.amount\} altın/)
+  assert.match(source, /aria-label=\{`Hesaba \$\{goldCreditEffect\.amount\} altın eklendi`\}/)
+  assert.match(css, /\.lobby-gold-credit-effect \{[^}]*animation: lobby-gold-credit-rise/)
+  assert.match(css, /@keyframes lobby-gold-credit-rise/)
+})
+
 test('bottom navigation returns to the default room, message and profile sections on every click', async () => {
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
   const tree = ts.createSourceFile('Lobby.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)

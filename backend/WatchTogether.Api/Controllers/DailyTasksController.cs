@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -127,7 +128,13 @@ public sealed class DailyTasksController(DailyTaskService tasks, FirebaseRealtim
 
     private static object View(FirebaseDailyTaskProgress progress) =>
         new { progress.Completed, progress.Current, progress.VoiceJoins, progress.TimeExtensions,
-            progress.FriendRequests, progress.PairMatchRights, progress.Gold };
+            progress.FriendRequests, progress.PairMatchRights, progress.Gold,
+            TaskCurrents = Enumerable.Range(0, 10).Select(index =>
+                progress.TaskCurrents.GetValueOrDefault(index.ToString(CultureInfo.InvariantCulture))).ToArray(),
+            TaskCompleted = Enumerable.Range(0, 10).Select(index =>
+                progress.TaskCompleted.GetValueOrDefault(index.ToString(CultureInfo.InvariantCulture))).ToArray(),
+            TaskRewardClaimed = Enumerable.Range(0, 10).Select(index =>
+                progress.TaskRewardClaimed.GetValueOrDefault(index.ToString(CultureInfo.InvariantCulture))).ToArray() };
 }
 
 public sealed record DailyTaskStatusRequest(bool? Enabled);

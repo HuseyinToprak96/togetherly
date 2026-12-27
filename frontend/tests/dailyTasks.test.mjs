@@ -12,7 +12,7 @@ test('admin daily tasks are shown in their own section, not in social settings',
   assert.doesNotMatch(social, /<AdminDailyTasks/)
 })
 
-test('daily tasks show completed, active and locked progress in order', async () => {
+test('daily tasks support parallel completion and ordered held rewards', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   try {
     const { DailyTaskList } = await server.ssrLoadModule('/src/components/DailyTasks.tsx')
@@ -23,17 +23,25 @@ test('daily tasks show completed, active and locked progress in order', async ()
       { type: 'pair-okey101', target: 1, reward: 'gold', rewardAmount: 4 },
     ]
     const html = renderToStaticMarkup(React.createElement(DailyTaskList, {
-      overview: { definitions, progress: { completed: 1, current: 450, pairMatchRights: 2, gold: 1 } },
+      overview: {
+        definitions,
+        progress: {
+          completed: 1, current: 450, pairMatchRights: 2, gold: 1,
+          taskCurrents: [3600, 450, 0, 1],
+          taskCompleted: [true, false, false, true],
+          taskRewardClaimed: [true, false, false, false],
+        },
+      },
     }))
     assert.match(html, /is-complete[\s\S]*?✅[\s\S]*?aria-valuenow="100"/)
     assert.match(html, /is-active[\s\S]*?aria-valuenow="50"/)
-    assert.match(html, /is-locked[\s\S]*?aria-valuenow="0"/)
+    assert.match(html, /is-held/)
+    assert.match(html, /Görev tamamlandı · ödül sırası bekleniyor/)
     assert.match(html, /Her biriyle en az 5 dakika görüş/)
     assert.match(html, /Ücretsiz eşleştirme hakkın: 2/)
     assert.match(html, /\+1 altın/)
     assert.match(html, /\+2 altın/)
     assert.match(html, /daily-task-reward"><span aria-hidden="true">🪙<\/span> \+1 altın/)
-    assert.doesNotMatch(html, /🎁/)
   } finally {
     await server.close()
   }

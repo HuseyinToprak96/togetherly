@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getDailyTasks, markDailyTasksSeen, type DailyTaskDefinition, type DailyTaskOverview } from '../lib/api'
+import { getDailyTasks, getWallet, markDailyTasksSeen, type DailyTaskDefinition, type DailyTaskOverview } from '../lib/api'
 
 const taskIcons: Record<string, string> = {
   'public-room': '🎙️', 'group-room': '🏠', 'music-room': '🎵', 'friend-message': '💬',
@@ -66,14 +66,20 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
     <div className="daily-tasks-heading"><div><h2>Bugünün listesi</h2><p>Her adımda yeni bir ödül seni bekliyor</p></div><span>{done}/{definitions.length}</span></div>
     <ol className="daily-tasks-list">
       {definitions.map((task, index) => {
-        const complete = index < done
-        const active = index === done
-        const current = complete ? task.target : active ? Math.min(progress.current, task.target) : 0
+        const taskCompleted = progress.taskCompleted?.[index] ?? index < done
+        const rewardClaimed = progress.taskRewardClaimed?.[index] ?? index < done
+        const complete = rewardClaimed
+        const held = taskCompleted && !rewardClaimed
+        const active = !taskCompleted && !complete
+        const parallelCurrent = progress.taskCurrents?.[index]
+        const current = taskCompleted || complete
+          ? task.target
+          : Math.min(parallelCurrent ?? (index === done ? progress.current : 0), task.target)
         const percent = Math.max(0, Math.min(100, Math.floor(current / task.target * 100)))
-        return <li key={index} className={`daily-task-card${complete ? ' is-complete' : active ? ' is-active' : ' is-locked'}`}>
+        return <li key={index} className={`daily-task-card${complete ? ' is-complete' : held ? ' is-held' : active ? ' is-active' : ''}`}>
           <div className="daily-task-top">
-            <div className="daily-task-icon" aria-hidden="true">{complete ? '✅' : active ? taskIcons[task.type] : '🔒'}</div>
-            <div className="daily-task-info"><div className="daily-task-kicker">{complete ? 'TAMAMLANDI' : active ? 'ŞİMDİKİ GÖREV' : `${index + 1}. GÖREV`}</div>
+            <div className="daily-task-icon" aria-hidden="true">{complete ? '✅' : held ? '🎁' : taskIcons[task.type]}</div>
+            <div className="daily-task-info"><div className="daily-task-kicker">{complete ? 'TAMAMLANDI' : held ? 'ÖDÜL SIRADA' : 'YAPILABİLİR GÖREV'}</div>
               <h3>{taskTitle(task)}</h3>
               {task.type === 'friend-call' && <p>Her biriyle en az {task.callMinutes} dakika görüş</p>}
             </div>
@@ -83,7 +89,7 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
             <span style={{ width: `${percent}%` }} />
           </div>
-          <div className="daily-task-footer"><span>{complete ? 'Harika, görevi tamamladın!' : active ? progressText(task, current) : 'Önceki görevi tamamla'}</span>
+          <div className="daily-task-footer"><span>{complete ? 'Harika, görevi tamamladın!' : held ? 'Görev tamamlandı · ödül sırası bekleniyor' : progressText(task, current)}</span>
             <span className="daily-task-reward"><span aria-hidden="true">🪙</span> {rewardTitle(task)}</span></div>
         </li>
       })}
@@ -110,7 +116,15 @@ export function DailyTasks() {
         seenPeriod.current = result.period
         window.dispatchEvent(new Event('togetherly:daily-tasks-seen'))
       }
-      if (active) { setOverview(result); setError(null) }
+      if (active) {
+        setOverview(result)
+        setError(null)
+        void getWallet()
+          .then(({ balance }) => {
+            if (active) window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance }))
+          })
+          .catch(() => {})
+      }
     }).catch((failure: unknown) => {
       if (active) setError(failure instanceof Error ? failure.message : 'Görevler alınamadı.')
     })

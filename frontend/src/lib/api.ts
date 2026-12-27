@@ -129,6 +129,7 @@ export type DailyRoomUsageLimits = { voiceJoins: number; timeExtensions: number 
 export type DailyTaskDefinition = { type: string; target: number; reward: string; rewardAmount: number; callMinutes: number }
 export type DailyTaskProgress = {
   completed: number; current: number; voiceJoins: number; timeExtensions: number; friendRequests: number; pairMatchRights: number; gold: number
+  taskCurrents?: number[]; taskCompleted?: boolean[]; taskRewardClaimed?: boolean[]
 }
 export type DailyTaskOverview = { definitions: DailyTaskDefinition[]; progress: DailyTaskProgress; resetAt: number; period: string }
 export const getDailyTasks = () => request<DailyTaskOverview>('/api/daily-tasks', { cache: 'no-store' })

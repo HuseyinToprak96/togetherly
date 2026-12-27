@@ -178,12 +178,17 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
                     current.DailyTasks ??= new();
                     if (!current.DailyTasks.TryGetValue(Key(period), out var progress))
                         current.DailyTasks[Key(period)] = progress = NewProgress(period);
-                    var completedBefore = progress.Completed;
+                    var claimedBefore = progress.TaskRewardClaimed.Keys
+                        .Where(key => progress.TaskRewardClaimed.GetValueOrDefault(key))
+                        .ToHashSet(StringComparer.Ordinal);
                     DailyTaskRules.Apply(progress, tasks, activity, settings);
-                    if (progress.Completed > completedBefore)
+                    foreach (var taskKey in progress.TaskRewardClaimed.Keys
+                                 .Where(key => progress.TaskRewardClaimed.GetValueOrDefault(key) && !claimedBefore.Contains(key))
+                                 .OrderBy(key => int.Parse(key, CultureInfo.InvariantCulture)))
                     {
-                        var reward = tasks[completedBefore];
-                        var transactionId = $"daily-task:{Key(period)}:{completedBefore + 1}";
+                        var taskIndex = int.Parse(taskKey, CultureInfo.InvariantCulture);
+                        var reward = tasks[taskIndex];
+                        var transactionId = $"daily-task:{Key(period)}:{taskIndex + 1}";
                         if (current.Transactions.TryGetValue(transactionId, out var existing))
                         {
                             if (existing.Type != "credit" || existing.Amount != reward.RewardAmount)
@@ -193,7 +198,7 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
                         {
                             current.Balance = checked(current.Balance + reward.RewardAmount);
                             current.Transactions[transactionId] = new("credit", reward.RewardAmount,
-                                $"Günlük {completedBefore + 1}. görev ödülü",
+                                $"Günlük {taskIndex + 1}. görev ödülü",
                                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
                         }
                     }

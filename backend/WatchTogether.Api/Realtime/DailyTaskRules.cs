@@ -47,73 +47,127 @@ public static class DailyTaskRules
     public static void Apply(FirebaseDailyTaskProgress progress, IReadOnlyList<DailyTaskDefinition> tasks, DailyTaskEvent activity,
         DailyTaskSettings? settings = null)
     {
-        if (progress.Completed >= tasks.Count || activity.OccurredAt <= progress.ActiveSince ||
+        if (activity.OccurredAt <= progress.ActiveSince ||
             activity.Amount <= 0 || string.IsNullOrWhiteSpace(activity.Id)) return;
-        var task = tasks[progress.Completed];
-        if (activity.Type != task.Type ||
-            activity.RoomSessionId is null && progress.CountedEvents.ContainsKey(activity.Id)) return;
-        if (task.Type is "friend-message" or "friend-call" && activity.PersonId is null) return;
-        if (task.Type == "friend-call" && activity.CallId is null) return;
 
-        var amount = activity.Amount;
-        long eligibleDuration = 0;
-        if (activity.StartedAt is { } startedAt)
+        progress.TaskCurrents ??= new();
+        progress.TaskRemaindersMilliseconds ??= new();
+        progress.TaskRoomSessions ??= new();
+        progress.TaskRoomSessionMilliseconds ??= new();
+        progress.TaskCompleted ??= new();
+        progress.TaskRewardClaimed ??= new();
+        progress.TaskCountedEvents ??= new();
+        progress.TaskCountedPeople ??= new();
+        progress.TaskCallSeconds ??= new();
+
+        for (var index = 0; index < tasks.Count; index++)
         {
-            var start = Math.Max(startedAt, progress.ActiveSince);
-            eligibleDuration = settings?.EnabledMilliseconds(start, activity.OccurredAt) ??
-                Math.Max(0, activity.OccurredAt - start);
-            eligibleDuration = Math.Min((long)amount * 1000, eligibleDuration);
-            if (activity.RoomSessionId is { } sessionId && task.Type is "public-room" or "group-room" or "music-room")
+            var taskKey = index.ToString(CultureInfo.InvariantCulture);
+            if (progress.TaskCompleted.GetValueOrDefault(taskKey)) continue;
+            var task = tasks[index];
+            if (activity.Type != task.Type) continue;
+            if (task.Type is "friend-message" or "friend-call" && activity.PersonId is null) continue;
+            if (task.Type == "friend-call" && activity.CallId is null) continue;
+            if (settings is not null && !settings.IsEnabledAt(activity.OccurredAt)) continue;
+
+            var amount = activity.Amount;
+            long eligibleDuration = 0;
+            if (activity.StartedAt is { } startedAt)
             {
-                var key = sessionId.ToString("N");
-                var previous = progress.RoomSessions.GetValueOrDefault(key);
-                if (previous is not null && previous.EndedAt >= activity.OccurredAt) return;
-                progress.RoomSessions[key] = new(start, activity.OccurredAt);
-                var total = RoomMilliseconds(progress.RoomSessions.Values, settings);
-                eligibleDuration = Math.Max(0, total - progress.RoomSessionMilliseconds);
-                progress.RoomSessionMilliseconds = Math.Max(total, progress.RoomSessionMilliseconds);
+                var start = Math.Max(startedAt, progress.ActiveSince);
+                eligibleDuration = settings?.EnabledMilliseconds(start, activity.OccurredAt) ??
+                    Math.Max(0, activity.OccurredAt - start);
+                eligibleDuration = Math.Min((long)amount * 1000, eligibleDuration);
+                if (activity.RoomSessionId is { } sessionId &&
+                    task.Type is "public-room" or "group-room" or "music-room")
+                {
+                    var key = $"{taskKey}:{sessionId:N}";
+                    var previous = progress.TaskRoomSessions.GetValueOrDefault(key);
+                    if (previous is not null && previous.EndedAt >= activity.OccurredAt) continue;
+                    progress.TaskRoomSessions[key] = new(start, activity.OccurredAt);
+                    var taskSessions = progress.TaskRoomSessions
+                        .Where(item => item.Key.StartsWith(taskKey + ":", StringComparison.Ordinal))
+                        .Select(item => item.Value);
+                    var total = RoomMilliseconds(taskSessions, settings);
+                    var previousTotal = progress.TaskRoomSessionMilliseconds.GetValueOrDefault(taskKey);
+                    eligibleDuration = Math.Max(0, total - previousTotal);
+                    progress.TaskRoomSessionMilliseconds[taskKey] = Math.Max(total, previousTotal);
+                }
+                if (task.Type == "friend-call")
+                {
+                    amount = (int)(eligibleDuration / 1000);
+                }
+                else
+                {
+                    var remainder = progress.TaskRemaindersMilliseconds.GetValueOrDefault(taskKey);
+                    amount = (int)((eligibleDuration + remainder) / 1000);
+                    progress.TaskRemaindersMilliseconds[taskKey] =
+                        (int)((eligibleDuration + remainder) % 1000);
+                }
             }
-            if (task.Type == "friend-call") amount = (int)(eligibleDuration / 1000);
-            else amount = (int)((eligibleDuration + progress.RemainderMilliseconds) / 1000);
-        }
-        else if (settings is not null && !settings.IsEnabledAt(activity.OccurredAt)) return;
-        if (amount <= 0 && eligibleDuration <= 0) return;
-        if (activity.RoomSessionId is null) progress.CountedEvents[activity.Id] = true;
-        if (activity.StartedAt is not null && task.Type != "friend-call")
-            progress.RemainderMilliseconds = (int)((eligibleDuration + progress.RemainderMilliseconds) % 1000);
-        if (task.Type == "friend-message")
-        {
-            if (progress.CountedPeople.TryAdd(activity.PersonId!.Value.ToString("N"), true)) progress.Current++;
-        }
-        else if (task.Type == "friend-call")
-        {
-            var call = $"{activity.CallId!.Value:N}:{activity.PersonId!.Value:N}";
-            progress.CallSeconds[call] = Math.Max(progress.CallSeconds.GetValueOrDefault(call), amount);
-            if (progress.CallSeconds[call] >= task.CallMinutes * 60 &&
-                progress.CountedPeople.TryAdd(activity.PersonId!.Value.ToString("N"), true))
-                progress.Current++;
-        }
-        else progress.Current = (int)Math.Min(task.Target, (long)progress.Current + amount);
+            if (amount <= 0 && eligibleDuration <= 0) continue;
 
-        if (progress.Current < task.Target) return;
-        switch (task.Reward)
-        {
-            case "gold": progress.Gold = checked(progress.Gold + task.RewardAmount); break;
-            case "voice": progress.VoiceJoins = checked(progress.VoiceJoins + task.RewardAmount); break;
-            case "extension": progress.TimeExtensions = checked(progress.TimeExtensions + task.RewardAmount); break;
-            case "friend": progress.FriendRequests = checked(progress.FriendRequests + task.RewardAmount); break;
-            case "pair-match": progress.PairMatchRights = checked(progress.PairMatchRights + task.RewardAmount); break;
-            default: throw new InvalidOperationException("Görev ödülü geçersiz.");
+            if (task.Type == "friend-message")
+            {
+                var key = $"{taskKey}:{activity.PersonId!.Value:N}";
+                if (progress.TaskCountedPeople.TryAdd(key, true))
+                    progress.TaskCurrents[taskKey] = Math.Min(task.Target,
+                        progress.TaskCurrents.GetValueOrDefault(taskKey) + 1);
+            }
+            else if (task.Type == "friend-call")
+            {
+                var callKey = $"{taskKey}:{activity.CallId!.Value:N}:{activity.PersonId!.Value:N}";
+                progress.TaskCallSeconds[callKey] = Math.Max(progress.TaskCallSeconds.GetValueOrDefault(callKey), amount);
+                var personKey = $"{taskKey}:{activity.PersonId!.Value:N}";
+                if (progress.TaskCallSeconds[callKey] >= task.CallMinutes * 60 &&
+                    progress.TaskCountedPeople.TryAdd(personKey, true))
+                    progress.TaskCurrents[taskKey] = Math.Min(task.Target,
+                        progress.TaskCurrents.GetValueOrDefault(taskKey) + 1);
+            }
+            else
+            {
+                var eventKey = $"{taskKey}:{activity.Id}";
+                if (activity.RoomSessionId is null && progress.TaskCountedEvents.ContainsKey(eventKey)) continue;
+                if (activity.RoomSessionId is null) progress.TaskCountedEvents[eventKey] = true;
+                progress.TaskCurrents[taskKey] = (int)Math.Min(task.Target,
+                    (long)progress.TaskCurrents.GetValueOrDefault(taskKey) + amount);
+            }
+
+            if (progress.TaskCurrents.GetValueOrDefault(taskKey) >= task.Target)
+                progress.TaskCompleted[taskKey] = true;
         }
-        progress.Completed++;
-        progress.Current = 0;
-        progress.RemainderMilliseconds = 0;
-        progress.ActiveSince = activity.OccurredAt;
-        progress.CountedPeople.Clear();
-        progress.CountedEvents.Clear();
-        progress.CallSeconds.Clear();
-        progress.RoomSessions.Clear();
-        progress.RoomSessionMilliseconds = 0;
+
+        ClaimAvailableRewards(progress, tasks);
+        progress.Completed = Enumerable.Range(0, tasks.Count).Count(index =>
+            progress.TaskRewardClaimed.GetValueOrDefault(index.ToString(CultureInfo.InvariantCulture)));
+        progress.Current = progress.TaskCompleted.GetValueOrDefault("0")
+            ? 0
+            : progress.TaskCurrents.GetValueOrDefault("0");
+        progress.RemainderMilliseconds = progress.TaskRemaindersMilliseconds.GetValueOrDefault("0");
+    }
+
+    private static void ClaimAvailableRewards(FirebaseDailyTaskProgress progress, IReadOnlyList<DailyTaskDefinition> tasks)
+    {
+        for (var index = 0; index < tasks.Count; index++)
+        {
+            var taskKey = index.ToString(CultureInfo.InvariantCulture);
+            if (index > 0 && !progress.TaskRewardClaimed.GetValueOrDefault((index - 1).ToString(CultureInfo.InvariantCulture)))
+                break;
+            if (!progress.TaskCompleted.GetValueOrDefault(taskKey) ||
+                progress.TaskRewardClaimed.GetValueOrDefault(taskKey)) continue;
+
+            progress.TaskRewardClaimed[taskKey] = true;
+            var task = tasks[index];
+            switch (task.Reward)
+            {
+                case "gold": progress.Gold = checked(progress.Gold + task.RewardAmount); break;
+                case "voice": progress.VoiceJoins = checked(progress.VoiceJoins + task.RewardAmount); break;
+                case "extension": progress.TimeExtensions = checked(progress.TimeExtensions + task.RewardAmount); break;
+                case "friend": progress.FriendRequests = checked(progress.FriendRequests + task.RewardAmount); break;
+                case "pair-match": progress.PairMatchRights = checked(progress.PairMatchRights + task.RewardAmount); break;
+                default: throw new InvalidOperationException("Görev ödülü geçersiz.");
+            }
+        }
     }
 
     private static long RoomMilliseconds(IEnumerable<FirebaseDailyTaskRoomSession> sessions, DailyTaskSettings? settings)

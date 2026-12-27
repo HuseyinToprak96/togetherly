@@ -471,6 +471,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [walletOverview, setWalletOverview] = useState<WalletOverview | null>(null)
   const [walletAccountId, setWalletAccountId] = useState<string | null>(null)
   const [walletError, setWalletError] = useState<string | null>(null)
+  const [goldCreditEffect, setGoldCreditEffect] = useState<{ amount: number; id: number } | null>(null)
+  const walletBalanceRef = useRef<number | null>(null)
+  const goldCreditTimerRef = useRef<number | null>(null)
   const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
@@ -840,6 +843,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     getWallet()
       .then((overview) => {
         if (cancelled) return
+        walletBalanceRef.current = overview.balance
         setWalletOverview(overview)
         setWalletAccountId(accountId)
         setAccount((current) => current?.id === accountId ? { ...current, goldBalance: overview.balance } : current)
@@ -863,11 +867,22 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     const handleBalance = (event: Event) => {
       const balance = (event as CustomEvent<unknown>).detail
       if (typeof balance !== 'number') return
+      const previous = walletBalanceRef.current
+      if (previous !== null && balance > previous) {
+        const amount = balance - previous
+        setGoldCreditEffect({ amount, id: Date.now() })
+        if (goldCreditTimerRef.current !== null) window.clearTimeout(goldCreditTimerRef.current)
+        goldCreditTimerRef.current = window.setTimeout(() => setGoldCreditEffect(null), 2600)
+      }
+      walletBalanceRef.current = balance
       setAccount((current) => current ? { ...current, goldBalance: balance } : current)
       setWalletOverview((current) => current ? { ...current, balance } : current)
     }
     window.addEventListener('togetherly:wallet-balance-changed', handleBalance)
-    return () => window.removeEventListener('togetherly:wallet-balance-changed', handleBalance)
+    return () => {
+      window.removeEventListener('togetherly:wallet-balance-changed', handleBalance)
+      if (goldCreditTimerRef.current !== null) window.clearTimeout(goldCreditTimerRef.current)
+    }
   }, [])
 
   useEffect(() => {
@@ -1602,6 +1617,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 {account?.isGuest ? 'Üye ol' : 'Giriş / Üye ol'}
               </button>
             )}
+            {goldCreditEffect && <span key={goldCreditEffect.id} className="lobby-gold-credit-effect" role="status"
+              aria-label={`Hesaba ${goldCreditEffect.amount} altın eklendi`}>
+              +{goldCreditEffect.amount} altın
+            </span>}
           </div>}
         </div>
       </header>
@@ -2085,6 +2104,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   aria-label="Altın cüzdanını aç" onClick={openGoldWallet}>
                   <span aria-hidden="true">🪙</span>
                   <strong>{walletAccountId === account.id ? walletOverview?.balance ?? account.goldBalance ?? 0 : account.goldBalance ?? 0}</strong>
+                  {goldCreditEffect && <span className="lobby-gold-credit-effect" role="status"
+                    aria-label={`Hesaba ${goldCreditEffect.amount} altın eklendi`}>
+                    +{goldCreditEffect.amount} altın
+                  </span>}
                 </button>}
               <div className={`profile-hero-body${editingUsername ? ' is-editing' : ''}`}>
                 <button type="button" className="profile-avatar-button profile-hero-avatar" aria-label="Avatar seç"

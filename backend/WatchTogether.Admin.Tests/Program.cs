@@ -831,9 +831,10 @@ async Task CheckDailyTasks()
     await service.RecordAsync(rewardAccount, taskRewardEvent);
     await service.RecordAsync(rewardAccount, taskRewardEvent);
     var taskRewardWallet = await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{rewardAccount:N}");
-    Check(taskRewardWallet is { Balance: 1 } &&
-          taskRewardWallet.DailyTasks.GetValueOrDefault(current) is { Completed: 1, Gold: 1 } &&
-          taskRewardWallet.Transactions["daily-task:" + current + ":1"].Amount == 1,
+    Check(taskRewardWallet is { Balance: 55 } &&
+          taskRewardWallet.DailyTasks.GetValueOrDefault(current) is { Completed: 10, Gold: 55 } &&
+          taskRewardWallet.Transactions["daily-task:" + current + ":1"].Amount == 1 &&
+          taskRewardWallet.Transactions["daily-task:" + current + ":10"].Amount == 10,
         "daily task gold is credited with its progress once and retries cannot duplicate the balance");
     await isolatedDatabase.UpdateAsync<DailyTaskSettings>("settings/dailyTasks", settings =>
     {
