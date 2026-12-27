@@ -35,11 +35,14 @@ public sealed class DailyTasksController(DailyTaskService tasks, FirebaseRealtim
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Unauthorized();
         var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
         if (account is not { IsGuest: false, IsBot: false }) return Forbid();
-        var wallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}", cancellationToken);
-        var progress = wallet?.DailyTasks.GetValueOrDefault(DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow));
+        var now = DateTimeOffset.UtcNow;
+        var progress = await database.GetAsync<FirebaseDailyTaskProgress>(
+            $"wallets/{accountId:N}/dailyTasks/{DailyTaskRules.PeriodKey(now)}", cancellationToken);
+        var seenPeriod = await database.GetAsync<string>(
+            $"wallets/{accountId:N}/dailyTasksSeenPeriod", cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new { (await tasks.GetSettingsAsync(cancellationToken)).Enabled,
-            isNew = wallet?.DailyTasksSeenPeriod != DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow),
+            isNew = seenPeriod != DailyTaskRules.PeriodKey(now),
             pairMatchRights = progress?.PairMatchRights ?? 0 });
     }
 
@@ -52,14 +55,9 @@ public sealed class DailyTasksController(DailyTaskService tasks, FirebaseRealtim
         if (!(await tasks.GetSettingsAsync(cancellationToken)).Enabled) return NotFound(new { detail = "Günlük görevler kapalı." });
         if (request.Period != DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow))
             return Conflict(new { detail = "Görevler yenilendi; listeyi yeniden yükle." });
-        var path = $"wallets/{accountId:N}";
-        await database.TryCreateAsync(path, new FirebaseWalletRecord(), cancellationToken);
-        await database.UpdateAsync<FirebaseWalletRecord>(path, wallet =>
+        await database.PatchRootAsync(new Dictionary<string, object?>
         {
-            if (request.Period != DailyTaskRules.PeriodKey(DateTimeOffset.UtcNow))
-                throw new InvalidOperationException("Görevler yenilendi; listeyi yeniden yükle.");
-            wallet.DailyTasksSeenPeriod = request.Period;
-            return wallet;
+            [$"wallets/{accountId:N}/dailyTasksSeenPeriod"] = request.Period
         }, cancellationToken);
         return NoContent();
     }

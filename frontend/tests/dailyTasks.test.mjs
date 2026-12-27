@@ -12,6 +12,13 @@ test('admin daily tasks are shown in their own section, not in social settings',
   assert.doesNotMatch(social, /<AdminDailyTasks/)
 })
 
+test('daily task loading is one-shot and failures stay inside the task panel', async () => {
+  const source = await readFile(new URL('../src/components/DailyTasks.tsx', import.meta.url), 'utf8')
+  assert.match(source, /Günlük görevler geçici olarak yüklenemedi/)
+  assert.doesNotMatch(source, /setInterval/)
+  assert.match(source, /setOverview\(result\)[\s\S]*markDailyTasksSeen/)
+})
+
 test('daily tasks support parallel completion and ordered held rewards', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   try {
@@ -54,8 +61,8 @@ test('task tab is labeled, toggles closed and displays a new badge only for unse
   const tab = source.match(/id="tasks-tab"[\s\S]*?<\/button>/)?.[0]
   assert.ok(tab)
   assert.match(tab, /<ActionIcon name="tasks" \/>/)
-  assert.match(tab, /visibleTaskStatus\.isNew && <span className="lobby-task-new"[^>]*>Yeni<\/span>/)
-  assert.match(tab, /current === 'tasks' \? 'rooms' : 'tasks'/)
+  assert.match(tab, /visibleTaskStatus\?\.isNew && <span className="lobby-task-new"[^>]*>Yeni<\/span>/)
+  assert.match(tab, /opening \? 'tasks' : 'rooms'/)
   assert.match(tab, /className="lobby-tab-label">Görevler</)
 })
 

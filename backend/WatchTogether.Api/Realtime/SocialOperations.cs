@@ -306,7 +306,7 @@ public sealed class SocialOperations(
                 await wallet.SettleSocialPaymentAsync(operation.AccountId, operation.Id, false);
             }
         }
-        await new DailyTaskService(database, wallet).EnqueueAsync(operation.AccountId,
+        await new DailyTaskService(database).EnqueueAsync(operation.AccountId,
             new DailyTaskEvent("friend-message", $"message:{operation.Id:N}", operation.CreatedAt,
                 PersonId: operation.TargetId));
         var target = await database.GetAsync<FirebaseAccountRecord>($"accounts/{operation.TargetId:N}");

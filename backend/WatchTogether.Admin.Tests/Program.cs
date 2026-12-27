@@ -779,10 +779,32 @@ async Task CheckDailyTasks()
         GoogleCredential.FromAccessToken("test"), config);
     var isolatedFeatures = new SocialFeatureSettings(isolatedDatabase);
     var isolatedWallet = new GoldWalletService(isolatedDatabase, isolatedFeatures);
-    var service = new DailyTaskService(isolatedDatabase, isolatedWallet);
+    var service = new DailyTaskService(isolatedDatabase);
     var now = DateTimeOffset.UtcNow;
     var period = DailyTaskRules.Period(now);
     var current = DailyTaskRules.PeriodKey(now);
+    var damagedAccount = Guid.NewGuid();
+    await isolatedDatabase.TryCreateAsync($"wallets/{damagedAccount:N}", new
+    {
+        balance = 12,
+        dailyTasks = new { invalid = new { taskCurrents = "unreadable auxiliary data" } }
+    });
+    var unrelatedEvent = new DailyTaskEvent("friend-message", "message:isolation", now.ToUnixTimeMilliseconds());
+    await service.EnqueueAsync(damagedAccount, unrelatedEvent);
+    var recordedEvents = await isolatedDatabase.GetAsync<Dictionary<string, FirebaseDailyTaskEvent>>(
+        $"wallets/{damagedAccount:N}/dailyTaskEvents");
+    Check(recordedEvents?.Values.Single().Id == unrelatedEvent.Id &&
+          await isolatedWallet.GetBalanceAsync(damagedAccount) == 12,
+        "task events can be queued without deserializing unrelated wallet data");
+    await isolatedDatabase.TryCreateAsync($"accounts/{damagedAccount:N}",
+        new FirebaseAccountRecord(damagedAccount, "", "", "Test", "", 0));
+    var isolatedTasksController = new DailyTasksController(service, isolatedDatabase, new ModerationService(isolatedDatabase, config));
+    As(isolatedTasksController, damagedAccount);
+    Check(await isolatedTasksController.Get(default) is OkObjectResult &&
+          await isolatedTasksController.Status(default) is OkObjectResult &&
+          await isolatedTasksController.Seen(new(current), default) is NoContentResult &&
+          await isolatedDatabase.GetAsync<string>($"wallets/{damagedAccount:N}/dailyTasksSeenPeriod") == current,
+        "viewing and marking today's tasks ignores unrelated malformed wallet history");
     var nextTasks = taskDefinitions.ToArray();
     await service.SetNextAsync(nextTasks, now);
     Check((await service.DefinitionsAsync(period)).SequenceEqual(DailyTaskService.Defaults) &&
@@ -863,10 +885,16 @@ async Task CheckDailyTasks()
     Check((await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{orphanAccount:N}"))?.DailyTaskEvents.Count == 1,
         "an event remains durable when its pending-account marker write fails");
     await service.RecoverPendingPageAsync(null);
+    Check((await service.PendingAccountsAsync()).Contains(orphanAccount) &&
+          (await service.PendingAccountsAsync()).Contains(damagedAccount),
+        "wallet reconciliation finds pending accounts without deserializing unrelated wallet data");
+    await service.ProcessPendingAsync(orphanAccount);
     var recoveredWallet = await isolatedDatabase.GetAsync<FirebaseWalletRecord>($"wallets/{orphanAccount:N}");
     Check(recoveredWallet?.DailyTasks.GetValueOrDefault(current) is { Current: 60 } &&
           recoveredWallet.DailyTaskEvents.Count == 0,
         "wallet reconciliation recovers activity stranded without a pending-account marker");
+    await isolatedDatabase.DeleteAsync($"wallets/{damagedAccount:N}");
+    await isolatedDatabase.DeleteAsync($"dailyTaskPendingAccounts/{damagedAccount:N}");
     var sessionId = Guid.NewGuid();
     var sessionProgress = new FirebaseDailyTaskProgress();
     var session = new DailyTaskEvent("public-room", "session", 6100, 6, StartedAt: 100, RoomSessionId: sessionId);
@@ -2412,13 +2440,42 @@ using (var botServices = new ServiceCollection()
     var botMessages = new MessagesController(botDatabase, botHubContext, botFeatures, botOperations,
         new ModerationService(botDatabase, config));
     As(botMessages, humanAccount);
+    using (var aborted = new CancellationTokenSource())
+    {
+        await botFeatures.ChangeGate.WaitAsync();
+        try
+        {
+            botMessages.HttpContext.RequestAborted = aborted.Token;
+            var waitingSend = botMessages.Send(targetId, new SendDirectMessageRequest("bekleyen", Guid.NewGuid()));
+            var waitingAccess = botMessages.Access(targetId);
+            aborted.Cancel();
+            try
+            {
+                await Task.WhenAll(waitingSend, waitingAccess).WaitAsync(TimeSpan.FromSeconds(2));
+                throw new Exception("cancelled message requests acquired the gate");
+            }
+            catch (OperationCanceledException) { }
+            Check(botFeatures.ChangeGate.CurrentCount == 0,
+                "cancelled message requests stop waiting without releasing another operation's gate");
+        }
+        finally
+        {
+            botMessages.HttpContext.RequestAborted = CancellationToken.None;
+            botFeatures.ChangeGate.Release();
+        }
+    }
     var botAccess = (MessageAccess)((OkObjectResult)await botMessages.Access(targetId)).Value!;
     var botMessageId = Guid.NewGuid();
     var botMessageRequest = new SendDirectMessageRequest("merhaba", botMessageId);
+    await botDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"wallets/{humanAccount:N}/dailyTasks/invalid/taskCurrents"] = "unreadable auxiliary data"
+    });
     Check(botAccess.Price == 0 && botAccess.DurationMinutes is null &&
           (await botMessages.Send(targetId, botMessageRequest)).Result is OkObjectResult &&
           (await botMessages.Send(targetId, botMessageRequest)).Result is OkObjectResult,
-        "bot messages are free and retries succeed");
+        "free messages and retries succeed even if unrelated wallet task history is unreadable");
+    await botDatabase.DeleteAsync($"wallets/{humanAccount:N}/dailyTasks/invalid");
     var pendingDirectReply = await botDatabase.GetAsync<PendingDirectReply>(ChatReplyLifecycleService.DirectReplyPath(humanAccount, botMessageId));
     var replyService = new ChatReplyLifecycleService(botPresence, botServices.GetRequiredService<IServiceScopeFactory>(),
         botHubContext, NullLogger<ChatReplyLifecycleService>.Instance);
@@ -2518,6 +2575,14 @@ using (var botServices = new ServiceCollection()
     };
     musicLive.Members["other-music-listener"] = new LiveMember("other-music-listener", "Human", false, false, false, otherMusicAccount);
     botPresence.Track("other-music-listener", musicSnapshot.RoomId);
+    try
+    {
+        await realJoin.SendGoldTip("already-left", Guid.NewGuid());
+        throw new Exception("gold tip accepted a departed member");
+    }
+    catch (HubException exception) when (exception.Message.Contains("artık odada değil")) { }
+    Check(await wallet.GetBalanceAsync(humanAccount) == 10 && socialFeatures.ChangeGate.CurrentCount == 1,
+        "gold tips to departed members do not charge or leave the social gate locked");
     try { await realJoin.AddToQueue("https://youtube.com/watch?v=longlonglng"); throw new Exception("long music video was accepted"); }
     catch (HubException exception) when (exception.Message.Contains("7 dakikadan uzun")) { }
     Check((await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Count == 0,

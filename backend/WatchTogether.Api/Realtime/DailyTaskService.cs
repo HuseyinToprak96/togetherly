@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
@@ -44,7 +45,7 @@ public sealed class DailyTaskSettings
     }
 }
 
-public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWalletService wallet)
+public sealed class DailyTaskService(FirebaseRealtimeDatabase database)
 {
     private const string SettingsPath = "settings/dailyTasks";
     private const string PendingAccountsPath = "dailyTaskPendingAccounts";
@@ -108,8 +109,21 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
 
     public async Task<FirebaseDailyTaskProgress> GetProgressAsync(Guid accountId, DateTimeOffset now)
     {
-        var record = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}");
-        return record?.DailyTasks.GetValueOrDefault(DailyTaskRules.PeriodKey(now)) ?? NewProgress(DailyTaskRules.Period(now));
+        var period = DailyTaskRules.Period(now);
+        var progress = await database.GetAsync<FirebaseDailyTaskProgress>(
+            $"wallets/{accountId:N}/dailyTasks/{DailyTaskRules.PeriodKey(now)}");
+        progress ??= NewProgress(period);
+        progress.TaskCurrents ??= new();
+        progress.TaskRemaindersMilliseconds ??= new();
+        progress.TaskRoomSessions ??= new();
+        progress.TaskRoomSessionMilliseconds ??= new();
+        progress.TaskCompleted ??= new();
+        progress.TaskRewardClaimed ??= new();
+        progress.TaskCountedEvents ??= new();
+        progress.TaskCountedPeople ??= new();
+        progress.TaskCallSeconds ??= new();
+        progress.PairMatchUses ??= new();
+        return progress;
     }
 
     public async Task RecordAsync(Guid accountId, DailyTaskEvent activity, CancellationToken cancellationToken = default)
@@ -122,17 +136,30 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
     {
         if (accountId == Guid.Empty || string.IsNullOrWhiteSpace(activity.Id) || activity.OccurredAt <= 0)
             throw new ArgumentException("Günlük görev etkinliği geçersiz.", nameof(activity));
-        var path = $"wallets/{accountId:N}";
-        await wallet.EnsureWalletAsync(accountId);
         var key = EventKey(activity.Id);
-        await database.UpdateAsync<FirebaseWalletRecord>(path, current =>
+        var path = $"wallets/{accountId:N}/dailyTaskEvents/{key}";
+        var pendingEvent = new FirebaseDailyTaskEvent(activity.Type, activity.Id, activity.OccurredAt, activity.Amount,
+            activity.PersonId, activity.CallId, activity.StartedAt, activity.RoomSessionId);
+        var stored = false;
+        for (var attempt = 0; attempt < 8 && !stored; attempt++)
         {
-            current.DailyTaskEvents ??= new();
-            if (!current.DailyTaskEvents.TryGetValue(key, out var existing) || activity.OccurredAt > existing.OccurredAt)
-                current.DailyTaskEvents[key] = new(activity.Type, activity.Id, activity.OccurredAt, activity.Amount,
-                    activity.PersonId, activity.CallId, activity.StartedAt, activity.RoomSessionId);
-            return current;
-        }, cancellationToken);
+            if (await database.TryCreateAsync(path, pendingEvent, cancellationToken))
+            {
+                stored = true;
+                break;
+            }
+            try
+            {
+                await database.UpdateAsync<FirebaseDailyTaskEvent>(path,
+                    existing => activity.OccurredAt > existing.OccurredAt ? pendingEvent : existing, cancellationToken);
+                stored = true;
+            }
+            catch (KeyNotFoundException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+        }
+        if (!stored) throw new InvalidOperationException("Günlük görev etkinliği eşzamanlı olarak değiştirildi; yeniden dene.");
         var marker = Guid.NewGuid().ToString("N");
         if (!await database.TryCreateAsync(PendingAccountsPath,
                 new Dictionary<string, string> { [accountId.ToString("N")] = marker }, cancellationToken))
@@ -229,12 +256,15 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
 
     public async Task<string?> RecoverPendingPageAsync(string? before, CancellationToken cancellationToken = default)
     {
-        var page = await database.GetLastByKeyAsync<FirebaseWalletRecord>("wallets", 51, before, cancellationToken);
+        var page = await database.GetLastByKeyAsync<JsonElement>("wallets", 51, before, cancellationToken);
         var rows = page.Where(item => before is null || string.CompareOrdinal(item.Key, before) < 0)
             .OrderByDescending(item => item.Key, StringComparer.Ordinal).Take(50).ToArray();
         foreach (var (key, record) in rows)
-            if (record.DailyTaskEvents is { Count: > 0 } && Guid.TryParseExact(key, "N", out var accountId))
-                await ProcessPendingAsync(accountId, cancellationToken);
+            if (record.ValueKind == JsonValueKind.Object &&
+                record.TryGetProperty("dailyTaskEvents", out var events) &&
+                events.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) &&
+                Guid.TryParseExact(key, "N", out _))
+                await database.TryCreateAsync($"{PendingAccountsPath}/{key}", Guid.NewGuid().ToString("N"), cancellationToken);
         return rows.Length == 50 ? rows[^1].Key : null;
     }
 

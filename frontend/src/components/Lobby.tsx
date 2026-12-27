@@ -382,7 +382,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     if (account?.id && token) void loadProfileLikes(account.id, token, getMyLikeCount)
   }, [account?.id])
   const [taskStatus, setTaskStatus] = useState<{ accountId: string; enabled: boolean; isNew: boolean } | null>(null)
-  const [taskStatusError, setTaskStatusError] = useState<string | null>(null)
   const [gameStatus, setGameStatus] = useState<{ accountId: string; isNew: boolean } | null>(null)
   const [gameStatusError, setGameStatusError] = useState<string | null>(null)
   const [roomRightsState, setRoomRightsState] = useState<{ accountId: string; rights: RoomRights | null; error: string | null } | null>(null)
@@ -591,15 +590,23 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     const refresh = () => {
       const currentRequest = ++request
       void getDailyTasksStatus().then((status) => {
-        if (active && currentRequest === request) { setTaskStatus({ accountId, ...status }); setTaskStatusError(null) }
-      }).catch((failure: unknown) => {
-        if (active && currentRequest === request) setTaskStatusError(failure instanceof Error ? failure.message : 'Görev durumu alınamadı.')
-      })
+        if (active && currentRequest === request) {
+          setTaskStatus({ accountId, ...status })
+        }
+      }).catch((failure: unknown) => console.error('Günlük görev durumu alınamadı.', failure))
     }
-    refresh()
-    const timer = window.setInterval(refresh, 15_000)
-    window.addEventListener('togetherly:daily-tasks-seen', refresh)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:daily-tasks-seen', refresh) }
+    window.addEventListener('togetherly:daily-tasks-opened', refresh)
+    const markSeen = () => {
+      request++
+      setTaskStatus((current) =>
+        current?.accountId === accountId ? { ...current, isNew: false } : current)
+    }
+    window.addEventListener('togetherly:daily-tasks-seen', markSeen)
+    return () => {
+      active = false
+      window.removeEventListener('togetherly:daily-tasks-opened', refresh)
+      window.removeEventListener('togetherly:daily-tasks-seen', markSeen)
+    }
   }, [accountId, isGuestAccount])
   useEffect(() => {
     if (!accountId || isGuestAccount) return
@@ -624,9 +631,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       setActiveTab('profile')
       return
     }
-    if (activeTab === 'tasks' && visibleTaskStatus?.enabled === false)
-      setActiveTab('rooms')
-  }, [activeTab, accountLoading, hasMemberSession, visibleTaskStatus?.enabled])
+  }, [activeTab, accountLoading, hasMemberSession])
   const [previousBlockedRequest, setPreviousBlockedRequest] = useState({
     open: blockedDialogOpen, tab: activeTab, accountId, revision: blockedRevision,
   })
@@ -1638,23 +1643,26 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </div>
       </header>
       {appearanceError && <p className="form-error" role="alert">{appearanceError}</p>}
-      {accountId && !isGuestAccount && taskStatusError && <p className="form-error" role="alert">{taskStatusError}</p>}
       {accountId && !isGuestAccount && gameStatusError && <p className="form-error" role="alert">{gameStatusError}</p>}
       {hasMemberSession && <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
-        {visibleTaskStatus?.enabled && <button
+        <button
           id="tasks-tab"
           className={`lobby-tab${visibleTab === 'tasks' ? ' active' : ''}`}
           role="tab"
           aria-selected={visibleTab === 'tasks'}
           aria-controls="tasks-panel"
-          aria-label={`Günlük görevler${visibleTaskStatus.isNew ? ', yeni görevler' : ''}`}
+          aria-label={`Günlük görevler${visibleTaskStatus?.isNew ? ', yeni görevler' : ''}`}
           title="Günlük görevler"
-          onClick={() => setActiveTab((current) => current === 'tasks' ? 'rooms' : 'tasks')}
+          onClick={() => {
+            const opening = visibleTab !== 'tasks'
+            if (opening) window.dispatchEvent(new Event('togetherly:daily-tasks-opened'))
+            setActiveTab(opening ? 'tasks' : 'rooms')
+          }}
         >
           <ActionIcon name="tasks" />
           <span className="lobby-tab-label">Görevler</span>
-          {visibleTaskStatus.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
-        </button>}
+          {visibleTaskStatus?.isNew && <span className="lobby-task-new" aria-hidden="true">Yeni</span>}
+        </button>
         <button
           id="games-tab"
           className={`lobby-tab${visibleTab === 'games' ? ' active' : ''}`}

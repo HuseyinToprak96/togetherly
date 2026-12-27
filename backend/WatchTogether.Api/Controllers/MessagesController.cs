@@ -74,7 +74,7 @@ public sealed class MessagesController(
     [HttpPost("{friendId:guid}")]
     public async Task<ActionResult<DirectMessageDto>> Send(Guid friendId, SendDirectMessageRequest request)
     {
-        await features.ChangeGate.WaitAsync();
+        await features.ChangeGate.WaitAsync(HttpContext.RequestAborted);
         try { return await SendCore(friendId, request); }
         finally { features.ChangeGate.Release(); }
     }
@@ -191,7 +191,7 @@ public sealed class MessagesController(
     {
         if (!TryGetAccountId(out var accountId)) return Unauthorized();
         if (!await AreFriendsAsync(accountId, friendId)) return Forbid();
-        await features.ChangeGate.WaitAsync();
+        await features.ChangeGate.WaitAsync(HttpContext.RequestAborted);
         try
         {
             await operations.RecoverMessageAsync(accountId, friendId);

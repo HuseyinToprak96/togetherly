@@ -23,6 +23,19 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
 }).Build();
 var handler = new FakeDatabase();
 var db = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), config);
+using (var stalledHandler = new StalledBodyHandler())
+using (var stalledClient = new HttpClient(stalledHandler) { Timeout = TimeSpan.FromMilliseconds(150) })
+{
+    var stalledDatabase = new FirebaseRealtimeDatabase(stalledClient, GoogleCredential.FromAccessToken("test"), config);
+    var read = stalledDatabase.GetAsync<int>("balance");
+    try
+    {
+        await read.WaitAsync(TimeSpan.FromSeconds(2));
+        throw new Exception("stalled Firebase response body did not time out");
+    }
+    catch (OperationCanceledException) { }
+    finally { stalledHandler.Release(); }
+}
 var audit = new ActivityAuditService(db, NullLogger<ActivityAuditService>.Instance);
 var day = DateOnly.FromDateTime(DateTime.UtcNow);
 for (var index = 0; index < 105; index++)
@@ -204,6 +217,7 @@ public sealed class FakeDatabase : HttpMessageHandler
             foreach (var item in document.RootElement.EnumerateObject()) Values[item.Name] = item.Value.Clone();
             return Reply(HttpStatusCode.OK, "{}");
         }
+
         if (request.Method == HttpMethod.Delete)
         {
             foreach (var key in Values.Keys.Where(key => key == path || key.StartsWith(path + "/", StringComparison.Ordinal)).ToArray())
@@ -238,4 +252,32 @@ public sealed class FakeDatabase : HttpMessageHandler
     {
         Content = new StringContent(body, Encoding.UTF8, "application/json")
     };
+}
+
+public sealed class StalledBodyHandler : HttpMessageHandler
+{
+    private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release() => _release.TrySetResult();
+
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StalledBody(_release.Task) });
+}
+
+public sealed class StalledBody(Task release) : HttpContent
+{
+    protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+        SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+    protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+    {
+        await release.WaitAsync(cancellationToken);
+        await stream.WriteAsync("42"u8.ToArray(), cancellationToken);
+    }
+
+    protected override bool TryComputeLength(out long length)
+    {
+        length = 0;
+        return false;
+    }
 }

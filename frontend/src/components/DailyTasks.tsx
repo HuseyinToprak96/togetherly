@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getDailyTasks, getWallet, markDailyTasksSeen, type DailyTaskDefinition, type DailyTaskOverview } from '../lib/api'
+import { getDailyTasks, markDailyTasksSeen, type DailyTaskDefinition, type DailyTaskOverview } from '../lib/api'
 
 const taskIcons: Record<string, string> = {
   'public-room': '🎙️', 'group-room': '🏠', 'music-room': '🎵', 'friend-message': '💬',
@@ -110,27 +110,20 @@ export function DailyTasks() {
     let active = true
     const load = () => getDailyTasks().then(async (result) => {
       if (!active) return
+      setOverview(result)
+      setError(null)
       if (seenPeriod.current !== result.period) {
-        await markDailyTasksSeen(result.period)
-        if (!active) return
-        seenPeriod.current = result.period
-        window.dispatchEvent(new Event('togetherly:daily-tasks-seen'))
+        void markDailyTasksSeen(result.period).then(() => {
+          if (!active) return
+          seenPeriod.current = result.period
+          window.dispatchEvent(new Event('togetherly:daily-tasks-seen'))
+        }).catch((failure: unknown) => console.error('Günlük görevler görüldü olarak işaretlenemedi.', failure))
       }
-      if (active) {
-        setOverview(result)
-        setError(null)
-        void getWallet()
-          .then(({ balance }) => {
-            if (active) window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance }))
-          })
-          .catch(() => {})
-      }
-    }).catch((failure: unknown) => {
-      if (active) setError(failure instanceof Error ? failure.message : 'Görevler alınamadı.')
+    }).catch(() => {
+      if (active) setError('Günlük görevler geçici olarak yüklenemedi.')
     })
     void load()
-    const timer = window.setInterval(() => void load(), 15_000)
-    return () => { active = false; window.clearInterval(timer) }
+    return () => { active = false }
   }, [attempt])
   if (error) return <section className="account-card"><p className="form-error" role="alert">{error}</p>
     <button className="secondary-button" onClick={() => setAttempt((value) => value + 1)}>Tekrar dene</button></section>
