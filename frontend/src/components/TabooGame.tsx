@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Avatar } from '../lib/Avatar'
 import { Icon } from './Icons'
 import { tabooCircleLayout } from '../lib/tabooCircleLayout'
@@ -37,6 +37,7 @@ export function TabooGame({
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [popupOpen, setPopupOpen] = useState(true)
+  const circleScrollRef = useRef<HTMLDivElement>(null)
   const member = members.find((item) => item.connectionId === me)
   const minimumPlayers = isOneToOne ? 2 : 4
   const counts = [0, 1].map((team) => selections.filter((player) => player.team === team).length)
@@ -61,6 +62,17 @@ export function TabooGame({
   const players = state && !state.finished ? state.players : selections
   const layout = tabooCircleLayout(players.length)
 
+  useLayoutEffect(() => {
+    const scrollContainer = circleScrollRef.current
+    if (!scrollContainer) return
+    const centerCircle = () => {
+      scrollContainer.scrollLeft = Math.max(0, (scrollContainer.scrollWidth - scrollContainer.clientWidth) / 2)
+    }
+    centerCircle()
+    window.addEventListener('resize', centerCircle)
+    return () => window.removeEventListener('resize', centerCircle)
+  }, [layout.size, players.length, popupOpen])
+
   if (!popupOpen) return <button type="button" className="taboo-open-button" onClick={() => setPopupOpen(true)}>
     Tabu oyununu aç
   </button>
@@ -71,35 +83,15 @@ export function TabooGame({
       onClick={(event) => event.stopPropagation()}>
       <header className="taboo-heading">
         <div><p className="eyebrow">{isOneToOne ? 'İKİ KİŞİLİK KELİME OYUNU' : 'TAKIM OYUNU · TABU'}</p><h2 id="taboo-game-title">{isOneToOne ? 'Kelimeyi anlat, arkadaşın bulsun!' : 'Kelimeyi anlat, yasaklılara dikkat et!'}</h2></div>
-        <div className="taboo-heading-actions">
-          <button type="button" className="ghost-button" onClick={() => setPopupOpen(false)}>Pencereyi gizle</button>
-          {state && !state.finished && myPlayer && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onEndGame)}>Oyunu bitir</button>}
-          {state && !state.finished && canManage && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(() => onSetPaused(!state.manuallyPaused))}>{!state.manuallyPaused ? 'Süreyi durdur' : 'Süreyi devam ettir'}</button>}
-          {(mySelection || member?.inTabooVoice) && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onLeaveTaboo)}>Tabu'dan ayrıl</button>}
-          {onClose && <button className="ghost-button" onClick={onClose}>Oyun modundan çık</button>}
-        </div>
       </header>
 
-      {(!state || state.finished || !myPlayer) && (
-        <div className="taboo-team-select">
-          <p>{blocked ? 'Kurucu izin verene kadar oyuna katılamazsın.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
-          {[0, 1].map((team) => (
-            <button key={team} className="secondary-button" disabled={!connected || blocked || busy || mySelection?.team === team}
-              onClick={() => void run(() => onSelectTeam(team))}>Takım {team === 0 ? 'A' : 'B'} · {counts[team]} kişi</button>
-          ))}
-        </div>
-      )}
-      {!state && (
-        <div className="taboo-lobby">
-          <p>
-            {isOneToOne
-              ? 'İki oyuncu farklı takımları seçerek başlayabilir. Yasaklı kelime yok.'
-              : `En az ${minimumPlayers} oyuncu eşit takımları seçince oyun başlayabilir.`}
-          </p>
-          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy}
-            onClick={() => void run(onStart)}>Oyunu başlat</button>
-        </div>
-      )}
+      <div className="taboo-heading-actions" aria-label="Oyun ayarları">
+        <button type="button" className="ghost-button" onClick={() => setPopupOpen(false)}>Pencereyi gizle</button>
+        {state && !state.finished && myPlayer && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onEndGame)}>Oyunu bitir</button>}
+        {state && !state.finished && canManage && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(() => onSetPaused(!state.manuallyPaused))}>{!state.manuallyPaused ? 'Süreyi durdur' : 'Süreyi devam ettir'}</button>}
+        {(mySelection || member?.inTabooVoice) && <button className="ghost-button" disabled={busy || !connected} onClick={() => void run(onLeaveTaboo)}>Tabu'dan ayrıl</button>}
+        {onClose && <button className="ghost-button" onClick={onClose}>Oyun modundan çık</button>}
+      </div>
 
       {state && (state.finished ? (
         <div className="taboo-result" role="status">
@@ -139,7 +131,7 @@ export function TabooGame({
         </>
       ))}
 
-      <div className="taboo-circle-scroll" role="region" aria-label="Oyuncu çemberi, gerekirse yatay kaydırılabilir" tabIndex={0}>
+      <div ref={circleScrollRef} className="taboo-circle-scroll" role="region" aria-label="Oyuncu çemberi, gerekirse yatay kaydırılabilir" tabIndex={0}>
       <div className={`taboo-circle${state ? ' playing' : ''}`}
         style={{ '--circle-size': `${layout.size}px`, '--circle-padding': `${layout.padding}px`, '--card-width': `${layout.cardWidth}px`, '--card-height': `${layout.cardHeight}px` } as CSSProperties}
         aria-label={`${players.length} oyuncu daire şeklinde`}>
@@ -176,6 +168,27 @@ export function TabooGame({
         })}
       </div>
       </div>
+
+      {(!state || state.finished || !myPlayer) && (
+        <div className="taboo-team-select">
+          <p>{blocked ? 'Kurucu izin verene kadar oyuna katılamazsın.' : state && !state.finished && mySelection ? 'Oyun bitene kadar takımın değişmez.' : 'Takımını seç; oyuncu sayıları dengeli kalır.'}</p>
+          {[0, 1].map((team) => (
+            <button key={team} className="secondary-button" disabled={!connected || blocked || busy || mySelection?.team === team}
+              onClick={() => void run(() => onSelectTeam(team))}>Takım {team === 0 ? 'A' : 'B'} · {counts[team]} kişi</button>
+          ))}
+        </div>
+      )}
+      {!state && (
+        <div className="taboo-lobby">
+          <p>
+            {isOneToOne
+              ? 'İki oyuncu farklı takımları seçerek başlayabilir. Yasaklı kelime yok.'
+              : `En az ${minimumPlayers} oyuncu eşit takımları seçince oyun başlayabilir.`}
+          </p>
+          <button className="primary-button" disabled={!connected || !enoughPlayers || !mySelection || busy}
+            onClick={() => void run(onStart)}>Oyunu başlat</button>
+        </div>
+      )}
 
       <p className="taboo-rules">{isOneToOne
         ? 'Sırayla hedef kelimeyi söylemeden arkadaşına anlat; yasaklı kelime yok. Her doğru cevap anlatana 1 puan kazandırır, pas puan kazandırmaz. Turlar 60 saniyedir.'

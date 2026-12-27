@@ -620,7 +620,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     ? state.activeGame as PrivateTeamGameId : null
   const drawGuessActive = Boolean(gamesEnabled && state?.teamGame?.game === 'draw-guess')
   const roomGameActive = Boolean(gamesEnabled && state && (
-    tabooActive ||
     privateTeamGame && (Boolean(state.teamGame) || privateTeamGame === 'pisti' || privateTeamGame === 'batak') ||
     state.activeGame === 'element-parkour' ||
     state.activeGame === 'backgammon' ||

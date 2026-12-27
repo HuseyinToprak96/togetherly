@@ -1071,11 +1071,11 @@ button.group-member-profile { cursor: pointer; }
 .room-settings-games { margin-top: 20px; }
 .room-settings-games h3 { font-size: 15px; }
 .room-settings-games .room-settings-choice { margin-top: 10px; }
-.taboo-game-backdrop { position: fixed; z-index: 180; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: max(18px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom)); background: rgba(7,8,13,.82); backdrop-filter: blur(10px); }
+.taboo-game-backdrop { position: fixed; z-index: 180; inset: 0; display: grid; place-items: center; overflow-y: auto; padding: max(18px, env(safe-area-inset-top)) 16px calc(78px + env(safe-area-inset-bottom)); background: rgba(7,8,13,.82); backdrop-filter: blur(10px); }
 .taboo-open-button { position: fixed; z-index: 40; right: 12px; bottom: calc(86px + env(safe-area-inset-bottom)); min-height: 44px; padding: 10px 16px; border: 1px solid rgba(var(--accent-rgb),.55); border-radius: 999px; color: #1b1b15; background: var(--lime); font-weight: 800; }
 .taboo-game { width: min(940px, 100%); max-height: 100%; overflow-y: auto; margin: 0; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--line); border-radius: 18px; background: linear-gradient(145deg, rgba(35,31,42,.96), rgba(20,21,26,.98)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 .taboo-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.taboo-heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.taboo-heading-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 14px 0 18px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: rgba(0,0,0,.14); }
 .taboo-heading h2 { margin-top: 5px; font-size: clamp(18px, 3vw, 26px); }
 .taboo-circle { position: relative; display: grid; width: var(--circle-size); aspect-ratio: 1; margin: 12px auto; place-items: center; }
 .taboo-circle::before { position: absolute; inset: var(--circle-padding); border: 1px dashed rgba(var(--accent-rgb),.35); border-radius: 50%; background: radial-gradient(circle, rgba(var(--accent-rgb),.08), transparent 66%); content: ""; }
@@ -1116,13 +1116,18 @@ button.group-member-profile { cursor: pointer; }
 .taboo-buzz-button { padding: 11px 18px; border: 1px solid rgba(255,95,95,.55); border-radius: 10px; color: #fff; background: #ae3039; font-weight: 800; }
 .taboo-buzz-button:hover:not(:disabled) { background: #d33f49; }
 .taboo-rules { max-width: 680px; margin: 18px auto 0; color: var(--muted); font-size: 11px; line-height: 1.65; text-align: center; }
+.app-shell:has(.taboo-game-backdrop) .room-call-dock { z-index: 190; }
 @media (max-width: 600px) {
-  .taboo-game-backdrop { place-items: center; padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)); }
-  .taboo-game { box-sizing: border-box; width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px); padding: 12px; border-radius: 16px; }
+  .taboo-game-backdrop { place-items: center; padding: max(10px, env(safe-area-inset-top)) 8px calc(78px + env(safe-area-inset-bottom)); }
+  .taboo-game { box-sizing: border-box; width: 100%; max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 88px); padding: 12px; border-radius: 16px; }
   .taboo-heading { flex-direction: column; gap: 8px; }
-  .taboo-heading-actions { justify-content: flex-start; width: 100%; }
+  .taboo-heading-actions { justify-content: flex-start; width: 100%; box-sizing: border-box; margin: 10px 0 12px; padding: 8px; }
   .taboo-heading-actions > button { min-height: 42px; flex: 1 1 auto; }
   .taboo-card { margin: 12px auto 8px; padding: 12px; }
+  .app-shell:has(.taboo-game-backdrop) .room-call-dock { max-width: calc(100vw - 16px); gap: 4px; padding: 6px; }
+  .app-shell:has(.taboo-game-backdrop) .room-call-dock .call-buttons { flex: none; gap: 4px; overflow: visible; }
+  .app-shell:has(.taboo-game-backdrop) .room-call-dock .call-button { width: 36px; height: 36px; min-height: 36px; }
+  .app-shell:has(.taboo-game-backdrop) .room-call-dock .room-community-toggle { width: auto; min-width: 36px; padding: 4px; }
   .taboo-word-dialog-label { margin-top: 20px; }
   .taboo-actions > button { min-height: 44px; flex: 1 1 130px; }
 }
@@ -1416,7 +1421,6 @@ select:focus { outline: 1px solid #6f7450; }
 .private-room-people .room-person-copy strong { color: #fff; font-size: clamp(11px, 2.4vw, 16px); font-weight: 500; text-align: center; }
 .private-room-people .room-seat-reactions { right: 8px; bottom: 46px; max-width: calc(100% - 16px); }
 .private-room-people .room-seat-mic-indicator { top: 50%; right: 3px; bottom: auto; transform: translateY(-50%); }
-.private-room-people .room-seat-mic-indicator.is-open { color: #caffd8; background: #245c39; }
 .room-person-video { display: block; flex: none; width: 96px; height: 76px; overflow: hidden; border-radius: 10px; background: #000; }
 .room-person-video video { width: 100%; height: 100%; object-fit: contain; }
 .room-person-video.self video { transform: scaleX(-1); }
@@ -1437,9 +1441,6 @@ select:focus { outline: 1px solid #6f7450; }
 .pair-room-expiry-error { color: #ff858a; }
 .room-person-status { display: flex; flex: none; align-items: center; gap: 3px; color: var(--muted); font-size: 11px; }
 .room-person-status i { font-style: normal; }
-.room-person-status i.is-open,
-.room-seat-name .room-seat-mic-indicator.is-open,
-.cinema-seat-name .cinema-seat-mic.is-open { color: #8de2b5; }
 .room-guests-backdrop { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.68); }
 .room-guests-dialog { width: min(680px, 100%); max-height: 80dvh; overflow-y: auto; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
 .room-guests-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -1824,6 +1825,7 @@ select:focus { outline: 1px solid #6f7450; }
 .call-button:disabled { cursor: wait; opacity: .65; }
 .call-button:hover { border-color: #45464e; }
 .call-button.on { color: #20241a; border-color: transparent; background: var(--lime); }
+.call-button.microphone.on { color: #c9c8cd; border-color: var(--line); background: #1d1e24; }
 .camera-switch-button svg, .camera-preview-actions svg { width: 22px; height: 22px; }
 .camera-preview-dialog { width: min(460px, calc(100vw - 32px)); max-height: 90dvh; margin: auto; overflow-y: auto; padding: 20px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: #17181d; }
 .camera-preview-dialog::backdrop { background: rgba(0,0,0,.75); }
@@ -2676,7 +2678,6 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seats .room-seat-name { position: absolute; right: var(--seat-inset); bottom: var(--seat-inset); left: var(--seat-inset); display: flex; align-items: center; gap: 2px; height: var(--seat-name-height); padding: var(--seat-name-padding) 6px; border-radius: 20px; color: #fff; background: rgba(0,0,0,.68); font-size: var(--seat-name-font); line-height: 1.2; text-align: center; }
 .room-seats .room-seat-name strong { flex: 1; min-width: 0; font-size: inherit; font-weight: 500; }
 .room-seats .room-seat-name .room-seat-mic-indicator { position: static; display: grid; flex: none; width: min(20px, calc(var(--seat-name-height) - 4px)); height: min(20px, calc(var(--seat-name-height) - 4px)); border: 0; color: inherit; background: transparent; font-size: min(16px, var(--seat-name-font)); }
-.room-seats .room-seat-name .room-seat-mic-indicator.is-open { color: #8de2b5; }
 .room-seats .room-seat-details { position: absolute; top: 8px; left: 8px; padding: 4px 7px; border-radius: 6px; background: rgba(0,0,0,.7); }
 .group-room-seats .room-seat-avatar-wrap.with-video video { object-fit: cover; }
 .room-seat-item { min-width: 0; }
@@ -2941,6 +2942,7 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .cinema-seat-item .seat-manage-remove,
 :root[data-app-theme="day"] .cinema-seats .seat-manage-add { color: var(--ink); background: #e9f0f3; }
 :root[data-app-theme="day"] .call-button { color: #405464; background: #e6edf1; }
+:root[data-app-theme="day"] .call-button.microphone.on { border-color: rgba(48,63,88,.18); color: var(--ink); background: #dce4ec; }
 :root[data-app-theme="day"] .room-person-trigger:hover,
 :root[data-app-theme="day"] .queue-item:hover,
 :root[data-app-theme="day"] .search-open-button:hover { background: #e9f0f3; }

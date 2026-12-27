@@ -8,6 +8,7 @@ import { iconsModule } from './helpers/icons.mjs'
 
 const source = await readFile(new URL('../src/components/TabooGame.tsx', import.meta.url), 'utf8')
 const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
 const layoutSource = await readFile(new URL('../src/lib/tabooCircleLayout.ts', import.meta.url), 'utf8')
 const layoutCompiled = ts.transpileModule(layoutSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -54,7 +55,7 @@ test('a founder-blocked listener cannot select a team', () => {
   assert.match(markup, /<button[^>]*disabled[^>]*>Takım B/)
 })
 
-test('team selection and start controls appear before the circle and require balanced players', () => {
+test('centered circle comes before team selection and start controls require balanced players', () => {
   const players = [
     { connectionId: 'me', displayName: 'Ben', team: 0 },
     { connectionId: 'p2', displayName: 'İki', team: 1 },
@@ -62,7 +63,8 @@ test('team selection and start controls appear before the circle and require bal
     { connectionId: 'p4', displayName: 'Dört', team: 1 },
   ]
   const ready = render({ selections: players })
-  assert.match(ready, /taboo-team-select[^]*Takım A[^]*Takım B[^]*<button class="primary-button">Oyunu başlat<\/button>[^]*taboo-circle-scroll/)
+  assert.match(ready, /taboo-heading-actions[^]*taboo-circle-scroll[^]*taboo-team-select[^]*Takım A[^]*Takım B/)
+  assert.match(ready, /taboo-team-select[^]*<button class="primary-button">Oyunu başlat<\/button>/)
   assert.match(render({ selections: players.slice(0, 3) }), /<button class="primary-button" disabled="">Oyunu başlat<\/button>/)
   assert.match(render({ selections: players, me: 'spectator' }), /<button class="primary-button" disabled="">Oyunu başlat<\/button>/)
   assert.match(render({ selections: players, connected: false }), /<button class="primary-button" disabled="">Oyunu başlat<\/button>/)
@@ -112,9 +114,17 @@ test('the narrator can see the card, timer and controls together in the responsi
   assert.doesNotMatch(teammate, /ANLATILACAK KELİME|Dalga|Deniz/)
 })
 
+test('Taboo keeps room controls available and centers the player circle after sizing', () => {
+  assert.doesNotMatch(roomSource, /const roomGameActive = Boolean\(gamesEnabled && state && \(\s*tabooActive/)
+  assert.match(cssSource, /\.app-shell:has\(\.taboo-game-backdrop\) \.room-call-dock \{ z-index: 190; \}/)
+  assert.match(source, /scrollContainer\.scrollLeft = Math\.max\(0, \(scrollContainer\.scrollWidth - scrollContainer\.clientWidth\) \/ 2\)/)
+  assert.match(source, /window\.addEventListener\('resize', centerCircle\)/)
+})
+
 test('hiding the Taboo popup does not close the game and it can be reopened', async () => {
   const reactStub = `data:text/javascript,${encodeURIComponent(`
-    export const useState=(...args)=>globalThis.tabooHooks.useState(...args), useEffect=()=>{}
+    export const useState=(...args)=>globalThis.tabooHooks.useState(...args), useEffect=()=>{},
+      useLayoutEffect=()=>{}, useRef=(current)=>({current})
   `)}`
   const interactive = compiled.replace(`from '${import.meta.resolve('react')}'`, `from '${reactStub}'`)
   const { TabooGame: InteractiveGame } = await import(`data:text/javascript;base64,${Buffer.from(interactive).toString('base64')}`)

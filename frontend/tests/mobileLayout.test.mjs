@@ -77,6 +77,47 @@ for (const candidate of browserCandidates) {
   try { await access(candidate); browser = candidate; break } catch { /* Try the next browser. */ }
 }
 
+test('open microphones stay neutral in room cards, seats and controls', { skip: !browser && 'Chrome is not installed' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'togetherly-microphone-'))
+  try {
+    const file = join(dir, 'microphone.html')
+    await writeFile(file, `<!doctype html><meta charset="UTF-8">
+      <link rel="stylesheet" href="${new URL('../src/index.css', import.meta.url)}">
+      <link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
+      <div class="private-room-people"><span class="room-seat-mic-indicator"></span><span class="room-seat-mic-indicator is-open"></span></div>
+      <div class="room-seats"><div class="room-seat-name"><span class="room-seat-mic-indicator"></span><span class="room-seat-mic-indicator is-open"></span></div></div>
+      <div class="room-person-status"><i></i><i class="is-open"></i></div>
+      <div class="cinema-seat-name"><span class="cinema-seat-mic"></span><span class="cinema-seat-mic is-open"></span></div>
+      <button class="call-button microphone on"></button>
+      <pre id="result"></pre><script>
+        const results = [];
+        for (const theme of ['night', 'day']) {
+          document.documentElement.dataset.appTheme = theme;
+          const pairs = ['.private-room-people .room-seat-mic-indicator', '.room-seats .room-seat-mic-indicator',
+            '.room-person-status i', '.cinema-seat-mic'].map(selector =>
+            [...document.querySelectorAll(selector)].map(node => {
+              const style = getComputedStyle(node); return [style.color, style.backgroundColor];
+            }));
+          const microphone = getComputedStyle(document.querySelector('.call-button.microphone.on'));
+          results.push({theme, pairs, color: microphone.color, background: microphone.backgroundColor});
+        }
+        document.querySelector('#result').textContent = JSON.stringify(results);
+      </script>`)
+    const result = spawnSync(browser, ['--headless', '--disable-gpu', '--disable-dev-shm-usage',
+      ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${join(dir, 'profile')}`,
+      '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000 })
+    assert.equal(result.status, 0, result.stderr)
+    const match = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)
+    assert.ok(match)
+    for (const theme of JSON.parse(match[1])) {
+      for (const [closed, open] of theme.pairs) assert.deepEqual(open, closed, theme.theme)
+      assert.equal(theme.background, theme.theme === 'day' ? 'rgb(220, 228, 236)' : 'rgb(29, 30, 36)')
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('public and pair room names remain visible beside toolbar actions', { skip: !browser && 'Chrome is not installed' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'togetherly-room-header-'))
   try {

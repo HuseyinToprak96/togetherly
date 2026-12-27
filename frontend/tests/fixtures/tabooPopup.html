@@ -7,7 +7,22 @@
   <link rel="stylesheet" href="/src/App.css">
 </head>
 <body>
-  <div id="root"></div>
+  <main class="app-shell">
+    <div id="root"></div>
+    <div class="room-main-flow">
+      <section class="room-seats" id="voice-seats" aria-label="Koltuklar"></section>
+    </div>
+    <div class="room-call-dock" aria-label="Ses ve görüntü kontrolleri">
+      <div class="call-buttons">
+        <button class="call-button" aria-label="Mikrofonu aç"></button>
+        <button class="call-button" aria-label="Kamerayı aç"></button>
+        <button class="call-button" aria-label="Dinleyiciler"></button>
+        <button class="call-button" aria-label="Sohbet"></button>
+        <button class="call-button" aria-label="Dinleyiciye geç"></button>
+        <button class="call-button" aria-label="Ek kontrol"></button>
+      </div>
+    </div>
+  </main>
   <script type="module">
     import React from 'react'
     import { createRoot } from 'react-dom/client'
@@ -48,6 +63,17 @@
         rect.top >= 0 && rect.bottom <= window.innerHeight, 'Popup ekrana sığmıyor')
       check(dialog.textContent.includes('Deniz') && dialog.textContent.includes('Mavi') &&
         dialog.querySelector('[role=timer]'), 'Kart veya süre görünmüyor')
+      const circleScroller = document.querySelector('.taboo-circle-scroll')
+      const centeredScroll = Math.max(0, (circleScroller.scrollWidth - circleScroller.clientWidth) / 2)
+      check(Math.abs(circleScroller.scrollLeft - centeredScroll) <= 2, 'Oyuncu çemberi yatayda ortalanmadı')
+      const dock = document.querySelector('.room-call-dock')
+      check(getComputedStyle(dock).zIndex === '190', 'Ses ve sohbet kontrolleri popup üzerinde değil')
+      check(getComputedStyle(document.querySelector('#voice-seats')).display !== 'none', 'Ses koltukları popup açıkken gizlendi')
+      const callButtons = [...dock.querySelectorAll('.call-button')]
+      check(callButtons.every((button) => {
+        const bounds = button.getBoundingClientRect()
+        return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth
+      }), 'Ses ve sohbet ikonları ekrana sığmıyor')
       const correct = [...dialog.querySelectorAll('button')].find((button) => button.textContent.includes('Doğru bildi'))
       correct.scrollIntoView({ block: 'center' })
       const buttonRect = correct.getBoundingClientRect()
