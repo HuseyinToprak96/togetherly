@@ -124,6 +124,60 @@ Check(await mobileApps.Update(customMobileSettings, default) is OkObjectResult {
       handler.Values.TryGetValue(MobileAppSettings.Path, out var savedMobileApps) &&
       savedMobileApps.GetProperty("heading").GetString() == "Birlikte daha yakın",
     "admins can save custom teaser copy and safe published store links");
+var appIdentity = new AppIdentityController(db, new ModerationService(db, config))
+{
+    ControllerContext = new ControllerContext
+    {
+        HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, other.ToString())], "test"))
+        }
+    }
+};
+Check(await appIdentity.Get(default) is OkObjectResult { Value: AppIdentity { Name: "MIMO" } },
+    "application name defaults to MIMO");
+priorPatch = handler.LastPatch;
+Check(await appIdentity.Update(new AppIdentity("Yeni ad"), default) is ForbidResult && handler.LastPatch == priorPatch,
+    "non-admins cannot change the application name");
+appIdentity.HttpContext.User = new ClaimsPrincipal(
+    new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, primary.ToString())], "test"));
+Check(await appIdentity.Update(new AppIdentity("  "), default) is BadRequestObjectResult &&
+      await appIdentity.Update(new AppIdentity(new string('x', 41)), default) is BadRequestObjectResult &&
+      await appIdentity.Update(new AppIdentity("a\nb"), default) is BadRequestObjectResult,
+    "application name rejects blank, oversized and control-character values");
+Check(await appIdentity.Update(new AppIdentity("  Yeni ad  "), default) is OkObjectResult { Value: AppIdentity { Name: "Yeni ad" } } &&
+      await appIdentity.Get(default) is OkObjectResult { Value: AppIdentity { Name: "Yeni ad" } },
+    "admin application name is saved, trimmed and read publicly");
+var manifest = await appIdentity.Manifest(default) as JsonResult;
+Check(JsonSerializer.Serialize(manifest?.Value).Contains("\"name\":\"Yeni ad\"", StringComparison.Ordinal),
+    "web manifest uses the configured name");
+Check(AppIdentity.NotificationTitle(new AppIdentity("Yeni ad"), "Dürtme") == "Yeni ad · Dürtme" &&
+      AppIdentity.NotificationTitle(null, "Dürtme") == "MIMO · Dürtme",
+    "push notifications use the configured name or the default");
+var firebaseJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var oldWallet = JsonSerializer.Deserialize<FirebaseWalletRecord>(
+    """{"balance":42,"dailyTasks":{"20261227":{"taskCurrents":[12,null,5],"taskRemaindersMilliseconds":[500],"taskRoomSessionMilliseconds":[12000],"taskCompleted":[true,null,false],"taskRewardClaimed":[true]}}}""",
+    firebaseJson)!;
+var oldProgress = oldWallet.DailyTasks["20261227"];
+Check(oldWallet.Balance == 42 && oldProgress.TaskCurrents["0"] == 12 && oldProgress.TaskCurrents["2"] == 5 &&
+      !oldProgress.TaskCurrents.ContainsKey("1") && oldProgress.TaskRemaindersMilliseconds["0"] == 500 &&
+      oldProgress.TaskRoomSessionMilliseconds["0"] == 12000 && oldProgress.TaskCompleted["0"] &&
+      !oldProgress.TaskCompleted["2"] && oldProgress.TaskRewardClaimed["0"],
+    "Firebase numeric-key arrays preserve sparse daily task progress and wallet balance");
+var encodedWallet = JsonSerializer.SerializeToElement(oldWallet, firebaseJson);
+var encodedProgress = encodedWallet.GetProperty("dailyTasks").GetProperty("20261227");
+Check(encodedProgress.GetProperty("taskCurrents").GetProperty("t0").GetInt32() == 12 &&
+      encodedProgress.GetProperty("taskCurrents").GetProperty("t2").GetInt32() == 5 &&
+      encodedProgress.GetProperty("taskRewardClaimed").GetProperty("t0").GetBoolean(),
+    "daily task progress writes nonnumeric Firebase-safe keys");
+var restoredWallet = JsonSerializer.Deserialize<FirebaseWalletRecord>(encodedWallet.GetRawText(), firebaseJson)!;
+Check(restoredWallet.DailyTasks["20261227"].TaskCurrents["2"] == 5 &&
+      restoredWallet.DailyTasks["20261227"].TaskRewardClaimed["0"],
+    "Firebase-safe task keys round-trip");
+var objectProgress = JsonSerializer.Deserialize<FirebaseDailyTaskProgress>(
+    """{"taskCurrents":{"0":8,"2":3},"taskRewardClaimed":{"0":true}}""", firebaseJson)!;
+Check(objectProgress.TaskCurrents["0"] == 8 && objectProgress.TaskCurrents["2"] == 3 && objectProgress.TaskRewardClaimed["0"],
+    "legacy numeric-key objects remain readable");
 Console.WriteLine("Activity audit and mobile-app settings checks passed.");
 
 static void Check(bool value, string description)
@@ -156,6 +210,8 @@ public sealed class FakeDatabase : HttpMessageHandler
                 Values.Remove(key);
             return Reply(HttpStatusCode.OK, "null");
         }
+        if (Values.TryGetValue(path, out var directValue))
+            return Reply(HttpStatusCode.OK, directValue.GetRawText());
         var prefix = path.Length == 0 ? "" : path + "/";
         var children = Values.Where(item => item.Key.StartsWith(prefix, StringComparison.Ordinal))
             .Select(item => (Key: item.Key[prefix.Length..], item.Value))

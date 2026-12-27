@@ -211,7 +211,7 @@ textarea::placeholder { color: #5f5e66; }
 /* Lobby */
 .lobby { min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 28px 20px calc(124px + env(safe-area-inset-bottom)); background: radial-gradient(ellipse at 50% -10%, var(--season-glow), transparent 55%), radial-gradient(ellipse at 100% 20%, var(--season-glow-secondary), transparent 45%), var(--bg); color: var(--ink); }
 .lobby-topbar { position: sticky; top: 0; z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% + 40px); min-height: 68px; margin: -28px -20px 0; padding: 10px 20px; border-bottom: 1px solid var(--line); background: rgba(16,17,20,.96); backdrop-filter: blur(12px); }
-.lobby-brand { display: flex; flex: none; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; letter-spacing: -.04em; }
+.lobby-brand { display: flex; min-width: 0; align-items: center; gap: 10px; overflow-wrap: anywhere; font-weight: 700; font-size: 20px; letter-spacing: -.04em; }
 .lobby-topbar-actions { display: flex; min-width: 0; align-items: center; justify-content: flex-end; gap: 8px; }
 .lobby-gold-chip { position: relative; display: flex; align-items: center; gap: 7px; padding: 6px 8px; border: 1px solid rgba(var(--accent-rgb),.2); border-radius: 99px; color: var(--muted); background: rgba(var(--accent-rgb),.06); font-size: 12px; white-space: nowrap; }
 .lobby-gold-chip strong { color: var(--lime); font-size: 14px; }
@@ -542,6 +542,8 @@ textarea::placeholder { color: #5f5e66; }
 .account-id code { color: #b7b6bc; font-family: 'DM Mono', monospace; overflow-wrap: anywhere; }
 .account-id-copy { border: 0; padding: 2px 4px; color: var(--lime); background: transparent; font-size: 10px; }
 .account-form { display: grid; gap: 12px; margin-top: 18px; }
+.account-auth-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 16px; }
+.account-auth-links .link-button { margin-top: 0; min-height: 36px; text-align: left; }
 .account-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .account-form .account-age-confirmation { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.45; cursor: pointer; }
 .account-form .account-age-confirmation input { width: auto; flex: none; margin: 2px 0 0; accent-color: var(--lime); }

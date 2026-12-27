@@ -418,7 +418,7 @@ public sealed class SocialOperations(
         var poke = operation.Feature == SocialFeatureSettings.Pokes;
         var feature = poke ? SocialFeatureSettings.NotifyFriendPokes : SocialFeatureSettings.NotifyFriendRequests;
         if (!await features.IsEnabledAsync(feature)) return;
-        push?.Enqueue(operation.TargetId, new WebPushNotification(poke ? "MIMO · Dürtme" : "MIMO · Arkadaşlık isteği",
+        push?.Enqueue(operation.TargetId, new WebPushNotification(poke ? "Dürtme" : "Arkadaşlık isteği",
             poke ? $"{operation.SenderName} seni dürttü." : $"{operation.SenderName} seninle arkadaş olmak istiyor.",
             $"{notification}:{operation.Id:N}"));
         await hub.Clients.Group(RoomHub.AccountGroup(operation.TargetId)).SendAsync(notification, operation.AccountId);
@@ -427,7 +427,7 @@ public sealed class SocialOperations(
     private async Task NotifyMessageAsync(DirectMessageDto message)
     {
         if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyDirectMessages))
-            push?.Enqueue(message.ToAccountId, new WebPushNotification($"MIMO · {message.FromDisplayName}",
+            push?.Enqueue(message.ToAccountId, new WebPushNotification(message.FromDisplayName,
                 "Sana yeni bir mesaj gönderdi.", $"direct-message:{message.Id}",
                 $"/?messageFrom={message.FromAccountId:D}&senderName={Uri.EscapeDataString(message.FromDisplayName)}"));
         await Task.WhenAll(

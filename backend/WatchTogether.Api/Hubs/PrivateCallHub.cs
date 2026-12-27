@@ -497,7 +497,7 @@ public sealed class PrivateCallHub(PrivateCallRegistry calls, FirebaseRealtimeDa
             [$"missedCalls/{call.RecipientId:N}/{missed.Id:N}"] = missed
         });
         await Clients.Group(AccountGroup(call.RecipientId)).SendAsync("missedCallReceived");
-        push?.Enqueue(call.RecipientId, new WebPushNotification("MIMO · Cevapsız arama",
+        push?.Enqueue(call.RecipientId, new WebPushNotification("Cevapsız arama",
             $"{call.CallerName} seni aradı.", $"missed-call:{call.Id:N}"));
     }
 }

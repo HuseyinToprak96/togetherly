@@ -110,7 +110,7 @@ public sealed class ChatReplyLifecycleService(
             {
                 await client.SendAsync("directMessageReceived", reply, cancellationToken);
                 if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyDirectMessages, cancellationToken))
-                    push?.Enqueue(pending.RecipientId, new WebPushNotification($"MIMO · {reply.FromDisplayName}",
+                    push?.Enqueue(pending.RecipientId, new WebPushNotification(reply.FromDisplayName,
                         "Sana yeni bir mesaj gönderdi.", $"direct-message:{reply.Id}",
                         $"/?messageFrom={reply.FromAccountId:D}&senderName={Uri.EscapeDataString(reply.FromDisplayName)}"));
                 await hub.Clients.Group(RoomHub.AccountGroup(pending.SenderId)).SendAsync("directMessageSent", reply, cancellationToken);

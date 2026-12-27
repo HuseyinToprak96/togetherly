@@ -1,4 +1,5 @@
 using WatchTogether.Application.Contracts;
+using System.Text.Json.Serialization;
 
 namespace WatchTogether.Infrastructure.Persistence;
 
@@ -215,11 +216,16 @@ public sealed class FirebaseDailyTaskProgress
 {
     public int Completed { get; set; }
     public int Current { get; set; }
+    [JsonConverter(typeof(FirebaseTaskMapConverter<int>))]
     public Dictionary<string, int> TaskCurrents { get; set; } = new();
+    [JsonConverter(typeof(FirebaseTaskMapConverter<int>))]
     public Dictionary<string, int> TaskRemaindersMilliseconds { get; set; } = new();
     public Dictionary<string, FirebaseDailyTaskRoomSession> TaskRoomSessions { get; set; } = new();
+    [JsonConverter(typeof(FirebaseTaskMapConverter<long>))]
     public Dictionary<string, long> TaskRoomSessionMilliseconds { get; set; } = new();
+    [JsonConverter(typeof(FirebaseTaskMapConverter<bool>))]
     public Dictionary<string, bool> TaskCompleted { get; set; } = new();
+    [JsonConverter(typeof(FirebaseTaskMapConverter<bool>))]
     public Dictionary<string, bool> TaskRewardClaimed { get; set; } = new();
     public Dictionary<string, bool> TaskCountedEvents { get; set; } = new();
     public Dictionary<string, bool> TaskCountedPeople { get; set; } = new();

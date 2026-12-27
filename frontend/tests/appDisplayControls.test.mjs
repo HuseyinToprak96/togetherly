@@ -20,6 +20,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from 'react'", `from '${react}'`)
   .replace("from 'react-dom'", `from '${portal}'`)
   .replace("from './TransientError'", "from 'data:text/javascript,export function TransientError(props){return props.children}'")
+  .replace("from '../lib/appIdentity'", "from 'data:text/javascript,export function useAppName(){return %22MIMO%22}'")
   .replace("from '@capacitor/core'", `from '${capacitor}'`)
 const { AppDisplayControls } = await import(moduleUrl(compiled))
 

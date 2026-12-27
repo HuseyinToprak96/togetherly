@@ -27,7 +27,7 @@ public sealed class AdminRoomJoinRequestsController(
                 await hub.Clients.Group(RoomHub.AccountGroup(recipientId))
                     .SendAsync("adminRoomJoinRequestReceived", cancellationToken);
                 push.Enqueue(recipientId, new WebPushNotification(
-                    "MIMO · Yönetici çağrısı",
+                    "Yönetici çağrısı",
                     $"{dispatch.Request.RequesterName}, “{dispatch.Request.RoomName}” odasına katılmanı istiyor.",
                     $"admin-room:{dispatch.Request.Id:N}"));
             }

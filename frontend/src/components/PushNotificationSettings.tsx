@@ -1,12 +1,14 @@
 import { TransientError } from './TransientError'
 import { useEffect, useRef, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
+import { useAppName } from '../lib/appIdentity'
 import {
   browserNotificationsAvailable, disablePushNotifications, enablePushNotifications,
   preparePushNotifications, syncPushSubscription, type PreparedPush,
 } from '../lib/deviceNotifications'
 
 export function PushNotificationSettings({ sessionToken }: { sessionToken: string }) {
+  const appName = useAppName()
   const prepared = useRef<PreparedPush | null>(null)
   const [enabled, setEnabled] = useState(false)
   const [ready, setReady] = useState(false)
@@ -42,7 +44,7 @@ export function PushNotificationSettings({ sessionToken }: { sessionToken: strin
       setEnabled(!enabled)
     } catch (cause) {
       setError(Notification.permission === 'denied'
-        ? 'Bildirim izni kapalı. Telefonunun veya tarayıcının bildirim ayarlarından MIMO için izin ver.'
+        ? `Bildirim izni kapalı. Telefonunun veya tarayıcının bildirim ayarlarından ${appName} için izin ver.`
         : cause instanceof Error ? cause.message : 'Bildirim ayarı değiştirilemedi.')
     } finally {
       setBusy(false)
@@ -65,7 +67,7 @@ export function PushNotificationSettings({ sessionToken }: { sessionToken: strin
             setAttempt((value) => value + 1)
           }}>Tekrar dene</button>}
         </>
-      ) : <p>iPhone/iPad'de iOS 16.4 veya üzerini kullan ve MIMO'yu ana ekrandaki simgesinden aç. Bildirimler HTTPS ve Web Push destekleyen bir tarayıcı gerektirir.</p>}
+      ) : <p>iPhone/iPad'de iOS 16.4 veya üzerini kullan ve {appName} uygulamasını ana ekrandaki simgesinden aç. Bildirimler HTTPS ve Web Push destekleyen bir tarayıcı gerektirir.</p>}
     </div>
   )
 }

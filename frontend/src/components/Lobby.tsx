@@ -1,5 +1,6 @@
 import { TransientError } from './TransientError'
 import { MobileAppsComingSoon } from './MobileAppsComingSoon'
+import { useAppName } from '../lib/appIdentity'
 import { directMessageText } from '../lib/roomCardGift'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback, type SyntheticEvent } from 'react'
 import {
@@ -353,6 +354,7 @@ function CallHistory() {
 }
 
 export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef, appearanceAvailable, modernAppearance, appearanceError, onChooseAppearance }: Props) {
+  const appName = useAppName()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
@@ -1568,11 +1570,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
         </button>
       </form>
-      <button className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode('') }}>
-        {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
-      </button>
-      {accountMode !== 'recover' && <button className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
-      {accountMode === 'recover' && <button className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
+      <div className="account-auth-links">
+        <button type="button" className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode('') }}>
+          {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
+        </button>
+        {accountMode !== 'recover' && <button type="button" className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
+        {accountMode === 'recover' && <button type="button" className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
+      </div>
       {authMessage && <p className="social-message">{authMessage}</p>}
       {authError && <TransientError message={authError}><p className="form-error">{authError}</p></TransientError>}
       {accountMode === 'login' && <MobileAppsComingSoon />}
@@ -1597,7 +1601,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   return (
     <main className={`lobby${visibleTab === 'profile' ? ' profile-lobby' : ''}`}>
       <header className="lobby-topbar">
-        <div className="lobby-brand"><span className="brand-mark">◒</span> MIMO</div>
+        <div className="lobby-brand"><span className="brand-mark">◒</span> {appName}</div>
         <div className="lobby-topbar-actions">
           {!account && appearanceAvailable && <button type="button" className="app-display-button"
             aria-label={modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
@@ -2450,7 +2454,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <label className="gold-checkout-wide">Fatura adresi<input value={buyer.address} maxLength={200} minLength={10} required onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} /></label>
                         <label>Şehir<input value={buyer.city} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, city: e.target.value })} /></label>
                       </div>
-                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran MIMO’da saklanmaz.</p>
+                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran uygulamada saklanmaz.</p>
                       <button className="primary-button" disabled={checkoutBusy}>
                         {checkoutBusy ? 'Ödeme sayfası açılıyor…' : 'iyzico ile güvenli öde'}
                       </button>

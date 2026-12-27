@@ -27,12 +27,20 @@ test('opening the lobby keeps unauthenticated users on login until a session is 
     assert.doesNotMatch(anonymous, /class="lobby-tabs"/)
     assert.match(anonymous, /<h2>Üye girişi<\/h2>/)
     assert.match(anonymous, /Hesabın yok mu\? Üye ol/)
+    assert.match(anonymous, /class="account-auth-links"[\s\S]*Hesabın yok mu\? Üye ol[\s\S]*Kurtarma kodum var/)
     assert.match(anonymous, /Togetherly cebine geliyor/)
     assert.match(anonymous, /Android ve iOS için Togetherly uygulamaları\./)
     assert.doesNotMatch(anonymous, /mobile-app-preview|çok yakında/)
     assert.match(anonymous, /GOOGLE PLAY<\/small><strong>Yakında<\/strong>/)
     assert.match(anonymous, /APP STORE<\/small><strong>Yakında<\/strong>/)
     assert.doesNotMatch(anonymous, /id="rooms-panel"/)
+
+    const { AppNameContext } = await server.ssrLoadModule('/src/lib/appIdentity.ts')
+    const renamed = renderToStaticMarkup(React.createElement(AppNameContext.Provider, { value: 'Yeni Ad' }, React.createElement(Lobby, props)))
+    assert.match(renamed, /class="lobby-brand"[^>]*>[\s\S]*Yeni Ad<\/div>/)
+    assert.doesNotMatch(renamed, /class="lobby-brand"[^>]*>[\s\S]*?MIMO<\/div>/)
+    const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+    assert.match(css, /\.account-auth-links \{[^}]*flex-direction: column/)
 
     globalThis.localStorage = { getItem: () => 'saved-session' }
     const returning = renderToStaticMarkup(React.createElement(Lobby, props))

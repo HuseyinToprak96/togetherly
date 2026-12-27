@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { Notifications } from './components/Notifications'
 import { AppDisplayControls } from './components/AppDisplayControls'
 import { SocialFeaturesProvider } from './components/SocialFeaturesProvider'
+import { AppIdentityProvider } from './components/AppIdentityProvider'
 import { useSocialFeatures } from './lib/socialFeatures'
 import { AvatarSettingsProvider } from './components/AvatarSettingsProvider'
 import { WelcomePopup } from './components/WelcomePopup'
@@ -381,5 +382,5 @@ function App() {
 }
 
 export default function AppWithAvatarSettings() {
-  return <AvatarSettingsProvider><SocialFeaturesProvider><App /></SocialFeaturesProvider></AvatarSettingsProvider>
+  return <AppIdentityProvider><AvatarSettingsProvider><SocialFeaturesProvider><App /></SocialFeaturesProvider></AvatarSettingsProvider></AppIdentityProvider>
 }

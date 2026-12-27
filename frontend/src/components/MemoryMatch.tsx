@@ -3,6 +3,7 @@ import type { Member, MemoryMatchState, RoomPairGameQueue, RoomPairGameView, Tou
 import { PublicGameParticipation } from './PublicGameParticipation'
 import { PairGameRoomRosters } from './PairGameLobby'
 import { Avatar } from '../lib/Avatar'
+import { useAppName } from '../lib/appIdentity'
 
 const symbols = [
   { icon: '🌟', name: 'yıldız' }, { icon: '🚀', name: 'roket' },
@@ -61,6 +62,7 @@ export function MemoryMatch({
   onStart, onStartLocal, onSetPublicGameParticipation, onCancelQueue, onFlip, onExpire = async () => undefined,
   serverOffset = 0, onClose, tournamentPlayers,
 }: Props) {
+  const appName = useAppName()
   const [busy, setBusy] = useState(false)
   const [remainingSeconds, setRemainingSeconds] = useState(90)
   const [turnRemainingSeconds, setTurnRemainingSeconds] = useState(20)
@@ -139,7 +141,7 @@ export function MemoryMatch({
         <header className="memory-live-top">
           {onClose ? <button type="button" className="memory-live-back" onClick={onClose}>← Geri</button>
             : <span aria-hidden="true" />}
-          <div className="memory-live-brand"><span>♛</span>MIMO</div>
+          <div className="memory-live-brand"><span>♛</span>{appName}</div>
           {gameFinished && !showResultDialog
             ? <button type="button" className="memory-result-reopen" aria-haspopup="dialog"
               onClick={() => setResultDialogDismissed(false)}>Oyun seçenekleri</button>

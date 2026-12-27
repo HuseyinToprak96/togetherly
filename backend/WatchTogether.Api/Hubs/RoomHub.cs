@@ -735,7 +735,7 @@ public sealed class RoomHub(
                 var notification = new RoomArrivalNotification(Guid.NewGuid(), room.Id, room.Name, room.JoinCode, name, LiveRoom.Now());
                 notification = await rooms.RecordRoomArrivalAsync(recipientAccountId, notification);
                 await Clients.Group(AccountGroup(recipientAccountId)).SendAsync("privateRoomParticipantJoined", notification, Context.ConnectionAborted);
-                push?.Enqueue(recipientAccountId, new WebPushNotification("MIMO · Özel odaya katılım",
+                push?.Enqueue(recipientAccountId, new WebPushNotification("Özel odaya katılım",
                     $"{name}, “{room.Name}” odasına girdi.", $"arrival:{room.Id:N}"));
             }
             if (live.HasVoiceLimit && !live.ListenerOnly && (!live.UsesVoiceSeats || autoSeatOwner) && accountId is { } balanceAccountId)

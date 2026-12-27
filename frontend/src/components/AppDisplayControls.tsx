@@ -2,6 +2,7 @@ import { TransientError } from './TransientError'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Capacitor } from '@capacitor/core'
+import { useAppName } from '../lib/appIdentity'
 
 type InstallPrompt = Event & {
   prompt: () => Promise<void>
@@ -9,6 +10,7 @@ type InstallPrompt = Event & {
 }
 
 export function AppDisplayControls({ host }: { host: HTMLElement | null }) {
+  const appName = useAppName()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const installPrompt = useRef<InstallPrompt | null>(null)
   const [canInstall, setCanInstall] = useState(false)
@@ -102,8 +104,8 @@ export function AppDisplayControls({ host }: { host: HTMLElement | null }) {
           <button type="button" className="ghost-button" onClick={() => dialogRef.current?.close()}>Kapat</button>
         </header>
         {standalone
-          ? <p>MIMO uygulama görünümünde açık.</p>
-          : <p>Tarayıcı çubukları olmadan kullanmak için MIMO'yu ana ekranına ekle ve oradaki simgeden aç.</p>}
+          ? <p>{`${appName} uygulama görünümünde açık.`}</p>
+          : <p>Tarayıcı çubukları olmadan kullanmak için {appName} uygulamasını ana ekranına ekle ve oradaki simgeden aç.</p>}
         {(fullscreen || document.fullscreenEnabled) && (
           <button type="button" className="secondary-button" onClick={() => void toggleFullscreen()}>
             {fullscreen ? 'Tam ekrandan çık' : 'Tam ekranı aç'}

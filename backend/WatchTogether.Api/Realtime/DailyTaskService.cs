@@ -178,6 +178,7 @@ public sealed class DailyTaskService(FirebaseRealtimeDatabase database, GoldWall
                     current.DailyTasks ??= new();
                     if (!current.DailyTasks.TryGetValue(Key(period), out var progress))
                         current.DailyTasks[Key(period)] = progress = NewProgress(period);
+                    progress.TaskRewardClaimed ??= new();
                     var claimedBefore = progress.TaskRewardClaimed.Keys
                         .Where(key => progress.TaskRewardClaimed.GetValueOrDefault(key))
                         .ToHashSet(StringComparer.Ordinal);

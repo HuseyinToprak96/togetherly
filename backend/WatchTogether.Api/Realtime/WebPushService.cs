@@ -7,6 +7,7 @@ using Lib.Net.Http.WebPush;
 using Lib.Net.Http.WebPush.Authentication;
 using Microsoft.AspNetCore.WebUtilities;
 using WatchTogether.Api.Authentication;
+using WatchTogether.Api.Controllers;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
@@ -128,6 +129,11 @@ public sealed class WebPushQueue(
                     var service = scope.ServiceProvider.GetRequiredService<WebPushService>();
                     var indexes = await db.GetAsync<Dictionary<string, bool>>(WebPushService.AccountPath(accountId), stoppingToken);
                     if (indexes is null) continue;
+                    var identity = await db.GetAsync<AppIdentity>(AppIdentity.Path, stoppingToken);
+                    var brandedNotification = notification with
+                    {
+                        Title = AppIdentity.NotificationTitle(identity, notification.Title)
+                    };
                     var keys = await service.GetKeysAsync(stoppingToken);
                     using var authentication = new VapidAuthentication(keys.PublicKey, keys.PrivateKey)
                     {
@@ -153,7 +159,7 @@ public sealed class WebPushQueue(
                             {
                                 Endpoint = device.Endpoint,
                                 Keys = new Dictionary<string, string> { ["p256dh"] = device.P256dh, ["auth"] = device.Auth }
-                            }, new PushMessage(JsonSerializer.Serialize(notification, JsonOptions)) { TimeToLive = 3600 },
+                            }, new PushMessage(JsonSerializer.Serialize(brandedNotification, JsonOptions)) { TimeToLive = 3600 },
                                 authentication, stoppingToken);
                         }
                         catch (PushServiceClientException exception) when (exception.StatusCode is HttpStatusCode.Gone or HttpStatusCode.NotFound)

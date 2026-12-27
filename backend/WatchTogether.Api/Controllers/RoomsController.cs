@@ -110,7 +110,7 @@ public sealed class RoomsController(
                 if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyRoomInvites, HttpContext.RequestAborted))
                 {
                     await hub.Clients.Group(RoomHub.AccountGroup(friendAccountId)).SendAsync("roomInvitationReceived", room.Id);
-                    push?.Enqueue(friendAccountId, new WebPushNotification("MIMO · Arkadaşın oda açtı",
+                    push?.Enqueue(friendAccountId, new WebPushNotification("Arkadaşın oda açtı",
                         $"{User.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın"} “{room.Name}” odasını açtı, hadi katıl.",
                         $"room-invite:{room.Id:N}", "/?notifications=1"));
                 }
@@ -464,7 +464,7 @@ public sealed class RoomsController(
         if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyRoomInvites, HttpContext.RequestAborted))
         {
             await hub.Clients.Group(RoomHub.AccountGroup(request.AccountId)).SendAsync("roomInvitationReceived", roomId);
-            push?.Enqueue(request.AccountId, new WebPushNotification("MIMO · Oda daveti",
+            push?.Enqueue(request.AccountId, new WebPushNotification("Oda daveti",
                 $"{User.FindFirstValue(ClaimTypes.Name) ?? "Arkadaşın"} seni odasına davet etti.",
                 $"room-invite:{roomId:N}", "/?notifications=1"));
         }
@@ -493,7 +493,7 @@ public sealed class RoomsController(
             if (!await database.TryCreateAsync(path, notification, HttpContext.RequestAborted)) return;
             await hub.Clients.Group(RoomHub.AccountGroup(friend.FriendId))
                 .SendAsync("friendRoomOpened", notification, HttpContext.RequestAborted);
-            push?.Enqueue(friend.FriendId, new WebPushNotification("MIMO · Arkadaşın oda açtı",
+            push?.Enqueue(friend.FriendId, new WebPushNotification("Arkadaşın oda açtı",
                 $"{notification.OwnerDisplayName} “{room.Name}” odasını açtı, hadi katıl.",
                 $"friend-room:{room.Id:N}", "/?notifications=1"));
         }));

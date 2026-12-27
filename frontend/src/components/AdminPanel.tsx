@@ -5,6 +5,8 @@ import { AdminMembers } from './AdminMembers'
 import { AdminGames } from './AdminGames'
 import { AdminSocialFeatures } from './AdminSocialFeatures'
 import { AdminMobileApps } from './AdminMobileApps'
+import { AdminAppIdentity } from './AdminAppIdentity'
+import { useAppName } from '../lib/appIdentity'
 import { AdminDailyGames } from './AdminDailyGames'
 import { AdminDailyTasks } from './AdminDailyTasks'
 import { AdminAvatars } from './AdminAvatars'
@@ -53,6 +55,7 @@ const getSection = (): Section => {
 const formatDate = (time: number) => new Date(time).toLocaleString()
 
 export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPreviewChange, notificationHostRef }: Props) {
+  const appName = useAppName()
   const { features, error: featuresError, refresh: refreshFeatures } = useSocialFeatures()
   const goldEnabled = features?.gold === true
   const [access, setAccess] = useState<ModerationAccess | null>(null)
@@ -311,7 +314,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
   return (
     <main className="lobby">
       <header className="lobby-brand">
-        <span className="brand-mark">◒</span> MIMO · yönetim
+        <span className="brand-mark">◒</span> {appName} · yönetim
         <div className="notification-host" ref={notificationHostRef} />
         <button className="ghost-button admin-close" onClick={onClose}>Siteye dön</button>
       </header>
@@ -345,6 +348,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             {access.isAdmin && section === 'daily-games' && <AdminDailyGames />}
             {access.isAdmin && section === 'daily-tasks' && <AdminDailyTasks />}
             {access.isAdmin && section === 'social' && <>
+              <AdminAppIdentity />
               <AdminSocialFeatures />
               <AdminMobileApps />
             </>}

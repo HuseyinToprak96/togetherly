@@ -208,7 +208,7 @@ public sealed class FriendsController(
         if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyFriendRequests))
         {
             await hub.Clients.Group(RoomHub.AccountGroup(targetIdResolved)).SendAsync("friendRequestReceived", accountId);
-            push?.Enqueue(targetIdResolved, new WebPushNotification("MIMO · Arkadaşlık isteği",
+            push?.Enqueue(targetIdResolved, new WebPushNotification("Arkadaşlık isteği",
                 $"{sender.DisplayName} seninle arkadaş olmak istiyor.", $"friend:{accountId:N}:{createdAt}"));
         }
         return Accepted(new { detail = "Arkadaşlık isteği gönderildi." });
@@ -405,7 +405,7 @@ public sealed class FriendsController(
         if (await features.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPokes))
         {
             await hub.Clients.Group(RoomHub.AccountGroup(friendId)).SendAsync("friendPokeReceived");
-            push?.Enqueue(friendId, new WebPushNotification("MIMO · Dürtme",
+            push?.Enqueue(friendId, new WebPushNotification("Dürtme",
                 $"{sender.DisplayName} seni dürttü.", $"poke:{poke.Id:N}"));
         }
         return NoContent();

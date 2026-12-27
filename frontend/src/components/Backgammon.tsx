@@ -3,6 +3,7 @@ import type { BackgammonMove, BackgammonState, Member, RoomPairGameQueue, RoomPa
 import { PublicGameParticipation } from './PublicGameParticipation'
 import { PairGameRoomRosters } from './PairGameLobby'
 import { Avatar } from '../lib/Avatar'
+import { useAppName } from '../lib/appIdentity'
 
 type Props = {
   game: BackgammonState | null
@@ -58,6 +59,7 @@ export function Backgammon({
   friendsLoaded = false, onAddFriend = () => undefined,
   onStart, onStartLocal, onSetPublicGameParticipation, onCancelQueue, onRoll, onMove, onClose, tournamentPlayers,
 }: Props) {
+  const appName = useAppName()
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [moveMenu, setMoveMenu] = useState<number | 'all' | null>(null)
@@ -218,7 +220,7 @@ export function Backgammon({
         <header className="backgammon-live-top">
           {onClose ? <button type="button" className="backgammon-live-icon" aria-label="Oyundan geri" onClick={onClose}>←</button>
             : <span aria-hidden="true" />}
-          <div className="backgammon-live-brand"><span>♛</span>MIMO</div>
+          <div className="backgammon-live-brand"><span>♛</span>{appName}</div>
           {gameFinished && !showResultDialog
             ? <button type="button" className="memory-result-reopen" aria-haspopup="dialog"
               onClick={() => setResultDialogDismissed(false)}>Oyun seçenekleri</button>

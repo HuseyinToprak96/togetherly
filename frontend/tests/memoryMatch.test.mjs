@@ -17,6 +17,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './PublicGameParticipation'", `from '${publicParticipationModule}'`)
   .replace("from './PairGameLobby'", "from 'data:text/javascript,export function PairGameRoomRosters(){return null}'")
   .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
+  .replace("from '../lib/appIdentity'", "from 'data:text/javascript,export function useAppName(){return %22MIMO%22}'")
 const { MemoryMatch } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('public private-room memory game starts with two participants without matchmaking', () => {

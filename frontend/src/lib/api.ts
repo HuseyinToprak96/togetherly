@@ -5,6 +5,10 @@ import type { ActivePairGame } from './types'
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
 
+export const getAppIdentity = () => request<{ name: string }>('/api/app-identity', { cache: 'no-store' })
+export const setAppIdentity = (name: string) =>
+  request<{ name: string }>('/api/admin/app-identity', { method: 'PUT', body: JSON.stringify({ name }) })
+
 function createCatalogCache<T>(load: () => Promise<T>) {
   let cached: { value: T; expiresAt: number } | undefined
   let pending: Promise<T> | undefined

@@ -4,6 +4,7 @@ import type { Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
 import { getPairGamePlayerStats } from '../lib/api'
 import type { PairGamePlayerStats } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
+import { useAppName } from '../lib/appIdentity'
 import { GameIcon } from './GameIcon'
 import './PairGameLobby.css'
 
@@ -87,6 +88,7 @@ export function PairGameLobby({
   friendIds, outgoingFriendIds, friendRequestBusy, friendsLoaded,   onAddFriend, onClose, activeMatches = [],
   onRematch, serverOffset,
 }: Props) {
+  const appName = useAppName()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [serverNow, setServerNow] = useState(() => Date.now() + serverOffset)
@@ -130,7 +132,7 @@ export function PairGameLobby({
   }
   return <section className="pair-lobby" aria-label={`${gameInfo.title} eşleşme odası`}>
     <header className="pair-lobby-header">
-      <div className="pair-lobby-brand"><span>👑</span> MIMO</div>
+      <div className="pair-lobby-brand"><span>👑</span> {appName}</div>
       <span className="pair-lobby-online">{connected ? '● Bağlı' : '○ Bağlantı bekleniyor'}</span>
     </header>
     <main className="pair-lobby-main">
