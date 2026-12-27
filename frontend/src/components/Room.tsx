@@ -184,6 +184,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     voicePosition,
     microphoneMuted: me?.isMuted === true,
     signalingReady: status === 'online',
+    karaokeSinger: Boolean(state?.karaokeMode && state.karaokeSingerConnectionId === state.you),
   })
   const mutedTablePeerIds = mutedTableConnections(
     mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
@@ -247,6 +248,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [blockedBusy, setBlockedBusy] = useState(false)
   const [activityBusy, setActivityBusy] = useState(false)
   const [karaokeVolume, setKaraokeVolume] = useState(25)
+  const iosBrowser = typeof navigator !== 'undefined' &&
+    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
   const [adminCallBusy, setAdminCallBusy] = useState(false)
   const [adminVisibilityBusy, setAdminVisibilityBusy] = useState(false)
   const [microphoneLockBusy, setMicrophoneLockBusy] = useState(false)
@@ -1838,12 +1842,14 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                     <option key={member.connectionId} value={member.connectionId}>{member.displayName}</option>)}
                 </select>
               </label> : <span>Şarkıcı: {state.members.find((member) => member.connectionId === state.karaokeSingerConnectionId)?.displayName ?? 'Henüz seçilmedi'}</span>}
-              <label>
-                Müzik sesi: %{karaokeVolume}
+              {!iosBrowser && <label>
+                Kendi müzik sesin: %{karaokeVolume}
                 <input type="range" min="0" max="100" value={karaokeVolume}
                   aria-label="Kendi müzik sesin" onChange={(event) => setKaraokeVolume(Number(event.currentTarget.value))} />
-              </label>
-              <p>Müzik sesi yalnızca senin cihazında değişir. Kulaklık ve enstrümantal video önerilir; bazı cihazlar ses ayarını desteklemeyebilir.</p>
+              </label>}
+              <p>{iosBrowser
+                ? 'iPhone tarayıcısı mikrofon açıkken müziği ahizeye yönlendirebilir. Yankıyı önlemek ve müziği rahat duymak için kulaklık bağla; ses tuşlarını kullan. Tarayıcı ses kaydırıcısı hoparlör yönünü kontrol edemez.'
+                : 'Müzik sesi yalnızca senin cihazında değişir. Yankıyı önlemek için kulaklık kullan; şarkıcı mikrofonunda müzik bastırma ve otomatik ses yükseltme kapalıdır.'}</p>
               {state.isPublic && state.seatsRequired && <p>Konuşmak veya şarkı söylemek için bir koltuk seç.</p>}
             </>}
           </div>}

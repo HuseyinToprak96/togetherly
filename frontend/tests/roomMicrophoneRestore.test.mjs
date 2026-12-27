@@ -15,7 +15,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '@capacitor/core'", `from '${capacitor}'`)
   .replace("from './api'", `from '${api}'`)
   .replace("from './cameraPreview'", `from '${camera}'`)
-const { useCall } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { useCall, microphoneAudioConstraints } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const callHook = useCall
 
 class FakeStream {
@@ -71,6 +71,7 @@ function harness(initial = {}) {
   let effects = []
   let cleanups = []
   const requests = []
+  const constraintUpdates = []
   const mediaUpdates = []
   const peerConnections = []
   const signals = []
@@ -117,7 +118,8 @@ function harness(initial = {}) {
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
     mediaDevices: { getUserMedia: async (constraints) => {
       const track = Object.assign(new EventTarget(), { id: `mic-${requests.length}`, kind: 'audio', readyState: 'live', stopped: false,
-        stop() { this.stopped = true; this.readyState = 'ended' } })
+        stop() { this.stopped = true; this.readyState = 'ended' },
+        applyConstraints: async (constraints) => { constraintUpdates.push(constraints) } })
       requests.push({ constraints, track })
       return new FakeStream([track])
     } },
@@ -147,7 +149,7 @@ function harness(initial = {}) {
   }
   render()
   return {
-    render, settle, requests, mediaUpdates, peerConnections, signals,
+    render, settle, requests, constraintUpdates, mediaUpdates, peerConnections, signals,
     peerRecord: (id) => slots.map((slot) => slot?.current).find((value) => value instanceof Map && value.get(id)?.pc)?.get(id),
     emitSignal: (from, payload) => signalHandler?.(from, payload),
     get call() { return call },
@@ -163,6 +165,31 @@ afterEach(() => {
 })
 
 globalThis.defaultCapacitorPlatform = 'web'
+
+test('karaoke singer microphone keeps echo cancellation but avoids suppressing backing music', () => {
+  assert.deepEqual(microphoneAudioConstraints(true), {
+    echoCancellation: { ideal: true },
+    noiseSuppression: { ideal: false },
+    autoGainControl: { ideal: false },
+    channelCount: { ideal: 1 },
+    sampleRate: { ideal: 48000 },
+  })
+  assert.deepEqual(microphoneAudioConstraints(false), {
+    echoCancellation: { ideal: true },
+    noiseSuppression: { ideal: true },
+    autoGainControl: { ideal: true },
+    channelCount: { ideal: 1 },
+    sampleRate: { ideal: 48000 },
+  })
+})
+
+test('karaoke singer audio profile also updates an already-open microphone', async () => {
+  installPage()
+  const room = harness()
+  await room.call.toggleMic()
+  room.render({ karaokeSinger: true })
+  assert.deepEqual(room.constraintUpdates.at(-1), microphoneAudioConstraints(true))
+})
 
 function installPage() {
   globalThis.window = new EventTarget()

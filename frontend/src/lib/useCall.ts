@@ -41,13 +41,24 @@ type CallOptions = {
   voicePosition?: boolean
   microphoneMuted?: boolean
   signalingReady?: boolean
+  karaokeSinger?: boolean
+}
+
+export function microphoneAudioConstraints(karaokeSinger: boolean): MediaTrackConstraints {
+  return {
+    echoCancellation: { ideal: true },
+    noiseSuppression: { ideal: !karaokeSinger },
+    autoGainControl: { ideal: !karaokeSinger },
+    channelCount: { ideal: 1 },
+    sampleRate: { ideal: 48000 },
+  }
 }
 
 /**
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady }: CallOptions) {
+export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady, karaokeSinger = false }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -91,6 +102,18 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
   useEffect(() => { microphoneAllowed.current = allowMicrophone }, [allowMicrophone])
   useEffect(() => { cameraAllowed.current = allowCamera }, [allowCamera])
   useEffect(() => { audioOnlyPeersRef.current = audioOnlyPeerIds ?? [] }, [audioOnlyPeerIds])
+
+  useEffect(() => {
+    if (!media.current.mic) return
+    const track = local.current.getAudioTracks().find((item) => item.readyState === 'live')
+    if (!track) return
+    void track.applyConstraints(microphoneAudioConstraints(karaokeSinger)).catch((reason: unknown) => {
+      console.warn('Karaoke microphone audio profile could not be applied.', reason)
+      setError(reason instanceof Error
+        ? `Mikrofon ses ayarı uygulanamadı: ${reason.message}`
+        : 'Mikrofon ses ayarı uygulanamadı. Mikrofonu kapatıp yeniden aç.')
+    })
+  }, [karaokeSinger])
 
   useEffect(() => {
     void getIceServers().then((servers) => {
@@ -634,13 +657,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
         }
         const stream = await navigator.mediaDevices.getUserMedia(
           isMic ? {
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-              channelCount: 1,
-              sampleRate: 48000,
-            },
+            audio: microphoneAudioConstraints(karaokeSinger),
           } : { video: { facingMode: 'user' } },
         )
         pendingStream = stream
