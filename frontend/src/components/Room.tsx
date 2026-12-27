@@ -14,6 +14,7 @@ import { Icon as MemberActionIcon } from './Icons'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
+import { GroupTournament } from './GroupTournament'
 import { PairGameLobby } from './PairGameLobby'
 import { Okey101Game } from './Okey101Game'
 import { BatakTable } from './BatakTable'
@@ -112,6 +113,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const cameraEnabled = socialFeatures?.['room-camera'] !== false
   const canUseYouTube = Boolean(state?.canUseYouTube && youtubeEnabled)
   const isGroupRoom = Boolean(state?.isPublic && (state.ownerAccountId || state.cardKind === 0))
+  const isGroupTwoPlayerRoom = isGroupRoom && !state?.isOneToOne
   const privateRoom = Boolean(state && (!state.isPublic || isGroupRoom))
   const canPlayTruthOrDare = privateRoom && !state?.isAdminControlRoom
   const privateGameRoomType = state?.isOneToOne ? 'pair' : state?.isPublic ? 'publicGroup' : 'privateGroup'
@@ -413,13 +415,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }, [showSeatPrompt])
 
   const seatPromptKey = state?.isPublic && !state.isOneToOne && state.activeGame &&
+    !(isGroupTwoPlayerRoom && (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') && state.groupTwoPlayerMode !== 'pair') &&
     state.activeGame !== 'taboo' && state.activeGame !== 'element-parkour' &&
     (!me?.accountId || !state.publicGameParticipantAccountIds.includes(me.accountId))
     ? JSON.stringify([state.activeGame, state.publicGameParticipantAccountIds, me?.accountId])
     : null
+  const seatPromptCapacity = isGroupRoom && (state?.activeGame === 'backgammon' || state?.activeGame === 'memory-match') ? 2 : 4
   if (previousSeatPromptKey !== seatPromptKey) {
     setPreviousSeatPromptKey(seatPromptKey)
-    if (seatPromptKey !== null) setShowSeatPrompt(true)
+    setShowSeatPrompt(seatPromptKey !== null)
   }
 
   useEffect(() => {
@@ -618,6 +622,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     state.activeGame === 'okey101' ||
     pairTableActive
   ))
+  const groupTwoPlayerGameActive = Boolean(gamesEnabled && isGroupRoom &&
+    (state?.activeGame === 'backgammon' || state?.activeGame === 'memory-match'))
   useLayoutEffect(() => {
     if (!drawGuessActive) return
     document.documentElement.dataset.drawguessActive = 'true'
@@ -1210,7 +1216,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const listenerCount = listenerMembers.length + state.additionalListeners.length
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
       data-room-one-to-one={state.isOneToOne ? '' : undefined} data-audit-room-id={state.roomId}>
       {status === 'online' && state.cardKind === 0 && state.dailyOwnerReturnUntil != null &&
@@ -1591,13 +1597,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             <h2 id="public-seat-prompt-title">Oyuncu koltuğu</h2>
             <button type="button" className="ghost-button" onClick={() => setShowSeatPrompt(false)} aria-label="Oturumu kapat">Kapat</button>
           </header>
-          <p>{GAMES.find((game) => game.id === state.activeGame)?.name ?? 'Oyun'} başladı. 4 oyunculuk koltuklardan birine oturabilir veya izleyici olarak kalabilirsin.</p>
+          <p>{GAMES.find((game) => game.id === state.activeGame)?.name ?? 'Oyun'} başladı. {seatPromptCapacity} oyunculuk koltuklardan birine oturabilir veya izleyici olarak kalabilirsin.</p>
           <p className="room-settings-description">
-            {state.publicGameParticipantAccountIds.length}/4 koltuk dolu.
-            {state.publicGameParticipantAccountIds.length >= 4 ? ' Koltuklar dolu; tüm sesli oyuncular izleyici olarak oyunu takip edebilir.' : ''}
+            {state.publicGameParticipantAccountIds.length}/{seatPromptCapacity} koltuk dolu.
+            {state.publicGameParticipantAccountIds.length >= seatPromptCapacity ? ' Koltuklar dolu; tüm sesli oyuncular izleyici olarak oyunu takip edebilir.' : ''}
           </p>
           <div className="public-seat-prompt-actions">
-            {!me?.accountId || state.publicGameParticipantAccountIds.includes(me.accountId) ? (
+            {isGroupRoom && seatPromptCapacity === 2 && !me?.accountId ? (
+              <p className="room-settings-description">Oyuna katılmak için üye hesabı gerekli.</p>
+            ) : !me?.accountId || state.publicGameParticipantAccountIds.includes(me.accountId) ? (
               <button type="button" className="secondary-button" disabled={seatPromptBusy || status !== 'online'}
                 onClick={() => void (async () => {
                   if (!me?.accountId) return
@@ -1607,12 +1615,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 })()}>Koltuktan ayrıl</button>
             ) : (
               <button type="button" className="primary-button"
-                disabled={seatPromptBusy || status !== 'online' || state.publicGameParticipantAccountIds.length >= 4}
+                disabled={seatPromptBusy || status !== 'online' || state.publicGameParticipantAccountIds.length >= seatPromptCapacity}
                 onClick={() => void (async () => {
                   setSeatPromptBusy(true)
                   try { await room.setPublicGameParticipation(true); setShowSeatPrompt(false) }
                   finally { setSeatPromptBusy(false) }
-                })()}>{state.publicGameParticipantAccountIds.length >= 4 ? 'Koltuklar dolu' : 'Otur'}</button>
+                })()}>{state.publicGameParticipantAccountIds.length >= seatPromptCapacity ? 'Koltuklar dolu' : 'Otur'}</button>
             )}
             <button type="button" className="secondary-button" onClick={() => setShowSeatPrompt(false)}>İzle</button>
           </div>
@@ -2015,12 +2023,23 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onClose={() => void selectGame(null)}
           />
         )}
-        {gamesEnabled && !pairGameLobbyActive && state.activeGame === 'backgammon' && (state.isOneToOne || state.isPublic) && (
+        {groupTwoPlayerGameActive && isGroupTwoPlayerRoom && (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') && (
+          <GroupTournament game={state.activeGame} mode={state.groupTwoPlayerMode ?? null}
+            tournament={state.tournament ?? null} members={state.members} myAccountId={me?.accountId ?? null}
+            canManage={canManageRoom} connected={status === 'online'} serverOffset={state.serverOffset}
+            inVoiceSeat={me?.seatIndex != null}
+            pairInProgress={Boolean(state.backgammon && state.backgammon.winner === null || state.memoryMatch && !state.memoryMatch.finished)}
+            onMode={room.setGroupTwoPlayerMode} onJoin={room.joinTournament} onStart={room.startTournament}
+            onWatch={room.watchTournamentMatch} onRoll={room.tournamentRoll}
+            onMove={room.tournamentMove} onFlip={room.tournamentFlip} />
+        )}
+        {gamesEnabled && !pairGameLobbyActive && (!isGroupTwoPlayerRoom || state.groupTwoPlayerMode === 'pair') && state.activeGame === 'backgammon' && (state.isOneToOne || state.isPublic) && (
           <Backgammon
             game={state.backgammon}
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            requireParticipationToStart={isGroupRoom}
             pairMode={state.isOneToOne}
             pairGameQueue={state.pairGameQueue?.game === 'backgammon' ? state.pairGameQueue : null}
             pairGameTable={state.pairGameTable?.game === 'backgammon' ? state.pairGameTable : null}
@@ -2041,12 +2060,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onClose={state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}
-        {gamesEnabled && !pairGameLobbyActive && state.activeGame === 'memory-match' && (state.isOneToOne || state.isPublic) && (
+        {gamesEnabled && !pairGameLobbyActive && (!isGroupTwoPlayerRoom || state.groupTwoPlayerMode === 'pair') && state.activeGame === 'memory-match' && (state.isOneToOne || state.isPublic) && (
           <MemoryMatch
             game={state.memoryMatch}
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
+            requireParticipationToStart={isGroupRoom}
             pairMode={state.isOneToOne}
             pairGameQueue={state.pairGameQueue?.game === 'memory-match' ? state.pairGameQueue : null}
             pairGameTable={state.pairGameTable?.game === 'memory-match' ? state.pairGameTable : null}

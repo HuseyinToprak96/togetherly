@@ -76,7 +76,9 @@ public sealed record RoomSnapshot(
     MeetingPointView? MeetingPoint = null,
     TruthOrDareBottleView? TruthOrDareBottle = null,
     bool TruthOrDareGameOpen = false,
-    long? PairRoomExpiresAt = null);
+    long? PairRoomExpiresAt = null,
+    string? GroupTwoPlayerMode = null,
+    TournamentView? Tournament = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
@@ -260,7 +262,10 @@ public sealed class RoomHub(
         RoomGameCheckpoint? checkpoint;
         lock (live.Sync)
         {
-            checkpoint = live.ActiveGame switch
+            if (live.Tournament is not null) live.TournamentCheckpointPending = true;
+            checkpoint = live.Tournament is { } tournament && live.ActiveGame is { } tournamentGame
+                ? new RoomGameCheckpoint(tournamentGame, null, null, tournament.Checkpoint())
+                : live.ActiveGame switch
             {
                 "backgammon" when live.Backgammon is not null =>
                     new RoomGameCheckpoint("backgammon", live.Backgammon.Snapshot(), null),
@@ -274,6 +279,7 @@ public sealed class RoomHub(
             await database.DeleteAsync(path, cancellationToken);
         else
             await database.PatchRootAsync(new Dictionary<string, object?> { [path] = checkpoint }, cancellationToken);
+        lock (live.Sync) live.TournamentCheckpointPending = false;
     }
 
     public async Task<RoomSnapshot> JoinRoom(string code, string displayName, int? expectedVoicePrice = null, bool forceVisibleAdmin = false)
@@ -533,14 +539,22 @@ public sealed class RoomHub(
                 var savedGameMatchesRoom = savedGame is not null &&
                     (savedGame.ActiveGame is "backgammon" or "memory-match") &&
                     (live.ActiveGame is null || savedGame.ActiveGame == live.ActiveGame);
-                if (savedGameMatchesRoom && live.Backgammon is null && live.MemoryMatch is null)
+                if (savedGameMatchesRoom && live.Backgammon is null && live.MemoryMatch is null && live.Tournament is null)
                 {
                     try
                     {
+                        if (savedGame!.Tournament is { } savedTournament &&
+                            (savedTournament.Game != savedGame.ActiveGame || savedGame.Backgammon is not null ||
+                             savedGame.MemoryMatch is not null))
+                            throw new InvalidDataException("Kaydedilmiş turnuva oyunla uyuşmuyor.");
                         live.ActiveGame ??= savedGame!.ActiveGame;
                         live.Backgammon = savedGame!.Backgammon is null ? null : Backgammon.Restore(savedGame.Backgammon);
                         live.MemoryMatch = savedGame.MemoryMatch is null ? null : MemoryMatch.Restore(savedGame.MemoryMatch);
-                        restoredGame = live.Backgammon is not null || live.MemoryMatch is not null;
+                        if (savedGame.Tournament is not null && live.IsGroupRoom && !live.IsOneToOne)
+                            live.Tournament = RoomTournament.Restore(savedGame.Tournament);
+                        restoredGame = live.Backgammon is not null || live.MemoryMatch is not null || live.Tournament is not null;
+                        if (live.IsGroupRoom && restoredGame)
+                            live.GroupTwoPlayerMode = live.Tournament?.Mode ?? "pair";
                     }
                     catch (InvalidDataException exception)
                     {
@@ -779,7 +793,10 @@ public sealed class RoomHub(
                     MeetingPoint: meetingPointView,
                     TruthOrDareBottle: live.TruthOrDareBottle,
                     TruthOrDareGameOpen: live.TruthOrDareGameOpen,
-                    PairRoomExpiresAt: live.PairRoomExpiresAt);
+                    PairRoomExpiresAt: live.PairRoomExpiresAt,
+                    GroupTwoPlayerMode: live.GroupTwoPlayerMode,
+                    Tournament: live.Tournament?.ViewFor(member.AccountId,
+                        live.TournamentWatches.TryGetValue(Context.ConnectionId, out var watchedMatch) ? watchedMatch : null));
             }
         }
         finally
@@ -846,6 +863,7 @@ public sealed class RoomHub(
                         live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.RoomPairGame = null;
                         live.TabooGame = null; live.TeamGame = null; live.TabooSelections.Clear();
                         live.PublicGameParticipants.Clear();
+                        live.Tournament = null; live.GroupTwoPlayerMode = null; live.TournamentWatches.Clear();
                     }
                     activity = new RoomActivity(live.CanUseYouTube, live.ActiveGame, live.Playback, live.Backgammon?.Snapshot(), live.MemoryMatch?.Snapshot());
                 }
@@ -853,6 +871,11 @@ public sealed class RoomHub(
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+                if (enabled && live.IsGroupRoom)
+                {
+                    await Clients.Group(Group(live.Id)).SendAsync("groupTwoPlayerModeChanged", (string?)null);
+                    await Clients.Group(Group(live.Id)).SendAsync("tournamentChanged", (TournamentView?)null);
+                }
                 await BroadcastTaboo(live);
             }
             finally { live.ActivityChange.Release(); }
@@ -914,6 +937,9 @@ public sealed class RoomHub(
                     (me.AccountId is not { } accountId ||
                      !await CanManageRoomAsync(live, accountId)))
                     throw new HubException("YouTube'u kapatıp oyun açmak için oda yöneticisi veya moderatör olmalısın.");
+                if (game != live.ActiveGame && live.Tournament is { Started: true, Finished: false } &&
+                    !me.IsRoomOwner && !me.CanKick)
+                    throw new HubException("Devam eden turnuvayı yalnızca oda yöneticisi kapatabilir.");
                 if (game is not null && (live.IsOneToOne || game == "okey101" || privateTeamGame) && game != live.ActiveGame)
                 {
                     if (me.AccountId is not { } payerId) throw new HubException("Etkinlik için üye hesabı gerekli.");
@@ -947,6 +973,9 @@ public sealed class RoomHub(
                         live.Okey101 = null;
                         live.TabooGame = null;
                         live.TeamGame = null;
+                        live.GroupTwoPlayerMode = null;
+                        live.Tournament = null;
+                        live.TournamentWatches.Clear();
                         live.TabooSelections.Clear();
                         live.PublicGameParticipants.Clear();
                     }
@@ -1028,6 +1057,11 @@ public sealed class RoomHub(
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+                if (live.IsGroupRoom && previousActiveGame != game)
+                {
+                    await Clients.Group(Group(live.Id)).SendAsync("groupTwoPlayerModeChanged", (string?)null);
+                    await Clients.Group(Group(live.Id)).SendAsync("tournamentChanged", (TournamentView?)null);
+                }
                 await BroadcastTaboo(live);
             }
             finally { live.ActivityChange.Release(); }
@@ -1088,12 +1122,188 @@ public sealed class RoomHub(
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
+    public async Task SetGroupTwoPlayerMode(string mode)
+    {
+        var (live, me) = Current();
+        if (mode is not ("pair" or "league" or "elimination"))
+            throw new HubException("Oyun modu geçersiz.");
+        var activeGame = live.ActiveGame;
+        if (activeGame is not ("backgammon" or "memory-match"))
+            throw new HubException("Bu odada turnuva kullanılamıyor.");
+        await EnsureActivityFeatureEnabledAsync(live, activeGame);
+        var duration = mode != "pair" && live.ActiveGame == "memory-match" && memoryMatchSettings is not null
+            ? (await memoryMatchSettings.GetAsync(Context.ConnectionAborted)).RoundDurationSeconds
+            : MemoryMatchSettingsService.Defaults.RoundDurationSeconds;
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                var actor = live.Members[Context.ConnectionId];
+                if (!live.IsGroupRoom || live.IsOneToOne || live.ActiveGame != activeGame)
+                    throw new HubException("Bu odada turnuva kullanılamıyor.");
+                if (!actor.IsRoomOwner && !actor.CanKick)
+                    throw new HubException("Oyun modunu yalnızca oda yöneticisi seçebilir.");
+                if (PublicGameIsInProgress(live) || live.Tournament is { Started: true, Finished: false })
+                    throw new HubException("Devam eden oyun sırasında mod değiştirilemez.");
+                live.GroupTwoPlayerMode = mode;
+                live.Tournament = mode == "pair" ? null : new RoomTournament(live.ActiveGame, mode, duration);
+                live.TournamentWatches.Clear();
+                live.Backgammon = null;
+                live.MemoryMatch = null;
+                live.PublicGameParticipants.Clear();
+            }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
+            await Clients.Group(Group(live.Id)).SendAsync("groupTwoPlayerModeChanged", mode);
+            await Clients.Group(Group(live.Id)).SendAsync("publicGameParticipantsChanged", Array.Empty<Guid>());
+            await RoomTournamentEvents.BroadcastAsync(live, Clients, Context.ConnectionAborted);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task JoinTournament(bool join)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } accountId || me.IsGuest)
+            throw new HubException("Turnuvaya katılmak için üye hesabı gerekli.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                var actor = live.Members[Context.ConnectionId];
+                if (!live.IsGroupRoom || live.Tournament is not { } tournament ||
+                    live.ActiveGame != tournament.Game || actor.IsGuest || join && !CanJoinPublicGame(live, actor))
+                    throw new HubException("Turnuvaya katılmak için ses koltuğunda olmalısın.");
+                try
+                {
+                    if (join) tournament.Join(new TournamentPlayer(accountId, actor.DisplayName, actor.AvatarId));
+                    else tournament.Leave(accountId);
+                }
+                catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+            }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
+            await RoomTournamentEvents.BroadcastAsync(live, Clients, Context.ConnectionAborted);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task StartTournament()
+    {
+        var (live, me) = Current();
+        var activeGame = live.ActiveGame;
+        if (activeGame is not ("backgammon" or "memory-match"))
+            throw new HubException("Turnuva bulunamadı.");
+        await EnsureActivityFeatureEnabledAsync(live, activeGame);
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                var actor = live.Members[Context.ConnectionId];
+                if (!actor.IsRoomOwner && !actor.CanKick)
+                    throw new HubException("Turnuvayı yalnızca oda yöneticisi başlatabilir.");
+                if (!live.IsGroupRoom || live.Tournament is not { } tournament ||
+                    live.ActiveGame != activeGame || tournament.Game != activeGame)
+                    throw new HubException("Turnuva bulunamadı.");
+                var eligible = live.Members.Values.Where(member => member.AccountId is not null &&
+                    !member.IsGuest && CanJoinPublicGame(live, member)).Select(member => member.AccountId!.Value).ToHashSet();
+                if (tournament.Players.Any(player => !eligible.Contains(player.AccountId)))
+                    throw new HubException("Tüm oyuncular turnuva başlamadan önce ses koltuğunda olmalı.");
+                try { tournament.Start(LiveRoom.Now()); }
+                catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+            }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
+            await RoomTournamentEvents.BroadcastAsync(live, Clients, Context.ConnectionAborted);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public async Task WatchTournamentMatch(Guid matchId)
+    {
+        var (live, me) = Current();
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            TournamentView view;
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (!live.IsGroupRoom || live.Tournament is not { } tournament ||
+                    live.ActiveGame != tournament.Game || !tournament.CanWatch(me.AccountId, matchId))
+                    throw new HubException("Kendi maçın bitene kadar diğer maçları izleyemezsin.");
+                live.TournamentWatches[Context.ConnectionId] = matchId;
+                view = tournament.ViewFor(me.AccountId, matchId);
+            }
+            await Clients.Caller.SendAsync("tournamentChanged", view);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
+    public Task TournamentRoll(Guid matchId) => ChangeTournament(matchId, "backgammon", (tournament, match, account, now) =>
+    {
+        var game = match.Backgammon ?? throw new InvalidOperationException("Tavla maçı bulunamadı.");
+        game.Roll(account, RollDie);
+        if (game.Snapshot().Winner is { } winner) tournament.CompleteGame(match.Id, winner, now);
+    });
+
+    public Task TournamentMove(Guid matchId, int from, int to, int die) =>
+        ChangeTournament(matchId, "backgammon", (tournament, match, account, now) =>
+        {
+            var game = match.Backgammon ?? throw new InvalidOperationException("Tavla maçı bulunamadı.");
+            game.Move(account, from, to, die);
+            if (game.Snapshot().Winner is { } winner) tournament.CompleteGame(match.Id, winner, now);
+        });
+
+    public Task TournamentFlip(Guid matchId, int index) =>
+        ChangeTournament(matchId, "memory-match", (tournament, match, account, now) =>
+        {
+            var game = match.MemoryMatch ?? throw new InvalidOperationException("Eşini Bul maçı bulunamadı.");
+            if (game.Flip(account, index)) tournament.MarkMismatch(match.Id, now);
+            var snapshot = game.Snapshot();
+            if (snapshot.Finished) tournament.CompleteGame(match.Id, snapshot.Winner, now);
+        });
+
+    private async Task ChangeTournament(Guid matchId, string game,
+        Action<RoomTournament, TournamentMatch, Guid, long> change)
+    {
+        var (live, me) = Current();
+        if (me.AccountId is not { } accountId) throw new HubException("Turnuva için üye hesabı gerekli.");
+        await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
+        try
+        {
+            lock (live.Sync)
+            {
+                EnsureCurrentMember(live, me);
+                if (!live.IsGroupRoom || live.Tournament is not { Started: true, Finished: false } tournament ||
+                    live.ActiveGame != game || tournament.Game != game ||
+                    !CanJoinPublicGame(live, live.Members[Context.ConnectionId]))
+                    throw new HubException("Turnuva maçı bu odada açık değil.");
+                try
+                {
+                    var match = tournament.GetMatch(matchId);
+                    if (match.Finished || !match.Players.Any(player => player.AccountId == accountId))
+                        throw new InvalidOperationException("Bu maçta oynayamazsın.");
+                    change(tournament, match, accountId, LiveRoom.Now());
+                }
+                catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
+            }
+            await SaveGameCheckpointAsync(live, Context.ConnectionAborted);
+            await RoomTournamentEvents.BroadcastAsync(live, Clients, Context.ConnectionAborted);
+        }
+        finally { live.ActivityChange.Release(); }
+    }
+
     public async Task SetPublicGameParticipation(bool participate)
     {
         var (live, me) = Current();
         if (me.AccountId is not { } accountId)
             throw new HubException("Oyuna katılmak için üye hesabı gerekli.");
 
+        string? startGroupGame = null;
         await live.ActivityChange.WaitAsync(Context.ConnectionAborted);
         try
         {
@@ -1105,6 +1315,9 @@ public sealed class RoomHub(
                 if ((!live.IsPublic && !live.IsOneToOne) || live.ListenerOnly ||
                     live.ActiveGame is null or "taboo" or "element-parkour")
                     throw new HubException("Oyuncu seçimi bu odada kullanılamıyor.");
+                if (live.IsGroupRoom && !live.IsOneToOne &&
+                    live.ActiveGame is "backgammon" or "memory-match" && live.GroupTwoPlayerMode != "pair")
+                    throw new HubException("Önce iki kişilik oyun modunu seç.");
                 if (!live.Members.TryGetValue(Context.ConnectionId, out var current) ||
                     current.AccountId != accountId || !CanJoinPublicGame(live, current))
                     throw new HubException("Oyuna katılmak için ses koltuğunda olmalısın.");
@@ -1124,7 +1337,13 @@ public sealed class RoomHub(
                         !(live.IsPublic && live.ActiveGame == "okey101"))
                         throw new HubException("Oyuncu kontenjanı dolu.");
                     if (live.PublicGameParticipants.Count < capacity)
+                    {
                         live.PublicGameParticipants.Add(accountId);
+                        if (live.IsGroupRoom && !live.IsOneToOne &&
+                            live.ActiveGame is "backgammon" or "memory-match" &&
+                            live.PublicGameParticipants.Count == 2)
+                            startGroupGame = live.ActiveGame;
+                    }
                 }
                 else if (!participate && alreadyParticipating)
                 {
@@ -1145,6 +1364,8 @@ public sealed class RoomHub(
             }
         }
         finally { live.ActivityChange.Release(); }
+        if (startGroupGame == "backgammon") await StartBackgammon();
+        else if (startGroupGame == "memory-match") await StartMemoryMatch();
     }
 
     private static int PublicGameCapacity(string? game) =>
@@ -2066,6 +2287,8 @@ public sealed class RoomHub(
                 .Select(member => member.AccountId!.Value).Distinct().ToArray();
         if (players.Length != 2 || !room.IsPublic && (room.OwnerAccountId is not { } owner || !players.Contains(owner)))
             throw new HubException("Tavla için iki oyuncunun da odada olması gerekiyor.");
+        if (room.IsGroupRoom && !players.Contains(accountId))
+            throw new HubException("Oyunu başlatmak için oyuncu olarak katılmalısın.");
         var first = room.IsPublic ? players[0] : room.OwnerAccountId!.Value;
         room.Backgammon = new Backgammon(first, players.First(id => id != first), RollDie);
     });
@@ -2338,6 +2561,8 @@ public sealed class RoomHub(
                     !live.Members.TryGetValue(Context.ConnectionId, out var current) || current.AccountId != accountId ||
                     live.IsPublic && current.SeatIndex is null)
                     throw new HubException("Tavla bu odada açık değil.");
+                if (live.IsGroupRoom && !live.IsOneToOne && live.GroupTwoPlayerMode != "pair")
+                    throw new HubException("Önce iki kişilik oyun modunu seç.");
                 try { change(live, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 snapshot = live.Backgammon!.Snapshot();
@@ -2681,6 +2906,8 @@ public sealed class RoomHub(
                 .Select(member => member.AccountId!.Value).Distinct().ToArray();
         if (players.Length != 2 || !room.IsPublic && (room.OwnerAccountId is not { } owner || !players.Contains(owner)))
             throw new HubException("Eşini Bul için iki oyuncunun da odada olması gerekiyor.");
+        if (room.IsGroupRoom && !players.Contains(accountId))
+            throw new HubException("Oyunu başlatmak için oyuncu olarak katılmalısın.");
         var first = room.IsPublic ? players[0] : room.OwnerAccountId!.Value;
         var second = players.First(id => id != first);
         var previous = room.MemoryMatch?.Snapshot();
@@ -2806,6 +3033,8 @@ public sealed class RoomHub(
                     !live.Members.TryGetValue(Context.ConnectionId, out var current) || current.AccountId != accountId ||
                     live.IsPublic && current.SeatIndex is null)
                     throw new HubException("Eşini Bul bu odada açık değil.");
+                if (live.IsGroupRoom && !live.IsOneToOne && live.GroupTwoPlayerMode != "pair")
+                    throw new HubException("Önce iki kişilik oyun modunu seç.");
                 try { mismatch = change(live, accountId); }
                 catch (InvalidOperationException exception) { throw new HubException(exception.Message); }
                 game = live.MemoryMatch!;
@@ -5334,8 +5563,11 @@ public sealed class RoomHub(
     {
         LiveMember? dailyOwner;
         lock (live.Sync)
+        {
+            live.TournamentWatches.Remove(connectionId);
             dailyOwner = live.IsDailyCardRoom &&
                 live.Members.TryGetValue(connectionId, out var owner) && owner.IsRoomOwner ? owner : null;
+        }
         long? returnUntil = null;
         if (dailyOwner?.AccountId is { } ownerAccountId)
         {

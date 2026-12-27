@@ -1617,7 +1617,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           aria-controls="rooms-panel"
           aria-label="Odalar"
           title="Odalar"
-          onClick={() => setActiveTab('rooms')}
+          onClick={() => { setRoomSection('public'); setActiveTab('rooms') }}
         >
           <ActionIcon name="rooms" />
         </button>
@@ -1629,7 +1629,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           aria-controls="messages-panel"
           aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}${unreadRoomChatCount > 0 ? `, odada ${unreadRoomChatCount} yeni mesaj` : ''}`}
           title="Mesajlar"
-          onClick={() => setActiveTab('messages')}
+          onClick={() => { setMessageCategory('direct'); setActiveTab('messages') }}
         >
           <ActionIcon name="message" />
           {(unreadMessageCount > 0 || unreadRoomChatCount > 0) && (
@@ -1672,7 +1672,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           aria-controls="profile-panel"
           aria-label="Profilim"
           title="Profilim"
-          onClick={() => setActiveTab('profile')}
+          onClick={() => { setProfileSubtab('friends'); setActiveTab('profile') }}
         >
           <ActionIcon name="profile" />
         </button>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { BackgammonMove, BackgammonState, Member, RoomPairGameQueue, RoomPairGameView } from '../lib/types'
+import type { BackgammonMove, BackgammonState, Member, RoomPairGameQueue, RoomPairGameView, TournamentPlayer } from '../lib/types'
 import { PublicGameParticipation } from './PublicGameParticipation'
 import { PairGameRoomRosters } from './PairGameLobby'
 import { Avatar } from '../lib/Avatar'
@@ -9,6 +9,7 @@ type Props = {
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
+  requireParticipationToStart?: boolean
   pairMode?: boolean
   pairGameQueue?: RoomPairGameQueue | null
   pairGameTable?: RoomPairGameView | null
@@ -27,6 +28,7 @@ type Props = {
   onRoll: () => Promise<void | undefined>
   onMove: (from: number, to: number, die: number) => Promise<void | undefined>
   onClose?: () => void
+  tournamentPlayers?: TournamentPlayer[]
 }
 
 const diePips: Record<number, number[]> = {
@@ -50,11 +52,11 @@ function BackgammonDie({ value }: { value: number }) {
 }
 
 export function Backgammon({
-  game, members, myAccountId, isPublic = false, publicGameParticipantAccountIds = [], connected,
+  game, members, myAccountId, isPublic = false, requireParticipationToStart = false, publicGameParticipantAccountIds = [], connected,
   pairMode = false, pairGameQueue = null, pairGameTable = null,
   friendRequestsEnabled = false, friendIds = [], outgoingFriendIds = [], friendRequestBusy = null,
   friendsLoaded = false, onAddFriend = () => undefined,
-  onStart, onStartLocal, onSetPublicGameParticipation, onCancelQueue, onRoll, onMove, onClose,
+  onStart, onStartLocal, onSetPublicGameParticipation, onCancelQueue, onRoll, onMove, onClose, tournamentPlayers,
 }: Props) {
   const [selected, setSelected] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -84,10 +86,13 @@ export function Backgammon({
   const bearOffChoices = choices.filter((choice) => choice.to === -1)
   const menuChoices = moveMenu === 'all' ? choices : choices.filter((choice) => choice.to === moveMenu)
   const names = game?.players.map((id) => members.find((member) => member.accountId === id)?.displayName ??
-    pairGameTable?.players.find((playerInfo) => playerInfo.accountId === id)?.displayName ?? 'Oyuncu') ?? []
+    pairGameTable?.players.find((playerInfo) => playerInfo.accountId === id)?.displayName ??
+    tournamentPlayers?.find((playerInfo) => playerInfo.accountId === id)?.displayName ?? 'Oyuncu') ?? []
   const canJoinGame = pairMode
     ? publicGameParticipantAccountIds.includes(myAccountId ?? '')
-    : isPublic ? publicGameParticipantAccountIds.length === 2 : onlinePlayers === 2
+    : isPublic ? requireParticipationToStart
+      ? onlinePlayers === 2 && publicGameParticipantAccountIds.includes(myAccountId ?? '')
+      : publicGameParticipantAccountIds.length === 2 : onlinePlayers === 2
 
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -103,12 +108,14 @@ export function Backgammon({
     }
   }
   const rollCountdownKey = game ? `${game.turn}:${game.dice.length}:${game.winner ?? 'live'}` : 'idle'
+  const rollCountdownActive = Boolean(game && game.turn === player && game.dice.length === 0 && game.winner === null)
   const [rollCountdown, setRollCountdown] = useState({ key: rollCountdownKey, remaining: 10 })
+  if (rollCountdown.key !== rollCountdownKey) setRollCountdown({ key: rollCountdownKey, remaining: 10 })
   const rollCountdownTriggered = useRef(false)
   const displayedRollCountdown = rollCountdown.key === rollCountdownKey ? rollCountdown.remaining : 10
 
   useEffect(() => {
-    if (!canAct || game?.dice.length !== 0) return
+    if (!canAct || !rollCountdownActive) return
     rollCountdownTriggered.current = false
     const interval = window.setInterval(() => {
       setRollCountdown((current) => {
@@ -126,7 +133,7 @@ export function Backgammon({
       })
     }, 1000)
     return () => window.clearInterval(interval)
-  }, [canAct, game?.dice.length, rollCountdownKey, onRoll])
+  }, [canAct, rollCountdownActive, rollCountdownKey, onRoll])
   const moveCountdownKey = game
     ? `${game.turn}:${game.dice.join(',')}:${game.winner ?? 'live'}:${game.legalMoves.map((move) =>
       `${move.from}-${move.to}-${move.die}`).join('|')}`
@@ -220,7 +227,7 @@ export function Backgammon({
         </header>
       ) : (
         <header className="backgammon-heading">
-          <div><p className="eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME KOLTUĞU' : isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Tavla</h2></div>
+          <div><p className="eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME KOLTUĞU' : requireParticipationToStart ? 'HERKESE AÇIK ÖZEL ODA · 2 OYUNCU' : isPublic ? 'PUBLIC ODA · KOLTUKTAKİLER' : 'ÖZEL ODA · 2 OYUNCU'}</p><h2>Tavla</h2></div>
           {onClose && <button className="ghost-button" onClick={onClose}>Kapat</button>}
         </header>
       )}
@@ -239,10 +246,11 @@ export function Backgammon({
           />}
           <p>{pairMode
             ? pairGameQueue ? 'Rakip aranıyor. Diğer oda üyeleri izleyici olarak kalabilir.' : 'Oyuncu koltuğuna katıl ve başka bir odadan rakip bul.'
-            : 'İki oyuncu hazır olduğunda tavla başlayabilir.'}</p>
-          <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy} onClick={() => void run(onStart)}>
-            {pairGameQueue ? 'Eşleşme aranıyor…' : pairMode ? 'Rakip ara' : 'Oyunu başlat'}
-          </button>
+            : requireParticipationToStart ? 'İki oyuncu katıldığında tavla otomatik başlar.' : 'İki oyuncu hazır olduğunda tavla başlayabilir.'}</p>
+          {(!requireParticipationToStart || canJoinGame) &&
+            <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy} onClick={() => void run(onStart)}>
+              {pairGameQueue ? 'Eşleşme aranıyor…' : pairMode ? 'Rakip ara' : requireParticipationToStart ? 'Başlatmayı tekrar dene' : 'Oyunu başlat'}
+            </button>}
           {pairGameQueue && onCancelQueue && <button className="secondary-button" disabled={!connected || busy}
             onClick={() => void run(onCancelQueue)}>Eşleşmeyi iptal et</button>}
         </div>
@@ -336,8 +344,8 @@ export function Backgammon({
                 />}
                 {pairMode && !pairGameTable && onStartLocal && <button className="secondary-button" disabled={!connected || busy}
                   onClick={() => void run(onStartLocal)}>Odadakilerle yeniden oyna</button>}
-                <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
-                  onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeni oyun'}</button>
+                {!tournamentPlayers && <button className="primary-button" disabled={!connected || !canJoinGame || (isPublic && !seated) || pairGameQueue !== null || busy}
+                  onClick={() => void run(onStart)}>{pairMode ? 'Yeni rakip ara' : 'Yeni oyun'}</button>}
               </section>
             </div>
           )}

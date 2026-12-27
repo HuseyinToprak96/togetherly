@@ -324,6 +324,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
       update((r) => ({ ...r, ...activity,
         publicGameParticipantAccountIds: r.activeGame === activity.activeGame ? r.publicGameParticipantAccountIds : [],
+        groupTwoPlayerMode: r.activeGame === activity.activeGame ? r.groupTwoPlayerMode : null,
+        tournament: r.activeGame === activity.activeGame ? r.tournament : null,
         teamGame: r.activeGame === activity.activeGame ? r.teamGame : null,
         teamGamePairQueue: r.activeGame === activity.activeGame ? r.teamGamePairQueue : null,
         teamGameTablePeerConnectionIds: r.activeGame === activity.activeGame ? r.teamGameTablePeerConnectionIds : [],
@@ -344,6 +346,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       announceSetting(isLocked ? 'Oda kilitlendi.' : 'Oda kilidi açıldı.')
     })
     connection.on('backgammonChanged', (backgammon: BackgammonState) => update((r) => ({ ...r, backgammon })))
+    connection.on('groupTwoPlayerModeChanged', (mode: RoomSnapshot['groupTwoPlayerMode']) =>
+      update((r) => ({ ...r, groupTwoPlayerMode: mode, tournament: null, backgammon: null, memoryMatch: null })))
+    connection.on('tournamentChanged', (tournament: RoomSnapshot['tournament']) =>
+      update((r) => ({ ...r, tournament })))
     connection.on('roomLike', (like: RoomLikeEffect) => {
       const targetAccountId = memberAccounts.get(like.targetConnectionId)
       if (targetAccountId && sessionToken) {
@@ -755,6 +761,13 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setTruthOrDareGameOpen: async (open: boolean) => { await invoke('SetTruthOrDareGameOpen', open) },
       spinTruthOrDareBottle: async () => { await invoke('SpinTruthOrDareBottle') },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
+      setGroupTwoPlayerMode: (mode: NonNullable<RoomSnapshot['groupTwoPlayerMode']>) => invoke('SetGroupTwoPlayerMode', mode),
+      joinTournament: (join: boolean) => invoke('JoinTournament', join),
+      startTournament: () => invoke('StartTournament'),
+      watchTournamentMatch: (id: string) => invoke('WatchTournamentMatch', id),
+      tournamentRoll: (id: string) => invoke('TournamentRoll', id),
+      tournamentMove: (id: string, from: number, to: number, die: number) => invoke('TournamentMove', id, from, to, die),
+      tournamentFlip: (id: string, index: number) => invoke('TournamentFlip', id, index),
       cancelRoomPairGameQueue: (game: 'backgammon' | 'memory-match') => invoke('CancelRoomPairGameQueue', game),
       setRoomPairGameReady: (game: 'backgammon' | 'memory-match', ready: boolean) =>
         invoke('SetRoomPairGameReady', game, ready),

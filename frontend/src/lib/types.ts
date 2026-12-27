@@ -93,6 +93,31 @@ export type MemoryMatchState = {
   roundEndsAt?: number | null
   turnEndsAt?: number | null
 }
+export type GroupTwoPlayerMode = 'pair' | 'league' | 'elimination'
+export type TournamentPlayer = { accountId: string; displayName: string; avatarId: string | null }
+export type TournamentMatch = {
+  id: string | null
+  first: TournamentPlayer
+  second: TournamentPlayer | null
+  wins: number[]
+  winner: string | null
+  finished: boolean
+}
+export type TournamentView = {
+  game: 'backgammon' | 'memory-match'
+  mode: 'league' | 'elimination'
+  players: TournamentPlayer[]
+  rounds: { number: number; phase: string; matches: TournamentMatch[] }[]
+  points: Record<string, number>
+  forfeited: string[]
+  started: boolean
+  finished: boolean
+  champion: string | null
+  nextRoundAt: number | null
+  watchingMatch: string | null
+  backgammon: BackgammonState | null
+  memoryMatch: MemoryMatchState | null
+}
 export type RoomPairGamePlayer = { accountId: string; displayName: string; avatarId: string | null }
 export type RoomPairGameQueue = {
   roomId: string
@@ -278,6 +303,8 @@ export type RoomSnapshot = {
   pairGameTablePeerConnectionIds?: string[]
   pairGameTablePeers?: Okey101TablePeer[]
   pairGameWaitingPlayers?: Record<string, number>
+  groupTwoPlayerMode: GroupTwoPlayerMode | null
+  tournament: TournamentView | null
   meetingPoint?: MeetingPointView | null
   truthOrDareBottle?: TruthOrDareBottleView | null
   truthOrDareGameOpen?: boolean

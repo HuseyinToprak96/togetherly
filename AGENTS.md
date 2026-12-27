@@ -11,6 +11,8 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Alan doğrulama hataları, devam eden bağlantı durumu ve kalıcı oyun/oda bilgileri geçici popup gibi ele alınmamalı; yalnızca gerçekten geçici bildirimler zaman aşımına uğratılmalı.
 - Çizim etkileşimi aktifken sayfanın dokunma veya sürükleme ile kaymasını engelle. Benzer tam ekran etkileşimlerde sayfa kaymasını ayrıca değerlendir.
 - Kişi beğenileri hesaplar arasında kalıcıdır; bir hesap diğerini odalardan bağımsız olarak bir kez beğenebilir ve beğenisini geri alamaz.
+- Herkese açık özel odalardaki Tavla ve Eşini Bul turnuvaları 3–16 oyunculu lig veya eleme biçimindedir; eşleşmeler rastgeledir ve tüm maçlar bitmeden yeni tur başlamaz. Lig eşitlikleri ek maçlarla çözülür; Eşini Bul maçında iki galibiyet gerekir. Aktif oyuncu başka maçları izleyemez ve kopan oyuncuya 60 saniye dönüş süresi tanınır.
+- Alt menüde Odalar her tıklamada Public Odalar'ı, Mesajlar bire bir sohbetleri, Profil ise başlangıçtaki Arkadaşlar bölümünü açar.
 - Görsel/etkileşim değişikliklerinde mümkünse uygulama önizlemesini kontrol et; masaüstü ve dar ekran davranışını doğrula.
 
 ## Kod ve doğrulama

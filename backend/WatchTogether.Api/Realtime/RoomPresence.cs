@@ -42,7 +42,8 @@ public sealed record LiveMember(
 public sealed record RoomGiftEffect(string Id, string TargetConnectionId, string GiftId, long Revision);
 public sealed record PlaybackState(Guid? ItemId, bool Playing, double Position, long UpdatedAt);
 public sealed record RoomGameCheckpoint(
-    string ActiveGame, BackgammonSnapshot? Backgammon, MemoryMatchCheckpoint? MemoryMatch);
+    string ActiveGame, BackgammonSnapshot? Backgammon, MemoryMatchCheckpoint? MemoryMatch,
+    TournamentCheckpoint? Tournament = null);
 public sealed record ChatMessage(
     string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null,
     string? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false,
@@ -76,6 +77,10 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public List<Guid> PublicGameParticipants { get; } = [];
     public Backgammon? Backgammon { get; set; }
     public MemoryMatch? MemoryMatch { get; set; }
+    public string? GroupTwoPlayerMode { get; set; }
+    public RoomTournament? Tournament { get; set; }
+    public Dictionary<string, Guid> TournamentWatches { get; } = new();
+    public bool TournamentCheckpointPending { get; set; }
     public RoomPairGameView? RoomPairGame { get; set; }
     public TruthOrDareBottleView? TruthOrDareBottle { get; set; }
     public bool TruthOrDareGameOpen { get; set; }

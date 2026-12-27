@@ -2552,6 +2552,30 @@ select:focus { outline: 1px solid #6f7450; }
 .public-seat-room:not(.room-game-active) .room-content:has(> .coop-game, > .backgammon, > .memory-match, > .taboo-game-backdrop, > .room-activity, > .screen-share-panel) { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
 .public-seat-room .room-call-dock .call-hint { display: none; }
 .public-seat-room .room-call-dock .call-buttons { flex: 0 1 auto; overflow-x: auto; }
+.room-game-active.room-group-two-player-game .room-main-flow > .room-people-section { display: block; flex: none; margin: 0; padding: 0; }
+.room-game-active.room-group-two-player-game .room-people-section > .room-people-grid { display: flex; max-width: none; overflow-x: auto; gap: 8px; padding: 6px 8px 0; }
+.room-game-active.room-group-two-player-game .room-people-section > .room-people-grid > .room-person-card { width: 90px; height: 90px; min-height: 0; flex: 0 0 90px; }
+.room-game-active.room-group-two-player-game .room-main-flow > .room-seats { display: block; width: calc(100% - 16px); height: 96px; flex: 0 0 96px; margin: 6px 8px 0; padding: 0; }
+.room-game-active.room-group-two-player-game .room-seat-grid { display: flex; width: 100%; height: 100%; overflow-x: auto; gap: 8px; }
+.room-game-active.room-group-two-player-game .room-seat-item { width: 90px; height: 100%; flex: 0 0 90px; }
+.room-game-active.room-group-two-player-game .room-content { height: auto; flex: 1 1 0; }
+.room-game-active.room-group-two-player-game .room-content > .backgammon,
+.room-game-active.room-group-two-player-game .room-content > .memory-match { overflow-y: auto; }
+.room-game-active.room-group-two-player-game .backgammon.backgammon-live { grid-template-rows: 58px 116px minmax(180px, 1fr) 82px; }
+.room-game-active.room-group-two-player-game .memory-match.memory-match-live { grid-template-rows: 66px 102px 68px minmax(180px, 1fr) 70px; }
+@media (max-width: 420px) {
+  .room-game-active.room-group-two-player-game .room-call-dock { max-width: calc(100vw - 16px); gap: 3px; padding: 6px; }
+  .room-game-active.room-group-two-player-game .room-call-dock .call-buttons { gap: 3px; }
+  .room-game-active.room-group-two-player-game .room-call-dock .call-button { width: 35px; height: 35px; min-height: 35px; }
+  .room-game-active.room-group-two-player-game .room-call-dock .room-community-toggle { width: auto; min-width: 35px; padding: 4px; }
+  .room-game-active.room-group-two-player-game .room-call-dock .room-chat-toggle { padding: 6px; }
+}
+@media (max-height: 500px) {
+  .room-game-active.room-group-two-player-game .room-main-flow > .room-seats { height: 72px; flex-basis: 72px; }
+  .room-game-active.room-group-two-player-game .room-seat-item,
+  .room-game-active.room-group-two-player-game .room-people-section > .room-people-grid > .room-person-card { width: 66px; flex-basis: 66px; }
+  .room-game-active.room-group-two-player-game .room-people-section > .room-people-grid > .room-person-card { height: 66px; }
+}
 @media (max-width: 640px), (max-height: 500px) {
   .public-seat-room > .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
   .public-seat-room .top-actions { flex-wrap: nowrap; gap: 4px; }

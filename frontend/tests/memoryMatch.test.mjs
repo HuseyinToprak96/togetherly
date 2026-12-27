@@ -19,6 +19,30 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
 const { MemoryMatch } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
+test('public private-room memory game starts with two participants without matchmaking', () => {
+  const members = [
+    { accountId: 'one', displayName: 'Bir', seatIndex: 0 },
+    { accountId: 'two', displayName: 'İki', seatIndex: 1 },
+    { accountId: 'watcher', displayName: 'İzleyici', seatIndex: 2 },
+  ]
+  const props = {
+    game: null, members, myAccountId: 'one', isPublic: true, requireParticipationToStart: true,
+    publicGameParticipantAccountIds: ['one'], connected: true, onStart() {}, onFlip() {},
+    onSetPublicGameParticipation() {},
+  }
+  const waiting = renderToStaticMarkup(createElement(MemoryMatch, props))
+  assert.match(waiting, /İki oyuncu katıldığında oyun otomatik başlar/)
+  assert.doesNotMatch(waiting, /Rakip ara|Başlatmayı tekrar dene/)
+  const ready = renderToStaticMarkup(createElement(MemoryMatch, {
+    ...props, publicGameParticipantAccountIds: ['one', 'two'],
+  }))
+  assert.match(ready, /<button class="primary-button">Başlatmayı tekrar dene<\/button>/)
+  const spectator = renderToStaticMarkup(createElement(MemoryMatch, {
+    ...props, myAccountId: 'watcher', publicGameParticipantAccountIds: ['one', 'two'],
+  }))
+  assert.doesNotMatch(spectator, /Başlatmayı tekrar dene|Rakip ara/)
+})
+
 test('a 16-card game renders all cards and the correct pair count', () => {
   const game = {
     players: ['one', 'two'], cards: Array.from({ length: 16 }, () => ({ value: null, matched: false })),

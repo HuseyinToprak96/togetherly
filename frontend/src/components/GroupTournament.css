@@ -1,0 +1,49 @@
+.group-tournament { --tour-bg: #101e39; --tour-surface: #1a2c4c; --tour-card: #23395a; --tour-text: #f3f7ff; --tour-muted: #b7c8e1; --tour-line: #455d80; box-sizing: border-box; min-width: 0; color: var(--tour-text); background: var(--tour-bg); border: 1px solid var(--tour-line); border-radius: 20px; padding: 18px; transition: background-color .6s ease, color .6s ease, border-color .6s ease; }
+:root[data-app-theme="day"] .group-tournament { --tour-bg: #eef5ff; --tour-surface: #fff; --tour-card: #e5eefb; --tour-text: #182b49; --tour-muted: #536884; --tour-line: #bccce2; }
+.room-game-active .room-content > .group-tournament { flex: 0 0 auto; margin-top: 8px; }
+.room-game-active .room-content > .group-tournament:has(.tournament-intro) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.group-tournament button { font: inherit; cursor: pointer; transition: background-color .45s ease, border-color .45s ease, transform .45s ease, opacity .45s ease; }
+.group-tournament button:disabled { cursor: default; opacity: .58; }
+.tournament-header, .tournament-section-heading, .tournament-intro { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.tournament-header h2, .tournament-intro h3, .tournament-section-heading h3, .tournament-standings h3 { margin: 0; }
+.tournament-header p, .tournament-section-heading p, .tournament-kicker { color: #82aaf4; font-size: .72rem; font-weight: 800; letter-spacing: .14em; margin: 0 0 4px; }
+.tournament-header > span, .tournament-section-heading small { color: var(--tour-muted); font-size: .8rem; }
+.tournament-modes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.tournament-modes button, .tournament-actions button { padding: 9px 14px; border: 1px solid var(--tour-line); border-radius: 12px; color: var(--tour-text); background: var(--tour-surface); }
+.tournament-modes button[aria-pressed="true"], .tournament-actions button:last-of-type { color: #fff; background: #355ec7; border-color: #537ce0; }
+.tournament-intro { margin-top: 18px; padding: 22px; background: var(--tour-surface); border: 1px solid var(--tour-line); border-radius: 16px; }
+.tournament-intro p:not(.tournament-kicker), .tournament-notice { color: var(--tour-muted); margin: 8px 0 0; }
+.tournament-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tournament-actions small { width: 100%; color: var(--tour-muted); }
+.tournament-roster, .tournament-standings, .tournament-bracket, .tournament-watch { margin-top: 22px; }
+.tournament-roster > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tournament-roster > div > span { display: flex; gap: 8px; align-items: center; padding: 7px 10px; border-radius: 12px; background: var(--tour-surface); }
+.tournament-avatar { width: 30px; height: 30px; flex: 0 0 30px; overflow: hidden; border-radius: 50%; }
+.tournament-avatar svg, .tournament-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.tournament-avatar-frame { position: relative; display: inline-flex; flex: 0 0 30px; }
+.tournament-defeat-mark { position: absolute; inset: -2px; pointer-events: none; }
+.tournament-defeat-mark::before, .tournament-defeat-mark::after { content: ''; position: absolute; left: 50%; top: 50%; width: 40px; height: 4px; border-radius: 4px; background: #fa5268; box-shadow: 0 0 0 1px #461220, 0 1px 3px #000b; }
+.tournament-defeat-mark::before { transform: translate(-50%, -50%) rotate(45deg); }
+.tournament-defeat-mark::after { transform: translate(-50%, -50%) rotate(-45deg); }
+.tournament-standings ol { list-style: decimal; margin: 10px 0 0; padding: 0 0 0 32px; }
+.tournament-standings li { padding: 8px; border-bottom: 1px solid var(--tour-line); }
+.tournament-standings li span { display: inline-block; width: calc(100% - 80px); }
+.tournament-scroll { display: flex; align-items: stretch; gap: 34px; overflow-x: auto; padding: 20px 10px 24px; overscroll-behavior-x: contain; touch-action: pan-x pan-y; scrollbar-color: #6486c2 transparent; }
+.tournament-round { flex: 0 0 230px; display: flex; flex-direction: column; justify-content: space-around; gap: 18px; animation: tournament-round-enter 1.4s ease both; }
+@keyframes tournament-round-enter { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
+.tournament-round h4 { margin: 0; color: var(--tour-muted); font-size: .85rem; }
+.tournament-round h4 span { float: right; font-size: .7rem; }
+.tournament-match { position: relative; display: grid; width: 100%; padding: 10px; border: 1px solid var(--tour-line); border-radius: 14px; color: var(--tour-text); background: var(--tour-card); text-align: left; }
+.tournament-match:not(:disabled):hover { border-color: #79a3ff; transform: translateY(-2px); }
+.tournament-match.is-selected, .tournament-match.is-selected:not(:disabled):hover { z-index: 1; border-color: #79a3ff; box-shadow: 0 8px 24px #07132980, 0 0 0 2px #79a3ff; transform: scale(1.06); }
+.tournament-match:disabled { opacity: 1; }
+.tournament-round:not(:last-child) .tournament-match::after { content: ''; position: absolute; top: 50%; right: -34px; width: 33px; border-top: 1px solid var(--tour-line); }
+.tournament-player { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
+.tournament-player strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tournament-player em { font-style: normal; font-weight: 800; }
+.tournament-player.is-loser { color: var(--tour-muted); }
+.tournament-match-divider { text-align: center; color: var(--tour-muted); font-size: .62rem; letter-spacing: .12em; }
+.tournament-watch > h3 { color: var(--tour-text); }
+.tournament-watch .backgammon, .tournament-watch .memory-match { min-height: 550px; }
+@media (max-width: 600px) { .group-tournament { padding: 12px; border-radius: 14px; } .tournament-header > span { font-size: .7rem; } .tournament-intro { align-items: stretch; flex-direction: column; padding: 14px; } .tournament-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; } .tournament-round { flex-basis: 210px; } .tournament-watch .backgammon, .tournament-watch .memory-match { min-height: 500px; } }
+@media (prefers-reduced-motion: reduce) { .group-tournament, .group-tournament button { transition: none; } .tournament-round { animation: none; } }

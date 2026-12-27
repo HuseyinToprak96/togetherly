@@ -1,0 +1,6 @@
+.tournament-seed-header > div { min-width: 0; display: flex; flex-direction: column; }
+.tournament-seed-header small { color: var(--muted); font-size: .68rem; }
+.tournament-seed-header button { flex: none; }
+.tournament-seed-listeners { position: fixed; z-index: 31; right: 12px; bottom: 76px; max-width: calc(100vw - 24px); padding: 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--panel); box-shadow: 0 8px 24px #0006; }
+.tournament-seed-listeners button { float: right; margin-left: 12px; }
+.tournament-seed-listeners p { margin: 8px 0 0; }

@@ -28,6 +28,27 @@ test('two-person games are offered in pair and public rooms', () => {
   assert.match(pistiSource, /twoPlayer \? '2 OYUNCU · İKİLİ PİŞTİ'/)
 })
 
+test('public private-room two-player games offer two seats without the pair matchmaking lobby', () => {
+  assert.match(roomSource, /isGroupRoom && \(state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match'\) \? 2 : 4/)
+  assert.match(roomSource, /state\.publicGameParticipantAccountIds\.length >= seatPromptCapacity/)
+  assert.match(roomSource, /pairGameLobbyActive && state\.isOneToOne/)
+  assert.equal((roomSource.match(/requireParticipationToStart=\{isGroupRoom\}/g) ?? []).length, 2)
+})
+
+test('public private-room two-player games retain room seats, listener dialog, and media dock', () => {
+  assert.match(roomSource, /const groupTwoPlayerGameActive = Boolean\(gamesEnabled && isGroupRoom &&\s*\(state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match'\)\)/)
+  assert.match(roomSource, /groupTwoPlayerGameActive \? ' room-group-two-player-game' : ''/)
+  assert.match(cssSource, /\.room-game-active\.room-group-two-player-game \.room-main-flow > \.room-people-section \{ display: block;/)
+  assert.match(cssSource, /\.room-game-active\.room-group-two-player-game \.room-main-flow > \.room-seats \{ display: block;/)
+  assert.match(cssSource, /\.room-game-active\.room-group-two-player-game \.room-seat-grid \{[^}]*overflow-x: auto;/)
+  assert.match(cssSource, /\.room-game-active\.room-group-two-player-game \.room-call-dock \.call-button \{ width: 35px;/)
+  assert.match(roomSource, /<CallPanel call=\{call\}/)
+  assert.match(roomSource, /timeExtension=\{timeExtension\}/)
+  assert.match(roomSource, /leaveSeat=\{state\.isPublic/)
+  assert.match(roomSource, /chatControl=\{roomElement \? <RoomChat/)
+  assert.match(roomSource, /guestsOpen=\{showGuests\}/)
+})
+
 test('game layout gives the table area full available room width and height', () => {
   assert.match(cssSource, /\.app-shell\.room-game-active/)
   assert.match(cssSource, /\.room-game-active \.room-content/)

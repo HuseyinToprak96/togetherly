@@ -4,7 +4,7 @@ import test from 'node:test'
 import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/Backgammon.tsx', import.meta.url), 'utf8')
-const reactMock = 'data:text/javascript,export const useState=(initial)=>globalThis.backgammonTestState(initial);export const useEffect=()=>{};export const useRef=(initial)=>({current:initial})'
+const reactMock = 'data:text/javascript,export const useState=(initial)=>globalThis.backgammonTestState(initial);export const useEffect=(effect,deps)=>globalThis.backgammonTestEffect(effect,deps);export const useRef=(initial)=>globalThis.backgammonTestRef(initial)'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -15,13 +15,30 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/Avatar'", "from 'data:text/javascript,export function Avatar(){return null}'")
 const { Backgammon } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
-function harness(legalMoves, extra = {}) {
+function harness(legalMoves, extra = {}, runEffects = false) {
   const state = []
+  const effects = []
   let hook = 0
+  let pendingEffects = []
   globalThis.backgammonTestState = (initial) => {
     const index = hook++
     if (!(index in state)) state[index] = initial
-    return [state[index], (value) => { state[index] = value }]
+    return [state[index], (value) => { state[index] = typeof value === 'function' ? value(state[index]) : value }]
+  }
+  globalThis.backgammonTestRef = (initial) => {
+    const index = hook++
+    if (!(index in state)) state[index] = { current: initial }
+    return state[index]
+  }
+  globalThis.backgammonTestEffect = (effect, deps) => {
+    const index = hook++
+    if (!runEffects) return
+    const previous = effects[index]
+    if (previous && deps.length === previous.deps.length && deps.every((dep, i) => Object.is(dep, previous.deps[i]))) return
+    pendingEffects.push(() => {
+      previous?.cleanup?.()
+      effects[index] = { deps, cleanup: effect() }
+    })
   }
   const moves = []
   const props = {
@@ -36,7 +53,9 @@ function harness(legalMoves, extra = {}) {
   }
   const render = () => {
     hook = 0
+    pendingEffects = []
     const root = Backgammon(props)
+    pendingEffects.forEach((effect) => effect())
     const elements = []
     const visit = (node) => {
       if (Array.isArray(node)) return node.forEach(visit)
@@ -50,11 +69,75 @@ function harness(legalMoves, extra = {}) {
   return { render, moves, props }
 }
 
+test('roll countdown restarts at ten on every new turn without restarting on reconnect', () => {
+  const oldWindow = globalThis.window
+  const intervals = new Map()
+  let nextInterval = 0
+  let rolls = 0
+  globalThis.window = {
+    setInterval(callback) { const id = ++nextInterval; intervals.set(id, callback); return id },
+    clearInterval(id) { intervals.delete(id) },
+  }
+  try {
+    const ui = harness([], {
+      game: {
+        players: ['one', 'two'], board: Array(24).fill(0), bar: [0, 0], off: [0, 0],
+        turn: 0, dice: [], lastRoll: [], winner: null, legalMoves: [],
+      },
+      onRoll: async () => { rolls++ },
+    }, true)
+    const remaining = () => find(ui.render(), (element) => typeof element.props?.children === 'string'
+      && element.props.children.startsWith('Zar At ·')).props.children
+    const tick = () => { for (const callback of [...intervals.values()]) callback() }
+    assert.equal(remaining(), 'Zar At · 10s')
+    tick(); tick(); tick()
+    assert.equal(remaining(), 'Zar At · 7s')
+    ui.props.connected = false
+    ui.render()
+    ui.props.connected = true
+    assert.equal(remaining(), 'Zar At · 7s')
+    ui.props.game = { ...ui.props.game, dice: [2, 4] }
+    ui.render()
+    ui.props.game = { ...ui.props.game, turn: 1, dice: [] }
+    ui.render()
+    ui.props.game = { ...ui.props.game, turn: 0 }
+    assert.equal(remaining(), 'Zar At · 10s')
+    for (let i = 0; i < 9; i++) tick()
+    assert.equal(remaining(), 'Zar At · 1s')
+    assert.equal(rolls, 0)
+    tick()
+    assert.equal(rolls, 1)
+  } finally {
+    globalThis.window = oldWindow
+  }
+})
+
 function find(elements, predicate) {
   const element = elements.find(predicate)
   assert.ok(element, 'expected control was not found')
   return element
 }
+
+test('public private-room backgammon uses two local participants without matchmaking', () => {
+  const members = [
+    { accountId: 'one', displayName: 'Bir', seatIndex: 0 },
+    { accountId: 'two', displayName: 'İki', seatIndex: 1 },
+    { accountId: 'watcher', displayName: 'İzleyici', seatIndex: 2 },
+  ]
+  const ui = harness([], {
+    game: null, members, isPublic: true, requireParticipationToStart: true,
+    publicGameParticipantAccountIds: ['one'], onSetPublicGameParticipation: async () => {},
+  })
+  let elements = ui.render()
+  assert.ok(elements.some((element) => element.props?.children === 'İki oyuncu katıldığında tavla otomatik başlar.'))
+  assert.equal(elements.some((element) => element.props?.children === 'Rakip ara'), false)
+  assert.equal(elements.some((element) => element.props?.children === 'Başlatmayı tekrar dene'), false)
+  ui.props.publicGameParticipantAccountIds = ['one', 'two']
+  elements = ui.render()
+  assert.equal(find(elements, (element) => element.props?.children === 'Başlatmayı tekrar dene').props.disabled, false)
+  ui.props.myAccountId = 'watcher'
+  assert.equal(ui.render().some((element) => element.props?.children === 'Başlatmayı tekrar dene'), false)
+})
 
 test('bearing off offers the legal die choices and submits the selected die', async () => {
   const ui = harness([{ from: 3, to: -1, die: 4 }, { from: 3, to: -1, die: 6 }])

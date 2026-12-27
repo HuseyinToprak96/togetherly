@@ -32,6 +32,155 @@ using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
+foreach (var playerCount in Enumerable.Range(3, 14))
+{
+    var tournament = new RoomTournament("backgammon", "league", 90);
+    var contestants = Enumerable.Range(0, playerCount)
+        .Select(index => new TournamentPlayer(Guid.NewGuid(), $"Oyuncu {index + 1}", null)).ToArray();
+    foreach (var contestant in contestants) tournament.Join(contestant);
+    tournament.Start(0);
+    var pairings = new HashSet<(Guid, Guid)>();
+    while (!tournament.Finished && tournament.CurrentRound?.Phase == "league")
+    {
+        var matches = tournament.CurrentRound.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().ToArray();
+        foreach (var match in matches)
+        {
+            var pair = match.Players.Select(player => player.AccountId).Order().ToArray();
+            Check(pairings.Add((pair[0], pair[1])), "league opponents meet only once");
+            tournament.CompleteGame(match.Id, 0, 0);
+        }
+        Check(tournament.Advance(3000), "league advances when all matches finish");
+    }
+    Check(pairings.Count == playerCount * (playerCount - 1) / 2,
+        "league schedules every pair exactly once for 3-16 players");
+
+    var knockout = new RoomTournament("backgammon", "elimination", 90);
+    foreach (var contestant in contestants) knockout.Join(contestant);
+    knockout.Start(0);
+    var knockoutGames = 0;
+    while (!knockout.Finished)
+    {
+        var matches = knockout.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().ToArray();
+        foreach (var match in matches)
+        {
+            knockout.CompleteGame(match.Id, 0, 0);
+            knockoutGames++;
+            if (matches.Any(other => !other.Finished))
+                Check(knockout.NextRoundAt is null, "elimination round waits for every match");
+        }
+        Check(knockout.Advance(3000), "completed elimination round advances");
+    }
+    Check(knockout.Champion is not null && knockoutGames == playerCount - 1,
+        "random byes produce one champion and n-1 matches for 3-16 players");
+}
+
+var tournamentSeries = new RoomTournament("memory-match", "elimination", 90);
+var tournamentPlayers = Enumerable.Range(0, 3)
+    .Select(index => new TournamentPlayer(Guid.NewGuid(), $"Oyuncu {index + 1}", null)).ToArray();
+var tiedLeague = new RoomTournament("backgammon", "league", 90);
+foreach (var contestant in tournamentPlayers) tiedLeague.Join(contestant);
+tiedLeague.Start(0);
+while (tiedLeague.CurrentRound?.Phase == "league")
+{
+    var match = tiedLeague.CurrentRound.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().Single();
+    var firstIndex = Array.FindIndex(tournamentPlayers, player => player.AccountId == match.Players[0].AccountId);
+    var secondIndex = Array.FindIndex(tournamentPlayers, player => player.AccountId == match.Players[1].AccountId);
+    tiedLeague.CompleteGame(match.Id, (firstIndex + 1) % 3 == secondIndex ? 0 : 1, 0);
+    tiedLeague.Advance(3000);
+}
+Check(!tiedLeague.Finished && tiedLeague.CurrentRound?.Phase == "playoff" &&
+      tiedLeague.Points.Values.All(points => points == 1),
+    "a tied league starts a playoff instead of declaring a champion");
+while (!tiedLeague.Finished)
+{
+    foreach (var match in tiedLeague.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>())
+        tiedLeague.CompleteGame(match.Id, 0, 0);
+    tiedLeague.Advance(3000);
+}
+Check(tiedLeague.Champion is not null, "league playoff produces one champion");
+foreach (var contestant in tournamentPlayers) tournamentSeries.Join(contestant);
+tournamentSeries.Start(0);
+var tournamentMatch = tournamentSeries.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().Single();
+Check(!tournamentSeries.CanWatch(tournamentMatch.Players[0].AccountId, Guid.NewGuid()),
+    "players cannot request a nonexistent match");
+tournamentSeries.CompleteGame(tournamentMatch.Id, 0, 0);
+tournamentSeries.CompleteGame(tournamentMatch.Id, null, 0);
+tournamentSeries.CompleteGame(tournamentMatch.Id, 1, 0);
+Check(!tournamentMatch.Finished && tournamentSeries.NextRoundAt is null,
+    "memory match draws do not count as a win and the round waits for two wins");
+tournamentSeries.CompleteGame(tournamentMatch.Id, 0, 0);
+Check(tournamentMatch.Finished && tournamentMatch.Winner == tournamentMatch.Players[0].AccountId &&
+      !tournamentSeries.Advance(2999) && tournamentSeries.Advance(3000),
+    "memory match requires two wins and the next round starts after the transition");
+
+var watchTournament = new RoomTournament("backgammon", "elimination", 90);
+foreach (var index in Enumerable.Range(0, 4))
+    watchTournament.Join(new TournamentPlayer(Guid.NewGuid(), $"Oyuncu {index + 1}", null));
+watchTournament.Start(0);
+var concurrentMatches = watchTournament.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().ToArray();
+var watchingPlayer = concurrentMatches[0].Players[0].AccountId;
+Check(watchTournament.CanWatch(watchingPlayer, concurrentMatches[0].Id) &&
+      !watchTournament.CanWatch(watchingPlayer, concurrentMatches[1].Id) &&
+      watchTournament.CanWatch(null, concurrentMatches[1].Id),
+    "active players can only watch their own match while spectators may select another");
+var restrictedView = watchTournament.ViewFor(watchingPlayer, concurrentMatches[1].Id);
+Check(restrictedView.WatchingMatch == concurrentMatches[0].Id &&
+      restrictedView.Backgammon?.Players.Contains(watchingPlayer) == true,
+    "a player requesting another match receives only their own game state");
+watchTournament.CompleteGame(concurrentMatches[0].Id, 0, 0);
+Check(watchTournament.CanWatch(watchingPlayer, concurrentMatches[1].Id) &&
+      watchTournament.NextRoundAt is null && !watchTournament.Advance(3000),
+    "finished players can spectate but the next round waits for every match");
+
+var restoredTournament = RoomTournament.Restore(JsonSerializer.Deserialize<TournamentCheckpoint>(
+    JsonSerializer.Serialize(watchTournament.Checkpoint()))!);
+Check(restoredTournament.CurrentRound?.Slots.Count == 2 &&
+      restoredTournament.CurrentRound.Slots.Single(slot => slot.Match?.Id == concurrentMatches[0].Id).Finished &&
+      !restoredTournament.CanWatch(concurrentMatches[1].Players[0].AccountId, concurrentMatches[0].Id),
+    "restart restores match progress and keeps active-player spectating restrictions");
+var savedTournamentMatch = concurrentMatches[1].Checkpoint();
+var inconsistentPlayersRejected = false;
+try
+{
+    TournamentMatch.Restore(savedTournamentMatch with
+    {
+        Backgammon = savedTournamentMatch.Backgammon! with { Players = [Guid.NewGuid(), Guid.NewGuid()] }
+    }, "backgammon", 90);
+}
+catch (InvalidDataException) { inconsistentPlayersRejected = true; }
+Check(inconsistentPlayersRejected, "tournament restore rejects game state belonging to different players");
+
+var disconnectTournament = new RoomTournament("backgammon", "elimination", 90);
+foreach (var index in Enumerable.Range(0, 4))
+    disconnectTournament.Join(new TournamentPlayer(Guid.NewGuid(), $"Bağlantı {index + 1}", null));
+disconnectTournament.Start(0);
+var disconnectMatch = disconnectTournament.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().First();
+var allConnected = disconnectTournament.Players.Select(player => player.AccountId).ToHashSet();
+var absent = disconnectMatch.Players.Select(player => player.AccountId).ToHashSet();
+var othersConnected = allConnected.Except(absent).ToHashSet();
+disconnectTournament.Tick(1000, othersConnected);
+disconnectTournament.Tick(60999, othersConnected);
+Check(!disconnectMatch.Finished, "disconnected players receive the full 60-second grace period");
+disconnectTournament.Tick(61000, othersConnected);
+Check(disconnectMatch.Finished && disconnectMatch.Winner is null &&
+      absent.All(id => disconnectTournament.Forfeited.Contains(id)) && disconnectTournament.NextRoundAt is null,
+    "both players forfeiting together eliminates both while other matches keep the round open");
+var reconnectTournament = new RoomTournament("backgammon", "elimination", 90);
+foreach (var contestant in tournamentPlayers) reconnectTournament.Join(contestant);
+reconnectTournament.Start(0);
+var reconnectMatch = reconnectTournament.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().Single();
+var reconnecting = reconnectMatch.Players[0].AccountId;
+var reconnectAll = reconnectTournament.Players.Select(player => player.AccountId).ToHashSet();
+var reconnectMissing = reconnectAll.Where(id => id != reconnecting).ToHashSet();
+reconnectTournament.Tick(1000, reconnectMissing);
+reconnectTournament.Tick(30000, reconnectAll);
+reconnectTournament.Tick(61000, reconnectMissing);
+reconnectTournament.Tick(120999, reconnectMissing);
+Check(!reconnectMatch.Finished, "reconnection resets the 60-second grace period");
+reconnectTournament.Tick(121000, reconnectMissing);
+Check(reconnectMatch.Finished && reconnectMatch.Winner == reconnectMatch.Players[1].AccountId,
+    "a player disconnected for a fresh 60 seconds forfeits to their opponent");
+
 var staticTestRoot = Path.Combine(Path.GetTempPath(), $"togetherly-static-{Guid.NewGuid():N}");
 Directory.CreateDirectory(Path.Combine(staticTestRoot, "assets"));
 try
@@ -4423,6 +4572,109 @@ Check(publicGameLive.Members["public-player-one"].SeatIndex == 0 &&
     "players and other voice members keep their seats when a public game starts");
 Check(!publicGameLive.IsInVoice(publicGameLive.Members["public-spectator"], LiveRoom.Now()),
     "spectator sending likes is not in voice");
+foreach (var gameId in new[] { "backgammon", "memory-match" })
+{
+    foreach (var cardKind in new RoomCardKind?[] { RoomCardKind.Daily, RoomCardKind.Unlimited, null })
+    {
+        var groupOwner = Guid.NewGuid();
+        var groupPlayerIds = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+        var groupRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, groupOwner, false, 4, true);
+        groupRoom.CardKind = cardKind;
+        groupRoom.ActiveGame = gameId;
+        groupRoom.GroupTwoPlayerMode = "pair";
+        var groupHubs = groupPlayerIds.Select((id, index) =>
+        {
+            var connectionId = $"group-two-player-{gameId}-{groupRoom.Id:N}-{index}";
+            groupRoom.Members[connectionId] = new LiveMember(connectionId, $"Player {index}", false, false, false, id, SeatIndex: index);
+            presence.Track(connectionId, groupRoom.Id);
+            return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+                socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
+            {
+                Context = new TestContext(connectionId),
+                Clients = new TestCallerClients(hub.Proxy)
+            };
+        }).ToArray();
+        await groupHubs[0].SetPublicGameParticipation(true);
+        Check(groupRoom.Backgammon is null && groupRoom.MemoryMatch is null,
+            $"{gameId} in group room {cardKind} waits for a second player");
+        groupRoom.PublicGameParticipants.Add(groupPlayerIds[1]);
+        try
+        {
+            if (gameId == "backgammon") await groupHubs[2].StartBackgammon();
+            else await groupHubs[2].StartMemoryMatch();
+            throw new Exception("group spectator started the game");
+        }
+        catch (HubException error)
+        {
+            Check(error.Message.Contains("oyuncu olarak katılmalısın"),
+                $"{gameId} in group room {cardKind} cannot be started by a spectator");
+        }
+        groupRoom.PublicGameParticipants.Remove(groupPlayerIds[1]);
+        await groupHubs[1].SetPublicGameParticipation(true);
+        var selectedPlayers = gameId == "backgammon"
+            ? groupRoom.Backgammon?.Snapshot().Players
+            : groupRoom.MemoryMatch?.Snapshot().Players;
+        Check(selectedPlayers is not null && selectedPlayers.SequenceEqual(groupPlayerIds[..2]),
+            $"{gameId} in group room {cardKind} starts automatically with the two participants, not the owner or spectator");
+        try { await groupHubs[2].SetPublicGameParticipation(true); throw new Exception("third group player joined"); }
+        catch (HubException) { }
+        try
+        {
+            if (gameId == "backgammon") await groupHubs[2].RollBackgammon();
+            else await groupHubs[2].FlipMemoryCard(0);
+            throw new Exception("group spectator played");
+        }
+        catch (HubException) { }
+        Check(groupRoom.PublicGameParticipants.SequenceEqual(groupPlayerIds[..2]),
+            $"{gameId} in group room {cardKind} keeps the spectator out of the game");
+    }
+}
+foreach (var gameId in new[] { "backgammon", "memory-match" })
+{
+    var tournamentIds = Enumerable.Range(0, 5).Select(_ => Guid.NewGuid()).ToArray();
+    var tournamentRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, tournamentIds[0], false, 4, true);
+    tournamentRoom.ActiveGame = gameId;
+    var eventClients = Enumerable.Range(0, 5).Select(_ => new TestCallerClients(hub.Proxy)).ToArray();
+    var tournamentHubs = tournamentIds.Select((id, index) =>
+    {
+        var connectionId = $"tournament-{gameId}-{tournamentRoom.Id:N}-{index}";
+        tournamentRoom.Members[connectionId] = new LiveMember(connectionId, $"Oyuncu {index}", false, false,
+            index == 0, id, IsRoomOwner: index == 0, SeatIndex: index < 4 ? index : null);
+        presence.Track(connectionId, tournamentRoom.Id);
+        return new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+            socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy)
+        {
+            Context = new TestContext(connectionId), Clients = eventClients[index]
+        };
+    }).ToArray();
+    try { await tournamentHubs[1].SetGroupTwoPlayerMode("elimination"); throw new Exception("non-manager selected mode"); }
+    catch (HubException) { }
+    await tournamentHubs[0].SetGroupTwoPlayerMode("elimination");
+    for (var index = 0; index < 4; index++) await tournamentHubs[index].JoinTournament(true);
+    try { await tournamentHubs[4].JoinTournament(true); throw new Exception("listener joined tournament"); }
+    catch (HubException) { }
+    try { await tournamentHubs[1].StartTournament(); throw new Exception("non-manager started tournament"); }
+    catch (HubException) { }
+    await tournamentHubs[0].StartTournament();
+    var matches = tournamentRoom.Tournament!.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().ToArray();
+    var activePlayer = Array.IndexOf(tournamentIds, matches[0].Players[0].AccountId);
+    try { await tournamentHubs[activePlayer].WatchTournamentMatch(matches[1].Id); throw new Exception("active player watched another match"); }
+    catch (HubException) { }
+    await tournamentHubs[4].WatchTournamentMatch(matches[1].Id);
+    try
+    {
+        if (gameId == "backgammon") await tournamentHubs[4].TournamentRoll(matches[1].Id);
+        else await tournamentHubs[4].TournamentFlip(matches[1].Id, 0);
+        throw new Exception("spectator played in tournament");
+    }
+    catch (HubException) { }
+    var deliveredViews = eventClients[0].ClientEvents.Where(item => item.Method == "tournamentChanged")
+        .Select(item => item.Args[0]).OfType<TournamentView>().Where(view => view.Started).ToArray();
+    Check(matches.Length == 2 && deliveredViews.Length == 5 &&
+          deliveredViews.Where(view => view.WatchingMatch is not null).All(view =>
+              view.Game == "backgammon" ? view.Backgammon is not null : view.MemoryMatch is not null),
+        $"{gameId} tournament starts two simultaneous matches and sends filtered views separately");
+}
 var likeCountController = new MemberLikesController(database);
 As(likeCountController, publicPlayerTwo);
 async Task<int> ProfileLikes() =>

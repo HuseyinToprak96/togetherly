@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import ts from 'typescript'
 import { createServer } from 'vite'
 
 test('opening the lobby shows login without a session and rooms while restoring a session', async () => {
@@ -44,4 +46,38 @@ test('failed session restoration returns to login and inline login opens rooms',
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
   assert.match(source, /setAccount\(null\)\s+setActiveTab\('profile'\)\s+setAccountMode\('login'\)/)
   assert.match(source, /setAuthDialogOpen\(false\)\s+if \(!authDialogOpen\) setActiveTab\('rooms'\)/)
+})
+
+test('bottom navigation returns to the default room, message and profile sections on every click', async () => {
+  const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  const tree = ts.createSourceFile('Lobby.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const handlers = new Map()
+  function visit(node) {
+    if (ts.isJsxOpeningElement(node)) {
+      const id = node.attributes.properties.find((property) => ts.isJsxAttribute(property) && property.name.getText(tree) === 'id')
+      const click = node.attributes.properties.find((property) => ts.isJsxAttribute(property) && property.name.getText(tree) === 'onClick')
+      if (id?.initializer && ts.isStringLiteral(id.initializer) && click?.initializer && ts.isJsxExpression(click.initializer))
+        handlers.set(id.initializer.text, click.initializer.expression.getText(tree))
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(tree)
+  for (const [id, initial, expected] of [
+    ['rooms-tab', { activeTab: 'profile', roomSection: 'private' }, { activeTab: 'rooms', roomSection: 'public' }],
+    ['messages-tab', { activeTab: 'rooms', messageCategory: 'groups' }, { activeTab: 'messages', messageCategory: 'direct' }],
+    ['profile-tab', { activeTab: 'messages', profileSubtab: 'wallet' }, { activeTab: 'profile', profileSubtab: 'friends' }],
+  ]) {
+    const state = { ...initial }
+    const set = (key) => (value) => { state[key] = value }
+    assert.ok(handlers.has(id), `${id} has a click handler`)
+    const click = runInNewContext(`(${handlers.get(id)})`, {
+      setActiveTab: set('activeTab'), setRoomSection: set('roomSection'),
+      setMessageCategory: set('messageCategory'), setProfileSubtab: set('profileSubtab'),
+    })
+    click()
+    assert.deepEqual(state, expected)
+    Object.assign(state, initial, { activeTab: expected.activeTab })
+    click()
+    assert.deepEqual(state, expected, `${id} also resets its sub-section when already selected`)
+  }
 })
