@@ -70,16 +70,18 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
         const rewardClaimed = progress.taskRewardClaimed?.[index] ?? index < done
         const complete = rewardClaimed
         const held = taskCompleted && !rewardClaimed
-        const active = !taskCompleted && !complete
+        const previousCompleted = index === 0 || (progress.taskCompleted?.[index - 1] ?? index - 1 < done)
+        const locked = !previousCompleted && !taskCompleted && !complete
+        const active = !locked && !taskCompleted && !complete
         const parallelCurrent = progress.taskCurrents?.[index]
         const current = taskCompleted || complete
           ? task.target
           : Math.min(parallelCurrent ?? (index === done ? progress.current : 0), task.target)
         const percent = Math.max(0, Math.min(100, Math.floor(current / task.target * 100)))
-        return <li key={index} className={`daily-task-card${complete ? ' is-complete' : held ? ' is-held' : active ? ' is-active' : ''}`}>
+        return <li key={index} className={`daily-task-card${complete ? ' is-complete' : held ? ' is-held' : locked ? ' is-locked' : active ? ' is-active' : ''}`}>
           <div className="daily-task-top">
-            <div className="daily-task-icon" aria-hidden="true">{complete ? '✅' : held ? '🎁' : taskIcons[task.type]}</div>
-            <div className="daily-task-info"><div className="daily-task-kicker">{complete ? 'TAMAMLANDI' : held ? 'ÖDÜL SIRADA' : 'YAPILABİLİR GÖREV'}</div>
+            <div className="daily-task-icon" aria-hidden="true">{complete ? '✅' : held ? '🎁' : locked ? '🔒' : taskIcons[task.type]}</div>
+            <div className="daily-task-info"><div className="daily-task-kicker">{complete ? 'TAMAMLANDI' : held ? 'ÖDÜL SIRADA' : locked ? 'KİTLİ GÖREV' : 'YAPILABİLİR GÖREV'}</div>
               <h3>{taskTitle(task)}</h3>
               {task.type === 'friend-call' && <p>Her biriyle en az {task.callMinutes} dakika görüş</p>}
             </div>
@@ -89,7 +91,7 @@ export function DailyTaskList({ overview }: { overview: DailyTaskOverview }) {
             aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
             <span style={{ width: `${percent}%` }} />
           </div>
-          <div className="daily-task-footer"><span>{complete ? 'Harika, görevi tamamladın!' : held ? 'Görev tamamlandı · ödül sırası bekleniyor' : progressText(task, current)}</span>
+          <div className="daily-task-footer"><span>{complete ? 'Harika, görevi tamamladın!' : held ? 'Görev tamamlandı · ödül sırası bekleniyor' : locked ? 'Önceki görev tamamlanınca açılır' : progressText(task, current)}</span>
             <span className="daily-task-reward"><span aria-hidden="true">🪙</span> {rewardTitle(task)}</span></div>
         </li>
       })}

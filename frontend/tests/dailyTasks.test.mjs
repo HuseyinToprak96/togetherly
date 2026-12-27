@@ -42,6 +42,7 @@ test('daily tasks support parallel completion and ordered held rewards', async (
     }))
     assert.match(html, /is-complete[\s\S]*?✅[\s\S]*?aria-valuenow="100"/)
     assert.match(html, /is-active[\s\S]*?aria-valuenow="50"/)
+    assert.match(html, /is-locked[\s\S]*?🔒[\s\S]*?Önceki görev tamamlanınca açılır/)
     assert.match(html, /is-held/)
     assert.match(html, /Görev tamamlandı · ödül sırası bekleniyor/)
     assert.match(html, /Her biriyle en az 5 dakika görüş/)
@@ -52,6 +53,12 @@ test('daily tasks support parallel completion and ordered held rewards', async (
   } finally {
     await server.close()
   }
+})
+
+test('gold history is available from the profile ellipsis menu', async () => {
+  const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  assert.match(source, /<ActionMenu label="Profil işlemleri">[\s\S]*?<ActionIcon name="gold" \/><span>Altın geçmişi<\/span>/)
+  assert.doesNotMatch(source, /id="account-gold-history-tab"[\s\S]*?<b>Altın geçmişi<\/b>/)
 })
 
 test('task tab is labeled, toggles closed and displays a new badge only for unseen tasks', async () => {

@@ -2159,6 +2159,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                             onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
                             <ActionIcon name="edit" /><span>Hakkında bilgisini düzenle</span>
                           </button>
+                          {goldEnabled && <button
+                            id="account-gold-history-tab"
+                            type="button"
+                            aria-controls="account-gold-history-panel"
+                            onClick={() => setProfileSubtab('gold-history')}>
+                            <ActionIcon name="gold" /><span>Altın geçmişi</span>
+                          </button>}
                           <button type="button" onClick={() => setBlockedDialogOpen(true)}>
                             <ActionIcon name="blocked" /><span>Engellediklerim</span>
                           </button>
@@ -2380,18 +2387,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 onClick={() => setProfileSubtab('rooms')}>
                 <ActionIcon name="rooms" /> <b>Odalarım</b>
               </button>
-              {goldEnabled && !account.isGuest && <button
-                id="account-gold-history-tab"
-                role="tab"
-                aria-selected={visibleProfileSubtab === 'gold-history'}
-                aria-controls="account-gold-history-panel"
-                aria-label="Altın geçmişi"
-                title="Altın geçmişi"
-                className={visibleProfileSubtab === 'gold-history' ? 'active' : ''}
-                onClick={() => setProfileSubtab('gold-history')}
-              >
-                <ActionIcon name="gold" /> <b>Altın geçmişi</b>
-              </button>}
             </nav>
             {visibleProfileSubtab === 'calls' && <CallHistory key={account.id} />}
             {goldEnabled && visibleProfileSubtab === 'gold-history' && <WalletHistory key={account.id} id="account-gold-history-panel" labelledBy="account-gold-history-tab" />}

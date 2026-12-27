@@ -28,12 +28,14 @@
 .daily-task-card.is-active { border-color: #58b978; box-shadow: 0 0 0 1px rgba(88,185,120,.18); }
 .daily-task-card.is-complete { border-color: rgba(88,185,120,.35); }
 .daily-task-card.is-held { border-color: rgba(245,201,108,.55); box-shadow: 0 0 0 1px rgba(245,201,108,.12); }
+.daily-task-card.is-locked { border-style: dashed; opacity: .72; background: color-mix(in srgb, var(--panel) 82%, transparent); }
 .daily-task-top { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .daily-task-icon { display: grid; flex: 0 0 42px; place-items: center; height: 42px; border-radius: 13px; background: rgba(var(--accent-rgb),.13); font-size: 21px; }
 .daily-task-info { min-width: 0; flex: 1; }
 .daily-task-kicker { color: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: .09em; }
 .daily-task-card.is-active .daily-task-kicker, .daily-task-card.is-complete .daily-task-kicker { color: #4aab6b; }
 .daily-task-card.is-held .daily-task-kicker { color: #d3a84f; }
+.daily-task-card.is-locked .daily-task-kicker { color: var(--muted); }
 .daily-task-info h3 { margin: 3px 0 0; color: var(--ink); font-size: 14px; line-height: 1.35; }
 .daily-task-info p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
 .daily-task-percent { color: var(--muted); font-size: 12px; font-weight: 800; }
