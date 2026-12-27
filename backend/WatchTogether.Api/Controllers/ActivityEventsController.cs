@@ -17,10 +17,14 @@ public sealed class ActivityEventsController(ActivityAuditService audit, RoomPre
     private static readonly HashSet<string> Actions =
         ["screen", "button", "link", "select", "checkbox", "input", "room-entry", "seat", "settings", "game", "notifications", "error",
          "open-games", "close", "join", "create-room", "send", "leave", "save", "retry", "search", "delete", "cancel", "accept",
-         "game-okey101", "game-taboo", "game-backgammon", "game-memory-match", "game-element-parkour",
+         "game-okey101", "game-taboo", "game-backgammon", "game-memory-match", "game-element-parkour", "game-truth-or-dare",
          "section-overview", "section-members", "section-gold", "section-recovery", "section-ban", "section-bans",
          "section-reports", "section-new-report", "section-moderators", "section-themes", "section-room-themes",
-         "section-games", "section-social", "section-buttons", "section-avatars", "section-public-rooms", "section-administrators", "section-activity"];
+         "section-games", "section-social", "section-buttons", "section-avatars", "section-public-rooms", "section-administrators", "section-activity",
+         "section-service-requests", "section-daily-games", "section-daily-tasks", "section-bot-settings",
+         "nav-tasks", "nav-games", "nav-rooms", "nav-messages", "nav-profile", "nav-public-rooms", "nav-private-rooms", "nav-vs",
+         "mic-on", "mic-off", "camera-on", "camera-off", "camera-switch", "listener", "room-settings-open", "invite-open",
+         "room-minimize", "player-mode", "singer-select", "music-volume"];
 
     [HttpPost]
     [EnableRateLimiting("ui-activity")]

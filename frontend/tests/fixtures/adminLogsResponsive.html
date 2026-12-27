@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { AdminActivity } from '/src/components/AdminActivity.tsx'
+    import { AdminServiceRequests } from '/src/components/AdminServiceRequests.tsx'
+
+    const params = new URL(location.href).searchParams
+    const root = document.getElementById('root')
+    root.style.width = `${params.get('width')}px`
+    root.style.maxWidth = '100%'
+    document.documentElement.dataset.appTheme = params.get('theme')
+    const id = '12345678-1234-1234-1234-123456789012'
+    const entry = {
+      id: 'one', timestamp: Date.UTC(2026, 0, 1, 21, 15), accountId: id, accountName: 'Deniz',
+      roomId: id, roomName: 'Sohbet Odası', source: 'ui', action: 'room.button',
+      description: 'Oda: Butona basıldı (adı belirlenemedi)', outcome: 'observed', statusCode: null,
+    }
+    const serviceEntry = {
+      id: 'two', timestamp: entry.timestamp, accountId: id, roomId: id, direction: 'outbound',
+      service: 'Firebase', operation: 'GET rooms', description: 'Veri okuma · odalar',
+      outcome: 'error', statusCode: 503, reason: 'Sunucu veya servis hatası', durationMs: 42, requestId: 'request-id',
+    }
+    window.fetch = async (input) => {
+      const path = new URL(input, location.href).pathname
+      if (path.endsWith('/filters')) return Response.json({ users: { [id.replaceAll('-', '')]: 'Deniz' }, rooms: { [id.replaceAll('-', '')]: 'Sohbet Odası' } })
+      if (path.endsWith('/service-requests')) return Response.json({ entries: [serviceEntry], nextCursor: null, dropped: 0 })
+      return Response.json({ entries: [entry], nextCursor: null, writeFailures: 0 })
+    }
+    const service = params.get('screen') === 'service'
+    createRoot(root).render(React.createElement(service ? AdminServiceRequests : AdminActivity))
+    try {
+      for (let attempt = 0; attempt < 100 && !document.querySelector('.admin-log-card'); attempt++)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      const card = document.querySelector('.admin-log-card')
+      if (!card) throw new Error('Kayıt gösterilmedi')
+      for (let attempt = 0; attempt < 100 && !card.innerText.includes('Deniz'); attempt++)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      const text = card.innerText
+      if (!text.includes('Deniz') || !text.includes('Sohbet Odası') ||
+          !text.includes(service ? 'Veri okuma · odalar' : 'Butona basıldı') ||
+          !text.includes(service ? 'İstek başarısız' : 'sonucu doğrulanmadı'))
+        throw new Error(`Kayıt anlaşılır değil: ${text}`)
+      if (text.includes('room.button') || text.includes(id)) throw new Error('Teknik ayrıntılar varsayılan olarak görünür')
+      for (const element of [card, ...root.querySelectorAll('.admin-log-filters input, .admin-log-filters select')]) {
+        const bounds = element.getBoundingClientRect()
+        if (bounds.left < 0 || bounds.right > root.getBoundingClientRect().right + 1)
+          throw new Error('Kayıt veya filtre ekrana sığmıyor')
+      }
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

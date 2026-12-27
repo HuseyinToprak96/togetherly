@@ -1956,6 +1956,79 @@ var filteredActivity = await activityAuditForFilters.QueryAsync(DateOnly.FromDat
     filterAuditAccount, analyticsRoomId, false, null, default, "ui", "button");
 Check(filteredActivity.Entries is [{ Source: "ui", Action: "room.button" }],
     "activity audit filters by source and action while preserving account and room scopes");
+Check(ActivityAuditDescriptions.Describe("ui", "room.open-games") == "Oda: Oyunlar düğmesine basıldı" &&
+      ActivityAuditDescriptions.Describe("http", "POST Auth.Login") == "Hesaba giriş isteği" &&
+      ActivityAuditDescriptions.Describe("http", "POST Unknown.Action") == "Sunucu isteği (işlem türü belirtilmemiş)" &&
+      ActivityAuditDescriptions.Describe("ui", "admin.section-service-requests").Contains("Servis istekleri") &&
+      ActivityAuditDescriptions.Describe("ui", "room.private text") == "Oda: Arayüz hareketi",
+    "activity descriptions are understandable without exposing arbitrary UI text");
+var paginationNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+var activityRows = Enumerable.Range(0, 360).Select(index =>
+{
+    var key = $"{paginationNow - 1000 + index:D13}-{index:x32}";
+    return new ActivityAuditEntry(key, paginationNow - 1000 + index, null, null, null, null,
+        index % 2 == 0 ? "ui" : "hub", "room.open-games", "observed", null);
+}).ToDictionary(entry => entry.Id, entry => entry);
+var pagedActivityDb = new FirebaseRealtimeDatabase(new HttpClient(new PagedFirebase<ActivityAuditEntry>(activityRows)),
+    GoogleCredential.FromAccessToken("test"), config);
+var pagedActivity = new ActivityAuditService(pagedActivityDb, NullLogger<ActivityAuditService>.Instance);
+var auditFirst = await pagedActivity.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow), null, null, false, null, default, "ui", "Oyunlar");
+var auditSecond = await pagedActivity.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow), null, null, false, auditFirst.NextCursor, default, "ui", "Oyunlar");
+Check(auditFirst.Entries.Length == 100 && auditFirst.NextCursor is not null && auditSecond.Entries.Length == 80 &&
+      auditSecond.NextCursor is null && auditFirst.Entries.Concat(auditSecond.Entries).Select(entry => entry.Id).Distinct().Count() == 180 &&
+      auditFirst.Entries.Zip(auditFirst.Entries.Skip(1)).All(pair => string.CompareOrdinal(pair.First.Id, pair.Second.Id) > 0),
+    "filtered activity pages include every matching entry newest first without duplicates");
+var serviceRows = Enumerable.Range(0, 360).Select(index =>
+{
+    var key = $"{paginationNow - 1000 + index:D13}-{index:x32}";
+    return new ServiceRequestEntry(key, paginationNow - 1000 + index, index % 2 == 0 ? "outbound" : "inbound",
+        index % 2 == 0 ? "Firebase" : "Uygulama sunucusu", "GET", "success", 200, null, 1, null, null, null);
+}).ToDictionary(entry => entry.Id, entry => entry);
+var pagedServiceDb = new FirebaseRealtimeDatabase(new HttpClient(new PagedFirebase<ServiceRequestEntry>(serviceRows)),
+    GoogleCredential.FromAccessToken("test"), config);
+var serviceLog = new ServiceRequestLog(NullLogger<ServiceRequestLog>.Instance);
+var serviceStore = new ServiceRequestStore(pagedServiceDb, serviceLog);
+var serviceFirst = await serviceStore.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow), false, null, default, "outbound", "Firebase", true);
+var serviceSecond = await serviceStore.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow), false, serviceFirst.NextCursor, default, "outbound", "Firebase", true);
+Check(serviceFirst.Entries.Length == 100 && serviceFirst.NextCursor is not null && serviceSecond.Entries.Length == 80 &&
+      serviceSecond.NextCursor is null && serviceFirst.Entries.Concat(serviceSecond.Entries).Select(entry => entry.Id).Distinct().Count() == 180 &&
+      serviceFirst.Entries.Zip(serviceFirst.Entries.Skip(1)).All(pair => string.CompareOrdinal(pair.First.Id, pair.Second.Id) > 0),
+    "filtered service pages include every matching entry newest first without duplicates");
+var serviceController = new AdminServiceRequestsController(serviceStore, new ModerationService(reportTestDatabase, config));
+As(serviceController, Guid.NewGuid());
+Check(await serviceController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), false, null, default) is ForbidResult,
+    "service request logs require primary administrator access");
+As(serviceController, admin);
+Check(await serviceController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), true, null, default, successOnly: true) is BadRequestObjectResult &&
+      await serviceController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), false, null, default, "invalid") is BadRequestObjectResult,
+    "service request filters reject conflicting outcomes and unknown directions");
+var suppressionLog = new ServiceRequestLog(NullLogger<ServiceRequestLog>.Instance);
+var trackingHandler = new ServiceRequestHandler(suppressionLog, new HttpContextAccessor(), "Firebase") { InnerHandler = new FakeFirebase() };
+var trackingDb = new FirebaseRealtimeDatabase(new HttpClient(trackingHandler), GoogleCredential.FromAccessToken("test"), config);
+await trackingDb.PatchRootAsync(new Dictionary<string, object?> { ["serviceRequestLog/20250101/all/test"] = "test" });
+await trackingDb.GetAsync<object>("serviceRequestLog/20250101/all/test");
+Check(!suppressionLog.Reader.TryRead(out _), "service request persistence and reads do not recursively log themselves");
+await trackingDb.GetAsync<object>("accounts/test");
+Check(suppressionLog.Reader.TryRead(out var normalFirebaseRequest) && normalFirebaseRequest.Service == "Firebase",
+    "ordinary Firebase requests remain observable");
+suppressionLog.Add("inbound", "Uygulama sunucusu", "GET Auth.Me", 302, null, 2);
+Check(suppressionLog.Reader.TryRead(out var redirectRequest) && redirectRequest.Outcome == "redirect",
+    "redirects are distinguished from successful and failed service responses");
+var saturatedLog = new ServiceRequestLog(NullLogger<ServiceRequestLog>.Instance);
+for (var index = 0; index < 4097; index++) saturatedLog.Add("outbound", "Firebase", "GET", 200, null, 0);
+Check(saturatedLog.Dropped == 1, "service request queue overflow is counted");
+var sparseRows = Enumerable.Range(0, 5200).Select(index =>
+{
+    var key = $"{paginationNow - 6000 + index:D13}-{index:x32}";
+    return new ServiceRequestEntry(key, paginationNow - 6000 + index, "inbound", "Uygulama sunucusu",
+        "GET", "success", 200, null, 1, null, null, null);
+}).ToDictionary(entry => entry.Id, entry => entry);
+var sparseDb = new FirebaseRealtimeDatabase(new HttpClient(new PagedFirebase<ServiceRequestEntry>(sparseRows)),
+    GoogleCredential.FromAccessToken("test"), config);
+var sparsePage = await new ServiceRequestStore(sparseDb, serviceLog).QueryAsync(
+    DateOnly.FromDateTime(DateTime.UtcNow), false, null, default, "outbound");
+Check(sparsePage.Entries.Length == 0 && sparsePage.NextCursor is not null,
+    "sparse service filters bound each scan and allow continuing to older records");
 var roomUsageForFilters = await activityAuditForFilters.GetRoomUsageAsync(
     DateOnly.FromDateTime(DateTime.UtcNow), DateOnly.FromDateTime(DateTime.UtcNow), default);
 Check(roomUsageForFilters[DateTime.UtcNow.ToString("yyyy-MM-dd")].Joins == 1 &&
@@ -9780,6 +9853,22 @@ sealed class TestClock : TimeProvider
 {
     public DateTimeOffset Now { get; set; }
     public override DateTimeOffset GetUtcNow() => Now;
+}
+
+sealed class PagedFirebase<T>(Dictionary<string, T> rows) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
+        var limit = int.Parse(query["limitToLast"].ToString(), CultureInfo.InvariantCulture);
+        var endAt = query.TryGetValue("endAt", out var value) ? JsonSerializer.Deserialize<string>(value.ToString()) : null;
+        var selected = rows.Where(row => endAt is null || string.CompareOrdinal(row.Key, endAt) <= 0)
+            .OrderBy(row => row.Key, StringComparer.Ordinal).TakeLast(limit).ToDictionary(row => row.Key, row => row.Value);
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(selected, new JsonSerializerOptions(JsonSerializerDefaults.Web)), Encoding.UTF8, "application/json")
+        });
+    }
 }
 
 sealed class FakeFirebase : HttpMessageHandler

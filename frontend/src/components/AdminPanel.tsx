@@ -15,6 +15,7 @@ import { AdminBotSettings, AdminPublicRooms } from './AdminPublicRooms'
 import { AdminAdministrators } from './AdminAdministrators'
 import { AdminButtons } from './AdminButtons'
 import { AdminActivity } from './AdminActivity'
+import { AdminServiceRequests } from './AdminServiceRequests'
 import { AdminNavigation } from './AdminNavigation'
 import { ADMIN_SECTIONS as sections, canAccessAdminSection, type AdminSection as Section } from '../lib/adminPermissions'
 import { useSocialFeatures } from '../lib/socialFeatures'
@@ -343,6 +344,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
               {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
             {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}
             {access.isPrimaryAdmin && section === 'activity' && <AdminActivity />}
+            {access.isPrimaryAdmin && section === 'service-requests' && <AdminServiceRequests />}
             {access.isAdmin && section === 'overview' && <AdminAnalytics />}
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'daily-games' && <AdminDailyGames />}

@@ -21,6 +21,10 @@ function control({ tag = 'BUTTON', annotation = null, label = null, matches = []
 
 test('only allowlisted interaction names are recorded', () => {
   assert.equal(activityAction(control({ annotation: 'game-okey101' })), 'game-okey101')
+  assert.equal(activityAction(control({ annotation: 'section-service-requests' })), 'section-service-requests')
+  assert.equal(activityAction(control({ annotation: 'game-truth-or-dare' })), 'game-truth-or-dare')
+  assert.equal(activityAction(control({ tag: 'SELECT', annotation: 'singer-select', matches: ['select'] })), 'singer-select')
+  assert.equal(activityAction(control({ annotation: 'mic-off' })), 'mic-off')
   assert.equal(activityAction(control({ label: 'Oyunlar' })), 'open-games')
   assert.equal(activityAction(control({ annotation: 'private text', label: 'private text' })), 'button')
 })

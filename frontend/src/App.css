@@ -1266,6 +1266,19 @@ button.group-member-profile { cursor: pointer; }
 .admin-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
 .admin-table th, .admin-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .admin-table th, .admin-table small { color: var(--muted); }
+.admin-log-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.admin-log-filters label { display: grid; gap: 5px; flex: 1 1 170px; min-width: 0; color: var(--muted); font-size: 13px; }
+.admin-log-filters label:has(input[type="checkbox"]) { display: flex; align-items: center; flex: 0 1 auto; min-height: 42px; }
+.admin-log-filters input:not([type="checkbox"]), .admin-log-filters select { width: 100%; min-width: 0; }
+.admin-log-list { display: grid; gap: 10px; margin: 18px 0 0; padding: 0; list-style: none; }
+.admin-log-card { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.admin-log-card > strong { display: block; margin: 8px 0; font-size: 15px; }
+.admin-log-card p { margin: 5px 0; font-size: 13px; }
+.admin-log-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 12px; }
+.admin-log-error { color: var(--danger); font-weight: 700; }
+.admin-log-note { color: var(--muted); }
+.admin-log-card details { margin-top: 9px; color: var(--muted); font-size: 12px; }
+.admin-log-card summary { cursor: pointer; }
 .admin-member-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .admin-permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; padding: 12px; }
 .admin-permission-options label { display: flex; align-items: center; gap: 8px; }

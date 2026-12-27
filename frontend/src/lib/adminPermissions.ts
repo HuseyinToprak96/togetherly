@@ -7,7 +7,7 @@ export const ADMIN_SECTIONS = [
   ['themes', 'Mevsim temaları'], ['room-themes', 'Oda temaları'], ['games', 'Oyunlar'], ['daily-games', 'Günlük oyunlar'], ['daily-tasks', 'Günlük görevler'],
   ['social', 'Sosyal özellikler'], ['buttons', 'Buton ayarları'], ['avatars', 'Avatarlar'], ['public-rooms', 'Public odalar'],
   ['bot-settings', 'Bot ayarları'],
-  ['administrators', 'Admin yönetimi'], ['activity', 'İşlem günlükleri'],
+  ['administrators', 'Admin yönetimi'], ['activity', 'İşlem günlükleri'], ['service-requests', 'Servis istekleri'],
 ] as const
 
 export type AdminSection = typeof ADMIN_SECTIONS[number][0]
@@ -18,13 +18,13 @@ export const ADMIN_NAVIGATION_GROUPS: { id: string; label: string; sections: rea
   { id: 'moderation', label: 'Moderasyon', sections: ['ban', 'bans', 'reports', 'new-report', 'moderators'] },
   { id: 'appearance', label: 'Görünüm', sections: ['themes', 'room-themes', 'avatars'] },
   { id: 'features', label: 'Özellikler ve odalar', sections: ['games', 'daily-games', 'daily-tasks', 'social', 'buttons', 'public-rooms', 'bot-settings'] },
-  { id: 'administration', label: 'Yönetim', sections: ['administrators', 'activity'] },
+  { id: 'administration', label: 'Yönetim', sections: ['administrators', 'activity', 'service-requests'] },
 ]
 
 export function canAccessAdminSection(access: ModerationAccess | null, section: AdminSection): boolean {
   if (!access) return false
   if (access.isPrimaryAdmin) return true
-  if (section === 'administrators' || section === 'activity') return false
+  if (section === 'administrators' || section === 'activity' || section === 'service-requests') return false
   return access.isAdmin
     ? access.menus.includes(section === 'bot-settings' ? 'public-rooms' : section === 'daily-games' || section === 'daily-tasks' ? 'social' : section)
     : section === 'ban' && access.canBan

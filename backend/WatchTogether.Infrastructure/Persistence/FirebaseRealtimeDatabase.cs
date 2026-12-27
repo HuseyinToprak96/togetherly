@@ -9,6 +9,7 @@ namespace WatchTogether.Infrastructure.Persistence;
 
 public sealed class FirebaseRealtimeDatabase(HttpClient http, GoogleCredential credential, IConfiguration configuration)
 {
+    public static readonly HttpRequestOptionsKey<bool> SuppressServiceLog = new("SuppressServiceLog");
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly string _databaseUrl = (configuration["Firebase:DatabaseUrl"]
         ?? throw new InvalidOperationException("Set Firebase:DatabaseUrl to your Realtime Database URL.")).TrimEnd('/');
@@ -84,6 +85,8 @@ public sealed class FirebaseRealtimeDatabase(HttpClient http, GoogleCredential c
     public async Task PatchRootAsync(IReadOnlyDictionary<string, object?> updates, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Patch, BuildUri(""));
+        if (updates.Count > 0 && updates.Keys.All(key => key.StartsWith("serviceRequestLog/", StringComparison.Ordinal)))
+            request.Options.Set(SuppressServiceLog, true);
         request.Content = JsonContent.Create(updates, options: JsonOptions);
         using var response = await SendAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
@@ -128,6 +131,8 @@ public sealed class FirebaseRealtimeDatabase(HttpClient http, GoogleCredential c
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (request.RequestUri?.AbsolutePath.Contains("/serviceRequestLog", StringComparison.Ordinal) == true)
+            request.Options.Set(SuppressServiceLog, true);
         var accessToken = await credential.UnderlyingCredential.GetAccessTokenForRequestAsync(cancellationToken: cancellationToken);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         return await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);

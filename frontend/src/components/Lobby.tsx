@@ -1689,6 +1689,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {hasMemberSession && <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         <button
           id="tasks-tab"
+          data-audit-action="nav-tasks"
           className={`lobby-tab${visibleTab === 'tasks' ? ' active' : ''}`}
           role="tab"
           aria-selected={visibleTab === 'tasks'}
@@ -1707,6 +1708,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="games-tab"
+          data-audit-action="nav-games"
           className={`lobby-tab${visibleTab === 'games' ? ' active' : ''}`}
           role="tab"
           aria-selected={visibleTab === 'games'}
@@ -1721,6 +1723,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="rooms-tab"
+          data-audit-action="nav-rooms"
           className={`lobby-tab lobby-rooms-tab${visibleTab === 'rooms' ? ' active' : ''}`}
           role="tab"
           aria-selected={visibleTab === 'rooms'}
@@ -1734,6 +1737,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="messages-tab"
+          data-audit-action="nav-messages"
           className={`lobby-tab${visibleTab === 'messages' ? ' active' : ''}`}
           role="tab"
           aria-selected={visibleTab === 'messages'}
@@ -1752,6 +1756,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="profile-tab"
+          data-audit-action="nav-profile"
           className={`lobby-tab${visibleTab === 'profile' ? ' active' : ''}`}
           role="tab"
           aria-selected={visibleTab === 'profile'}
@@ -1769,6 +1774,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
       <nav className="room-section-tabs" role="tablist" aria-label="Oda türü">
         <button
+          data-audit-action="nav-public-rooms"
           className={visibleRoomSection === 'public' ? 'active' : ''}
           role="tab"
           aria-selected={visibleRoomSection === 'public'}
@@ -1778,6 +1784,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           Public Odalar <span className="room-section-count" aria-hidden="true">{publicRooms.length}</span>
         </button>
         <button
+          data-audit-action="nav-private-rooms"
           className={roomSection === 'private' ? 'active' : ''}
           role="tab"
           aria-selected={roomSection === 'private'}
@@ -1787,6 +1794,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           Özel Odalar <span className="room-section-count" aria-hidden="true">{privateRooms.length}</span>
         </button>
         {vsTabEnabled && <button
+          data-audit-action="nav-vs"
           type="button"
           className={roomSection === 'vs' ? 'active' : ''}
           role="tab"

@@ -1350,6 +1350,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           <div className="notification-host" ref={notificationHostRef} />
           {privateRoom && state.canInvite && (
             <button type="button" className="ghost-button room-toolbar-icon" onClick={() => void openInvites()}
+              data-audit-action="invite-open"
               aria-label={showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'}
               title={showInvitePanel ? 'Davet listesini kapat' : 'Arkadaş davet et'} aria-expanded={showInvitePanel}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -1369,6 +1370,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           )}
           <button
             type="button"
+            data-audit-action="room-settings-open"
             className="ghost-button room-toolbar-icon"
             aria-label="Oda ayarları"
             title="Oda ayarları"
@@ -1452,7 +1454,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 </button>
               )}
               {privateRoom && canModerate && socialFeatures?.['screen-share'] && <ScreenShareControl screen={screen} share={state.screenShare} me={state.you} connected={status === 'online'} />}
-              <button type="button" className="ghost-button room-toolbar-icon" onClick={minimizeRoom} aria-label="Odayı küçült" title="Odayı küçült">
+              <button type="button" className="ghost-button room-toolbar-icon" onClick={minimizeRoom} aria-label="Odayı küçült" title="Odayı küçült" data-audit-action="room-minimize">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="4" width="18" height="16" rx="2" />
                   <path d="m8 10 4 4 4-4M12 14V7M8 17h8" />
@@ -1821,7 +1823,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           {privateRoom && !state.isAdminControlRoom && <div className="karaoke-controls">
             {(state.canManageCinema || canManageRoom) && <label>
               Mod
-              <select aria-label="Oynatıcı modu" disabled={activityBusy || status !== 'online'}
+              <select data-audit-action="player-mode" aria-label="Oynatıcı modu" disabled={activityBusy || status !== 'online'}
                 value={state.karaokeMode ? 'karaoke' : state.cinemaMode ? 'cinema' : 'song'}
                 onChange={(event) => void changePlayerMode(event.currentTarget.value as 'song' | 'cinema' | 'karaoke')}>
                 {(songModeEnabled || (!state.cinemaMode && !state.karaokeMode)) &&
@@ -1835,7 +1837,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             {state.karaokeMode && <>
               {(state.canManageCinema || canManageRoom) ? <label>
                 Şarkıcı
-                <select aria-label="Şarkıcı" disabled={activityBusy || status !== 'online'}
+                <select data-audit-action="singer-select" aria-label="Şarkıcı" disabled={activityBusy || status !== 'online'}
                   value={state.karaokeSingerConnectionId ?? ''} onChange={(event) => void changeKaraokeSinger(event.currentTarget.value)}>
                   <option value="">Şarkıcı seç</option>
                   {state.members.filter((member) => !member.isAdminMonitor).map((member) =>
@@ -1844,7 +1846,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               </label> : <span>Şarkıcı: {state.members.find((member) => member.connectionId === state.karaokeSingerConnectionId)?.displayName ?? 'Henüz seçilmedi'}</span>}
               {!iosBrowser && <label>
                 Kendi müzik sesin: %{karaokeVolume}
-                <input type="range" min="0" max="100" value={karaokeVolume}
+                <input type="range" data-audit-action="music-volume" min="0" max="100" value={karaokeVolume}
                   aria-label="Kendi müzik sesin" onChange={(event) => setKaraokeVolume(Number(event.currentTarget.value))} />
               </label>}
               <p>{iosBrowser

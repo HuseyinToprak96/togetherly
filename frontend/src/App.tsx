@@ -118,8 +118,9 @@ function App() {
     const recordInteraction = (event: Event) => {
       if (!event.isTrusted || !(event.target instanceof Element)) return
       const action = activityAction(event.target)
-      if (event.type === 'click' && (action === 'select' || action === 'checkbox' || action === 'input')) return
-      if (event.type === 'change' && action !== 'select' && action !== 'checkbox' && action !== 'input') return
+      const isField = event.target.closest('select, input, textarea') !== null
+      if (event.type === 'click' && isField) return
+      if (event.type === 'change' && !isField) return
       if (action) recordUiActivity(screen, action, roomId())
     }
     const recordError = () => recordUiActivity(screen, 'error', roomId())

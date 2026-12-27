@@ -213,6 +213,7 @@ export function CallPanel({
       <div className="room-call-dock" aria-label="Ses ve görüntü kontrolleri">
         <div className="call-buttons">
           {allowMicrophone && <button
+            data-audit-action={call.mic ? 'mic-off' : 'mic-on'}
             className={`call-button microphone icon-call-button ${call.mic ? 'on' : ''}`}
             onClick={call.toggleMic}
             disabled={call.micBusy}
@@ -235,6 +236,7 @@ export function CallPanel({
           )}
           {allowCamera && (
             <button
+              data-audit-action={call.cam ? 'camera-off' : 'camera-on'}
               className={`call-button icon-call-button ${call.cam ? 'on' : ''}`}
               onClick={call.toggleCam}
               disabled={call.camBusy}
@@ -247,6 +249,7 @@ export function CallPanel({
           )}
           {allowCamera && call.cam && (
             <button type="button" className="call-button icon-call-button camera-switch-button"
+              data-audit-action="camera-switch"
               onClick={call.switchCamera} disabled={call.camBusy} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">
               <CameraSwitchIcon />
             </button>
@@ -258,6 +261,7 @@ export function CallPanel({
         {!allowMicrophone && <p className="call-hint">{microphoneHint ?? 'Dinleyicisin. Konuşmak için boş bir koltuğa otur.'}</p>}
         {leaveSeat && (
           <button type="button" className="call-button leave-seat-button" onClick={() => void handleLeaveSeat()}
+            data-audit-action="listener"
             disabled={leaveSeat.disabled || leavingSeat} aria-label="Dinleyiciye geç" title="Dinleyiciye geç">
             <MemberActionIcon name="listener" />
           </button>

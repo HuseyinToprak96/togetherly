@@ -4,6 +4,16 @@ import { TransientError } from './TransientError'
 
 const today = () => new Date().toISOString().slice(0, 10)
 const oldest = () => new Date(Date.now() - 89 * 86400000).toISOString().slice(0, 10)
+const statusReason = (status: number | null) => {
+  if (status === 400) return 'Sunucu isteği geçersiz buldu.'
+  if (status === 401) return 'Giriş veya kimlik doğrulaması gerekli.'
+  if (status === 403) return 'İşlem için yetki verilmedi.'
+  if (status === 404) return 'İstenen kayıt bulunamadı.'
+  if (status === 409) return 'İşlem mevcut durumla çakıştı.'
+  if (status === 429) return 'İstek sınırı aşıldı.'
+  if (status !== null && status >= 500) return 'Sunucu işlemi tamamlayamadı.'
+  return null
+}
 
 export function AdminActivity() {
   const [date, setDate] = useState(today)
@@ -41,8 +51,8 @@ export function AdminActivity() {
   const resetPage = () => { startLoading(); setCursor(undefined); setPrevious([]) }
   return <section className="admin-section">
     <h2>İşlem günlükleri</h2>
-    <p className="account-empty">Son 90 gün · Tarihler UTC’dir. Mesaj ve form içerikleri kaydedilmez. Ekran hareketleri istemci bildirimidir.</p>
-    <div className="friend-add-form">
+    <p className="account-empty">Son 90 gün · Yeniden eskiye · Tarihler UTC’dir. Mesaj ve form içerikleri kaydedilmez. Arayüz hareketleri işlem sonucunu doğrulamaz.</p>
+    <div className="admin-log-filters">
       <label>Tarih <input type="date" aria-label="Günlük tarihi" min={oldest()} max={today()} value={date}
         onChange={(event) => { setDate(event.target.value); setAccountId(''); setRoomId(''); resetPage() }} /></label>
       <label>Kullanıcı <select aria-label="Günlük kullanıcısı" value={accountId}
@@ -60,12 +70,12 @@ export function AdminActivity() {
       <label>Kaynak <select aria-label="Günlük kaynağı" value={source}
         onChange={(event) => { setSource(event.target.value); resetPage() }}>
         <option value="">Tüm kaynaklar</option><option value="hub">Oda işlemleri</option>
-        <option value="http">HTTP istekleri</option><option value="ui">Arayüz hareketleri</option>
+        <option value="http">Sunucu işlemleri</option><option value="ui">Ekran hareketleri</option>
       </select></label>
       <label>İşlem <input aria-label="İşlem filtresi" value={action}
         onChange={(event) => setAction(event.target.value)} placeholder="İşlem adında ara" /></label>
       <button type="button" className="secondary-button" onClick={() => {
-        setActionFilter(action.trim()); resetPage()
+        setActionFilter(action.trim()); setRevision((value) => value + 1); resetPage()
       }}>Uygula</button>
       <label><input type="checkbox" checked={errorsOnly} onChange={(event) => { setErrorsOnly(event.target.checked); resetPage() }} /> Yalnızca hatalar</label>
       <button type="button" className="secondary-button" onClick={() => { startLoading(); setRevision((value) => value + 1) }}>Yenile</button>
@@ -75,17 +85,27 @@ export function AdminActivity() {
       Bu sunucu çalışırken {page.writeFailures} günlük kaydı yazılamadı; sunucu günlüklerini kontrol edin.
     </p></TransientError>}
     {loading ? <p className="account-empty">Günlük yükleniyor…</p> : page && <>
-      {page.entries.length === 0 ? <p className="account-empty">Bu filtrelere uygun kayıt yok.</p> :
-        <div className="admin-table-scroll"><table className="admin-table">
-          <thead><tr><th>Saat (UTC)</th><th>Kullanıcı</th><th>Oda</th><th>İşlem</th><th>Sonuç</th></tr></thead>
-          <tbody>{page.entries.map((entry) => <tr key={entry.id}>
-            <td>{new Date(entry.timestamp).toISOString().slice(11, 19)}</td>
-            <td>{entry.accountName ?? 'Bilinmiyor'}{entry.accountId && <><br /><small>{entry.accountId}</small></>}</td>
-            <td>{entry.roomName ?? (entry.roomId ? 'Oda' : '—')}{entry.roomId && <><br /><small>{entry.roomId}</small></>}</td>
-            <td><small>{entry.source}</small><br />{entry.action}</td>
-            <td>{entry.outcome === 'error' ? 'Hata' : entry.outcome === 'success' ? 'Başarılı' : 'İstemci bildirimi'}{entry.statusCode ? ` (${entry.statusCode})` : ''}</td>
-          </tr>)}</tbody>
-        </table></div>}
+      {page.entries.length === 0 ? <p className="account-empty">Bu sayfada filtrelere uygun kayıt yok.{page.nextCursor ? ' Daha eski kayıtlar için Sonraki düğmesine basın.' : ''}</p> :
+        <ul className="admin-log-list">{page.entries.map((entry) => <li className="admin-log-card" key={entry.id}>
+          <div className="admin-log-heading">
+            <time dateTime={new Date(entry.timestamp).toISOString()}>{new Date(entry.timestamp).toISOString().slice(11, 19)} UTC</time>
+            <span className={entry.outcome === 'error' ? 'admin-log-error' : ''}>
+              {entry.outcome === 'error' ? 'Hata' : entry.outcome === 'success' ? 'Başarılı' : 'Hareket bildirildi'}
+            </span>
+          </div>
+          <strong>{entry.description}</strong>
+          <p><b>Kullanıcı:</b> {entry.accountName ?? 'Kaydedilmedi'}</p>
+          <p><b>Yer:</b> {entry.roomName ?? (entry.roomId ? 'Oda adı kaydedilmedi' : entry.source === 'ui' ? 'Ekran bilgisi yukarıda' : 'Oda bilgisi yok')}</p>
+          {entry.outcome === 'observed' && <p className="admin-log-note">Bu hareketin sonucu doğrulanmadı.</p>}
+          {entry.outcome === 'error' && <p className="admin-log-note">{statusReason(entry.statusCode) ?? 'Kesin hata nedeni bu kayıtta bulunmuyor.'}</p>}
+          <details><summary>Teknik ayrıntılar</summary>
+            <p>Kaynak: {entry.source === 'ui' ? 'Ekran bildirimi' : entry.source === 'hub' ? 'Oda bağlantısı' : 'Sunucu'}</p>
+            <p>İşlem kodu: {entry.action}</p>
+            {entry.statusCode !== null && <p>Yanıt kodu: {entry.statusCode}</p>}
+            {entry.accountId && <p>Kullanıcı kimliği: {entry.accountId}</p>}
+            {entry.roomId && <p>Oda kimliği: {entry.roomId}</p>}
+          </details>
+        </li>)}</ul>}
       <div className="admin-pagination">
         <button className="secondary-button" disabled={!previous.length} onClick={() => {
           startLoading(); setCursor(previous[previous.length - 1]); setPrevious(previous.slice(0, -1))

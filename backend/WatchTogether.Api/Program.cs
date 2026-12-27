@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using Google.Apis.Auth.OAuth2;
 using System.Text;
 using System.Security.Claims;
+using System.Diagnostics;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using WatchTogether.Api.Authentication;
@@ -33,9 +34,17 @@ builder.Services.AddSignalR(o =>
     o.KeepAliveInterval = TimeSpan.FromSeconds(15);
     o.AddFilter<ActivityAuditHubFilter>();
 });
-builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8));
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<ServiceRequestLog>();
+builder.Services.AddSingleton<ServiceRequestStore>();
+builder.Services.AddHostedService<ServiceRequestLogWorker>();
+builder.Services.AddHttpClient("youtube-search", client => client.Timeout = TimeSpan.FromSeconds(8))
+    .AddHttpMessageHandler(provider => new ServiceRequestHandler(provider.GetRequiredService<ServiceRequestLog>(),
+        provider.GetRequiredService<IHttpContextAccessor>(), "YouTube"));
 builder.Services.AddSingleton<YouTubeDurationPolicy>();
-builder.Services.AddHttpClient<IyzicoCheckoutClient>();
+builder.Services.AddHttpClient<IyzicoCheckoutClient>()
+    .AddHttpMessageHandler(provider => new ServiceRequestHandler(provider.GetRequiredService<ServiceRequestLog>(),
+        provider.GetRequiredService<IHttpContextAccessor>(), "iyzico"));
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -124,7 +133,9 @@ var firebaseCredential = CredentialFactory.FromJson<ServiceAccountCredential>(se
         "https://www.googleapis.com/auth/userinfo.email",
         "https://www.googleapis.com/auth/firebase.database");
 builder.Services.AddSingleton(firebaseCredential);
-builder.Services.AddHttpClient<FirebaseRealtimeDatabase>();
+builder.Services.AddHttpClient<FirebaseRealtimeDatabase>()
+    .AddHttpMessageHandler(provider => new ServiceRequestHandler(provider.GetRequiredService<ServiceRequestLog>(),
+        provider.GetRequiredService<IHttpContextAccessor>(), "Firebase"));
 
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
@@ -160,6 +171,8 @@ builder.Services.AddHostedService<DailyGamePrizeService>();
 builder.Services.AddScoped<SocialOperations>();
 builder.Services.AddScoped<WebPushService>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(10))
+    .AddHttpMessageHandler(provider => new ServiceRequestHandler(provider.GetRequiredService<ServiceRequestLog>(),
+        provider.GetRequiredService<IHttpContextAccessor>(), "Web Push"))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<WebPushQueue>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<WebPushQueue>());
@@ -180,12 +193,14 @@ builder.Services.AddHostedService<PrivateCallLifecycleService>();
 builder.Services.AddHostedService<SocialOperationsLifecycleService>();
 builder.Services.AddHostedService<MatchPaymentRecoveryService>();
 
-var oembedHttp = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) });
-oembedHttp.DefaultRequestHeaders.UserAgent.ParseAdd("Togetherly/1.0");
-builder.Services.AddSingleton<IMediaProvider>(new OEmbedMediaProvider(oembedHttp, MediaProvider.YouTube, "https://www.youtube.com/oembed?format=json&url={0}", "youtube.com", "youtu.be"));
-builder.Services.AddSingleton<IMediaProvider>(new OEmbedMediaProvider(oembedHttp, MediaProvider.Spotify, "https://open.spotify.com/oembed?url={0}", "spotify.com"));
-builder.Services.AddSingleton<IMediaProvider>(new OEmbedMediaProvider(oembedHttp, MediaProvider.SoundCloud, "https://soundcloud.com/oembed?format=json&url={0}", "soundcloud.com"));
-builder.Services.AddSingleton<IMediaProvider>(new OEmbedMediaProvider(oembedHttp, MediaProvider.Vimeo, "https://vimeo.com/api/oembed.json?url={0}", "vimeo.com"));
+builder.Services.AddHttpClient("oembed", client => client.DefaultRequestHeaders.UserAgent.ParseAdd("Togetherly/1.0"))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) })
+    .AddHttpMessageHandler(provider => new ServiceRequestHandler(provider.GetRequiredService<ServiceRequestLog>(),
+        provider.GetRequiredService<IHttpContextAccessor>(), "Medya bilgisi (oEmbed)"));
+builder.Services.AddSingleton<IMediaProvider>(provider => new OEmbedMediaProvider(provider.GetRequiredService<IHttpClientFactory>().CreateClient("oembed"), MediaProvider.YouTube, "https://www.youtube.com/oembed?format=json&url={0}", "youtube.com", "youtu.be"));
+builder.Services.AddSingleton<IMediaProvider>(provider => new OEmbedMediaProvider(provider.GetRequiredService<IHttpClientFactory>().CreateClient("oembed"), MediaProvider.Spotify, "https://open.spotify.com/oembed?url={0}", "spotify.com"));
+builder.Services.AddSingleton<IMediaProvider>(provider => new OEmbedMediaProvider(provider.GetRequiredService<IHttpClientFactory>().CreateClient("oembed"), MediaProvider.SoundCloud, "https://soundcloud.com/oembed?format=json&url={0}", "soundcloud.com"));
+builder.Services.AddSingleton<IMediaProvider>(provider => new OEmbedMediaProvider(provider.GetRequiredService<IHttpClientFactory>().CreateClient("oembed"), MediaProvider.Vimeo, "https://vimeo.com/api/oembed.json?url={0}", "vimeo.com"));
 builder.Services.AddSingleton<IMediaProvider>(new PatternMediaProvider(MediaProvider.Netflix, "netflix.com"));
 builder.Services.AddSingleton<IMediaProvider>(new PatternMediaProvider(MediaProvider.DisneyPlus, "disneyplus.com"));
 builder.Services.AddSingleton<IMediaProvider>(new PatternMediaProvider(MediaProvider.Max, "max.com", "hbomax.com"));
@@ -202,11 +217,19 @@ app.Use(async (context, next) =>
     var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
     var logRequest = action is not null &&
         !context.Request.Path.StartsWithSegments("/api/activity/ui");
+    var logServiceRequest = action is not null && logRequest &&
+        !context.Request.Path.StartsWithSegments("/api/admin/service-requests");
+    var timer = Stopwatch.StartNew();
     var failed = false;
     try { await next(); }
     catch { failed = true; throw; }
     finally
     {
+        if (logServiceRequest)
+            context.RequestServices.GetRequiredService<ServiceRequestLog>().Add(
+                "inbound", "Uygulama sunucusu", $"{context.Request.Method} {action!.ControllerName}.{action.ActionName}",
+                failed ? 500 : context.Response.StatusCode, failed ? "Beklenmeyen sunucu hatası" : null,
+                timer.ElapsedMilliseconds, context);
         if (!failed && context.Response.StatusCode < 400 &&
             context.Request.Path.Equals("/api/social/features", StringComparison.OrdinalIgnoreCase) &&
             Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var activeAccountId))
