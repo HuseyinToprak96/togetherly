@@ -242,7 +242,7 @@ export function CallPanel({
               aria-label={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
               title={call.camBusy ? 'Kamera izni bekleniyor' : call.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}
             >
-              <span aria-hidden="true">{call.cam ? '📹' : '📷'}</span>
+              <MemberActionIcon name={call.cam ? 'camera' : 'camera-off'} />
             </button>
           )}
           {allowCamera && call.cam && (
@@ -530,7 +530,6 @@ export function RoomPeopleGrid({
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
-                    {showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} /></span>}
                   </span>
                 ) : <span className="room-person-avatar-wrap">
                   <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
@@ -538,6 +537,7 @@ export function RoomPeopleGrid({
                 </span>}
                 <span className="room-person-copy">
                   <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  {privateRoom && showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} /></span>}
                   {pairRoomRemaining !== null && (
                     <small className={`room-person-expiry pair-room-person-expiry${pairRoomRemaining <= 300 ? ' urgent' : ''}`}
                       role="timer"
@@ -556,8 +556,8 @@ export function RoomPeopleGrid({
                   ...(showMemberMicrophoneStatus ? [member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'] : []),
                   ...(member.cam ? ['Kamera açık'] : []),
                 ].join(', ')}>
-                  {showMemberMicrophoneStatus && !member.mic && <i title="Mikrofon kapalı"><MemberActionIcon name="microphone-off" /></i>}
                   {member.cam && <i title="Kamera açık">📹</i>}
+                  {showMemberMicrophoneStatus && !member.mic && <i title="Mikrofon kapalı"><MemberActionIcon name="microphone-off" /></i>}
                 </span>}
               </button>
               {privateRoom && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />}

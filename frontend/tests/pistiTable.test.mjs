@@ -26,7 +26,7 @@ const { TeamPistiTable } = await load('../src/components/TeamPistiTable.tsx', {
 })
 const { PrivateTeamGameLobby } = await load('../src/components/PrivateTeamGameLobby.tsx', {
   '../lib/games': games, './PublicGameParticipation': participation, './PrivateTeamGameLobby.css': moduleUrl(''),
-  react,
+  '../lib/Avatar': avatar, react,
 })
 function nodes(node) {
   if (!node || typeof node !== 'object') return []
@@ -82,6 +82,26 @@ test('public group pişti accepts three players and displays its server countdow
   assert.match(status.props.children, /Pişti \d+ saniye içinde başlayacak/)
   assert.equal(participation.props.maxPlayers, 4)
   assert.ok(tree.some((node) => node.props?.children === '2, 3 VEYA 4 OYUNCU'))
+})
+
+test('card lobby seats show selected public players and pair-room members', () => {
+  const members = [
+    { accountId: 'one', displayName: 'Deniz' },
+    { accountId: 'two', displayName: 'Ece' },
+    { accountId: 'spectator', displayName: 'İzleyici' },
+  ]
+  const common = { game: 'pisti', connected: true, canStart: false, onStart() {}, members }
+  const publicTree = nodes(PrivateTeamGameLobby({
+    ...common, isPublic: true, playerCount: 1, publicGameParticipantAccountIds: ['two'],
+  }))
+  const publicSeats = publicTree.filter((node) => /^card-game-lobby-player(?: |$)/.test(node.props?.className ?? ''))
+  assert.equal(publicSeats.length, 4)
+  assert.ok(nodes(publicSeats[0]).some((node) => node.props?.children === 'Ece'))
+  assert.ok(!publicTree.some((node) => node.props?.children === 'İzleyici'))
+
+  const pairTree = nodes(PrivateTeamGameLobby({ ...common, members: members.slice(0, 2), pairMode: true, playerCount: 2 }))
+  assert.equal(pairTree.filter((node) => /^card-game-lobby-player(?: |$)/.test(node.props?.className ?? '')).length, 2)
+  assert.equal(pairTree.filter((node) => node.props?.children === 'Oda üyesi').length, 2)
 })
 
 test('two-person room pişti offers local play and pair matchmaking', () => {

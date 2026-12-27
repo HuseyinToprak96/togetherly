@@ -35,7 +35,7 @@ test('like control stays outside the profile card and has a two-second rising ef
   assert.match(styles, /\.room-seat-reactions \{[^}]*right: var\(--seat-inset, 8px\); bottom: calc\(var\(--seat-inset, 8px\) \+ var\(--seat-name-height, 0px\)\);[^}]*background: rgba\(15,13,17,\.75\)/)
   assert.match(styles, /\.room-seat-reactions \.room-like-button \{ position: static;[^}]*background: transparent/)
   assert.match(styles, /\.room-seat-reactions \.room-like-button\.has-count \{[^}]*display: flex/)
-  assert.match(styles, /\.room-seats \.room-seat-person strong \{[^}]*right: var\(--seat-inset\); bottom: var\(--seat-inset\); left: var\(--seat-inset\);[^}]*text-align: center/)
+  assert.match(styles, /\.room-seats \.room-seat-name \{[^}]*right: var\(--seat-inset\); bottom: var\(--seat-inset\); left: var\(--seat-inset\);[^}]*text-align: center/)
   assert.match(styles, /\.room-person-card > \.room-like-effect \{[^}]*width: 80%; height: 80%;[^}]*animation: room-like-card-rise 2s/)
   assert.match(styles, /\.room-seat\.occupied > \.room-like-effect \{[^}]*width: 80%; height: 80%;[^}]*animation: room-like-card-rise 2s/)
   assert.match(styles, /@keyframes room-like-card-rise \{[\s\S]*100% \{ opacity: 0;/)

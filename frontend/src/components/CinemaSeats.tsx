@@ -68,8 +68,9 @@ export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabl
                 {remainingSeconds !== null && <small className="cinema-seat-expiry" aria-label={`Koltuk süresi ${remainingSeconds} saniye`}>
                   ⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}
                 </small>}
-                {occupant && !occupant.mic && <span className="cinema-seat-mic" role="img" aria-label="Mikrofon kapalı"><Icon name="microphone-off" /></span>}
-                <small>{occupant ? `${label} · ${occupant.displayName}` : label}</small>
+                <small className="cinema-seat-name"><span>{occupant ? `${label} · ${occupant.displayName}` : label}</span>
+                  {occupant && !occupant.mic && <span className="cinema-seat-mic" role="img" aria-label="Mikrofon kapalı"><Icon name="microphone-off" /></span>}
+                </small>
                 {occupant && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={occupant.connectionId} />}
               </button>
               {onRemoveSeat && !occupant?.isRoomOwner && (

@@ -37,6 +37,13 @@ test('cinema renders selectable numbered seats independently of voice seats', ()
   assert.doesNotMatch(markup, /Koltuklara rastgele dağıt/)
 })
 
+test('cinema places a muted microphone at the end of the occupant name badge', () => {
+  const markup = renderToStaticMarkup(createElement(CinemaSeats, props))
+  assert.match(markup, /class="cinema-seat-name"><span>A3 · Deniz<\/span><span class="cinema-seat-mic" role="img" aria-label="Mikrofon kapalı"/)
+  const unmuted = renderToStaticMarkup(createElement(CinemaSeats, { ...props, members: [{ ...members[0], mic: true }] }))
+  assert.doesNotMatch(unmuted, /class="cinema-seat-mic"/)
+})
+
 test('cinema controls are disabled when disconnected and random seating is absent', () => {
   const markup = renderToStaticMarkup(createElement(CinemaSeats, { ...props, disabled: true }))
   assert.doesNotMatch(markup, /Koltuklara rastgele dağıt/)

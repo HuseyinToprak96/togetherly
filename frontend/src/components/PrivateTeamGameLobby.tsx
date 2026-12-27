@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { GAMES, type GameId } from '../lib/games'
-import type { TeamGamePairQueue, TeamGamePairTable } from '../lib/types'
+import type { Member, TeamGamePairQueue, TeamGamePairTable } from '../lib/types'
+import { Avatar } from '../lib/Avatar'
 import { PublicGameParticipation } from './PublicGameParticipation'
 import './PrivateTeamGameLobby.css'
 
 type Props = {
   game: Extract<GameId, 'batak' | 'pisti' | 'draw-guess' | 'team-quiz' | 'team-ludo' | 'word-chain'>
   playerCount: number
+  members?: Member[]
   isPublic?: boolean
   publicGameParticipantAccountIds?: string[]
   canStart: boolean
@@ -35,7 +37,7 @@ type Props = {
 }
 
 export function PrivateTeamGameLobby({
-  game, playerCount, canStart, connected, onStart, onClose, pairMode = false, allowDirectPairPlay = false,
+  game, playerCount, members = [], canStart, connected, onStart, onClose, pairMode = false, allowDirectPairPlay = false,
   pairQueue, myAccountId,
   onPairConsent, flagActive = false, flagFee, onPostFlag, onCancelFlag, directPairMode = false,
   isPublic = false, publicGameParticipantAccountIds = [], onSetPublicGameParticipation, flexiblePisti = false,
@@ -67,7 +69,18 @@ export function PrivateTeamGameLobby({
     ? null
     : Math.max(0, Math.ceil((pistiStartAt - serverNow) / 1000))
   const pistiPlayerCountValid = playerCount === 2 || playerCount === 4 || supportsThreePlayers && playerCount === 3
-  return <section className="private-team-lobby" aria-labelledby="private-team-lobby-title">
+  const cardGame = game === 'pisti' || game === 'batak'
+  const seats = pairMode ? 2 : 4
+  const selectedMembers = isPublic
+    ? publicGameParticipantAccountIds.map((id) => members.find((member) => member.accountId === id))
+    : Array.from(new Map(members.filter((member) => member.accountId).map((member) => [member.accountId, member])).values())
+  return <section className={`private-team-lobby${cardGame ? ' card-game-lobby' : ''}`} aria-labelledby="private-team-lobby-title">
+    {cardGame ? <header className="card-game-lobby-header">
+      <div><p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' :
+        supportsThreePlayers ? '2, 3 VEYA 4 OYUNCU' : 'OYUN MASASI'}</p>
+        <h2 id="private-team-lobby-title">{details.name}</h2><span>Oyuncular bekleniyor</span></div>
+      <div className="card-game-lobby-count"><strong>{playerCount}<small> / {seats}</small></strong><span>OYUNCU</span></div>
+    </header> : <>
     <div className="private-team-lobby-icon" aria-hidden="true"><span>{details.icon}</span></div>
     <p className="private-team-lobby-eyebrow">{pairMode ? 'İKİLİ ODA · EŞLEŞME' : supportsThreePlayers ? '2, 3 VEYA 4 OYUNCU' :
       flexiblePisti ? '2 VEYA 4 OYUNCU' : directPairMode ? '2 OYUNCU' : 'GRUP ODASI · 4 OYUNCU'}</p>
@@ -79,6 +92,27 @@ export function PrivateTeamGameLobby({
       : supportsThreePlayers ? 'İki kişi karşılıklı, üç kişi bireysel veya dört kişi iki takım halinde oynayabilir.' :
         flexiblePisti ? 'İki kişi karşılıklı veya dört kişi iki takım halinde oynayabilir.' :
         directPairMode ? 'İki oyuncu doğrudan karşılıklı oynayacak.' : 'Oyun başladığında odadaki dört oyuncu iki takıma ayrılır.'}</p>
+    </>}
+    {cardGame && <div className="card-game-lobby-table" aria-label={`${details.name} bekleme masası`}>
+      <div className="card-game-lobby-players">
+        {Array.from({ length: seats }, (_, index) => {
+          const member = selectedMembers[index]
+          const filled = index < playerCount
+          return <div key={index} className={`card-game-lobby-player${filled ? ' is-ready' : ''}`}>
+            {member ? <Avatar avatarId={member.avatarId} name={member.displayName} className="card-game-lobby-avatar" /> :
+              <span className="card-game-lobby-avatar card-game-lobby-placeholder" aria-hidden="true">{filled ? '✓' : '+'}</span>}
+            <span><strong>{member?.displayName ?? (filled ? 'Oyuncu' : 'Boş koltuk')}</strong>
+              <small>{filled ? (pairMode ? 'Oda üyesi' : 'Katıldı') : 'Oyuncu bekleniyor'}</small></span>
+          </div>
+        })}
+      </div>
+      <div className="card-game-lobby-center" aria-hidden="true">
+        <span className="card-game-lobby-card">♠</span><span className="card-game-lobby-card">♥</span>
+        <strong>{game === 'pisti' ? 'PİŞTİ' : 'BATAK'}</strong>
+        <small>♠ &nbsp; ♥ &nbsp; ♦ &nbsp; ♣</small>
+      </div>
+    </div>}
+    {!cardGame && <>
     <div className="private-team-lobby-seats" aria-label={`${playerCount} oyuncu hazır`}>
       {Array.from({ length: pairMode || directPairMode && !flexiblePisti ? 2 : 4 }, (_, index) =>
         <span key={index} className={index < playerCount ? 'filled' : ''} aria-hidden="true">{index < playerCount ? '✓' : index + 1}</span>)}
@@ -90,6 +124,7 @@ export function PrivateTeamGameLobby({
       : directPairMode
         ? playerCount < 2 ? `${2 - playerCount} oyuncu daha gerekli.` : 'İki oyuncu hazır.'
         : playerCount < 4 ? `${4 - playerCount} oyuncu daha gerekli.` : 'Dört oyuncu hazır.'}</small>
+    </>}
     {isPublic && !pairMode && onSetPublicGameParticipation && <PublicGameParticipation
       participantAccountIds={publicGameParticipantAccountIds}
       myAccountId={myAccountId}

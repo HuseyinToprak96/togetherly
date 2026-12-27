@@ -20,7 +20,7 @@
 .meeting-point-table-title{display:flex;align-items:center;justify-content:space-between;gap:8px}.meeting-point-table-title h3{margin:0;font-size:14px}.meeting-point-table-title>span{color:#d7b7a0;font-size:11px}
 .meeting-point-close{border:0;background:transparent;color:#f8eee5;font-size:22px;cursor:pointer}.meeting-point-leave{margin-top:10px}
 .meeting-point-table-people{display:grid;gap:5px;margin-top:9px}.meeting-point-person{display:flex;align-items:center;gap:7px;min-width:0;padding:6px 8px;border-radius:9px;background:#ffffff0b;font-size:12px}
-.meeting-point-person-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meeting-point-person-status{margin-left:auto;white-space:nowrap;color:#e6c29f}.meeting-point-empty,.meeting-point-owner-hint{color:#ceb5a3;font-size:11px}
+.meeting-point-person-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meeting-point-person-status{display:flex;align-items:center;gap:4px;margin-left:auto;white-space:nowrap;color:#e6c29f}.meeting-point-empty,.meeting-point-owner-hint{color:#ceb5a3;font-size:11px}
 .meeting-point-owner{margin:9px 0 0;color:#ffdda6;font-size:12px;font-weight:700}.meeting-point-owner-offer{margin:9px 0 0;color:#e8c2a4;font-size:12px}
 .meeting-point-owner-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
 .meeting-point-table button:disabled{opacity:.5;cursor:not-allowed}

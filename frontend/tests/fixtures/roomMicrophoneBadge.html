@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+  <link rel="stylesheet" href="/src/themeText.css">
+  <style>
+    .fixture { width: 220px; height: 300px; }
+    .fixture .room-seats { height: 100%; }
+    .fixture .room-seat-grid { height: 100%; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { flushSync } from 'react-dom'
+    import { createRoot } from 'react-dom/client'
+    import { RoomSeats } from '/src/components/RoomSeats.tsx'
+    import { RoomPeopleGrid } from '/src/components/CallPanel.tsx'
+    import { CinemaSeats } from '/src/components/CinemaSeats.tsx'
+    const e = React.createElement
+    const member = { connectionId: 'one', accountId: 'one', displayName: 'Uzun bir oyuncu ismi', mic: false, cam: false, seatIndex: 0 }
+    const noop = () => {}
+    flushSync(() => createRoot(document.getElementById('root')).render(e(React.Fragment, null,
+      e('div', { id: 'public', className: 'fixture public-seat-room' }, e(RoomSeats, { seatCount: 1, members: [member], me: 'one' })),
+      e('div', { id: 'group', className: 'fixture' }, e(RoomSeats, { seatCount: 1, members: [member], me: 'one', privateRoom: true })),
+      e('div', { id: 'pair', className: 'fixture' }, e(RoomPeopleGrid, {
+        members: [member], me: 'one', videoStreams: {}, selectedMemberId: null, onSelectMember: noop,
+        friendIds: [], outgoingFriendIds: [], currentTime: 0,
+      })),
+      e('div', { id: 'cinema', className: 'fixture' }, e(CinemaSeats, {
+        members: [member], seats: { one: 0 }, me: 'one', seatCount: 1, currentTime: 0,
+        onSelectSeat: noop, onSelectMember: noop,
+      })),
+    )))
+    try {
+      for (const theme of ['day', 'night']) {
+        document.documentElement.dataset.appTheme = theme
+        for (const [id, badgeSelector, micSelector] of [
+          ['public', '.room-seat-name', '.room-seat-mic-indicator'],
+          ['group', '.room-seat-name', '.room-seat-mic-indicator'],
+          ['pair', '.room-person-copy', '.room-seat-mic-indicator'],
+          ['cinema', '.cinema-seat-name', '.cinema-seat-mic'],
+        ]) {
+          const fixture = document.getElementById(id)
+          const badge = fixture.querySelector(badgeSelector)
+          const icon = badge.querySelector(micSelector)
+          for (const width of id === 'cinema' ? [600, 320] : [220, 100]) {
+            fixture.style.width = `${width}px`
+            const a = badge.getBoundingClientRect()
+            const b = icon.getBoundingClientRect()
+            if (Math.abs((a.top + a.bottom - b.top - b.bottom) / 2) > 1 ||
+                b.right > a.right + 1 || b.left < a.left || b.width <= 0 ||
+                a.right - b.right > 8) throw new Error(`${theme} ${id} ${width}px: badge ${JSON.stringify(a)} icon ${JSON.stringify(b)}`)
+            const name = badge.querySelector('strong, span:first-child').getBoundingClientRect()
+            if (name.right > b.left + 1) throw new Error(`${id} ${width}px: name overlaps microphone`)
+          }
+        }
+      }
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

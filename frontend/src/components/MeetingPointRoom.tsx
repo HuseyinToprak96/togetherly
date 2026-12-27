@@ -324,7 +324,7 @@ export function MeetingPointRoom({
           const left = cup ? Math.max(0, Math.ceil((cup.expiresAt - currentTime) / 1000)) : 0
           return <div className="meeting-point-person" key={person.connectionId}>
             <span className="meeting-point-person-name">{person.displayName}{person.connectionId === me ? ' · Sen' : ''}</span>
-            <span className="meeting-point-person-status"><span role="img" aria-label={person.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><Icon name={person.mic ? 'microphone' : 'microphone-off'} /></span>{cup ? ` ☕ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : ''}</span>
+            <span className="meeting-point-person-status">{cup ? `☕ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} ` : ''}<span role="img" aria-label={person.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><Icon name={person.mic ? 'microphone' : 'microphone-off'} /></span></span>
             {isSelectedOwner && person.connectionId !== me && <button type="button" className="meeting-point-kick"
               disabled={!connected || busy} onClick={() => confirmRemove(person)}>Çıkar</button>}
           </div>

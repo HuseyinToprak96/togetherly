@@ -4,3 +4,61 @@
 .private-team-lobby-seats{display:flex;justify-content:center;gap:12px;margin:23px 0 8px}.private-team-lobby-seats span{width:42px;height:42px;display:grid;place-items:center;border:1px dashed #5a5c62;border-radius:50%;color:#97999f;font-size:14px}.private-team-lobby-seats span.filled{border-style:solid;border-color:#95b977;background:#34452a;color:#d9f3b7}
 .private-team-lobby>small{display:block;margin-bottom:18px;color:#b9bbc1;font-size:11px}.private-team-lobby .primary-button{min-width:170px}.private-team-lobby .secondary-button{display:block;margin:10px auto 0}.private-team-lobby-wait{margin:14px auto 0!important;font-size:11px!important}
 .team-game-pair-consent{display:grid;gap:10px;margin-top:14px}.team-game-pair-consent>p{min-height:18px;margin:0;color:#d4d8e8;font-size:12px}.team-game-pair-series{color:#b7c8ff;font-size:12px;font-weight:800;text-align:center}.team-game-pair-room{display:grid;gap:6px;padding:8px;border:1px solid #4d5264;border-radius:12px;background:#242733}.team-game-pair-room>strong{font-size:11px;color:#c9d6ff}.team-game-pair-members{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.team-game-pair-members span{overflow:hidden;padding:7px 5px;border:1px solid #50525b;border-radius:9px;color:#c6c8cf;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.team-game-pair-members span.is-ready{border-color:#95d7a7;background:#2d4734;color:#caffd5}
+
+.room-game-active .private-team-game-room > .card-game-lobby {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  margin: 0;
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid #596bb2;
+  border-radius: 22px;
+  color: #f5f7ff;
+  background: radial-gradient(ellipse at 50% 38%, #22295a 0, #171a37 55%, #111525 100%);
+  box-shadow: 0 0 28px #545cff26, inset 0 0 30px #7185ff12;
+  overscroll-behavior: contain;
+}
+.card-game-lobby-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+.card-game-lobby-header h2 { margin: 4px 0; color: #fff; font-size: 22px; }
+.card-game-lobby-header > div:first-child > span { color: #c0c9ed; font-size: 12px; }
+.card-game-lobby .private-team-lobby-eyebrow { color: #96aaff; }
+.card-game-lobby-count { display: grid; min-width: 76px; gap: 2px; padding: 8px; border: 1px solid #7385d766; border-radius: 11px; background: linear-gradient(145deg, #293365, #191d43); }
+.card-game-lobby-count strong { font-size: 20px; }
+.card-game-lobby-count strong small { font-size: 12px; color: #c5d0ff; }
+.card-game-lobby-count > span { color: #c5d0ff; font-size: 9px; font-weight: 800; letter-spacing: .1em; }
+.card-game-lobby-table { position: relative; display: grid; min-height: clamp(220px, 34dvh, 400px); margin: 14px 0; padding: 12px; overflow: hidden; border: 5px solid #737ce0; border-radius: 24px; background: radial-gradient(ellipse at center, #297a5b, #104832 78%); box-shadow: 0 0 24px #6573ff38, inset 0 0 34px #071f19aa; }
+.card-game-lobby-players { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: space-between; gap: 16px; }
+.card-game-lobby-player { display: flex; align-items: center; gap: 7px; width: min(100%, 160px); min-width: 0; padding: 7px; border: 1px solid #9ab1ff55; border-radius: 10px; text-align: left; background: linear-gradient(145deg, #171d3bed, #10172eea); }
+.card-game-lobby-player:nth-child(even) { justify-self: end; }
+.card-game-lobby-player > span:last-child { display: grid; min-width: 0; gap: 3px; }
+.card-game-lobby-player strong { overflow: hidden; color: #fff; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.card-game-lobby-player small { color: #b8c5db; font-size: 10px; }
+.card-game-lobby-player.is-ready { border-color: #b9e8a8; }
+.card-game-lobby-player.is-ready small { color: #b9edbc; }
+.card-game-lobby-avatar { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; overflow: hidden; border: 1px solid #ffffff45; border-radius: 50%; }
+.card-game-lobby-placeholder { color: #cbd6f0; background: #394963; font-size: 18px; }
+.card-game-lobby-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #e6d6a5; }
+.card-game-lobby-center > strong { margin-top: 5px; font-size: 21px; letter-spacing: .14em; }
+.card-game-lobby-center > small { font-size: 10px; letter-spacing: .08em; }
+.card-game-lobby-card { display: inline-grid; position: absolute; top: calc(50% - 65px); width: 38px; height: 54px; place-items: center; border: 2px solid #ead8b4; border-radius: 6px; color: #f6e8cd; background: repeating-linear-gradient(45deg, #71322e 0 5px, #945047 5px 10px); box-shadow: 0 4px 8px #0006; transform: translateX(-12px) rotate(-12deg); }
+.card-game-lobby-card + .card-game-lobby-card { transform: translateX(12px) rotate(12deg); }
+.card-game-lobby .public-game-participation { display: grid; justify-items: center; gap: 8px; margin: 8px auto; }
+.card-game-lobby .public-game-participation p,
+.card-game-lobby > p:not(.private-team-lobby-eyebrow),
+.card-game-lobby .team-game-pair-consent > p { color: #d7dff7; }
+.card-game-lobby .team-game-pair-consent { max-width: 520px; margin-right: auto; margin-left: auto; }
+.card-game-lobby button { max-width: 100%; }
+:root[data-app-theme="day"] .room-game-active .private-team-game-room > .card-game-lobby { color: #f5f7ff; border-color: #596bb2; background: radial-gradient(ellipse at 50% 38%, #22295a 0, #171a37 55%, #111525 100%); }
+:root[data-app-theme="day"] .card-game-lobby .private-team-lobby-eyebrow { color: #aab9ff; }
+:root[data-app-theme="day"] .card-game-lobby > p:not(.private-team-lobby-eyebrow),
+:root[data-app-theme="day"] .card-game-lobby .public-game-participation p { color: #d7dff7; }
+@media (max-width: 640px) {
+  .room-game-active .private-team-game-room > .card-game-lobby { padding: 10px; border-radius: 17px; }
+  .card-game-lobby-header h2 { font-size: 18px; }
+  .card-game-lobby-table { min-height: 220px; margin: 9px 0; padding: 8px; border-width: 4px; }
+  .card-game-lobby-player { width: min(100%, 135px); padding: 5px; }
+  .card-game-lobby-avatar { width: 27px; height: 27px; flex-basis: 27px; }
+}

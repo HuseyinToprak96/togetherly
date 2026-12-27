@@ -621,7 +621,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const drawGuessActive = Boolean(gamesEnabled && state?.teamGame?.game === 'draw-guess')
   const roomGameActive = Boolean(gamesEnabled && state && (
     tabooActive ||
-    privateTeamGame && Boolean(state.teamGame) ||
+    privateTeamGame && (Boolean(state.teamGame) || privateTeamGame === 'pisti' || privateTeamGame === 'batak') ||
     state.activeGame === 'element-parkour' ||
     state.activeGame === 'backgammon' ||
     state.activeGame === 'memory-match' ||
@@ -629,7 +629,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     pairTableActive
   ))
   const groupTwoPlayerGameActive = Boolean(gamesEnabled && isGroupRoom &&
-    (state?.activeGame === 'backgammon' || state?.activeGame === 'memory-match'))
+    (state?.activeGame === 'backgammon' || state?.activeGame === 'memory-match' ||
+      state?.activeGame === 'pisti' || state?.activeGame === 'batak'))
   useLayoutEffect(() => {
     if (!drawGuessActive) return
     document.documentElement.dataset.drawguessActive = 'true'
@@ -1984,6 +1985,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             {!state.teamGame ? (
               <PrivateTeamGameLobby game={privateTeamGame}
                 playerCount={state.isOneToOne ? Math.min(2, privateTeamPlayerCount) : privateTeamPlayerCount}
+                members={state.members}
                 isPublic={state.isPublic && !state.isOneToOne}
                 publicGameParticipantAccountIds={state.publicGameParticipantAccountIds}
                 onSetPublicGameParticipation={room.setPublicGameParticipation}

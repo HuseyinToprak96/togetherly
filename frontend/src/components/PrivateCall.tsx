@@ -601,9 +601,9 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
                   title={media.micBusy ? 'Mikrofon izni bekleniyor' : media.mic ? 'Mikrofonu kapat' : 'Mikrofonu aç'}>
                   <MemberActionIcon name={media.mic ? 'microphone' : 'microphone-off'} />
                 </button>
-                <button className="call-button icon-call-button" disabled={media.camBusy || participants.length < 2}
-                  onClick={() => void toggleCamera()} aria-label={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'} title={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
-                  <span aria-hidden="true">{media.cam ? '📹' : '📷'}</span>
+                <button className={`call-button icon-call-button${media.cam ? ' on' : ''}`} disabled={media.camBusy || participants.length < 2}
+                  onClick={() => void toggleCamera()} aria-pressed={media.cam} aria-label={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'} title={media.cam ? 'Kamerayı kapat' : 'Kamerayı aç'}>
+                  <MemberActionIcon name={media.cam ? 'camera' : 'camera-off'} />
                 </button>
                 {media.cam && <button className="call-button icon-call-button" disabled={media.camBusy} onClick={media.switchCamera} aria-label="Kamerayı değiştir" title="Kamerayı değiştir">⇄</button>}
                 {!minimized && participants.length >= 2 && <button type="button" className="call-button icon-call-button"

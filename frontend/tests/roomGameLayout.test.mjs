@@ -11,7 +11,7 @@ test('active games apply the full room game layout for every supported game mode
   assert.match(roomSource, /const roomGameActive = Boolean/)
   assert.match(roomSource, /roomGameActive \? ' room-game-active' : ''/)
   assert.match(roomSource, /tabooActive/)
-  assert.match(roomSource, /privateTeamGame && Boolean\(state\.teamGame\)/)
+  assert.match(roomSource, /privateTeamGame && \(Boolean\(state\.teamGame\) \|\| privateTeamGame === 'pisti' \|\| privateTeamGame === 'batak'\)/)
   assert.match(roomSource, /state\.activeGame === 'element-parkour'/)
   assert.match(roomSource, /state\.activeGame === 'backgammon'/)
   assert.match(roomSource, /state\.activeGame === 'memory-match'/)
@@ -36,7 +36,7 @@ test('public private-room two-player games offer two seats without the pair matc
 })
 
 test('public private-room two-player games retain room seats, listener dialog, and media dock', () => {
-  assert.match(roomSource, /const groupTwoPlayerGameActive = Boolean\(gamesEnabled && isGroupRoom &&\s*\(state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match'\)\)/)
+  assert.match(roomSource, /const groupTwoPlayerGameActive = Boolean\(gamesEnabled && isGroupRoom &&\s*\(state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match' \|\|\s*state\?\.activeGame === 'pisti' \|\| state\?\.activeGame === 'batak'\)\)/)
   assert.match(roomSource, /groupTwoPlayerGameActive \? ' room-group-two-player-game' : ''/)
   assert.match(cssSource, /\.room-game-active\.room-group-two-player-game \.room-main-flow > \.room-people-section \{ display: block;/)
   assert.match(cssSource, /\.room-game-active\.room-group-two-player-game \.room-main-flow > \.room-seats \{ display: block;/)
@@ -50,6 +50,8 @@ test('public private-room two-player games retain room seats, listener dialog, a
 })
 
 test('Batak and Pişti use the in-room game-stage layout and matching live theme', () => {
+  assert.match(lobbySource, /card-game-lobby-table/)
+  assert.match(roomSource, /members=\{state\.members\}/)
   assert.match(cssSource, /\.room-game-active \.private-team-game-room > \.batak-game,[\s\S]*?\.room-game-active \.private-team-game-room > \.pisti-game\s*\{[^}]*display: grid;[^}]*minmax\(250px, 1fr\)/)
   assert.match(cssSource, /\.room-game-active \.batak-arena,[\s\S]*?\.room-game-active \.pisti-arena\s*\{[^}]*height: 100%;[^}]*min-height: clamp\(250px, 38dvh, 440px\)/)
   assert.match(cssSource, /\.room-game-active \.batak-player\.active,[\s\S]*?\.room-game-active \.pisti-player\.active\s*\{[^}]*0 0 18px/)

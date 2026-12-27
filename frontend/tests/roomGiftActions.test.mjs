@@ -211,6 +211,19 @@ test('leave-seat control appears at the end of the dock only when available', ()
   assert.doesNotMatch(markup, />Kalk</)
 })
 
+test('camera dock control uses matching icons for both camera states', () => {
+  for (const cam of [false, true]) {
+    const markup = renderToStaticMarkup(createElement(CallPanel, {
+      call: { cam, mic: false, streams: {}, previewOpen: false },
+      members: [me], me: 'me', allowCamera: true, allowMicrophone: true,
+    }))
+    const label = cam ? 'Kamerayı kapat' : 'Kamerayı aç'
+    assert.match(markup, new RegExp(`aria-pressed="${cam}" aria-label="${label}"[^>]*><svg class="app-icon"`))
+    assert.doesNotMatch(markup, /📹|📷/)
+    if (!cam) assert.match(markup, /M2 2l20 20/)
+  }
+})
+
 test('time extension dock control uses the shared icon and preserves accessible state', () => {
   const props = {
     call: { cam: false, mic: true, streams: {}, previewOpen: false },
@@ -296,6 +309,17 @@ test('public and private seats render DJ avatars in the same card frame', () => 
       { avatarId: 'dj-woman', fillFrame: true }, { avatarId: 'dj-man', fillFrame: true },
     ])
     delete globalThis.seatAvatars
+  }
+})
+
+test('public and private seat name badges contain the muted microphone at the end', () => {
+  for (const privateRoom of [false, true]) {
+    const markup = renderToStaticMarkup(createElement(RoomSeats, {
+      seatCount: 2, members: [{ ...me, seatIndex: 0 }, { ...other, mic: true, seatIndex: 1 }],
+      me: 'me', privateRoom,
+    }))
+    assert.match(markup, /class="room-seat-name"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator"[^>]*aria-label="Mikrofon kapalı"/)
+    assert.equal((markup.match(/class="room-seat-mic-indicator"/g) ?? []).length, 1)
   }
 })
 
@@ -452,9 +476,10 @@ test('gift action is hidden for disabled gold, own profile and guest recipients'
   assert.doesNotMatch(render({ members: [me, { ...other, isGuest: true }] }), /aria-label="Hediye gönder"/)
 })
 
-test('two-person room cards show only the closed microphone icon', () => {
+test('two-person room card name badges show microphone status', () => {
   const markup = render({ showMicrophoneStatus: true, videoStreams: {}, speakingMembers: ['other'], members: [me, { ...other, mic: true }] })
-  assert.match(markup, /class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><svg class="app-icon"/)
+  assert.match(markup, /class="room-person-copy"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator" role="img" aria-label="Mikrofon kapalı"><svg class="app-icon"/)
+  assert.match(markup, /class="room-person-copy"><strong>[^<]+<\/strong><span class="room-seat-mic-indicator is-open" role="img" aria-label="Mikrofon açık"/)
   assert.match(markup, /class="room-person-card speaking(?: [^"]*)?"/)
   assert.doesNotMatch(markup, />🎙️/)
 })
