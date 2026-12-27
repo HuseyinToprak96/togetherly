@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  completeDailyGame, getDailyGames, markDailyGamesSeen, startDailyGame,
+  AUTH_TOKEN_KEY, completeDailyGame, getDailyGames, getWallet, markDailyGamesSeen, startDailyGame,
   type DailyGameEntry, type DailyGamesOverview,
 } from '../lib/api'
 import { isCompleteMiniSudoku } from '../lib/dailySudoku'
@@ -117,7 +117,14 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       const current = await refresh()
       const game = current.games.find((entry) => entry.type === type)
       if (!game) throw new Error('Günün oyunu bulunamadı.')
-      if (game?.startedAt === null) await startDailyGame(type)
+      if (game?.startedAt === null) {
+        await startDailyGame(type)
+        const token = localStorage.getItem(AUTH_TOKEN_KEY)
+        void getWallet().then(({ balance }) => {
+          if (localStorage.getItem(AUTH_TOKEN_KEY) === token)
+            window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance }))
+        }).catch((failure: unknown) => console.error('Altın bakiyesi yenilenemedi.', failure))
+      }
       const updated = await refresh()
       const entry = updated.games.find((game) => game.type === type)
       if (!entry) throw new Error('Günün oyunu bulunamadı.')

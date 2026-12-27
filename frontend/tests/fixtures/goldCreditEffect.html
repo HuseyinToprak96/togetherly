@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React, { useState } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { useGoldCreditEffect } from '/src/lib/useGoldCreditEffect.ts'
+
+    let update
+    function Fixture() {
+      const [wallet, setWallet] = useState({ account: 'one', balance: 10 })
+      update = setWallet
+      const effect = useGoldCreditEffect(wallet.account, wallet.balance)
+      const badge = () => effect && React.createElement('span', { className: 'lobby-gold-credit-effect', key: effect.id }, `+${effect.remaining}`)
+      const shown = effect?.shown ?? wallet.balance
+      return React.createElement('main', { className: 'lobby' },
+        React.createElement('header', { className: 'lobby-topbar' },
+          React.createElement('div', { className: 'lobby-brand' }, 'Togetherly'),
+          React.createElement('div', { className: 'lobby-gold-chip' },
+            React.createElement('strong', null, shown), badge())),
+        React.createElement('section', { className: 'public-seat-room' },
+          React.createElement('div', { className: 'room-wallet-balance' },
+            React.createElement('strong', null, shown),
+            React.createElement('span', { className: 'room-wallet-label' }, 'altın'), badge())),
+        React.createElement('section', { className: 'profile-hero' },
+          React.createElement('button', { className: 'profile-balance-chip' },
+            React.createElement('strong', null, shown), badge())))
+    }
+    createRoot(document.getElementById('root')).render(React.createElement(Fixture))
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      await wait(100)
+      check(!document.querySelector('.lobby-gold-credit-effect'), 'initial balance must not be a credit')
+      update({ account: 'one', balance: 60 })
+      await wait(100)
+      const effects = document.querySelectorAll('.lobby-gold-credit-effect')
+      check(effects.length === 3 && [...effects].every((effect) => effect.textContent === '+50' &&
+        effect.parentElement.querySelector('strong').textContent === '10'), 'credit must begin at 10 + 50')
+      for (const effect of effects) {
+        const rect = effect.getBoundingClientRect()
+        check(getComputedStyle(effect).display !== 'none' && rect.top >= 0 && rect.bottom <= innerHeight &&
+          rect.left >= 0 && rect.right <= innerWidth, 'credit effect must be visible inside the viewport')
+      }
+      await wait(160)
+      let shown = Number(effects[0].parentElement.querySelector('strong').textContent)
+      let remaining = Number(effects[0].textContent)
+      check(shown === 11 && remaining === 49, 'the first counter step must be 11 + 49')
+      const beforeDuplicate = shown
+      update({ account: 'one', balance: 60 })
+      await wait(100)
+      shown = Number(effects[0].parentElement.querySelector('strong').textContent)
+      check(shown > beforeDuplicate, 'duplicate balances must not restart the counter')
+      update({ account: 'one', balance: 80 })
+      await wait(100)
+      const next = document.querySelector('.lobby-gold-credit-effect')
+      shown = Number(next.parentElement.querySelector('strong').textContent)
+      remaining = Number(next.textContent)
+      check(shown >= beforeDuplicate && shown + remaining === 80, 'successive credits must continue from the displayed balance')
+      await wait(2100)
+      check(document.querySelector('strong').textContent === '80', 'counter must finish at the real balance')
+      await wait(700)
+      check(!document.querySelector('.lobby-gold-credit-effect'), 'credit effect must disappear')
+      update({ account: 'one', balance: 90 })
+      await wait(100)
+      update({ account: 'one', balance: 70 })
+      await wait(100)
+      check(!document.querySelector('.lobby-gold-credit-effect') && document.querySelector('strong').textContent === '70',
+        'a decrease must stop the animation and show the real balance')
+      update({ account: 'one', balance: 71 })
+      await wait(100)
+      check(document.querySelector('.lobby-gold-credit-effect')?.textContent === '+1',
+        'the next credit must use the latest balance')
+      update({ account: 'two', balance: 500 })
+      await wait(100)
+      check(!document.querySelector('.lobby-gold-credit-effect'), 'switching accounts must not display a credit')
+      update({ account: 'one', balance: 71 })
+      await wait(100)
+      check(!document.querySelector('.lobby-gold-credit-effect'), 'switching back must not restore a previous effect')
+      update({ account: 'two', balance: 500 })
+      await wait(100)
+      update({ account: 'two', balance: 502 })
+      await wait(100)
+      check(document.querySelector('.lobby-gold-credit-effect')?.textContent === '+2',
+        'new account credits must use their own baseline')
+      await wait(1200)
+      check(!document.querySelector('.lobby-gold-credit-effect'), 'credit effect must disappear')
+      const matchMedia = window.matchMedia
+      window.matchMedia = () => ({ matches: true })
+      update({ account: 'two', balance: 552 })
+      await wait(100)
+      check(document.querySelector('strong').textContent === '552' &&
+        document.querySelector('.lobby-gold-credit-effect')?.textContent === '+50',
+        'reduced motion must show the actual balance and credit without counting')
+      window.matchMedia = matchMedia
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

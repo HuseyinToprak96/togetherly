@@ -6,6 +6,7 @@ import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
+import { useGoldCreditEffect } from '../lib/useGoldCreditEffect'
 import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } from '../lib/games'
 import { GameIcon } from './GameIcon'
 import { GameFullscreenButton } from './GameFullscreenButton'
@@ -79,6 +80,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const room = useRoom(code, name)
   const { leave: leaveFromRoom } = room
   const { room: state, status } = room
+  const goldCreditEffect = useGoldCreditEffect(state?.members.find((member) => member.connectionId === state.you)?.accountId, room.walletBalance)
   const isMeetingPoint = state?.roomId.toLowerCase() === MEETING_POINT_ROOM_ID
   const roomTitleViewport = useRef<HTMLSpanElement>(null)
   const roomTitleText = useRef<HTMLSpanElement>(null)
@@ -1341,10 +1343,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         <div className="top-actions">
           <GameFullscreenButton active={Boolean(gamesEnabled && (state.activeGame || pairTableActive))} onError={setSocialError} />
           {socialFeatures?.gold && room.walletBalance !== null && (
-            <div className="room-wallet-balance" role="status" aria-label={`${room.walletBalance} altın bakiyesi`}>
+            <div className="room-wallet-balance" role="status" aria-label={goldCreditEffect
+              ? `${room.walletBalance} altın bakiyesi. Hesaba ${goldCreditEffect.amount} altın eklendi`
+              : `${room.walletBalance} altın bakiyesi`}>
               <span aria-hidden="true">🪙</span>
-              <strong>{room.walletBalance}</strong>
-              <span>altın</span>
+              <strong>{goldCreditEffect?.shown ?? room.walletBalance}</strong>
+              {goldCreditEffect && <span key={goldCreditEffect.id} className="lobby-gold-credit-effect" aria-hidden="true">
+                +{goldCreditEffect.remaining}
+              </span>}
+              <span className="room-wallet-label">altın</span>
             </div>
           )}
           <div className="notification-host" ref={notificationHostRef} />

@@ -167,14 +167,15 @@ test('bottom navigation orders daily features around the centered rooms tab', as
 
 test('wallet balance increases show a visible gold credit effect in lobby and profile', async () => {
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
+  const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  const notifications = await readFile(new URL('../src/components/Notifications.tsx', import.meta.url), 'utf8')
   const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
-  assert.match(source, /walletBalanceRef\.current = overview\.balance/)
-  assert.match(source, /balance > previous/)
-  assert.match(source, /setGoldCreditEffect\(\{ amount, id: Date\.now\(\) \}\)/)
-  assert.match(source, /\+\{goldCreditEffect\.amount\} altın/)
+  assert.match(source, /useGoldCreditEffect\(walletAccountId/)
+  assert.match(room, /useGoldCreditEffect\([^;]+room\.walletBalance\)/)
+  assert.match(notifications, /connection\.on\('walletBalanceChanged'[\s\S]*togetherly:wallet-balance-changed/)
+  assert.match(source, /\+\{goldCreditEffect\.remaining\}/)
   assert.match(source, /aria-label=\{`Hesaba \$\{goldCreditEffect\.amount\} altın eklendi`\}/)
-  assert.match(css, /\.lobby-gold-credit-effect \{[^}]*animation: lobby-gold-credit-rise/)
-  assert.match(css, /@keyframes lobby-gold-credit-rise/)
+  assert.match(css, /:has\(\.lobby-gold-credit-effect\)[^{]*\{[^}]*box-shadow:/)
 })
 
 test('bottom navigation returns to the default room, message and profile sections on every click', async () => {

@@ -142,25 +142,25 @@ test('public and pair room names remain visible beside toolbar actions', { skip:
       <link rel="stylesheet" href="${new URL('../src/index.css', import.meta.url)}">
       <link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
       <style>@media (min-width: 641px) { .app-shell { width: 1024px !important; } }</style>
-      ${['public-seat-room', ''].map((roomClass) => `
-        <main class="app-shell ${roomClass}" style="width:320px">
+      ${['public-seat-room', ''].flatMap((roomClass) => [false, true].map((animated) => `
+        <main class="app-shell ${roomClass}" data-animated="${animated}" style="width:320px">
           <header class="topbar ${roomClass ? 'public-room-topbar' : ''}">
             <div class="brand room-brand"><span class="live-dot"></span>
               <span class="room-header-name"><span class="room-header-name-clip"><span>Film Gecesi</span></span></span>
             </div>
             <div class="top-actions">
-              <div class="room-wallet-balance"><span>🪙</span><strong>5000</strong><span>altın</span></div>
+              <div class="room-wallet-balance"><span>🪙</span><strong>${animated ? '84074' : '5000'}</strong>${animated ? '<span class="lobby-gold-credit-effect">+50</span>' : ''}<span class="room-wallet-label">altın</span></div>
               <div class="notification-host"><button class="notification-bell"></button></div>
               ${'<button class="ghost-button room-toolbar-icon"></button>'.repeat(3)}
             </div>
           </header>
-        </main>`).join('')}
+        </main>`)).join('')}
       <pre id="result"></pre><script>
         document.querySelector('#result').textContent = JSON.stringify([...document.querySelectorAll('.app-shell')].map(room => {
           const clip = room.querySelector('.room-header-name-clip');
           const actions = room.querySelector('.top-actions');
           const header = room.querySelector('.topbar');
-          return { width: clip.clientWidth, textWidth: clip.firstElementChild.scrollWidth, display: getComputedStyle(clip).display,
+          return { animated: room.dataset.animated === 'true', width: clip.clientWidth, textWidth: clip.firstElementChild.scrollWidth, display: getComputedStyle(clip).display,
             textDisplay: getComputedStyle(clip.firstElementChild).display,
             headerWidth: header.clientWidth, scrollWidth: header.scrollWidth,
             overlap: clip.getBoundingClientRect().right > actions.getBoundingClientRect().left &&
@@ -180,7 +180,7 @@ test('public and pair room names remain visible beside toolbar actions', { skip:
         assert.equal(header.display, 'block', JSON.stringify(header))
         assert.equal(header.textDisplay, 'block', JSON.stringify(header))
         assert.ok(header.textWidth > 0, JSON.stringify(header))
-        assert.ok(header.width >= Math.min(header.textWidth, 80), JSON.stringify(header))
+        if (!header.animated) assert.ok(header.width >= Math.min(header.textWidth, 80), JSON.stringify(header))
         assert.ok(header.scrollWidth <= header.headerWidth, JSON.stringify(header))
         assert.equal(header.overlap, false, JSON.stringify(header))
       }

@@ -729,6 +729,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     }
     connection.on('avatarRemoved', (avatarId: string) =>
       window.dispatchEvent(new CustomEvent('togetherly:avatar-removed', { detail: avatarId })))
+    connection.on('walletBalanceChanged', (balance: number) =>
+      window.dispatchEvent(new CustomEvent('togetherly:wallet-balance-changed', { detail: balance })))
     connection.on('memberLikeCountChanged', (accountId: string, count: number, revision: number) => {
       updateProfileLikes(accountId, sessionToken, count, revision)
     })
