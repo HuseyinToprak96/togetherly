@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { createServer } from 'vite'
 
-test('opening the lobby shows login without a session and rooms while restoring a session', async () => {
+test('opening the lobby keeps unauthenticated users on login until a session is restored', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   const originalStorage = globalThis.localStorage
   const originalLocation = globalThis.location
@@ -24,15 +24,19 @@ test('opening the lobby shows login without a session and rooms while restoring 
 
     globalThis.localStorage = { getItem: () => null }
     const anonymous = renderToStaticMarkup(React.createElement(Lobby, props))
-    assert.match(anonymous, /id="profile-tab"[^>]*aria-selected="true"/)
+    assert.doesNotMatch(anonymous, /class="lobby-tabs"/)
     assert.match(anonymous, /<h2>Üye girişi<\/h2>/)
     assert.match(anonymous, /Hesabın yok mu\? Üye ol/)
+    assert.match(anonymous, /Togetherly cebine geliyor/)
+    assert.match(anonymous, /GOOGLE PLAY<\/small><strong>Yakında<\/strong>/)
+    assert.match(anonymous, /APP STORE<\/small><strong>Yakında<\/strong>/)
     assert.doesNotMatch(anonymous, /id="rooms-panel"/)
 
     globalThis.localStorage = { getItem: () => 'saved-session' }
     const returning = renderToStaticMarkup(React.createElement(Lobby, props))
-    assert.match(returning, /id="rooms-tab"[^>]*aria-selected="true"/)
-    assert.match(returning, /id="rooms-panel"/)
+    assert.doesNotMatch(returning, /class="lobby-tabs"/)
+    assert.doesNotMatch(returning, /id="rooms-panel"/)
+    assert.match(returning, /Hesap kontrol ediliyor/)
   } finally {
     if (originalStorage === undefined) delete globalThis.localStorage
     else globalThis.localStorage = originalStorage

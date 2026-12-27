@@ -34,7 +34,7 @@ test('the display-control portal host is available only on the lobby rooms tab',
   }
   const expression = find(tree)
   assert.ok(expression)
-  const render = new Function('React', 'activeTab', 'displayHostRef', ts.transpileModule(`return (${expression.getText(tree)});`, {
+  const render = new Function('React', 'visibleTab', 'displayHostRef', ts.transpileModule(`return (${expression.getText(tree)});`, {
     compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 },
   }).outputText)
   const react = { createElement: (type, props) => ({ type, props }) }

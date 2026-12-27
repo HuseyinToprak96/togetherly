@@ -351,6 +351,26 @@ function CallHistory() {
   )
 }
 
+function MobileAppsComingSoon() {
+  return (
+    <section className="mobile-apps-coming-soon" aria-labelledby="mobile-apps-title">
+      <p className="eyebrow">MOBİL UYGULAMALAR</p>
+      <h3 id="mobile-apps-title">Togetherly cebine geliyor</h3>
+      <p>Android ve iOS uygulamalarımız çok yakında burada.</p>
+      <div className="mobile-app-store-badges" role="list" aria-label="Yakında yayınlanacak mobil uygulamalar">
+        <div className="mobile-app-store-badge" role="listitem">
+          <span className="mobile-app-store-icon" aria-hidden="true">▶</span>
+          <span><small>GOOGLE PLAY</small><strong>Yakında</strong></span>
+        </div>
+        <div className="mobile-app-store-badge" role="listitem">
+          <span className="mobile-app-store-icon app-store" aria-hidden="true">A</span>
+          <span><small>APP STORE</small><strong>Yakında</strong></span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef, appearanceAvailable, modernAppearance, appearanceError, onChooseAppearance }: Props) {
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
@@ -577,6 +597,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const accountId = account?.id
   const isGuestAccount = account?.isGuest ?? false
+  const hasMemberSession = Boolean(account && !isGuestAccount)
+  const visibleTab = hasMemberSession ? activeTab : 'profile'
   const visibleTaskStatus = taskStatus?.accountId === accountId ? taskStatus : null
   const visibleGameStatus = gameStatus?.accountId === accountId ? gameStatus : null
   useEffect(() => {
@@ -614,9 +636,14 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:daily-games-seen', refresh) }
   }, [accountId, isGuestAccount])
   useEffect(() => {
-    if (activeTab === 'tasks' && (!accountId || isGuestAccount || visibleTaskStatus?.enabled === false))
+    if (accountLoading) return
+    if (!hasMemberSession && activeTab !== 'profile') {
+      setActiveTab('profile')
+      return
+    }
+    if (activeTab === 'tasks' && visibleTaskStatus?.enabled === false)
       setActiveTab('rooms')
-  }, [activeTab, accountId, isGuestAccount, visibleTaskStatus?.enabled])
+  }, [activeTab, accountLoading, hasMemberSession, visibleTaskStatus?.enabled])
   const [previousBlockedRequest, setPreviousBlockedRequest] = useState({
     open: blockedDialogOpen, tab: activeTab, accountId, revision: blockedRevision,
   })
@@ -1567,6 +1594,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {accountMode === 'recover' && <button className="link-button" onClick={() => { setAccountMode('login'); setAuthError(null); setPassword(''); setRecoveryCode('') }}>Girişe dön</button>}
       {authMessage && <p className="social-message">{authMessage}</p>}
       {authError && <TransientError message={authError}><p className="form-error">{authError}</p></TransientError>}
+      {accountMode === 'login' && <MobileAppsComingSoon />}
     </>
   )
 
@@ -1586,7 +1614,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     : undefined
 
   return (
-    <main className={`lobby${activeTab === 'profile' ? ' profile-lobby' : ''}`}>
+    <main className={`lobby${visibleTab === 'profile' ? ' profile-lobby' : ''}`}>
       <header className="lobby-topbar">
         <div className="lobby-brand"><span className="brand-mark">◒</span> MIMO</div>
         <div className="lobby-topbar-actions">
@@ -1594,9 +1622,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             aria-label={modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
             title={modernAppearance ? 'Klasik görünüme geç' : 'Yeni görünüme geç'}
             onClick={() => onChooseAppearance(!modernAppearance)}><span aria-hidden="true">◐</span></button>}
-          {activeTab === 'rooms' && <div className="notification-host" ref={displayHostRef} />}
+          {visibleTab === 'rooms' && <div className="notification-host" ref={displayHostRef} />}
           <div className="notification-host" ref={notificationHostRef} />
-          {goldEnabled && activeTab !== 'profile' && <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
+          {goldEnabled && visibleTab !== 'profile' && <div className={`lobby-gold-chip${account && !account.isGuest ? '' : ' lobby-gold-chip-guest'}`} aria-live="polite">
             <span aria-hidden="true">🪙</span>
             {accountLoading ? (
               <span>Yükleniyor…</span>
@@ -1627,12 +1655,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       {appearanceError && <p className="form-error" role="alert">{appearanceError}</p>}
       {accountId && !isGuestAccount && taskStatusError && <p className="form-error" role="alert">{taskStatusError}</p>}
       {accountId && !isGuestAccount && gameStatusError && <p className="form-error" role="alert">{gameStatusError}</p>}
-      <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
+      {hasMemberSession && <nav className="lobby-tabs" role="tablist" aria-label="Ana gezinme">
         {visibleTaskStatus?.enabled && <button
           id="tasks-tab"
-          className={`lobby-tab${activeTab === 'tasks' ? ' active' : ''}`}
+          className={`lobby-tab${visibleTab === 'tasks' ? ' active' : ''}`}
           role="tab"
-          aria-selected={activeTab === 'tasks'}
+          aria-selected={visibleTab === 'tasks'}
           aria-controls="tasks-panel"
           aria-label={`Günlük görevler${visibleTaskStatus.isNew ? ', yeni görevler' : ''}`}
           title="Günlük görevler"
@@ -1644,9 +1672,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>}
         <button
           id="games-tab"
-          className={`lobby-tab${activeTab === 'games' ? ' active' : ''}`}
+          className={`lobby-tab${visibleTab === 'games' ? ' active' : ''}`}
           role="tab"
-          aria-selected={activeTab === 'games'}
+          aria-selected={visibleTab === 'games'}
           aria-controls="games-panel"
           aria-label={`Günlük oyunlar${visibleGameStatus?.isNew ? ', yeni oyunlar' : ''}`}
           title="Günlük oyunlar"
@@ -1658,9 +1686,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="rooms-tab"
-          className={`lobby-tab lobby-rooms-tab${activeTab === 'rooms' ? ' active' : ''}`}
+          className={`lobby-tab lobby-rooms-tab${visibleTab === 'rooms' ? ' active' : ''}`}
           role="tab"
-          aria-selected={activeTab === 'rooms'}
+          aria-selected={visibleTab === 'rooms'}
           aria-controls="rooms-panel"
           aria-label="Odalar"
           title="Odalar"
@@ -1671,9 +1699,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="messages-tab"
-          className={`lobby-tab${activeTab === 'messages' ? ' active' : ''}`}
+          className={`lobby-tab${visibleTab === 'messages' ? ' active' : ''}`}
           role="tab"
-          aria-selected={activeTab === 'messages'}
+          aria-selected={visibleTab === 'messages'}
           aria-controls="messages-panel"
           aria-label={`Mesajlar${unreadMessageCount > 0 ? `, ${unreadMessageCount} farklı kişiden yeni mesaj` : ''}${unreadRoomChatCount > 0 ? `, odada ${unreadRoomChatCount} yeni mesaj` : ''}`}
           title="Mesajlar"
@@ -1689,9 +1717,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </button>
         <button
           id="profile-tab"
-          className={`lobby-tab${activeTab === 'profile' ? ' active' : ''}`}
+          className={`lobby-tab${visibleTab === 'profile' ? ' active' : ''}`}
           role="tab"
-          aria-selected={activeTab === 'profile'}
+          aria-selected={visibleTab === 'profile'}
           aria-controls="profile-panel"
           aria-label="Profilim"
           title="Profilim"
@@ -1700,9 +1728,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <ActionIcon name="profile" />
           <span className="lobby-tab-label">Profilim</span>
         </button>
-      </nav>
-      <div className={`lobby-content${activeTab === 'rooms' && roomSection === 'private' ? ' private-rooms-content' : ''}`}>
-      {activeTab === 'rooms' ? (
+      </nav>}
+      <div className={`lobby-content${visibleTab === 'rooms' && roomSection === 'private' ? ' private-rooms-content' : ''}`}>
+      {visibleTab === 'rooms' ? (
       <div id="rooms-panel" role="tabpanel" aria-labelledby="rooms-tab">
       <nav className="room-section-tabs" role="tablist" aria-label="Oda türü">
         <button
@@ -2000,7 +2028,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         </>
       )}
       </div>
-      ) : activeTab === 'messages' ? (
+      ) : visibleTab === 'messages' ? (
       <div id="messages-panel" role="tabpanel" aria-labelledby="messages-tab">
         {account && <div className="message-category-tabs" role="tablist" aria-label="Sohbet türü">
           <button type="button" role="tab" id="direct-messages-tab" aria-selected={messageCategory === 'direct'}
@@ -2083,9 +2111,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 enabled={socialFeatures?.['group-messages'] === true} onUnreadCountChange={setUnreadGroupMessageCount} />}
         </div>}
       </div>
-      ) : activeTab === 'tasks' ? (
+      ) : visibleTab === 'tasks' ? (
       <div id="tasks-panel" role="tabpanel" aria-labelledby="tasks-tab"><DailyTasks /></div>
-      ) : activeTab === 'games' ? (
+      ) : visibleTab === 'games' ? (
       <div id="games-panel" role="tabpanel" aria-labelledby="games-tab">
         <DailyGames accountId={account && !account.isGuest ? account.id : null}
           isMember={Boolean(account && !account.isGuest)} onSignIn={() => setActiveTab('profile')} />
@@ -2096,7 +2124,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       <section className="account-card">
         {accountLoading ? (
           <p className="lobby-sub">Hesap kontrol ediliyor…</p>
-        ) : account ? (
+        ) : account && hasMemberSession ? (
           <>
             <section className={`profile-hero${profileAvatarCardStyle ? ' has-avatar-theme' : ''}`}
               style={profileAvatarCardStyle} aria-label="Profil bilgileri">
@@ -2575,7 +2603,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       )}
       </div>
 
-      {activeTab === 'rooms' && <section className="lobby-features">
+      {visibleTab === 'rooms' && <section className="lobby-features">
         <div>
           <strong>🎬 Senkron YouTube</strong>
           <span>YouTube'dan bulduğun videolar herkesin ekranında aynı anda oynar.</span>
