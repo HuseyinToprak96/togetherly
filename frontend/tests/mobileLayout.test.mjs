@@ -28,6 +28,11 @@ test('mobile room title keeps its layout and scrolls overflowing text', async ()
   assert.match(styles, /\.app-shell > \.topbar\.public-room-topbar \.top-actions \{ order: 1;/)
 })
 
+test('new direct-message popup sits below the mobile safe area', async () => {
+  const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  assert.match(styles, /\.direct-message-toast \{[^}]*top: max\(32px, calc\(env\(safe-area-inset-top\) \+ 20px\)\);/)
+})
+
 test('room title overflow is remeasured on resizing and the observer is cleaned up', async () => {
   const source = await readFile(new URL('../src/lib/roomTitleOverflow.ts', import.meta.url), 'utf8')
   const code = ts.transpileModule(source, {
