@@ -191,6 +191,13 @@ var objectProgress = JsonSerializer.Deserialize<FirebaseDailyTaskProgress>(
     """{"taskCurrents":{"0":8,"2":3},"taskRewardClaimed":{"0":true}}""", firebaseJson)!;
 Check(objectProgress.TaskCurrents["0"] == 8 && objectProgress.TaskCurrents["2"] == 3 && objectProgress.TaskRewardClaimed["0"],
     "legacy numeric-key objects remain readable");
+var mixedWallet = JsonSerializer.Deserialize<FirebaseWalletRecord>(
+    """{"balance":7,"dailyTasks":{"20261227":{"taskCurrents":{"0":8,"t0":3,"1":2,"t1":9},"taskRewardClaimed":{"0":true,"t0":false,"1":false,"t1":true}}}}""",
+    firebaseJson)!;
+var mixedProgress = mixedWallet.DailyTasks["20261227"];
+Check(mixedWallet.Balance == 7 && mixedProgress.TaskCurrents["0"] == 8 && mixedProgress.TaskCurrents["1"] == 9 &&
+      mixedProgress.TaskRewardClaimed["0"] && mixedProgress.TaskRewardClaimed["1"],
+    "mixed legacy and prefixed task keys merge without losing progress or claimed rewards");
 Console.WriteLine("Activity audit and mobile-app settings checks passed.");
 
 static void Check(bool value, string description)

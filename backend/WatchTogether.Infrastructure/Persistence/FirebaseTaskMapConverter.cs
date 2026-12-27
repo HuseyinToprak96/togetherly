@@ -31,8 +31,10 @@ public sealed class FirebaseTaskMapConverter<T> : JsonConverter<Dictionary<strin
                 key = key[1..];
             if (!reader.Read()) throw new JsonException("Görev ilerlemesi eksik.");
             if (reader.TokenType == JsonTokenType.Null) continue;
-            if (!result.TryAdd(key, JsonSerializer.Deserialize<T>(ref reader, options)!))
-                throw new JsonException("Görev anahtarı tekrar ediyor.");
+            var value = JsonSerializer.Deserialize<T>(ref reader, options)!;
+            // Stored data can hold both "0" and "t0"; keep the furthest progress so rewards are not granted twice.
+            result[key] = result.TryGetValue(key, out var existing) && Comparer<T>.Default.Compare(existing, value) > 0
+                ? existing : value;
         }
         if (reader.TokenType != JsonTokenType.EndObject) throw new JsonException("Görev ilerlemesi eksik.");
         return result;
