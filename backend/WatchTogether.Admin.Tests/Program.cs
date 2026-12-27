@@ -9022,9 +9022,16 @@ Check(removedPackageRoom.ThemeId is null, "removed themes are not applied to new
 await database.PatchRootAsync(new Dictionary<string, object?> { ["settings/roomThemes/removed/night-lounge"] = null });
 await themeController.SetOptions("night-lounge", new(0, 15), default);
 var validPng = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lWQAAAAASUVORK5CYII=");
+var maxDimensionPng = validPng.ToArray();
+System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(maxDimensionPng.AsSpan(16, 4), 2048);
+System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(maxDimensionPng.AsSpan(20, 4), 2048);
+var oversizedDimensionPng = maxDimensionPng.ToArray();
+System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(oversizedDimensionPng.AsSpan(16, 4), 2049);
 Check(AvatarImageValidator.TryGetContentType(validPng, out var avatarContentType) && avatarContentType == "image/png" &&
+      AvatarImageValidator.TryGetContentType(maxDimensionPng, out _) &&
+      !AvatarImageValidator.TryGetContentType(oversizedDimensionPng, out _) &&
       !AvatarImageValidator.TryGetContentType(Encoding.UTF8.GetBytes("<svg/>"), out _),
-    "avatar uploads accept raster images and reject SVG");
+    "avatar uploads accept raster images up to 2048 pixels and reject oversized images and SVG");
 var avatarUploadFile = new FormFile(new MemoryStream(validPng), 0, validPng.Length, "image", "avatar.png")
 {
     Headers = new HeaderDictionary(),

@@ -13,6 +13,7 @@ const { prepareAvatarImage } = await import(`data:text/javascript;base64,${Buffe
 test('prepares large images within server limits while retaining their aspect ratio', async () => {
   const originals = { Image: globalThis.Image, document: globalThis.document, File: globalThis.File, URL: globalThis.URL }
   const sizes = []
+  const qualities = []
   let revoked = false
   globalThis.File = File
   globalThis.URL = { createObjectURL: () => 'blob:test', revokeObjectURL: () => { revoked = true } }
@@ -24,17 +25,36 @@ test('prepares large images within server limits while retaining their aspect ra
   const canvas = {
     width: 0, height: 0,
     getContext: () => ({ drawImage: (...args) => sizes.push(args.slice(3)) }),
-    toBlob: (callback) => callback(new Blob([new Uint8Array(canvas.width > 600 ? 300000 : 100000)], { type: 'image/webp' })),
+    toBlob: (callback, _type, quality) => {
+      qualities.push(quality)
+      callback(new Blob([new Uint8Array(quality === 0.95 ? 1100000 : 900000)], { type: 'image/webp' }))
+    },
   }
   globalThis.document = { createElement: () => canvas }
   try {
-    const result = await prepareAvatarImage(new File([new Uint8Array(300000)], 'chatgpt.png', { type: 'image/png' }))
+    const result = await prepareAvatarImage(new File([new Uint8Array(1500000)], 'chatgpt.png', { type: 'image/png' }))
     assert.equal(result.type, 'image/webp')
-    assert.ok(result.size <= 256 * 1024)
-    assert.deepEqual(sizes[0], [682, 1024])
-    assert.ok(sizes.at(-1)[0] < sizes[0][0])
-    assert.ok(Math.abs(sizes.at(-1)[0] / sizes.at(-1)[1] - 2 / 3) < 0.01)
+    assert.ok(result.size <= 1024 * 1024)
+    assert.deepEqual(sizes, [[1024, 1536]])
+    assert.deepEqual(qualities, [0.95, 0.9])
     assert.equal(revoked, true)
+  } finally {
+    Object.assign(globalThis, originals)
+  }
+})
+
+test('preserves original high-resolution files that fit the improved upload limits', async () => {
+  const originals = { Image: globalThis.Image, File: globalThis.File, URL: globalThis.URL }
+  globalThis.File = File
+  globalThis.URL = { createObjectURL: () => 'blob:test', revokeObjectURL() {} }
+  globalThis.Image = class {
+    naturalWidth = 2048
+    naturalHeight = 2048
+    set src(_) { queueMicrotask(() => this.onload()) }
+  }
+  try {
+    const file = new File([new Uint8Array(800000)], 'avatar.png', { type: 'image/png' })
+    assert.equal(await prepareAvatarImage(file), file)
   } finally {
     Object.assign(globalThis, originals)
   }

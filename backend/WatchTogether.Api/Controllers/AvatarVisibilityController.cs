@@ -18,7 +18,7 @@ public sealed class AvatarVisibilityController(
     SocialFeatureSettings features,
     RoomThemeService themes) : ControllerBase
 {
-    private const int MaximumUploadBytes = 256 * 1024;
+    private const int MaximumUploadBytes = AvatarImageValidator.MaximumUploadBytes;
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
     public sealed record AvatarGroupRequest(string? Name, bool? Hidden);
     public sealed record AvatarGroupOrderRequest(string[]? Ids);
@@ -156,13 +156,13 @@ public sealed class AvatarVisibilityController(
         if (name.Length is < 2 or > 30)
             return BadRequest(new { detail = "Avatar adı 2-30 karakter olmalı." });
         if (image is null || image.Length == 0 || image.Length > MaximumUploadBytes)
-            return BadRequest(new { detail = "PNG, JPEG veya WebP biçiminde geçerli bir görsel seç." });
+            return BadRequest(new { detail = "En fazla 1 MB PNG, JPEG veya WebP biçiminde geçerli bir görsel seç." });
 
         await using var stream = new MemoryStream((int)image.Length);
         await image.CopyToAsync(stream, cancellationToken);
         var bytes = stream.ToArray();
         if (!AvatarImageValidator.TryGetContentType(bytes, out var contentType))
-            return BadRequest(new { detail = "Dosya geçerli bir PNG, JPEG veya WebP görseli olmalı ve en fazla 1024×1024 piksel olmalı." });
+            return BadRequest(new { detail = "Dosya geçerli bir PNG, JPEG veya WebP görseli olmalı ve en fazla 2048×2048 piksel olmalı." });
 
         CustomAvatarMetadata metadata;
         try

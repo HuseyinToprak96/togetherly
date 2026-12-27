@@ -4,8 +4,9 @@ namespace WatchTogether.Api.Realtime;
 
 public static class AvatarImageValidator
 {
-    private const int MaximumDimension = 1024;
-    private const long MaximumPixels = 1_048_576;
+    public const int MaximumUploadBytes = 1024 * 1024;
+    private const int MaximumDimension = 2048;
+    private const long MaximumPixels = 4_194_304;
 
     public static bool TryGetContentType(byte[] bytes, out string contentType)
     {

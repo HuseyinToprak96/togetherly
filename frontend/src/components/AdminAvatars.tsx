@@ -204,7 +204,7 @@ export function AdminAvatars() {
           <span>Görsel dosyası</span>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp" required onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)} />
         </label>
-        <small>PNG, JPEG veya WebP görselleri otomatik olarak uygun boyuta küçültülür.</small>
+        <small>PNG, JPEG veya WebP · En fazla 1 MB ve 2048×2048 piksel. Gerekirse kalite korunarak otomatik küçültülür.</small>
         <button type="submit" className="primary-button" disabled={busy !== null || !!settingsError || avatarName.trim().length < 2 || !avatarFile}>
           {busy === 'upload' ? 'Yükleniyor…' : 'Avatarı ekle'}
         </button>

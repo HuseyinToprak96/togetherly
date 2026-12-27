@@ -1,5 +1,5 @@
-const maximumBytes = 256 * 1024
-const maximumDimension = 1024
+const maximumBytes = 1024 * 1024
+const maximumDimension = 2048
 const supportedTypes = ['image/png', 'image/jpeg', 'image/webp']
 
 export async function prepareAvatarImage(file: File): Promise<File> {
@@ -27,7 +27,7 @@ export async function prepareAvatarImage(file: File): Promise<File> {
       canvas.width = Math.max(1, Math.floor(width * scale))
       canvas.height = Math.max(1, Math.floor(height * scale))
       context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      for (const quality of [0.9, 0.75, 0.6]) {
+      for (const quality of [0.95, 0.9, 0.85, 0.8]) {
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality))
         if (!blob) throw new Error('Görsel hazırlanamadı. Başka bir görsel dene.')
         if (blob.size > 0 && blob.size <= maximumBytes && supportedTypes.includes(blob.type)) {
@@ -37,7 +37,7 @@ export async function prepareAvatarImage(file: File): Promise<File> {
       }
       if (canvas.width === 1 && canvas.height === 1)
         throw new Error('Görsel uygun boyuta küçültülemedi. Başka bir görsel dene.')
-      scale *= 0.75
+      scale *= 0.9
     }
   } finally {
     URL.revokeObjectURL(url)
