@@ -99,6 +99,19 @@ public sealed class AvatarVisibilityService(FirebaseRealtimeDatabase database)
         return metadata;
     }
 
+    public async Task<CustomAvatarMetadata?> RenameCustomAvatarAsync(
+        string avatarId, string name, CancellationToken cancellationToken = default)
+    {
+        var metadata = await GetCustomAvatarAsync(avatarId, cancellationToken);
+        if (metadata is null) return null;
+        var updated = metadata with { Name = name };
+        await database.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"{CustomAvatarMetadataPath}/{avatarId}"] = updated
+        }, cancellationToken);
+        return updated;
+    }
+
     public async Task<bool> RemoveCustomAvatarAsync(string avatarId, CancellationToken cancellationToken = default)
     {
         if (await GetCustomAvatarAsync(avatarId, cancellationToken) is null) return false;

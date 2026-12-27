@@ -1423,6 +1423,48 @@ Check(lockedLeaders.Games.All(game => game.Leaders.Length == 0 && !game.HasMoreL
       moreLeaders.Games.Single(game => game.Type == "zip") is { Leaders.Length: 10, HasMoreLeaders: true } &&
       moreLeaders.Games.Single(game => game.Type == "sudoku") is { Leaders.Length: 13, HasMoreLeaders: false },
     "daily leaderboards remain locked until completion and load independently in batches without losing tied ranks");
+var streakPlayer = Guid.NewGuid();
+var streakDay = DateTimeOffset.Parse("2044-04-04T09:00:00Z");
+async Task SeedStreakAttempt(Guid player, string game, DateTimeOffset day, bool completed)
+{
+    await database.TryCreateAsync(DailyGameService.AttemptPath(DailyGameService.PeriodKey(day), game, player),
+        new DailyGameAttempt(player, "Seri oyuncusu", 100, completed ? 1100 : null, completed ? 1000 : null));
+}
+await SeedStreakAttempt(streakPlayer, "zip", streakDay.AddDays(-2), true);
+await SeedStreakAttempt(streakPlayer, "zip", streakDay.AddDays(-1), true);
+await SeedStreakAttempt(streakPlayer, "sudoku", streakDay.AddDays(-2), true);
+await SeedStreakAttempt(streakPlayer, "sudoku", streakDay.AddDays(-1), false);
+var beforeResetStreak = await dailyGames.GetOverviewAsync(streakPlayer, streakDay.AddSeconds(-1));
+var pendingStreak = await dailyGames.GetOverviewAsync(streakPlayer, streakDay);
+Check(beforeResetStreak.Games.Single(game => game.Type == "zip").StreakDays == 2 &&
+      pendingStreak.Games.Single(game => game.Type == "zip").StreakDays == 2 &&
+      pendingStreak.Games.Single(game => game.Type == "sudoku").StreakDays == 0,
+    "legacy completed attempts build separate streaks and a started attempt does not count across the noon reset");
+await SeedStreakAttempt(streakPlayer, "zip", streakDay, true);
+var concurrentStreaks = await Task.WhenAll(Enumerable.Range(0, 4)
+    .Select(_ => dailyGames.GetOverviewAsync(streakPlayer, streakDay)));
+Check(concurrentStreaks.All(result => result.Games.Single(game => game.Type == "zip").StreakDays == 3) &&
+      (await dailyGames.GetOverviewAsync(streakPlayer, streakDay.AddDays(1))).Games.Single(game => game.Type == "zip").StreakDays == 3 &&
+      (await dailyGames.GetOverviewAsync(streakPlayer, streakDay.AddDays(2))).Games.Single(game => game.Type == "zip").StreakDays == 0,
+    "same-day concurrent reads do not increase streak and a missed day breaks it");
+await SeedStreakAttempt(streakPlayer, "zip", streakDay.AddDays(2), true);
+var restartedStreak = await dailyGames.GetOverviewAsync(streakPlayer, streakDay.AddDays(2));
+await dailyGames.GetOverviewAsync(streakPlayer, streakDay);
+var streakRecord = await database.GetAsync<DailyGameStreak>($"dailyGameStreaks/{streakPlayer:N}/zip");
+Check(restartedStreak.Games.Single(game => game.Type == "zip").StreakDays == 1 &&
+      streakRecord is { LastPeriod: "20440406", Days: 1 },
+    "a completion after a missed day starts a new streak and an older request cannot overwrite it");
+var retryStreakPlayer = Guid.NewGuid();
+await SeedStreakAttempt(retryStreakPlayer, "zip", streakDay, true);
+handler.FailNextPutPath = $"dailyGameStreaks/{retryStreakPlayer:N}/zip";
+try
+{
+    await dailyGames.GetOverviewAsync(retryStreakPlayer, streakDay);
+    throw new Exception("streak write failure was hidden");
+}
+catch (HttpRequestException) { }
+Check((await dailyGames.GetOverviewAsync(retryStreakPlayer, streakDay)).Games.Single(game => game.Type == "zip").StreakDays == 1,
+    "a failed streak write is surfaced and the completed attempt repairs it on retry");
 var prizeDay = dailyPuzzle.Period;
 var prizeWinner = Guid.NewGuid();
 var tiedWinner = Guid.NewGuid();
@@ -9044,6 +9086,18 @@ As(avatarController, admin);
 var avatarUploadResult = (CreatedAtActionResult)await avatarController.Add("Yüklenen", avatarUploadFile, default);
 var uploadedAvatarId = (string)avatarUploadResult.RouteValues!["avatarId"]!;
 Check(await avatars.IsSelectableAsync(uploadedAvatarId), "uploaded avatar is selectable");
+As(avatarController, other);
+Check(await avatarController.Rename(uploadedAvatarId, new("Yeni isim"), default) is ForbidResult,
+    "non-admin cannot rename uploaded avatars");
+As(avatarController, admin);
+Check(await avatarController.Rename(uploadedAvatarId, new(" x "), default) is BadRequestObjectResult &&
+      await avatarController.Rename("upload-00000000000000000000000000000000", new("Yeni isim"), default) is NotFoundObjectResult,
+    "avatar renaming validates name length and rejects unknown uploaded avatars");
+Check(await avatarController.Rename(uploadedAvatarId, new("  Yeni isim  "), default) is OkObjectResult
+      { Value: { } renamedAvatar } &&
+      (string?)renamedAvatar.GetType().GetProperty("Name")?.GetValue(renamedAvatar) == "Yeni isim" &&
+      (await avatars.GetCustomAvatarAsync(uploadedAvatarId))?.Name == "Yeni isim",
+    "admins can rename uploaded avatars and the new name is persisted");
 Check(await avatars.GetPriceAsync(uploadedAvatarId) == 0 &&
       await avatarController.SetOptions(uploadedAvatarId, new(avatarGroupId, 7), default) is OkObjectResult &&
       await avatars.GetPriceAsync(uploadedAvatarId) == 7 &&

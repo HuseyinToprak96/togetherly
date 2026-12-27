@@ -11,6 +11,7 @@ const react = moduleUrl(`
 const api = moduleUrl(`
   export const setAvatarGroupOrder = (...args) => globalThis.avatarOrderApi(...args)
   export const removeAdminAvatar = () => {}
+  export const renameAdminAvatar = (...args) => globalThis.avatarOrderRename(...args)
   export const saveAvatarGroup = () => {}
   export const setAvatarOptions = () => {}
   export const uploadAdminAvatar = () => {}
@@ -84,5 +85,42 @@ test('admin can move a category and is shown an error if saving fails', async ()
     delete globalThis.avatarOrderHooks
     delete globalThis.avatarOrderSettings
     delete globalThis.avatarOrderApi
+  }
+})
+
+test('admin can rename an uploaded avatar', async () => {
+  const values = []
+  let index = 0
+  globalThis.avatarOrderHooks = {
+    useState(initial) {
+      const current = index++
+      if (!(current in values)) values[current] = initial
+      return [values[current], (next) => { values[current] = typeof next === 'function' ? next(values[current]) : next }]
+    },
+    useRef(initial) { const current = index++; return values[current] ??= { current: initial } },
+  }
+  globalThis.avatarOrderSettings = {
+    removed: {}, customAvatars: [{ id: 'upload-0123456789abcdef0123456789abcdef', name: 'Eski ad' }],
+    options: {}, error: null, groups: [], refresh: async () => {},
+  }
+  globalThis.window = { dispatchEvent() {} }
+  const calls = []
+  globalThis.avatarOrderRename = async (...args) => { calls.push(args); return { id: args[0], name: args[1] } }
+  const render = () => { index = 0; return AdminAvatars() }
+  try {
+    let tree = render()
+    const input = find(tree, (node) => node.type === 'input' && node.props['aria-label'] === 'Eski ad yeni adı')
+    input.props.onChange({ target: { value: 'Yeni avatar adı' } })
+    tree = render()
+    const save = find(tree, (node) => node.type === 'button' && node.props.children === 'Adı güncelle')
+    assert.equal(save.props.disabled, false)
+    save.props.onClick()
+    await new Promise(setImmediate)
+    assert.deepEqual(calls, [['upload-0123456789abcdef0123456789abcdef', 'Yeni avatar adı']])
+  } finally {
+    delete globalThis.avatarOrderHooks
+    delete globalThis.avatarOrderSettings
+    delete globalThis.avatarOrderRename
+    delete globalThis.window
   }
 })

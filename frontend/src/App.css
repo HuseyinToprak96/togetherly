@@ -70,21 +70,24 @@
 .daily-game-icon.sudoku { color: #303275; background: #c3c6ff; box-shadow: 0 4px 14px rgba(131,139,235,.25); }
 .daily-game-card-copy { display: grid; flex: 1; min-width: 0; gap: 4px; }
 .daily-game-card-copy strong { font-size: 16px; }
-.daily-game-card-copy small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.daily-game-card-copy small { color: var(--muted); font-size: 11px; line-height: 1.35; }
 .daily-game-card-arrow { color: var(--lime); font-size: 21px; }
+.daily-game-summary { display: grid; gap: 8px; min-width: 0; }
+.daily-game-streak { color: var(--ink); font-size: 12px; font-weight: 700; }
+.daily-game-card-result { color: var(--lime); font-size: 13px; font-weight: 700; }
 .daily-game-prize { display: flex; align-items: center; gap: 11px; margin-top: 18px; padding: 13px; border: 1px solid rgba(218,184,99,.44); border-radius: 13px; background: rgba(183,147,55,.1); }
 .daily-game-prize > span { font-size: 23px; }
 .daily-game-prize strong { color: #f4e1a4; font-size: 12px; }
 .daily-game-prize p { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
-.daily-games-leaderboards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(250px,100%),1fr)); gap: 10px; margin-top: 18px; }
 .daily-game-leaderboard { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .daily-game-leaderboard h3 { margin-bottom: 9px; color: var(--ink); font-size: 13px; }
 .daily-game-leaderboard .account-empty { margin: 0; font-size: 11px; }
 .daily-game-leader-list { max-height: 160px; overflow-y: auto; overscroll-behavior: contain; }
 .daily-game-leader-row { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; height: 32px; padding: 6px 2px; color: var(--muted); font-size: 11px; }
-.daily-game-leader-row > span { display: flex; min-width: 0; }
+.daily-game-leader-row > span { display: flex; align-items: center; min-width: 0; }
 .daily-game-leader-row > span > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .daily-game-leader-row b { display: inline-block; min-width: 22px; color: #e6deae; }
+.daily-game-leader-initial { display: inline-grid; flex: none; width: 23px; height: 23px; margin-right: 7px; place-items: center; border-radius: 50%; color: var(--ink); background: rgba(var(--accent-rgb),.2); font-weight: 700; }
 .daily-game-leader-row time { flex: none; color: var(--ink); font-variant-numeric: tabular-nums; }
 .daily-game-leader-more { display: block; margin: 8px auto 0; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel); font-size: 11px; font-weight: 700; }
 .daily-games-signin { color: var(--muted); font-size: 12px; text-align: center; }

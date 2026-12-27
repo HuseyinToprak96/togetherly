@@ -13,6 +13,7 @@ public sealed record DailyGameAttempt(
     long? ElapsedMilliseconds = null);
 
 public sealed record DailyGameLeader(string DisplayName, long ElapsedMilliseconds, int Rank);
+public sealed record DailyGameStreak(string LastPeriod, int Days);
 public sealed record DailyGameView(
     string Type,
     int[]? ZipCheckpoints,
@@ -22,7 +23,8 @@ public sealed record DailyGameView(
     int? Rank,
     DailyGameLeader[] Leaders,
     bool HasMoreLeaders,
-    string? Difficulty = null);
+    string? Difficulty = null,
+    int StreakDays = 0);
 public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false);
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution,
@@ -86,9 +88,12 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
                 }
             }
             var puzzle = await GetPuzzleAsync(period, type, cancellationToken);
+            var streak = accountId is { } member
+                ? await GetStreakAsync(member, type, DailyTaskRules.Period(now), userAttempt, cancellationToken)
+                : 0;
             games.Add(new DailyGameView(type, puzzle.ZipCheckpoints, puzzle.SudokuPuzzle,
                 userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders.ToArray(),
-                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count, puzzle.Difficulty));
+                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count, puzzle.Difficulty, streak));
         }
         return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay);
     }
@@ -228,6 +233,38 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
 
     public static string AttemptPath(string period, string game, Guid accountId) =>
         $"{AttemptsPath(period, game)}/{accountId:N}";
+
+    private async Task<int> GetStreakAsync(Guid accountId, string game, DateOnly today,
+        DailyGameAttempt? todayAttempt, CancellationToken cancellationToken)
+    {
+        var path = $"dailyGameStreaks/{accountId:N}/{game}";
+        var stored = await database.GetAsync<DailyGameStreak>(path, cancellationToken);
+        var currentCompleted = todayAttempt is { CompletedAt: not null, ElapsedMilliseconds: > 0 };
+        var lastDay = currentCompleted ? today : today.AddDays(-1);
+        var lastKey = DailyTaskService.Key(lastDay);
+        var count = 0;
+        for (var day = lastDay; ; day = day.AddDays(-1))
+        {
+            var key = DailyTaskService.Key(day);
+            if (stored is { Days: > 0 } && stored.LastPeriod == key)
+            {
+                count += stored.Days;
+                break;
+            }
+            var attempt = day == today ? todayAttempt :
+                await database.GetAsync<DailyGameAttempt>(AttemptPath(key, game, accountId), cancellationToken);
+            if (attempt is not { CompletedAt: not null, ElapsedMilliseconds: > 0 }) break;
+            count++;
+        }
+        if (count > 0 && (stored is null || string.CompareOrdinal(stored.LastPeriod, lastKey) < 0))
+        {
+            var candidate = new DailyGameStreak(lastKey, count);
+            if (stored is not null || !await database.TryCreateAsync(path, candidate, cancellationToken))
+                await database.UpdateAsync<DailyGameStreak>(path, current =>
+                    string.CompareOrdinal(current.LastPeriod, lastKey) < 0 ? candidate : current, cancellationToken);
+        }
+        return count;
+    }
 
     public static Guid PrizeOperationId(string period, string game, Guid accountId)
     {

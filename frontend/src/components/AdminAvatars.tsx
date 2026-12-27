@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useRef, useState, type FormEvent } from 'react'
-import { removeAdminAvatar, saveAvatarGroup, setAvatarGroupOrder, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
+import { removeAdminAvatar, renameAdminAvatar, saveAvatarGroup, setAvatarGroupOrder, setAvatarOptions, uploadAdminAvatar, type AvatarGroup, type RoomTheme } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { AVATAR_OPTIONS, DEFAULT_AVATAR_ID, useAvatarSettings } from '../lib/avatars'
 import { useRoomThemes } from '../lib/roomThemes'
@@ -42,6 +42,7 @@ export function AdminAvatars() {
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [avatarName, setAvatarName] = useState('')
+  const [customAvatarNames, setCustomAvatarNames] = useState<Record<string, string>>({})
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const [editingGroup, setEditingGroup] = useState('')
   const [groupName, setGroupName] = useState('')
@@ -101,6 +102,27 @@ export function AdminAvatars() {
       setMessage('Avatar ayarları güncellendi.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Avatar ayarları kaydedilemedi.')
+    } finally {
+      window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
+      setBusy(null)
+    }
+  }
+
+  const rename = async (id: string) => {
+    const name = (customAvatarNames[id] ?? customAvatars.find((avatar) => avatar.id === id)?.name ?? '').trim()
+    if (name.length < 2 || name.length > 30) {
+      setError('Avatar adı 2-30 karakter olmalı.')
+      return
+    }
+    setBusy(id)
+    setError(null)
+    setMessage(null)
+    try {
+      const updated = await renameAdminAvatar(id, name)
+      setMessage(`Avatar adı “${updated.name}” olarak güncellendi.`)
+      setCustomAvatarNames((current) => { const next = { ...current }; delete next[id]; return next })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Avatar adı güncellenemedi.')
     } finally {
       window.dispatchEvent(new Event('togetherly:avatar-settings-refresh'))
       setBusy(null)
@@ -227,7 +249,17 @@ export function AdminAvatars() {
       {customAvatars.map((avatar) => (
         <article className="admin-item admin-avatar-item" key={avatar.id}>
           <Avatar avatarId={avatar.id} name={avatar.name} />
-          <div className="owned-room-info"><strong>{avatar.name}</strong><small>Yüklenen avatar</small></div>
+          <div className="owned-room-info"><strong>{avatar.name}</strong><small>Yüklenen avatar</small>
+            <label><span>Avatar adı</span><input aria-label={`${avatar.name} yeni adı`} minLength={2} maxLength={30}
+              value={customAvatarNames[avatar.id] ?? avatar.name}
+              disabled={busy !== null || !!settingsError}
+              onChange={(event) => setCustomAvatarNames((current) => ({ ...current, [avatar.id]: event.target.value }))} /></label>
+            <button type="button" className="secondary-button" disabled={busy !== null || !!settingsError ||
+              (customAvatarNames[avatar.id] ?? avatar.name).trim().length < 2 ||
+              (customAvatarNames[avatar.id] ?? avatar.name).trim().length > 30 ||
+              (customAvatarNames[avatar.id] ?? avatar.name).trim() === avatar.name}
+              onClick={() => void rename(avatar.id)}>{busy === avatar.id ? 'Kaydediliyor…' : 'Adı güncelle'}</button>
+          </div>
           {renderOptions(avatar.id, avatar.name)}
           <button type="button" className="secondary-button" disabled={busy !== null || !!settingsError}
             aria-label={`${avatar.name} avatarını kaldır`} onClick={() => void remove(avatar.id, avatar.name)}>

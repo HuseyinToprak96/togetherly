@@ -22,6 +22,7 @@ public sealed class AvatarVisibilityController(
     private const int MaximumRequestBytes = MaximumUploadBytes + 64 * 1024;
     public sealed record AvatarGroupRequest(string? Name, bool? Hidden);
     public sealed record AvatarGroupOrderRequest(string[]? Ids);
+    public sealed record RenameAvatarRequest(string? Name);
 
     [HttpGet("api/avatars/removed")]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
@@ -181,6 +182,28 @@ public sealed class AvatarVisibilityController(
         await hub.Clients.All.SendAsync("avatarSettingsChanged", cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return CreatedAtAction(nameof(GetCustomAvatarImage), new { avatarId = metadata.Id }, new { metadata.Id, metadata.Name });
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/avatars/{avatarId}/name")]
+    public async Task<IActionResult> Rename(string avatarId, RenameAvatarRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "avatars", cancellationToken)) return Forbid();
+
+        var name = request.Name?.Trim();
+        if (name is null || name.Length is < 2 or > 30)
+            return BadRequest(new { detail = "Avatar adı 2-30 karakter olmalı." });
+
+        await features.ChangeGate.WaitAsync(cancellationToken);
+        CustomAvatarMetadata? metadata;
+        try { metadata = await avatars.RenameCustomAvatarAsync(avatarId, name, cancellationToken); }
+        finally { features.ChangeGate.Release(); }
+        if (metadata is null) return NotFound(new { detail = "Yüklenen avatar bulunamadı." });
+
+        await hub.Clients.All.SendAsync("avatarSettingsChanged", cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { metadata.Id, metadata.Name });
     }
 
     [Authorize]

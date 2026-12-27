@@ -14,16 +14,18 @@ for (const candidate of candidates) {
   try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
 }
 
-test('daily leaderboards load five at a time, scroll, and recover from failed requests', { skip: !chrome && 'Chrome is not installed', timeout: 90000 }, async () => {
+for (const [label, size, theme] of [['mobile night', '390,844', 'night'], ['desktop day', '1280,900', 'day']]) {
+test(`daily leaderboards and streaks work on ${label}`, { skip: !chrome && 'Chrome is not installed', timeout: 90000 }, async () => {
   const root = fileURLToPath(new URL('..', import.meta.url))
   const profile = await mkdtemp(join(tmpdir(), 'togetherly-daily-games-'))
   const server = await createServer({ root, logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } })
   try {
     await server.listen()
-    const url = new URL('tests/fixtures/dailyGamesLeaderboard.html', server.resolvedUrls.local[0]).href
+    const url = new URL('tests/fixtures/dailyGamesLeaderboard.html', server.resolvedUrls.local[0])
+    url.searchParams.set('theme', theme)
     const { stdout } = await promisify(execFile)(chrome, [
       '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-      `--user-data-dir=${profile}`, '--window-size=390,844', '--virtual-time-budget=10000', '--dump-dom', url,
+      `--user-data-dir=${profile}`, `--window-size=${size}`, '--virtual-time-budget=10000', '--dump-dom', url.href,
     ], { timeout: 75000, maxBuffer: 4 * 1024 * 1024 })
     const result = stdout.match(/data-result="([^"]*)"/)?.[1]
     assert.equal(result, 'ok', `Daily leaderboard failed: ${result ?? 'no result'}`)
@@ -32,3 +34,4 @@ test('daily leaderboards load five at a time, scroll, and recover from failed re
     await rm(profile, { recursive: true, force: true })
   }
 })
+}

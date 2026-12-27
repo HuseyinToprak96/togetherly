@@ -172,6 +172,7 @@ export type DailyGameEntry = {
   rank: number | null
   leaders: DailyGameLeader[]
   hasMoreLeaders: boolean
+  streakDays: number
 }
 export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean }
 export const getDailyGamesStatus = () => request<{ isNew: boolean }>('/api/daily-games/status', { cache: 'no-store' })
@@ -618,6 +619,13 @@ export const setAvatarOptions = async (avatarId: string, groupId: string, price:
 }
 export const removeAdminAvatar = async (avatarId: string) => {
   const result = await request<Record<string, boolean>>(`/api/admin/avatars/${encodeURIComponent(avatarId)}`, { method: 'DELETE' })
+  invalidateAvatarCatalogCache()
+  return result
+}
+export const renameAdminAvatar = async (avatarId: string, name: string) => {
+  const result = await request<{ id: `upload-${string}`; name: string }>(
+    `/api/admin/avatars/${encodeURIComponent(avatarId)}/name`,
+    { method: 'PUT', body: JSON.stringify({ name }) })
   invalidateAvatarCatalogCache()
   return result
 }

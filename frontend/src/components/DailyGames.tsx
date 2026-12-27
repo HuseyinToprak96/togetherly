@@ -238,26 +238,29 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       <div className="daily-game-cards">
         {overview.games.map((game) => {
           const label = gameLabels[game.type]
-          return <button type="button" className={`daily-game-card daily-game-card-${game.type}`} key={game.type} onClick={() => void start(game.type)} disabled={busy}>
-            <span className={`daily-game-icon ${game.type}`} aria-hidden="true">{label.icon}</span>
-            <span className="daily-game-card-copy"><strong>{label.name}</strong>
-              <small>{game.difficulty ? `${difficultyLabels[game.difficulty]} · ` : ''}{game.elapsedMilliseconds !== null
-                ? `Tamamlandı · ${formatDailyGameTime(game.elapsedMilliseconds)}`
-                : game.startedAt !== null ? 'Devam et · süren işliyor' : label.detail}</small>
-            </span>
-            <span className="daily-game-card-arrow" aria-hidden="true">›</span>
-          </button>
+          return <section className="daily-game-summary" key={game.type}>
+            <button type="button" className={`daily-game-card daily-game-card-${game.type}`} onClick={() => void start(game.type)} disabled={busy}>
+              <span className={`daily-game-icon ${game.type}`} aria-hidden="true">{label.icon}</span>
+              <span className="daily-game-card-copy"><strong>{label.name}</strong>
+                <small>{game.difficulty ? `${difficultyLabels[game.difficulty]} · ` : ''}{game.elapsedMilliseconds !== null
+                  ? `Tamamlandı · ${formatDailyGameTime(game.elapsedMilliseconds)}`
+                  : game.startedAt !== null ? 'Devam et · süren işliyor' : label.detail}</small>
+                {isMember && game.streakDays > 0 && <span className="daily-game-streak">🔥 {game.streakDays} günlük seri</span>}
+                {isMember && game.streakDays > 0 && game.elapsedMilliseconds === null &&
+                  <small>Serini korumak için bugünün oyununu çöz.</small>}
+              </span>
+              <span className={game.elapsedMilliseconds !== null ? 'daily-game-card-result' : 'daily-game-card-arrow'}
+                aria-hidden="true">{game.elapsedMilliseconds !== null ? 'Sonuçlar' : '›'}</span>
+            </button>
+            <Leaderboard game={game} unlocked={isMember && game.elapsedMilliseconds !== null} loading={loadingMore !== null}
+              onLoadMore={() => void loadMore(game.type)} />
+          </section>
         })}
       </div>
       <div className="daily-game-prize">
         <span aria-hidden="true">🏆</span>
         <div><strong>Oyuna katılana 1, birinciye ekstra 50 altın</strong>
           <p>Her iki günlük oyunda da ödül ayrı verilir. Eşit en iyi sürede tamamlayanların her biri katılım altınıyla toplam 51 altın alır; oda kartı ödülleri de devam eder.</p></div>
-      </div>
-      <div className="daily-games-leaderboards">
-        {overview.games.map((game) => <Leaderboard key={game.type} game={game}
-          unlocked={isMember && game.elapsedMilliseconds !== null} loading={loadingMore !== null}
-          onLoadMore={() => void loadMore(game.type)} />)}
       </div>
       {!isMember && <p className="daily-games-signin">Sıralamaya girmek ve ödül kazanmak için üye hesabıyla oyna.
         <button type="button" className="link-button" onClick={onSignIn}>Giriş / Üye ol</button>
@@ -276,11 +279,13 @@ function Leaderboard({ game, unlocked, loading, onLoadMore }: {
       game.leaders.length === 0 ? <p className="account-empty">Henüz tamamlayan yok.</p> : <>
         <div className="daily-game-leader-list" role="region" aria-label={`${label.name} sıralama listesi`} tabIndex={0}>
           {game.leaders.map((leader, index) => <div className="daily-game-leader-row" key={`${leader.displayName}-${index}`}>
-            <span><b>{leader.rank}</b><span>{leader.displayName}</span></span><time>{formatDailyGameTime(leader.elapsedMilliseconds)}</time>
+            <span><b>{leader.rank <= 3 ? ['🥇', '🥈', '🥉'][leader.rank - 1] : leader.rank}</b>
+              <span className="daily-game-leader-initial" aria-hidden="true">{leader.displayName.trim().charAt(0).toLocaleUpperCase('tr')}</span>
+              <span>{leader.displayName}</span></span><time>{formatDailyGameTime(leader.elapsedMilliseconds)}</time>
           </div>)}
         </div>
         {game.hasMoreLeaders && <button type="button" className="daily-game-leader-more" disabled={loading}
-          onClick={onLoadMore}>Daha fazla</button>}
+          onClick={onLoadMore}>Daha fazla göster</button>}
       </>}
   </section>
 }
@@ -464,6 +469,7 @@ function DailyGameScreen({
       </div>}
       {completed ? <div className="daily-game-result" role="status">
         <strong>{practice ? 'Pratik tamamlandı' : 'Bulmaca tamamlandı'} · {formatDailyGameTime(elapsed)}</strong>
+        {!practice && isMember && game.streakDays > 0 && <strong className="daily-game-streak">🔥 {game.streakDays} günlük seri</strong>}
         <span>{practice
           ? 'Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez.'
           : game.rank === 1 ? 'Günün en iyi süresi! Kart ödülün 12.00’de dağıtılacak.' : `Günlük sıralamadaki yerin: ${game.rank ?? '—'}`}</span>
