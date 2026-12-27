@@ -8904,6 +8904,30 @@ using (var authenticationProvider = authenticationServices.BuildServiceProvider(
         "legacy guest data remains stored");
     Check((await authController.Login(new LoginRequest("legacy@example.invalid", "long-test-password"))).Result is UnauthorizedObjectResult,
         "legacy guest login is rejected");
+    var legacyMemberId = Guid.NewGuid();
+    var legacyMemberToken = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+    var legacyMemberName = $"AuthPath{legacyMemberId:N}"[..15];
+    await database.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{legacyMemberId:N}"] = new FirebaseAccountRecord(legacyMemberId, "", "", legacyMemberName, "", 0),
+        [$"sessions/{SessionTokens.Hash(legacyMemberToken)}"] = new FirebaseSessionRecord(
+            legacyMemberId, DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds())
+    });
+    var readsBeforeAuthentication = handler.AccountsRootReads;
+    var legacyAuthentication = await AuthenticateToken(legacyMemberToken);
+    Check(legacyAuthentication.Succeeded &&
+          legacyAuthentication.Principal?.FindFirst("username_unique")?.Value == "False" &&
+          handler.AccountsRootReads == readsBeforeAuthentication,
+        "authenticating a legacy username checks its registry entry without loading every account");
+    var usernameRegistry = authenticationProvider.GetRequiredService<UsernameRegistry>();
+    Check(await usernameRegistry.TryClaimAsync(legacyMemberName, legacyMemberId),
+        "explicit legacy username migration claims an available name");
+    readsBeforeAuthentication = handler.AccountsRootReads;
+    legacyAuthentication = await AuthenticateToken(legacyMemberToken);
+    Check(legacyAuthentication.Succeeded &&
+          legacyAuthentication.Principal?.FindFirst("username_unique")?.Value == "True" &&
+          handler.AccountsRootReads == readsBeforeAuthentication,
+        "subsequent requests use the account's indexed username claim");
 }
 As(authController, affectedAvatarAccount);
 Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&
@@ -9394,6 +9418,7 @@ sealed class FakeFirebase : HttpMessageHandler
     public string? FailPutPathOnAttempt { get; set; }
     public int FailPutCountdown { get; set; }
     public bool NormalizeMeetingPointState { get; set; }
+    public int AccountsRootReads { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -9403,6 +9428,7 @@ sealed class FakeFirebase : HttpMessageHandler
         {
             lock (_sync)
             {
+                if (path == "accounts") AccountsRootReads++;
                 var json = Read(path)?.ToJsonString() ?? "null";
                 var response = Json(json);
                 response.Headers.TryAddWithoutValidation("ETag", ETag(json));

@@ -47,7 +47,7 @@ public sealed class SessionAuthenticationHandler(
             return AuthenticateResult.Fail("Misafir profilleri artık kullanılamıyor. Üye ol veya giriş yap.");
         if (session.SessionVersion != account.SessionVersion)
             return AuthenticateResult.Fail("Oturum sona ermiş. Yeniden giriş yap.");
-        var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
+        var usernameUnique = await usernames.IsClaimedByAsync(account.DisplayName, account.Id, Context.RequestAborted);
 
         var claims = new[]
         {

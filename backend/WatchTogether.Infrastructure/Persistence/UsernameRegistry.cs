@@ -7,6 +7,14 @@ public sealed record UsernameLookupResult(FirebaseAccountRecord? Account, bool I
 
 public sealed class UsernameRegistry(FirebaseRealtimeDatabase db)
 {
+    public async Task<bool> IsClaimedByAsync(string displayName, Guid accountId,
+        CancellationToken cancellationToken = default)
+    {
+        if (!TryNormalize(displayName, out var normalized)) return false;
+        var owner = await db.GetAsync<string>($"usernames/{Hash(normalized)}", cancellationToken);
+        return Guid.TryParseExact(owner, "N", out var ownerId) && ownerId == accountId;
+    }
+
     public static bool IsValid(string? displayName) =>
         !string.IsNullOrWhiteSpace(displayName) &&
         displayName.Trim().Length is >= 2 and <= 30;
