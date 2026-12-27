@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { MobileAppsComingSoon } from './MobileAppsComingSoon'
 import { directMessageText } from '../lib/roomCardGift'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback, type SyntheticEvent } from 'react'
 import {
@@ -347,26 +348,6 @@ function CallHistory() {
           </div>}
         </>
       )}
-    </section>
-  )
-}
-
-function MobileAppsComingSoon() {
-  return (
-    <section className="mobile-apps-coming-soon" aria-labelledby="mobile-apps-title">
-      <p className="eyebrow">MOBİL UYGULAMALAR</p>
-      <h3 id="mobile-apps-title">Togetherly cebine geliyor</h3>
-      <p>Android ve iOS uygulamalarımız çok yakında burada.</p>
-      <div className="mobile-app-store-badges" role="list" aria-label="Yakında yayınlanacak mobil uygulamalar">
-        <div className="mobile-app-store-badge" role="listitem">
-          <span className="mobile-app-store-icon" aria-hidden="true">▶</span>
-          <span><small>GOOGLE PLAY</small><strong>Yakında</strong></span>
-        </div>
-        <div className="mobile-app-store-badge" role="listitem">
-          <span className="mobile-app-store-icon app-store" aria-hidden="true">A</span>
-          <span><small>APP STORE</small><strong>Yakında</strong></span>
-        </div>
-      </div>
     </section>
   )
 }

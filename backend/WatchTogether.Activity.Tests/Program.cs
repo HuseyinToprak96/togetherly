@@ -85,7 +85,46 @@ var controller = new AdminActivityController(audit, new ModerationService(db, co
 };
 Check(await controller.Get(day.ToString("yyyy-MM-dd"), null, null, false, null, default) is ForbidResult,
     "non-primary users cannot read activity records");
-Console.WriteLine("Activity audit checks passed.");
+var mobileApps = new MobileAppsController(db, new ModerationService(db, config));
+mobileApps.ControllerContext = new ControllerContext
+{
+    HttpContext = new DefaultHttpContext
+    {
+        User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, other.ToString())], "test"))
+    }
+};
+var priorPatch = handler.LastPatch;
+Check(await mobileApps.Update(MobileAppSettings.Defaults, default) is ForbidResult && handler.LastPatch == priorPatch,
+    "non-admins cannot update mobile app settings");
+mobileApps.ControllerContext = new ControllerContext
+{
+    HttpContext = new DefaultHttpContext
+    {
+        User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, primary.ToString())], "test"))
+    }
+};
+var invalidMobileSettings = MobileAppSettings.Defaults with
+{
+    GooglePlay = new("GOOGLE PLAY", "Yakında", "http://play.google.com/apps")
+};
+priorPatch = handler.LastPatch;
+Check(await mobileApps.Update(invalidMobileSettings, default) is BadRequestObjectResult &&
+      handler.LastPatch == priorPatch,
+    "mobile app updates reject non-HTTPS store URLs without writing");
+var customMobileSettings = MobileAppSettings.Defaults with
+{
+    Eyebrow = "MOBİL",
+    Heading = "Birlikte daha yakın",
+    Description = "Android uygulaması yayında.",
+    GooglePlay = new("PLAY", null, "https://play.google.com/store/apps")
+};
+handler.FailWrites = false;
+Check(await mobileApps.Update(customMobileSettings, default) is OkObjectResult { Value: MobileAppSettings saved } &&
+      saved.Heading == "Birlikte daha yakın" && saved.GooglePlay?.Status is null &&
+      handler.Values.TryGetValue(MobileAppSettings.Path, out var savedMobileApps) &&
+      savedMobileApps.GetProperty("heading").GetString() == "Birlikte daha yakın",
+    "admins can save custom teaser copy and safe published store links");
+Console.WriteLine("Activity audit and mobile-app settings checks passed.");
 
 static void Check(bool value, string description)
 {

@@ -545,19 +545,36 @@ textarea::placeholder { color: #5f5e66; }
 .account-form label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .account-form .account-age-confirmation { display: flex; align-items: flex-start; gap: 9px; color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.45; cursor: pointer; }
 .account-form .account-age-confirmation input { width: auto; flex: none; margin: 2px 0 0; accent-color: var(--lime); }
-.mobile-apps-coming-soon { margin-top: 24px; padding: 18px; border: 1px solid rgba(var(--accent-rgb),.24); border-radius: 14px; background: linear-gradient(135deg, rgba(var(--accent-rgb),.1), rgba(255,255,255,.025)); }
+.mobile-apps-coming-soon { display: grid; gap: 12px; margin-top: 24px; padding: 18px; border: 1px solid rgba(var(--accent-rgb),.24); border-radius: 14px; background: linear-gradient(125deg, rgba(var(--accent-rgb),.13), rgba(255,255,255,.025) 72%); }
+.mobile-apps-coming-soon-copy { min-width: 0; }
 .mobile-apps-coming-soon .eyebrow { margin-bottom: 6px; color: var(--lime); font-size: 10px; letter-spacing: .12em; }
 .mobile-apps-coming-soon h3 { margin: 0; color: var(--ink); font-size: 16px; }
-.mobile-apps-coming-soon > p:not(.eyebrow) { margin: 5px 0 14px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.mobile-apps-coming-soon-copy > p:not(.eyebrow) { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .mobile-app-store-badges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-.mobile-app-store-badge { display: flex; min-width: 0; min-height: 54px; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: rgba(0,0,0,.2); }
+.mobile-app-store-badge { display: flex; min-width: 0; min-height: 54px; align-items: center; gap: 10px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: rgba(0,0,0,.2); text-decoration: none; }
+a.mobile-app-store-badge:hover { border-color: var(--lime); background: rgba(var(--accent-rgb),.1); }
+a.mobile-app-store-badge:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
 .mobile-app-store-icon { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: #141414; background: var(--lime); font-size: 15px; font-weight: 800; }
+.mobile-app-store-icon.google-play { color: #7ce0bb; background: rgba(124,224,187,.12); }
 .mobile-app-store-icon.app-store { font-size: 18px; }
 .mobile-app-store-badge > span:last-child { display: grid; min-width: 0; gap: 2px; }
 .mobile-app-store-badge small { overflow: hidden; color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: .06em; text-overflow: ellipsis; white-space: nowrap; }
 .mobile-app-store-badge strong { font-size: 12px; }
 :root[data-app-theme="day"] .mobile-apps-coming-soon { background: linear-gradient(135deg, rgba(var(--accent-rgb),.12), rgba(255,255,255,.3)); }
 :root[data-app-theme="day"] .mobile-app-store-badge { background: rgba(255,255,255,.4); }
+.mobile-apps-load-error { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.mobile-apps-load-error .link-button { justify-self: end; }
+@media (max-width: 400px) {
+  .mobile-apps-coming-soon { gap: 8px; padding: 13px; }
+  .mobile-app-store-badges { gap: 6px; }
+  .mobile-app-store-badge { gap: 7px; padding: 7px; }
+  .mobile-app-store-icon { width: 25px; height: 25px; }
+}
+.admin-mobile-app-copy textarea { width: 100%; }
+.admin-mobile-apps-form { display: grid; gap: 12px; margin-top: 14px; }
+.admin-mobile-app-platform { display: grid; gap: 10px; min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.admin-mobile-app-platform legend { padding: 0 6px; color: var(--ink); font-size: 13px; font-weight: 700; }
+.admin-mobile-app-platform label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .account-room-heading { display: flex; align-items: center; gap: 8px; margin-top: 24px; }
 .account-room-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 .account-room-heading h3 { font-size: 16px; }

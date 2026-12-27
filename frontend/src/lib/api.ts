@@ -115,6 +115,25 @@ export type PairGamePlayerStats = {
   winPercentage: number
 }
 export type RoomCardSettings = { enabled: boolean; dailyCount: number; dailyCountWithoutGold: number }
+export type MobileAppPlatformSettings = { label: string; status: string | null; url: string | null }
+export type MobileAppSettings = {
+  eyebrow: string
+  heading: string
+  description: string
+  googlePlay: MobileAppPlatformSettings
+  appStore: MobileAppPlatformSettings
+}
+export const DEFAULT_MOBILE_APP_SETTINGS: MobileAppSettings = {
+  eyebrow: 'MOBİL UYGULAMALAR',
+  heading: 'Togetherly cebine geliyor',
+  description: 'Android ve iOS için Togetherly uygulamaları.',
+  googlePlay: { label: 'GOOGLE PLAY', status: 'Yakında', url: null },
+  appStore: { label: 'APP STORE', status: 'Yakında', url: null },
+}
+export const getMobileAppSettings = () =>
+  request<MobileAppSettings>('/api/mobile-apps', { cache: 'no-store' })
+export const setMobileAppSettings = (settings: MobileAppSettings) =>
+  request<MobileAppSettings>('/api/admin/mobile-apps', { method: 'PUT', body: JSON.stringify(settings) })
 export const getRoomRights = () => request<RoomRights>('/api/room-rights', { cache: 'no-store' })
 export const giftRoomCard = (recipientAccountId: string, day: string, operationId: string) =>
   request<{ day: string; expiresAt: number | null; message: DirectMessage }>('/api/room-cards/gift',

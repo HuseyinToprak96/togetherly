@@ -28,6 +28,8 @@ test('opening the lobby keeps unauthenticated users on login until a session is 
     assert.match(anonymous, /<h2>Üye girişi<\/h2>/)
     assert.match(anonymous, /Hesabın yok mu\? Üye ol/)
     assert.match(anonymous, /Togetherly cebine geliyor/)
+    assert.match(anonymous, /Android ve iOS için Togetherly uygulamaları\./)
+    assert.doesNotMatch(anonymous, /mobile-app-preview|çok yakında/)
     assert.match(anonymous, /GOOGLE PLAY<\/small><strong>Yakında<\/strong>/)
     assert.match(anonymous, /APP STORE<\/small><strong>Yakında<\/strong>/)
     assert.doesNotMatch(anonymous, /id="rooms-panel"/)
@@ -42,6 +44,92 @@ test('opening the lobby keeps unauthenticated users on login until a session is 
     else globalThis.localStorage = originalStorage
     if (originalLocation === undefined) delete globalThis.location
     else globalThis.location = originalLocation
+    await server.close()
+  }
+})
+
+test('mobile app badges hide optional statuses and only link safe published store URLs', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { MobileAppsComingSoon } = await server.ssrLoadModule('/src/components/MobileAppsComingSoon.tsx')
+    const hiddenStatus = renderToStaticMarkup(React.createElement(MobileAppsComingSoon, {
+      settings: {
+        eyebrow: 'MOBİL',
+        heading: 'Togetherly',
+        description: 'Android ve iOS için Togetherly uygulamaları.',
+        googlePlay: { label: 'GOOGLE PLAY', status: '', url: null },
+        appStore: { label: 'APP STORE', status: null, url: null },
+      },
+    }))
+    assert.doesNotMatch(hiddenStatus, /<strong>/)
+    assert.doesNotMatch(hiddenStatus, /<a class="mobile-app-store-badge"/)
+
+    const published = renderToStaticMarkup(React.createElement(MobileAppsComingSoon, {
+      settings: {
+        eyebrow: 'YENİ',
+        heading: 'Birlikte daha yakın',
+        description: 'İndir',
+        googlePlay: { label: 'GOOGLE PLAY', status: null, url: 'https://play.google.com/store/apps/details?id=togetherly' },
+        appStore: { label: 'APP STORE', status: 'İndir', url: 'javascript:alert(1)' },
+      },
+    }))
+    assert.match(published, /<p class="eyebrow">YENİ<\/p>/)
+    assert.match(published, /<h3 id="mobile-apps-heading">Birlikte daha yakın<\/h3>/)
+    assert.match(published, /<p>İndir<\/p>/)
+    assert.match(published, /<a class="mobile-app-store-badge" role="listitem" href="https:\/\/play\.google\.com\/store\/apps\/details\?id=togetherly" target="_blank" rel="noopener noreferrer" aria-label="GOOGLE PLAY\. Yeni sekmede açılır\."/)
+    assert.doesNotMatch(published, /href="javascript:/)
+  } finally {
+    await server.close()
+  }
+})
+
+test('admin mobile-app form exposes editable heading, eyebrow, and description', async () => {
+  const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
+  try {
+    const { AdminMobileApps } = await server.ssrLoadModule('/src/components/AdminMobileApps.tsx')
+    const { canEditMobileAppSettings, isSafeHttpsUrl, updateMobileAppCopy } =
+      await server.ssrLoadModule('/src/lib/mobileAppSettings.ts')
+    const markup = renderToStaticMarkup(React.createElement(AdminMobileApps))
+    assert.match(markup, /<legend>Tanıtım metinleri<\/legend>/)
+    assert.match(markup, /Üst başlık/)
+    assert.match(markup, /Ana başlık/)
+    assert.match(markup, /Açıklama/)
+    assert.match(markup, /value="Togetherly cebine geliyor"/)
+    assert.match(markup, /Android ve iOS için Togetherly uygulamaları\./)
+    assert.equal(canEditMobileAppSettings(false, false, false, 'Ayarlar alınamadı'), false)
+    assert.equal(canEditMobileAppSettings(true, false, false, 'Ayarlar alınamadı'), false)
+    assert.equal(canEditMobileAppSettings(true, false, false, null), true)
+    assert.match(markup, /<button type="submit" class="primary-button" disabled="">/)
+    assert.equal(isSafeHttpsUrl('https://play.google.com/store/apps'), true)
+    assert.equal(isSafeHttpsUrl('http://play.google.com/store/apps'), false)
+    assert.equal(isSafeHttpsUrl('https://name:password@play.google.com/store/apps'), false)
+    const originalCopy = {
+      eyebrow: 'MOBİL',
+      heading: 'Togetherly cebine geliyor',
+      description: 'Android ve iOS için Togetherly uygulamaları.',
+      googlePlay: { label: 'GOOGLE PLAY', status: 'Yakında', url: null },
+      appStore: { label: 'APP STORE', status: 'Yakında', url: null },
+    }
+    const editedCopy = updateMobileAppCopy(
+      updateMobileAppCopy(
+        updateMobileAppCopy(originalCopy, 'eyebrow', 'BİRLİKTE'),
+        'heading',
+        'Arkadaşlarınla her an',
+      ),
+      'description',
+      'Android uygulaması yayında.',
+    )
+    assert.equal(editedCopy.eyebrow, 'BİRLİKTE')
+    assert.equal(editedCopy.heading, 'Arkadaşlarınla her an')
+    assert.equal(editedCopy.description, 'Android uygulaması yayında.')
+
+    const teaserSource = await readFile(new URL('../src/components/MobileAppsComingSoon.tsx', import.meta.url), 'utf8')
+    assert.match(teaserSource, /Mağaza bilgileri yüklenemedi; varsayılan tanıtım gösteriliyor/)
+    assert.match(teaserSource, /Tekrar dene/)
+    const adminSource = await readFile(new URL('../src/components/AdminMobileApps.tsx', import.meta.url), 'utf8')
+    assert.match(adminSource, /Mağaza ayarları alınamadı/)
+    assert.match(adminSource, /Tekrar dene/)
+  } finally {
     await server.close()
   }
 })
