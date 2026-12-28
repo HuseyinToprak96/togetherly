@@ -15,7 +15,7 @@ import { Icon as MemberActionIcon } from './Icons'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
-import { ColorTurnDialog, ColorTurnTable } from './ColorTurnTable'
+import { ColorTurnScreen, ColorTurnTable } from './ColorTurnTable'
 import { GroupTournament } from './GroupTournament'
 import { PairGameLobby } from './PairGameLobby'
 import { Okey101Game } from './Okey101Game'
@@ -1942,7 +1942,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               roomGiftEffects={room.roomGiftEffects} />}
         </section>
       )}
-      <ColorTurnDialog open={colorTurnOpen} groupRoom={!state.isOneToOne} onDismiss={() => setColorTurnHidden(true)}
+      <ColorTurnScreen open={colorTurnOpen} onDismiss={() => setColorTurnHidden(true)}
         seats={<><RoomPeopleGrid
         members={cameraMembers}
         me={state.you}
@@ -2040,7 +2040,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                 onAction={room.playColorTurn} showHeading={false} members={visibleRoomMembers} />
             : <p className="account-empty" role="status">Renk Sırası masası yükleniyor…</p>}
         </>}
-      </ColorTurnDialog>
+      </ColorTurnScreen>
       {isMeetingPoint && <Suspense fallback={<p className="account-empty">Buluşma Noktası yükleniyor…</p>}><MeetingPointRoom
         members={state.members}
         me={state.you}
@@ -2091,8 +2091,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
         {colorTurnActive && (
-          <button type="button" className="secondary-button" aria-haspopup="dialog" aria-expanded={colorTurnOpen}
-            aria-controls="room-color-turn-dialog" onClick={() => setColorTurnHidden(false)}>Renk Sırası masasını aç</button>
+          <button type="button" className="secondary-button" aria-expanded={colorTurnOpen}
+            aria-controls="room-color-turn-screen" onClick={() => setColorTurnHidden(false)}>Renk Sırası masasını aç</button>
         )}
         {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) ||
           state.isPublic && privateTeamGame === 'pisti' || state.isOneToOne && privateTeamGame === 'pisti') && (

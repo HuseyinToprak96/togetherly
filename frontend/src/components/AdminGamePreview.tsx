@@ -21,7 +21,7 @@ const members: Member[] = ['Deniz', 'Ece', 'Can', 'Ada'].map((displayName, index
   mic: false, cam: false, isHost: index === 0, seatIndex: index,
 }))
 const ids = members.map((member) => member.accountId!)
-const colorTurnHands: ColorTurnCard[][] = [
+const initialColorTurnHands: ColorTurnCard[][] = [
   [{ id: 1, color: 'red', kind: 'number', number: 3 }, { id: 2, color: 'yellow', kind: 'number', number: 7 },
     { id: 3, color: null, kind: 'wild' }, { id: 4, color: 'green', kind: 'reverse' }],
   [{ id: 5, color: 'blue', kind: 'skip' }, { id: 6, color: 'blue', kind: 'number', number: 6 }],
@@ -158,6 +158,7 @@ export function AdminGamePreview({ game }: { game: GameId }) {
   const [wordChain, setWordChain] = useState(initialWordChain)
   const [okey, setOkey] = useState(initialOkey)
   const [colorTurnTop, setColorTurnTop] = useState<ColorTurnCard>({ id: 44, color: 'red', kind: 'number', number: 7 })
+  const [colorTurnHands, setColorTurnHands] = useState(initialColorTurnHands)
   const [colorTurnColor, setColorTurnColor] = useState<ColorTurnView['color']>('red')
   const [colorTurnDeadline, setColorTurnDeadline] = useState(() => Date.now() + 30_000)
   const [colorTurnVersion, setColorTurnVersion] = useState(0)
@@ -195,6 +196,8 @@ export function AdminGamePreview({ game }: { game: GameId }) {
       if (move.action === 'play' && card) {
         setColorTurnTop(card)
         setColorTurnColor(card.color ?? move.color)
+        setColorTurnHands((hands) => hands.map((hand, index) => index === activeIndex
+          ? hand.filter((item) => item.id !== card.id) : hand))
         record(`${meMember.displayName} örnek kart oynadı`)
       } else if (move.action === 'draw') record(`${meMember.displayName} örnek kart çekti`)
       setColorTurnVersion((value) => value + 1)
