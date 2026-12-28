@@ -35,10 +35,11 @@
     const publicRoom = query.has('publicRoom')
     const roomMembers = groupRoom ? ['Deniz', 'Ece', 'Ada', 'Efe', 'Can', 'Elif'] : ['Deniz', 'Ece']
     const voiceMembers = roomMembers.map((name, seatIndex) => ({
-      displayName: name, connectionId: name, seatIndex, mic: true, cam: false, isHost: seatIndex === 0,
+      displayName: name, connectionId: name, accountId: name === 'Deniz' ? 'deniz' : name === 'Ece' ? 'ece' : name,
+      avatarId: seatIndex % 2 ? 'cat' : 'fox', seatIndex, mic: true, cam: false, isHost: seatIndex === 0,
     }))
     const h = React.createElement
-    function RoomFixture({ view, me }) {
+    function RoomFixture({ view, me, liveMembers }) {
       const [open, setOpen] = React.useState(false)
       return h('main', { className: publicRoom ? 'app-shell public-seat-room' : 'app-shell' },
         h('div', { className: 'room-main-flow' },
@@ -48,11 +49,11 @@
               : h('section', { className: 'room-people-section private-room-people' },
                   h('div', { className: 'room-people-grid' },
                     ...roomMembers.map((name) => h('div', { className: 'room-person-card', key: name }, name)))) },
-            h(ColorTurnTable, { game: view, me, connected: true, canManage: me === 'deniz', showHeading: false,
+            h(ColorTurnTable, { game: view, me, members: liveMembers, connected: true, canManage: me === 'deniz', showHeading: false,
               onAction: async (move) => { moves.push(move) } })),
           h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')))
     }
-    const render = (view, me = 'deniz') => root.render(h(RoomFixture, { view, me }))
+    const render = (view, me = 'deniz', liveMembers = voiceMembers) => root.render(h(RoomFixture, { view, me, liveMembers }))
     const wait = async (fn, message = 'Beklenen oyun durumu görünmedi') => {
       for (let i = 0; i < 100; i++) {
         const value = fn()
@@ -69,7 +70,15 @@
       return [x, y, width, height]
     })
     const dialog = () => document.querySelector('.color-turn-dialog')
-    if (window === window.top) {
+    if (query.has('preview')) {
+      const previewPlayers = groupRoom
+        ? [...players, ...roomMembers.slice(2, 4).map((name) => ({ accountId: name, name, cardCount: 5, score: 20 }))]
+        : players
+      render({ ...game, players: previewPlayers, phase: 'turn', round: 1, turnAccountId: 'deniz', deadline: Date.now() + 300000,
+        stockCount: 62, topCard: { id: 10, color: 'red', kind: 'number', number: 9 }, color: 'red',
+        hand, playableCardIds: [1, 2], version: 2 })
+      ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+    } else if (window === window.top) {
       // Headless Chrome's outer window can be wider than the requested mobile viewport.
       const frame = document.createElement('iframe')
       Object.assign(frame.style, { display: 'block', border: '0', width: `${query.get('width')}px`, height: `${query.get('height')}px` })
@@ -140,6 +149,39 @@
           hand, playableCardIds: [1, 2], version: 2 }
         render(view)
         await wait(() => button('Kırmızı 8'))
+        const scene = await wait(() => document.querySelector('.color-turn-arena[data-scene-ready="true"]'))
+        const canvas = await wait(() => scene.querySelector('canvas'), 'Phaser sahnesi yüklenmedi')
+        const avatarSources = scene.querySelectorAll('.color-turn-avatar-sources [data-account-id]')
+        check(avatarSources.length === roundPlayers.length &&
+          scene.querySelector('[data-account-id="deniz"] svg circle')?.getAttribute('fill') === '#f5b561' &&
+          scene.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
+          'Sahnede gerçek oyuncu avatarları eşleşmedi')
+        await wait(() => Number(scene.querySelector('.color-turn-phaser-arena')?.dataset.avatarCount) === roundPlayers.length,
+          'Oyuncu avatarları Phaser dokularına yüklenmedi')
+        const canvasBox = canvas.getBoundingClientRect()
+        const cardHeight = Math.min(canvasBox.height * 0.18, canvasBox.width * 0.14)
+        const cardWidth = cardHeight * 0.7
+        const cardSpacing = Math.min(cardWidth * 0.75, (canvasBox.width * 0.66 - cardWidth) / (hand.length - 1))
+        const firstCardX = canvasBox.left + canvasBox.width / 2 - (cardWidth + cardSpacing * (hand.length - 1)) / 2
+        const cardX = firstCardX + cardSpacing * 1.5
+        const cardY = canvasBox.bottom - cardHeight / 2 - 4
+        const moveBeforeCanvas = moves.length
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        const invalidCardX = firstCardX + cardSpacing * 2.5
+        canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: invalidCardX, clientY: cardY, button: 0, buttons: 1 }))
+        canvas.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: invalidCardX, clientY: cardY, button: 0 }))
+        check(moves.length === moveBeforeCanvas, 'Oynanamayan Phaser kartı hamle gönderdi')
+        canvas.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: cardX, clientY: cardY, button: 0, buttons: 1 }))
+        canvas.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: cardX, clientY: cardY, button: 0 }))
+        await wait(() => moves.length > moveBeforeCanvas,
+          `Phaser kartına basınca hamle gönderilmedi (${canvas.width}×${canvas.height}, ${Math.round(cardX)},${Math.round(cardY)}, ${document.elementFromPoint(cardX, cardY)?.tagName})`)
+        check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 2 && moves.at(-1).version === 2,
+          'Phaser kartı yanlış hamle gönderdi')
+        await wait(() => !button('Kırmızı 8').disabled, 'Kart eylemi tamamlanmadı')
+        button('Kırmızı 8').focus()
+        check(getComputedStyle(document.querySelector('.color-turn-cards')).clipPath === 'none',
+          'Klavye odağında erişilebilir kart listesi görünmüyor')
+        button('Kırmızı 8').blur()
         const moveCount = moves.length
         button('Oyun penceresini kapat').click()
         await wait(() => !dialog()?.open)
@@ -173,8 +215,8 @@
         const arenaBounds = arena.getBoundingClientRect()
         const piles = arena.querySelector('.color-turn-center').getBoundingClientRect()
         const tableSeats = [...arena.querySelectorAll('li')].map((seat) => seat.getBoundingClientRect())
-        check(tableSeats.length === capacity && tableSeats.some((seat) => seat.bottom <= piles.top) &&
-          tableSeats.some((seat) => seat.top >= piles.bottom) &&
+        check(tableSeats.length === capacity && tableSeats.some((seat) => (seat.left + seat.right) / 2 < piles.left) &&
+          tableSeats.some((seat) => (seat.left + seat.right) / 2 > piles.right) &&
           piles.left >= arenaBounds.left && piles.right <= arenaBounds.right, 'Oyuncular orta destelerin etrafına dizilmedi')
         check(document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
           document.querySelector('.color-turn-cards').clientWidth < width &&
@@ -183,8 +225,10 @@
 
         const drawnPlayers = roundPlayers.map((player) => player.accountId === 'ece' ? { ...player, cardCount: 9 } : player)
         const afterPenalty = { ...view, players: drawnPlayers, hand: [], playableCardIds: [], stockCount: 91, version: 3 }
-        render(afterPenalty, 'viewer')
+        render(afterPenalty, 'viewer', voiceMembers.filter((member) => member.accountId !== 'ece'))
         await wait(() => arena.querySelector('.color-turn-draw-count')?.textContent === '+2', 'Ceza animasyonu başlamadı')
+        check(scene.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
+          'Bağlantısı kopan oyuncunun avatarı korunmadı')
         const eceSeat = [...arena.querySelectorAll('li')].find((seat) => seat.querySelector('strong')?.textContent === 'Ece')
         check(eceSeat.textContent.includes('9 kart') && eceSeat.querySelectorAll('.color-turn-player-hand i').length === 9 &&
           arena.querySelectorAll('.color-turn-draw-card').length === 2 &&

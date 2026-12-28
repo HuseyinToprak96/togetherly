@@ -104,14 +104,14 @@
   position: relative;
   display: grid;
   place-items: center;
-  width: min(100%, 520px);
+  width: min(100%, 820px);
   max-width: 100%;
   min-height: 248px;
   margin: 5px auto;
   aspect-ratio: 1.65;
   overflow: hidden;
   border: 0;
-  border-radius: 50%;
+  border-radius: 16px;
   background: radial-gradient(ellipse at 50% 35%, var(--felt), var(--felt-deep));
   box-shadow: none;
 }
@@ -121,6 +121,13 @@
   z-index: 0;
   overflow: hidden;
   border-radius: inherit;
+  pointer-events: auto;
+}
+.color-turn-avatar-sources { display: none; }
+.color-turn-arena[data-scene-ready="true"] .color-turn-players,
+.color-turn-arena[data-scene-ready="true"] .color-turn-center,
+.color-turn-arena[data-scene-ready="true"] .color-turn-table-mark {
+  opacity: 0;
   pointer-events: none;
 }
 .color-turn-phaser-arena canvas {
@@ -239,6 +246,13 @@
 .color-turn-hand, .color-turn-chooser { display: grid; gap: 9px; margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .color-turn-hand-header label { display: flex; align-items: center; gap: 4px; min-height: 32px; font-size: 13px; }
 .color-turn-cards { display: flex; gap: 6px; padding: 5px 3px 8px; overflow-x: auto; overscroll-behavior-inline: contain; }
+.color-turn:has(.color-turn-arena[data-scene-ready="true"]) .color-turn-cards:not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .color-turn-cards button:not(:disabled) { cursor: pointer; outline: 1px solid var(--lime); outline-offset: 1px; }
 .color-turn-cards button:disabled { opacity: .59; }
 .color-turn-cards button[aria-pressed="true"], .color-turn button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }

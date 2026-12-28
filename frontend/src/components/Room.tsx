@@ -2037,7 +2037,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           {state.colorTurn
             ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
                 canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
-                onAction={room.playColorTurn} showHeading={false} />
+                onAction={room.playColorTurn} showHeading={false} members={visibleRoomMembers} />
             : <p className="account-empty" role="status">Renk Sırası masası yükleniyor…</p>}
         </>}
       </ColorTurnDialog>
