@@ -2833,11 +2833,13 @@ using (var botServices = new ServiceCollection()
         "group room cards expose the persisted admin background");
     var oldLongSong = await botRooms.AddQueueAsync(musicSnapshot.RoomId, new("https://youtube.com/watch?v=longlonglng", null, null, "Human"))
         ?? throw new Exception("old long video could not be added");
+    var playbackBeforeQueueAdd = musicLive.Playback;
     var secondSong = await otherMusicHub.AddToQueue("https://www.youtube.com/watch?v=bbbbbbbbbbb");
     var thirdSong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=ccccccccccc");
-    Check(musicLive.Playback.ItemId == firstSong.Id && musicLive.Playback.Playing &&
+    Check(musicLive.Playback == playbackBeforeQueueAdd &&
+          musicLive.Playback.ItemId == firstSong.Id && musicLive.Playback.Playing &&
           (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Single(item => item.Id == firstSong.Id).AddedByAccountId == humanAccount,
-        "adding to an idle music room starts the first song without interrupting it for later additions");
+        "adding songs to an active queue leaves the current playback state unchanged");
     await realJoin.UpdatePlayback(new(firstSong.Id, true, 60));
     try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 60)); throw new Exception("non-admin music listener paused the song"); }
     catch (HubException exception) when (exception.Message.Contains("yalnızca yönetici durdurabilir")) { }
