@@ -73,7 +73,7 @@ test('task tab is labeled, toggles closed and displays a new badge only for unse
   assert.match(tab, /className="lobby-tab-label">Görevler</)
 })
 
-test('daily games have a dedicated main-navigation tab and server-backed one-try scoring', async () => {
+test('daily games have a dedicated tab, server-backed scoring and admin reset controls', async () => {
   const source = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
   const tab = source.match(/id="games-tab"[\s\S]*?<\/button>/)?.[0]
   assert.ok(tab)
@@ -83,11 +83,16 @@ test('daily games have a dedicated main-navigation tab and server-backed one-try
   assert.match(source, /<DailyGames accountId=/)
   assert.match(source, /isMember={Boolean\(account && !account\.isGuest\)}/)
   const games = await readFile(new URL('../src/components/DailyGames.tsx', import.meta.url), 'utf8')
+  const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8')
   assert.match(games, /startDailyGame\(type\)/)
   assert.match(games, /completeDailyGame\(activeGame, result\)/)
+  assert.match(games, /await markDailyGamesSeen\(result\.period, result\.resetRevision\)/)
+  assert.match(games, /overview\?\.canReplay && <>[\s\S]*Yönetici ayarları/)
+  assert.match(games, /resetDailyGameResults\(\)/)
+  assert.match(api, /\/api\/daily-games\/reset/)
+  assert.match(source, /togetherly:daily-games-reset/)
   assert.match(games, /Her gün 12\.00/)
   assert.match(games, /togetherly:daily-game:/)
-  assert.match(games, /await markDailyGamesSeen\(result\.period\)/)
   assert.match(games, /togetherly:daily-games-seen/)
   assert.match(games, /unlocked={isMember && game\.elapsedMilliseconds !== null}/)
   assert.match(games, /difficultyLabels\[game\.difficulty\]/)
@@ -120,7 +125,8 @@ test('Zip draws a path by dragging and submits when the final clue completes all
   assert.match(games, /next\.length === zipCellCount && clues\.get\(next\.at\(-1\)!\) === finalClue/)
   assert.match(games, /<polyline points=/)
   assert.doesNotMatch(games, /daily-zip-step/)
-  assert.match(games, /game\.type === 'sudoku' &&\s*<p className="daily-game-note"/)
+  assert.match(games, /Yardım seçili boş kareyi, seçim yoksa ilk boş kareyi doldurur/)
+  assert.match(games, /15 saniyede bir kullanılabilir/)
   assert.match(games, /gridTemplateRows: `repeat\(\$\{zipSize\}, minmax\(0, 1fr\)\)`/)
   assert.match(styles, /\.daily-zip-board \{[^}]*aspect-ratio:\s*1/)
 })
@@ -137,15 +143,28 @@ test('Mini Sudoku uses 2-by-3 boxes and admin practice does not replace the offi
   assert.match(games, /Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez/)
   assert.match(games, /isCompleteMiniSudoku\(game\.sudokuPuzzle \?\? '', next\)/)
   assert.match(styles, /\.daily-sudoku-board \{[^}]*grid-template-rows:\s*repeat\(6,\s*minmax\(0,1fr\)\)/)
-  assert.match(styles, /\.daily-sudoku-cell:not\(\.given\) \{[^}]*color:\s*#24583d/)
+  assert.match(games, /className="daily-sudoku-legend" aria-label="Renk açıklaması"/)
+  assert.match(games, /conflicts\.has\(cell\)/)
+  assert.match(styles, /\.daily-sudoku-cell\.conflict \{[^}]*#d62839/)
 })
 
 test('Mini Sudoku completes only a full valid 2-by-3 solution', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   try {
-    const { isCompleteMiniSudoku } = await server.ssrLoadModule('/src/lib/dailySudoku.ts')
+    const { findMiniSudokuConflicts, findMiniSudokuSolution, getMiniSudokuHint, isCompleteMiniSudoku } =
+      await server.ssrLoadModule('/src/lib/dailySudoku.ts')
     const puzzle = '023056450120204501061034340610602305'
     const solution = '123456456123234561561234345612612345'.split('')
+    assert.deepEqual(findMiniSudokuSolution(puzzle), solution)
+    assert.equal(findMiniSudokuSolution(`11${puzzle.slice(2)}`), null)
+    const conflictingValues = solution.slice()
+    conflictingValues[0] = '2'
+    assert.deepEqual([...findMiniSudokuConflicts(conflictingValues)], [0, 1, 12])
+    assert.deepEqual(getMiniSudokuHint(puzzle, Array(36).fill('0'), 3), { cell: 3, digit: '4' })
+    const filledValues = Array(36).fill('0')
+    filledValues[3] = '2'
+    assert.deepEqual(getMiniSudokuHint(puzzle, filledValues, 3), { cell: 0, digit: '1' })
+    assert.equal(getMiniSudokuHint(puzzle, solution, 0), null)
     assert.equal(isCompleteMiniSudoku(puzzle, solution), true)
     assert.equal(isCompleteMiniSudoku(puzzle, solution.map((value, index) => index === 0 ? '2' : value)), false)
     assert.equal(isCompleteMiniSudoku(puzzle, solution.map((value, index) => index === 1 ? '1' : value)), false)

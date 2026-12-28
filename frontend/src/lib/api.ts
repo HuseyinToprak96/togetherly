@@ -174,10 +174,14 @@ export type DailyGameEntry = {
   hasMoreLeaders: boolean
   streakDays: number
 }
-export type DailyGamesOverview = { period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean }
+export type DailyGamesOverview = {
+  period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean; resetRevision: number
+}
 export const getDailyGamesStatus = () => request<{ isNew: boolean }>('/api/daily-games/status', { cache: 'no-store' })
-export const markDailyGamesSeen = (period: string) => request<void>('/api/daily-games/seen',
-  { method: 'POST', body: JSON.stringify({ period }) })
+export const markDailyGamesSeen = (period: string, resetRevision: number) => request<void>('/api/daily-games/seen',
+  { method: 'POST', body: JSON.stringify({ period, resetRevision }) })
+export const resetDailyGameResults = () => request<{ period: string; resetRevision: number }>(
+  '/api/daily-games/reset', { method: 'POST' })
 export const getDailyGames = (limits?: { zip: number; sudoku: number }) => {
   const query = new URLSearchParams({ zipBoardVersion: '2' })
   if (limits) {

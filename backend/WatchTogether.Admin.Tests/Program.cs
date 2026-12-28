@@ -1153,6 +1153,10 @@ Check(DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T06:59:59Z")
       DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T08:59:59Z")) == "20410320" &&
       DailyGameService.ReviewPeriod(DateTimeOffset.Parse("2041-03-20T09:00:00Z")) is null,
     "daily game review is available exactly from 10:00 until noon in Turkey");
+Check(!DailyGameStreakReminderService.IsReminderWindow(DateTimeOffset.Parse("2041-03-20T07:59:00Z")) &&
+      DailyGameStreakReminderService.IsReminderWindow(DateTimeOffset.Parse("2041-03-20T08:00:00Z")) &&
+      !DailyGameStreakReminderService.IsReminderWindow(DateTimeOffset.Parse("2041-03-20T09:00:00Z")),
+    "daily streak reminders run during the 11:00 Turkey hour before game reset");
 foreach (var difficulty in new[] { "easy", "medium", "hard" })
 {
     var zipDraft = DailyGameService.GenerateDraft("zip", difficulty);
@@ -1403,6 +1407,33 @@ Check(completedRun.ElapsedMilliseconds == 20_000 && duplicateCompletion.ElapsedM
       completedOverview.Games.Single(game => game.Type == "zip").Leaders.Length == 0 &&
       await wallet.GetBalanceAsync(dailyPlayer) == 1,
     "only a correct submission completes the one-try run and retries preserve its original time and participation reward");
+var resetDailyResults = await dailyGames.ResetCurrentPeriodAsync(dailyPuzzleDate.AddMinutes(3));
+var resetDailyOverview = await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddMinutes(3));
+var restartedDailyAttempt = await dailyGames.StartAsync(dailyPlayer, "Daily player", "sudoku",
+    dailyPuzzleDate.AddMinutes(4));
+Check(resetDailyResults.Period == dailyPuzzle.Period && resetDailyResults.ResetRevision == 1 &&
+      resetDailyOverview.ResetRevision == 1 &&
+      resetDailyOverview.Games.Single(game => game.Type == "sudoku").StartedAt is null &&
+      resetDailyOverview.Games.Single(game => game.Type == "sudoku").ElapsedMilliseconds is null &&
+      resetDailyOverview.Games.Single(game => game.Type == "sudoku").Leaders.Length == 0 &&
+      resetDailyOverview.Games.Single(game => game.Type == "sudoku").StreakDays == 0 &&
+      resetDailyOverview.Games.Single(game => game.Type == "sudoku").SudokuPuzzle == dailyPuzzle.Games[1].SudokuPuzzle &&
+      restartedDailyAttempt.StartedAt == dailyPuzzleDate.AddMinutes(4).ToUnixTimeMilliseconds() &&
+      await wallet.GetBalanceAsync(dailyPlayer) == 1,
+    "resetting daily results clears attempts but preserves puzzles and idempotent participation rewards");
+var reminderNow = DateTimeOffset.Parse("2041-03-20T08:00:00Z");
+var reminderCurrentPeriod = DailyGameService.PeriodKey(reminderNow);
+var reminderPreviousPeriod = DailyTaskService.Key(DailyTaskRules.Period(reminderNow).AddDays(-1));
+var reminderEligible = Guid.NewGuid();
+var reminderAlreadyPlayed = Guid.NewGuid();
+await database.TryCreateAsync(DailyGameService.AttemptPath(reminderPreviousPeriod, "zip", reminderEligible),
+    new DailyGameAttempt(reminderEligible, "Eligible", 1, 2, 1));
+await database.TryCreateAsync(DailyGameService.AttemptPath(reminderPreviousPeriod, "sudoku", reminderAlreadyPlayed),
+    new DailyGameAttempt(reminderAlreadyPlayed, "Already played", 1, 2, 1));
+await database.TryCreateAsync(DailyGameService.AttemptPath(reminderCurrentPeriod, "sudoku", reminderAlreadyPlayed),
+    new DailyGameAttempt(reminderAlreadyPlayed, "Already played", 3, 4, 1));
+Check((await dailyGames.GetStreakReminderRecipientsAsync(reminderNow)).SequenceEqual([reminderEligible]),
+    "streak reminders target previous-day finishers who have not completed that game today");
 var leaderboardDate = dailyPuzzleDate.AddDays(10);
 var leaderboardPeriod = DailyGameService.PeriodKey(leaderboardDate);
 var leaderboardPlayers = Enumerable.Range(0, 13).Select(_ => Guid.NewGuid()).ToArray();
@@ -1691,7 +1722,9 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"accounts/{dailySeenMember:N}"] = new FirebaseAccountRecord(dailySeenMember, "", "", "Member", "", 0),
     [$"accounts/{dailySeenOther:N}"] = new FirebaseAccountRecord(dailySeenOther, "", "", "Other", "", 0),
     [$"accounts/{dailySeenGuest:N}"] = new FirebaseAccountRecord(dailySeenGuest, "", "", "Guest", "", 0, IsGuest: true),
-    [$"wallets/{dailySeenMember:N}"] = new FirebaseWalletRecord { Balance = 42, DailyTasksSeenPeriod = "task-period" }
+    [$"wallets/{dailySeenMember:N}"] = new FirebaseWalletRecord { Balance = 42, DailyTasksSeenPeriod = "task-period" },
+    [$"moderation/admins/{dailySeenOther:N}"] = new FirebaseDelegatedAdminRecord(
+        dailySeenOther, dailySeenMember, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), [])
 });
 var dailyGamesController = new DailyGamesController(dailyGames, database, moderation);
 As(dailyGamesController, dailySeenMember);
@@ -1701,13 +1734,34 @@ var currentDailyPeriod = DailyGameService.PeriodKey(DateTimeOffset.UtcNow);
 Check(IsNew(await dailyGamesController.Status(default)) &&
       await dailyGamesController.Seen(new DailyGamesSeenRequest("20000101"), default) is ConflictObjectResult &&
       IsNew(await dailyGamesController.Status(default)) &&
-      await dailyGamesController.Seen(new DailyGamesSeenRequest(currentDailyPeriod), default) is NoContentResult &&
+      await dailyGamesController.Seen(new DailyGamesSeenRequest(currentDailyPeriod, 0), default) is NoContentResult &&
       !IsNew(await dailyGamesController.Status(default)),
     "daily games badge clears only after the current period is viewed");
 var seenWallet = (await database.GetAsync<FirebaseWalletRecord>($"wallets/{dailySeenMember:N}"))!;
 Check(seenWallet.Balance == 42 && seenWallet.DailyTasksSeenPeriod == "task-period" &&
-      seenWallet.DailyGamesSeenPeriod == currentDailyPeriod,
+      seenWallet.DailyGamesSeenPeriod == currentDailyPeriod && seenWallet.DailyGamesSeenRevision == 0,
     "marking games seen preserves wallet balance and independent task status");
+await database.TryCreateAsync(DailyGameService.AttemptPath(currentDailyPeriod, "zip", dailySeenMember),
+    new DailyGameAttempt(dailySeenMember, "Member", 10, 20, 10));
+await database.TryCreateAsync(DailyGameService.AttemptPath(currentDailyPeriod, "sudoku", dailySeenMember),
+    new DailyGameAttempt(dailySeenMember, "Member", 10));
+Check(await dailyGamesController.Reset(default) is ForbidResult,
+    "non-admins cannot reset daily game results");
+As(dailyGamesController, dailySeenOther);
+var resetResponse = await dailyGamesController.Reset(default);
+var resetJson = JsonSerializer.SerializeToElement(((OkObjectResult)resetResponse).Value);
+var resetRevision = resetJson.GetProperty("resetRevision").GetInt32();
+As(dailyGamesController, dailySeenMember);
+Check(resetResponse is OkObjectResult && resetRevision == 1 &&
+      await database.GetAsync<Dictionary<string, DailyGameAttempt>>(
+          DailyGameService.AttemptsPath(currentDailyPeriod, "zip")) is null &&
+      await database.GetAsync<Dictionary<string, DailyGameAttempt>>(
+          DailyGameService.AttemptsPath(currentDailyPeriod, "sudoku")) is null &&
+      IsNew(await dailyGamesController.Status(default)) &&
+      await dailyGamesController.Seen(new DailyGamesSeenRequest(currentDailyPeriod, 0), default) is ConflictObjectResult &&
+      await dailyGamesController.Seen(new DailyGamesSeenRequest(currentDailyPeriod, resetRevision), default) is NoContentResult &&
+      !IsNew(await dailyGamesController.Status(default)),
+    "any delegated admin can reset today's attempts and trigger a fresh games badge");
 As(dailyGamesController, dailySeenOther);
 Check(IsNew(await dailyGamesController.Status(default)), "daily games seen state is account-specific");
 As(dailyGamesController, dailySeenGuest);

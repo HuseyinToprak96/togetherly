@@ -25,7 +25,9 @@ public sealed record DailyGameView(
     bool HasMoreLeaders,
     string? Difficulty = null,
     int StreakDays = 0);
-public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false);
+public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false,
+    int ResetRevision = 0);
+public sealed class DailyGameResetState { public int Revision { get; set; } }
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution,
     string? Difficulty = null);
@@ -58,6 +60,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
     {
         var period = PeriodKey(now);
         var resetAt = DailyTaskService.NewProgress(DailyTaskRules.Period(now).AddDays(1)).ActiveSince;
+        var resetRevision = await GetResetRevisionAsync(period, cancellationToken);
         var games = new List<DailyGameView>();
         foreach (var type in GameTypes)
         {
@@ -95,7 +98,65 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
                 userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders.ToArray(),
                 userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count, puzzle.Difficulty, streak));
         }
-        return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay);
+        return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay, resetRevision);
+    }
+
+    public async Task<int> GetResetRevisionAsync(string period, CancellationToken cancellationToken = default) =>
+        (await database.GetAsync<DailyGameResetState>(ResetStatePath(period), cancellationToken))?.Revision ?? 0;
+
+    public async Task<(string Period, int ResetRevision)> ResetCurrentPeriodAsync(
+        DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var period = PeriodKey(now);
+        var resetPath = ResetStatePath(period);
+        await database.TryCreateAsync(resetPath, new DailyGameResetState(), cancellationToken);
+        var reset = await database.UpdateAsync<DailyGameResetState>(resetPath, current =>
+        {
+            current.Revision++;
+            return current;
+        }, cancellationToken);
+        var updates = new Dictionary<string, object?>();
+        foreach (var game in GameTypes)
+        {
+            var attemptPath = AttemptsPath(period, game);
+            var attempts = await database.GetAsync<Dictionary<string, DailyGameAttempt>>(attemptPath, cancellationToken)
+                ?? [];
+            foreach (var accountId in attempts.Values.Select(attempt => attempt.AccountId).Distinct())
+            {
+                var streakPath = $"dailyGameStreaks/{accountId:N}/{game}";
+                var streak = await database.GetAsync<DailyGameStreak>(streakPath, cancellationToken);
+                if (streak?.LastPeriod == period)
+                    await database.DeleteIfEqualAsync(streakPath, streak, cancellationToken);
+            }
+            updates[attemptPath] = null;
+        }
+        await database.PatchRootAsync(updates, cancellationToken);
+        return (period, reset.Revision);
+    }
+
+    public async Task<Guid[]> GetStreakReminderRecipientsAsync(
+        DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var today = DailyTaskRules.Period(now);
+        var todayKey = DailyTaskService.Key(today);
+        var previousKey = DailyTaskService.Key(today.AddDays(-1));
+        var recipients = new HashSet<Guid>();
+        foreach (var game in GameTypes)
+        {
+            var previousAttempts = await database.GetAsync<Dictionary<string, DailyGameAttempt>>(
+                AttemptsPath(previousKey, game), cancellationToken) ?? [];
+            var todayAttempts = await database.GetAsync<Dictionary<string, DailyGameAttempt>>(
+                AttemptsPath(todayKey, game), cancellationToken) ?? [];
+            foreach (var attempt in previousAttempts.Values.Where(attempt =>
+                         attempt.CompletedAt is not null && attempt.ElapsedMilliseconds is > 0))
+            {
+                if (todayAttempts.TryGetValue(attempt.AccountId.ToString("N"), out var todayAttempt) &&
+                    todayAttempt.CompletedAt is not null)
+                    continue;
+                recipients.Add(attempt.AccountId);
+            }
+        }
+        return recipients.Order().ToArray();
     }
 
     public async Task<DailyGameAttempt> StartAsync(Guid accountId, string displayName, string game,
@@ -230,6 +291,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
     }
 
     public static string AttemptsPath(string period, string game) => $"dailyGameAttempts/{period}/{game}";
+    public static string ResetStatePath(string period) => $"dailyGameResets/{period}";
 
     public static string AttemptPath(string period, string game, Guid accountId) =>
         $"{AttemptsPath(period, game)}/{accountId:N}";

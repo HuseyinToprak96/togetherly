@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
-  AUTH_TOKEN_KEY, completeDailyGame, getDailyGames, getWallet, markDailyGamesSeen, startDailyGame,
+  AUTH_TOKEN_KEY, completeDailyGame, getDailyGames, getWallet, markDailyGamesSeen,
+  resetDailyGameResults, startDailyGame,
   type DailyGameEntry, type DailyGamesOverview,
 } from '../lib/api'
-import { isCompleteMiniSudoku } from '../lib/dailySudoku'
+import {
+  findMiniSudokuConflicts, findMiniSudokuSolution, getMiniSudokuHint, isCompleteMiniSudoku,
+} from '../lib/dailySudoku'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
 
 const gameLabels = {
@@ -17,6 +20,8 @@ type PracticeSession = {
   startedAt: number
   elapsedMilliseconds: number | null
 }
+
+type SudokuHintCooldown = { key: string; until: number }
 
 function currentElapsed(game: DailyGameEntry, now: number) {
   return game.elapsedMilliseconds ?? (game.startedAt === null ? 0 : now - game.startedAt)
@@ -33,16 +38,20 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   const [sudokuValues, setSudokuValues] = useState<string[]>([])
   const [sudokuSelection, setSudokuSelection] = useState<number | null>(null)
   const [sudokuHistory, setSudokuHistory] = useState<string[][]>([])
+  const [sudokuHintCooldown, setSudokuHintCooldown] = useState<SudokuHintCooldown | null>(null)
   const [practice, setPractice] = useState<PracticeSession | null>(null)
   const [now, setNow] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState<DailyGameEntry['type'] | null>(null)
+  const [adminSettingsOpen, setAdminSettingsOpen] = useState(false)
+  const [resettingResults, setResettingResults] = useState(false)
+  const [resetMessage, setResetMessage] = useState<string | null>(null)
   const displayedPeriod = useRef<string | null>(null)
   const leaderLimits = useRef({ zip: 5, sudoku: 5 })
   const requestSequence = useRef(0)
   const mounted = useRef(true)
-  const seenPeriod = useRef<{ accountId: string; period: string } | null>(null)
+  const seenPeriod = useRef<{ accountId: string; period: string; resetRevision: number } | null>(null)
 
   const refresh = useCallback(async () => {
     const sequence = ++requestSequence.current
@@ -69,10 +78,11 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
     mounted.current = true
     const load = () => refresh().then(async (result) => {
       if (active && isMember && accountId &&
-          (seenPeriod.current?.accountId !== accountId || seenPeriod.current.period !== result.period)) {
-        await markDailyGamesSeen(result.period)
+          (seenPeriod.current?.accountId !== accountId || seenPeriod.current.period !== result.period ||
+            seenPeriod.current.resetRevision !== result.resetRevision)) {
+        await markDailyGamesSeen(result.period, result.resetRevision)
         if (!active) return
-        seenPeriod.current = { accountId, period: result.period }
+        seenPeriod.current = { accountId, period: result.period, resetRevision: result.resetRevision }
         window.dispatchEvent(new Event('togetherly:daily-games-seen'))
       }
       if (active) setError(null)
@@ -101,7 +111,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
     if (!overview || !activeGame) return
     const game = overview.games.find((entry) => entry.type === activeGame)
     if (!accountId) return
-    const key = `togetherly:daily-game:${accountId}:${overview.period}:${activeGame}`
+    const key = `togetherly:daily-game:${accountId}:${overview.period}:${activeGame}:${overview.resetRevision}`
     if (!game?.startedAt || game.elapsedMilliseconds !== null) {
       localStorage.removeItem(key)
       return
@@ -128,7 +138,9 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       const updated = await refresh()
       const entry = updated.games.find((game) => game.type === type)
       if (!entry) throw new Error('Günün oyunu bulunamadı.')
-      const key = accountId ? `togetherly:daily-game:${accountId}:${updated.period}:${type}` : null
+      const key = accountId
+        ? `togetherly:daily-game:${accountId}:${updated.period}:${type}:${updated.resetRevision}`
+        : null
       let saved: unknown = null
       const rawDraft = key ? localStorage.getItem(key) : null
       if (rawDraft) {
@@ -205,6 +217,43 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
     } finally { setLoadingMore(null) }
   }
 
+  const resetResults = async () => {
+    if (!overview?.canReplay || resettingResults ||
+        !window.confirm('Bugünün İz Rotası ve Sayı Örgüsü sonuçları ile devam eden denemeler silinecek. Bulmacalar korunacak. Devam edilsin mi?')) return
+    setResettingResults(true)
+    setError(null)
+    setResetMessage(null)
+    try {
+      const result = await resetDailyGameResults()
+      if (result.period === overview.period) {
+        setOverview((current) => current && current.period === result.period ? {
+          ...current,
+          resetRevision: result.resetRevision,
+          games: current.games.map((game) => ({
+            ...game, startedAt: null, elapsedMilliseconds: null, rank: null,
+            leaders: [], hasMoreLeaders: false,
+          })),
+        } : current)
+      }
+      setActiveGame(null)
+      setZipPath([])
+      setSudokuValues([])
+      setSudokuHistory([])
+      setSudokuSelection(null)
+      setPractice(null)
+      setResetMessage('Bugünün oyun sonuçları sıfırlandı. Oyuncular günlük oyunları yeniden oynayabilir.')
+      window.dispatchEvent(new Event('togetherly:daily-games-reset'))
+      void refresh().catch((failure: unknown) =>
+        setError(failure instanceof Error
+          ? `Sonuçlar sıfırlandı, ancak liste yenilenemedi: ${failure.message}`
+          : 'Sonuçlar sıfırlandı, ancak liste yenilenemedi.'))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Günlük oyun sonuçları sıfırlanamadı.')
+    } finally {
+      setResettingResults(false)
+    }
+  }
+
   return <section className={`daily-games${activeGame ? ' playing' : ''}`}>
     <header className="daily-games-hero">
       <span className="daily-games-kicker">HER GÜN YENİ BİR YARIŞ ✨</span>
@@ -213,6 +262,22 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       <span className="daily-games-reset">◷ Yenilenmesine {countdown} · Her gün 12.00</span>
     </header>
     {error && <p className="form-error" role="alert">{error}</p>}
+    {overview?.canReplay && <>
+      <div className="daily-games-admin-settings">
+        <button type="button" aria-expanded={adminSettingsOpen}
+          onClick={() => setAdminSettingsOpen((open) => !open)}>
+          ⚙ Yönetici ayarları
+        </button>
+        {adminSettingsOpen && <div>
+          <p>Bugünün oyun sonuçlarını ve devam eden denemeleri sıfırla. Bulmacalar değişmez.</p>
+          <button type="button" className="daily-game-admin-reset" disabled={resettingResults}
+            onClick={() => void resetResults()}>
+            {resettingResults ? 'Sıfırlanıyor…' : 'Bugünün sonuçlarını sıfırla'}
+          </button>
+        </div>}
+      </div>
+      {resetMessage && <p className="daily-game-reset-message" role="status">{resetMessage}</p>}
+    </>}
     {!overview ? <p className="account-empty">Günün oyunları yükleniyor…</p> : activeGame && selected ? (
       <DailyGameScreen
         game={selected}
@@ -224,6 +289,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         setSudokuValues={setSudokuValues}
         sudokuHistory={sudokuHistory}
         setSudokuHistory={setSudokuHistory}
+        sudokuHintCooldown={sudokuHintCooldown}
+        setSudokuHintCooldown={setSudokuHintCooldown}
         sudokuSelection={sudokuSelection}
         setSudokuSelection={setSudokuSelection}
         practice={practice?.type === activeGame ? practice : null}
@@ -299,7 +366,8 @@ function Leaderboard({ game, unlocked, loading, onLoadMore }: {
 
 function DailyGameScreen({
   game, now, busy, zipPath, setZipPath, sudokuValues, setSudokuValues,
-  sudokuHistory, setSudokuHistory, sudokuSelection, setSudokuSelection, practice,
+  sudokuHistory, setSudokuHistory, sudokuHintCooldown, setSudokuHintCooldown,
+  sudokuSelection, setSudokuSelection, practice,
   canReplay, onPractice, onBack, onStart, onFinish, isMember, onSignIn, loadingMore, onLoadMore,
 }: {
   game: DailyGameEntry
@@ -311,6 +379,8 @@ function DailyGameScreen({
   setSudokuValues: (values: string[] | ((current: string[]) => string[])) => void
   sudokuHistory: string[][]
   setSudokuHistory: (history: string[][] | ((current: string[][]) => string[][])) => void
+  sudokuHintCooldown: SudokuHintCooldown | null
+  setSudokuHintCooldown: (cooldown: SudokuHintCooldown) => void
   sudokuSelection: number | null
   setSudokuSelection: (cell: number | null) => void
   practice: PracticeSession | null
@@ -332,6 +402,10 @@ function DailyGameScreen({
   const elapsed = practice
     ? practice.elapsedMilliseconds ?? Math.max(0, now - practice.startedAt)
     : currentElapsed(game, now)
+  const [hintError, setHintError] = useState(false)
+  const hintKey = `${game.type}:${game.startedAt ?? 'not-started'}:${practice?.startedAt ?? 'official'}:${game.sudokuPuzzle ?? ''}`
+  const hintAvailableAt = sudokuHintCooldown?.key === hintKey ? sudokuHintCooldown.until : 0
+  const hintSecondsRemaining = Math.max(0, Math.ceil((hintAvailableAt - now) / 1000))
   const zipPathRef = useRef(zipPath)
   const zipPointerId = useRef<number | null>(null)
   useEffect(() => { zipPathRef.current = zipPath }, [zipPath])
@@ -407,6 +481,24 @@ function DailyGameScreen({
     setSudokuValues(next)
     if (digit !== '0' && isCompleteMiniSudoku(game.sudokuPuzzle ?? '', next))
       void onFinish({ sudokuSolution: next.join('') })
+  }
+
+  const useSudokuHint = () => {
+    if (hintSecondsRemaining > 0 || completed || busy || !isMember) return
+    const puzzle = game.sudokuPuzzle ?? ''
+    const answer = getMiniSudokuHint(puzzle, sudokuValues, sudokuSelection)
+    if (!answer) {
+      setHintError(findMiniSudokuSolution(puzzle) === null)
+      return
+    }
+
+    const next = sudokuValues.map((value, index) => index === answer.cell ? answer.digit : value)
+    setSudokuSelection(answer.cell)
+    setSudokuHistory((current) => [...current, sudokuValues])
+    setSudokuValues(next)
+    setSudokuHintCooldown({ key: hintKey, until: Date.now() + 15_000 })
+    setHintError(false)
+    if (isCompleteMiniSudoku(puzzle, next)) void onFinish({ sudokuSolution: next.join('') })
   }
 
   const undoSudoku = () => {
@@ -486,11 +578,20 @@ function DailyGameScreen({
           {game.type === 'zip'
             ? <span>İlerleme <strong>{zipPath.length} / {zipCellCount} kare</strong></span>
             : <span>Dolu kare <strong>{sudokuValues.filter((value) => value !== '0').length} / 36</strong></span>}
+          {game.type === 'sudoku' && <button type="button"
+            disabled={busy || !isMember || hintSecondsRemaining > 0 ||
+              !sudokuValues.some((value, index) => value === '0' && game.sudokuPuzzle?.[index] === '0')}
+            onClick={useSudokuHint}>
+            {hintSecondsRemaining > 0 ? `Yardım al (${hintSecondsRemaining} sn)` : '💡 Yardım al'}
+          </button>}
           {game.type === 'zip' && <button type="button" disabled={busy || zipPath.length === 0}
             onClick={undoZipStep}>↶ Geri al</button>}
         </div>
-        {game.type === 'sudoku' &&
-          <p className="daily-game-note">Doğru çözüm tamamlanınca otomatik gönderilir · Günde bir deneme</p>}
+        {game.type === 'sudoku' && <>
+          <p className="daily-game-note">Yardım seçili boş kareyi, seçim yoksa ilk boş kareyi doldurur. 15 saniyede bir kullanılabilir.</p>
+          {hintError && <p className="form-error" role="alert">Bu Sudoku için çözüm bulunamadı.</p>}
+          <p className="daily-game-note">Doğru çözüm tamamlanınca otomatik gönderilir · Günde bir deneme</p>
+        </>}
       </>}
     </>}
     {(practice ? practice.elapsedMilliseconds !== null : game.elapsedMilliseconds !== null) &&
@@ -510,30 +611,43 @@ function SudokuBoard({
   disabled: boolean
 }) {
   const board = Array.from({ length: 36 }, (_, cell) => values[cell] ?? puzzle[cell] ?? '0')
-  const isCompleteLine = (cells: string[]) =>
-    cells.every((value) => value >= '1' && value <= '6') && new Set(cells).size === 6
-  const completedRows = Array.from({ length: 6 }, (_, row) =>
-    isCompleteLine(board.slice(row * 6, row * 6 + 6)))
-  const completedColumns = Array.from({ length: 6 }, (_, column) =>
-    isCompleteLine(Array.from({ length: 6 }, (_, row) => board[row * 6 + column])))
+  const conflicts = findMiniSudokuConflicts(board)
 
-  return <div className="daily-sudoku-board" role="grid" aria-label="Sayı Örgüsü bulmacası" onKeyDown={(event) => {
-    if (/^[1-6]$/.test(event.key)) { event.preventDefault(); onNumber(event.key) }
-    else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); onNumber('0') }
-  }}>
-    {Array.from({ length: 36 }, (_, cell) => {
-      const value = board[cell]
-      const given = puzzle[cell] !== '0'
-      const row = Math.floor(cell / 6)
-      const column = cell % 6
-      return <button type="button" role="gridcell" key={cell}
-        aria-label={`Satır ${row + 1}, sütun ${column + 1}${value !== '0' ? `, ${value}` : ', boş'}${given ? ', başlangıç rakamı' : ''}`}
-        aria-selected={selection === cell}
-        className={`daily-sudoku-cell${given ? ' given' : ''}${selection === cell ? ' selected' : ''}${completedRows[row] || completedColumns[column] ? ' line-complete' : ''}${column % 3 === 2 && column !== 5 ? ' box-right' : ''}${row % 2 === 1 && row !== 5 ? ' box-bottom' : ''}`}
-        disabled={disabled || given}
-        onClick={() => onSelect(cell)}>
-        {value === '0' ? '' : value}
-      </button>
-    })}
-  </div>
+  return <>
+    <div className="daily-sudoku-board" role="grid" aria-label="Sayı Örgüsü bulmacası" onKeyDown={(event) => {
+      if (/^[1-6]$/.test(event.key)) { event.preventDefault(); onNumber(event.key) }
+      else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); onNumber('0') }
+    }}>
+      {Array.from({ length: 36 }, (_, cell) => {
+        const value = board[cell]
+        const given = puzzle[cell] !== '0'
+        const row = Math.floor(cell / 6)
+        const column = cell % 6
+        const selectedRow = selection === null ? -1 : Math.floor(selection / 6)
+        const selectedColumn = selection === null ? -1 : selection % 6
+        const related = selection !== null && cell !== selection &&
+          (row === selectedRow || column === selectedColumn ||
+            (Math.floor(row / 2) === Math.floor(selectedRow / 2) &&
+              Math.floor(column / 3) === Math.floor(selectedColumn / 3)))
+        const sameNumber = selection !== null && cell !== selection &&
+          value !== '0' && value === board[selection]
+        const conflict = conflicts.has(cell)
+        return <button type="button" role="gridcell" key={cell}
+          aria-label={`Satır ${row + 1}, sütun ${column + 1}${value !== '0' ? `, ${value}` : ', boş'}${given ? ', başlangıç rakamı' : ''}${conflict ? ', çakışma var' : ''}`}
+          aria-selected={selection === cell}
+          className={`daily-sudoku-cell${given ? ' given' : ''}${selection === cell ? ' selected' : ''}${related ? ' related' : ''}${sameNumber ? ' same-number' : ''}${conflict ? ' conflict' : ''}${column % 3 === 2 && column !== 5 ? ' box-right' : ''}${row % 2 === 1 && row !== 5 ? ' box-bottom' : ''}`}
+          disabled={disabled || given}
+          onClick={() => onSelect(cell)}>
+          {value === '0' ? '' : value}
+        </button>
+      })}
+    </div>
+    <div className="daily-sudoku-legend" aria-label="Renk açıklaması">
+      <span><i className="given" aria-hidden="true">1</i> Başlangıç</span>
+      <span><i className="selected" aria-hidden="true">1</i> Seçili</span>
+      <span><i className="same-number" aria-hidden="true">1</i> Aynı rakam</span>
+      <span><i className="related" aria-hidden="true"></i> Aynı alan</span>
+      <span><i className="conflict" aria-hidden="true">!</i> Çakışma</span>
+    </div>
+  </>
 }

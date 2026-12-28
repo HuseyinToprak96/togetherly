@@ -168,6 +168,7 @@ builder.Services.AddHostedService<DailyTaskActivityService>();
 builder.Services.AddScoped<DailyGameService>();
 builder.Services.AddHostedService<DailyGameDraftScheduler>();
 builder.Services.AddHostedService<DailyGamePrizeService>();
+builder.Services.AddHostedService<DailyGameStreakReminderService>();
 builder.Services.AddScoped<SocialOperations>();
 builder.Services.AddScoped<WebPushService>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(10))

@@ -627,7 +627,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     refresh()
     const timer = window.setInterval(refresh, 15_000)
     window.addEventListener('togetherly:daily-games-seen', refresh)
-    return () => { active = false; window.clearInterval(timer); window.removeEventListener('togetherly:daily-games-seen', refresh) }
+    window.addEventListener('togetherly:daily-games-reset', refresh)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('togetherly:daily-games-seen', refresh)
+      window.removeEventListener('togetherly:daily-games-reset', refresh)
+    }
   }, [accountId, isGuestAccount])
   useEffect(() => {
     if (accountLoading) return

@@ -110,10 +110,19 @@ public sealed class WebPushQueue(
 
     public void Enqueue(Guid accountId, WebPushNotification notification)
     {
-        if (!configuration.GetValue("WebPush:Enabled", true)) return;
+        _ = TryEnqueue(accountId, notification);
+    }
+
+    public bool TryEnqueue(Guid accountId, WebPushNotification notification)
+    {
+        if (!configuration.GetValue("WebPush:Enabled", true)) return false;
         if (!_queue.Writer.TryWrite((accountId, notification)))
+        {
             logger.LogWarning("Web Push queue full; notification {Tag} for {AccountId} was not queued.",
                 notification.Tag, accountId);
+            return false;
+        }
+        return true;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

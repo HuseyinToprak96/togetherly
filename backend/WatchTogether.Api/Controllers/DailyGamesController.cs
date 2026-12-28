@@ -40,9 +40,15 @@ public sealed class DailyGamesController(
     {
         var (accountId, _, failure) = await MemberAccountAsync(cancellationToken);
         if (failure is not null) return failure;
+        var period = DailyGameService.PeriodKey(DateTimeOffset.UtcNow);
+        var resetRevision = await games.GetResetRevisionAsync(period, cancellationToken);
         var wallet = await database.GetAsync<FirebaseWalletRecord>($"wallets/{accountId:N}", cancellationToken);
         Response.Headers.CacheControl = "no-store";
-        return Ok(new { isNew = wallet?.DailyGamesSeenPeriod != DailyGameService.PeriodKey(DateTimeOffset.UtcNow) });
+        return Ok(new
+        {
+            isNew = wallet is null || wallet.DailyGamesSeenPeriod != period ||
+                wallet.DailyGamesSeenRevision != resetRevision
+        });
     }
 
     [HttpPost("api/daily-games/seen")]
@@ -50,17 +56,21 @@ public sealed class DailyGamesController(
     {
         var (accountId, _, failure) = await MemberAccountAsync(cancellationToken);
         if (failure is not null) return failure;
-        if (request.Period != DailyGameService.PeriodKey(DateTimeOffset.UtcNow))
+        if (request.Period is not { } period || period != DailyGameService.PeriodKey(DateTimeOffset.UtcNow))
             return Conflict(new { detail = "Günlük oyunlar yenilendi; listeyi yeniden yükle." });
+        var resetRevision = await games.GetResetRevisionAsync(period, cancellationToken);
+        if (request.ResetRevision is { } requestedRevision && requestedRevision != resetRevision)
+            return Conflict(new { detail = "Günlük oyun sonuçları sıfırlandı; listeyi yeniden yükle." });
         var path = $"wallets/{accountId:N}";
         await database.TryCreateAsync(path, new FirebaseWalletRecord(), cancellationToken);
         try
         {
             await database.UpdateAsync<FirebaseWalletRecord>(path, wallet =>
             {
-                if (request.Period != DailyGameService.PeriodKey(DateTimeOffset.UtcNow))
+                if (period != DailyGameService.PeriodKey(DateTimeOffset.UtcNow))
                     throw new DailyGamesPeriodChangedException();
-                wallet.DailyGamesSeenPeriod = request.Period;
+                wallet.DailyGamesSeenPeriod = period;
+                wallet.DailyGamesSeenRevision = resetRevision;
                 return wallet;
             }, cancellationToken);
         }
@@ -69,6 +79,17 @@ public sealed class DailyGamesController(
             return Conflict(new { detail = "Günlük oyunlar yenilendi; listeyi yeniden yükle." });
         }
         return NoContent();
+    }
+
+    [HttpPost("api/daily-games/reset")]
+    public async Task<IActionResult> Reset(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.IsAdministratorAsync(accountId, cancellationToken))
+            return Forbid();
+        var reset = await games.ResetCurrentPeriodAsync(DateTimeOffset.UtcNow, cancellationToken);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new { period = reset.Period, resetRevision = reset.ResetRevision });
     }
 
     [HttpPost("api/daily-games/{game}/start")]
@@ -128,5 +149,5 @@ public sealed class DailyGamesController(
     }
 }
 
-public sealed record DailyGamesSeenRequest(string? Period);
+public sealed record DailyGamesSeenRequest(string? Period, int? ResetRevision = null);
 internal sealed class DailyGamesPeriodChangedException : Exception;

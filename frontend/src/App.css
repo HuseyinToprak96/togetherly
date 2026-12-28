@@ -61,6 +61,13 @@
 .daily-games-section-heading h2 { font-size: 18px; }
 .daily-games-section-heading p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
 .daily-games-section-heading > span { color: var(--muted); font-size: 11px; }
+.daily-games-admin-settings { display: grid; gap: 8px; margin: 16px 0; padding: 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+.daily-games-admin-settings > button { justify-self: start; padding: 5px 8px; border: 0; color: var(--ink); background: transparent; font-size: 12px; font-weight: 700; }
+.daily-games-admin-settings > div { display: grid; justify-items: start; gap: 8px; }
+.daily-games-admin-settings p,.daily-game-reset-message { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.daily-games-admin-settings .daily-game-admin-reset { padding: 7px 10px; border: 1px solid rgba(220,53,69,.45); border-radius: 8px; color: #a31620; background: #ffe0e2; font-size: 12px; font-weight: 700; }
+.daily-games-admin-settings .daily-game-admin-reset:disabled { opacity: .6; }
+.daily-game-reset-message { margin: 8px 0; color: var(--lime); }
 .daily-game-cards { display: grid; gap: 10px; }
 .daily-game-card { position: relative; display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; overflow: hidden; padding: 17px; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--panel); text-align: left; }
 .daily-game-card-zip { border-color: rgba(65,187,146,.48); background: linear-gradient(115deg,rgba(65,187,146,.15),transparent 75%),var(--panel); }
@@ -116,13 +123,22 @@
 .daily-game-result span { color: var(--muted); font-size: 11px; line-height: 1.45; }
 .daily-game-replay { justify-self: start; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--panel); font-size: 12px; }
 .daily-sudoku-board { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); grid-template-rows: repeat(6,minmax(0,1fr)); width: min(100%,520px,max(220px,calc(100dvh - 430px))); aspect-ratio: 1; margin: 8px auto 0; border: 2px solid #65766a; border-radius: 7px; overflow: hidden; background: #f0f3ed; touch-action: manipulation; }
-.daily-sudoku-cell { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; border-right: 1px solid #c7d0c8; border-bottom: 1px solid #c7d0c8; color: #47866c; background: transparent; font-size: clamp(20px,6vw,32px); font-weight: 700; }
-.daily-sudoku-cell.given { color: #858b87; }
-.daily-sudoku-cell:not(.given) { color: #24583d; }
-.daily-sudoku-cell.selected { outline: 2px solid #4f9d6d; outline-offset: -2px; background: #d7ecdf; }
-.daily-sudoku-cell.line-complete:not(.selected) { background: rgba(99,177,116,.19); box-shadow: inset 0 0 0 1px rgba(69,139,82,.22); }
+.daily-sudoku-cell { display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0; border: 0; border-right: 1px solid #c7d0c8; border-bottom: 1px solid #c7d0c8; color: #174c89; background: transparent; font-size: clamp(20px,6vw,32px); font-weight: 700; transition: background-color .12s,color .12s; }
+.daily-sudoku-cell.given { color: #3e4841; font-weight: 800; }
+.daily-sudoku-cell.related:not(.selected):not(.conflict) { background: #e4efff; }
+.daily-sudoku-cell.same-number:not(.selected):not(.conflict) { background: #fff0b8; box-shadow: inset 0 0 0 1px #e6bd4b; }
+.daily-sudoku-cell.selected { position: relative; z-index: 1; outline: 3px solid #1769c2; outline-offset: -3px; color: #123b68; background: #c4e0ff; }
+.daily-sudoku-cell.conflict { color: #a31620 !important; background: #ffe0e2 !important; box-shadow: inset 0 0 0 2px #d62839 !important; }
 .daily-sudoku-cell.box-right { border-right: 2px solid #65766a; }
 .daily-sudoku-cell.box-bottom { border-bottom: 2px solid #65766a; }
+.daily-sudoku-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px 12px; width: min(100%,520px); margin: 8px auto; color: var(--muted); font-size: 10px; }
+.daily-sudoku-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.daily-sudoku-legend i { display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid #c7d0c8; border-radius: 4px; color: #174c89; background: #f0f3ed; font-size: 12px; font-style: normal; font-weight: 700; }
+.daily-sudoku-legend i.given { color: #3e4841; font-weight: 800; }
+.daily-sudoku-legend i.selected { border: 2px solid #1769c2; background: #c4e0ff; }
+.daily-sudoku-legend i.same-number { border-color: #e6bd4b; background: #fff0b8; }
+.daily-sudoku-legend i.related { background: #e4efff; }
+.daily-sudoku-legend i.conflict { border-color: #d62839; color: #a31620; background: #ffe0e2; }
 .daily-sudoku-keypad { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; width: min(100%,520px); margin: 8px auto; }
 .daily-sudoku-keypad button { display: grid; place-content: center; gap: 2px; min-width: 0; min-height: 54px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--panel); font-size: 22px; font-weight: 700; }
 .daily-sudoku-keypad button small { color: var(--muted); font-size: 10px; font-weight: 500; }
