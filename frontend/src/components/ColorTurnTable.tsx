@@ -114,6 +114,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const [drawnCard, setDrawnCard] = useState<{ card: ColorTurnCard; version: number } | null>(null)
   const [played, setPlayed] = useState<{ card: ColorTurnCard; version: number; player: string; position: ReturnType<typeof tableSeat> } | null>(null)
   const autoDrawTurn = useRef<string | null>(null)
+  const [failedDrawTurn, setFailedDrawTurn] = useState<string | null>(null)
   const seat = game.players.find((player) => player.accountId === me)
   const turn = game.players.find((player) => player.accountId === game.turnAccountId)
   const uncalled = game.players.find((player) => player.accountId === game.uncalledAccountId)
@@ -128,6 +129,8 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const disabled = !connected || busy || seconds === 0
   const called = callVersion === game.version
   const canStart = game.players.length >= 2 && !game.players.some((player) => player.reconnectUntil != null)
+  const turnKey = `${game.id}:${game.round}:${game.turnAccountId}:${game.deadline}`
+  const drawFailed = failedDrawTurn === turnKey
 
   const unlockSound = useCallback(() => {
     try {
@@ -222,10 +225,11 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       setSelected(null)
     } catch (e) {
       setError(errorMessage(e))
+      if (action === 'draw') setFailedDrawTurn(turnKey)
     } finally {
       setBusy(false)
     }
-  }, [disabled, game.id, game.version, onAction])
+  }, [disabled, game.id, game.version, onAction, turnKey])
 
   useEffect(() => {
     if (!myTurn || game.phase !== 'turn') {
@@ -233,11 +237,10 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       return
     }
     if (!connected || disabled || !seat || !myTurn || game.phase !== 'turn' || game.playableCardIds.length > 0) return
-    const turn = `${game.id}:${game.round}:${game.turnAccountId}:${game.deadline}`
-    if (autoDrawTurn.current === turn) return
-    autoDrawTurn.current = turn
+    if (autoDrawTurn.current === turnKey) return
+    autoDrawTurn.current = turnKey
     void run('draw')
-  }, [connected, disabled, game.deadline, game.id, game.phase, game.playableCardIds.length, game.round, game.turnAccountId, myTurn, run, seat])
+  }, [connected, disabled, game.phase, game.playableCardIds.length, myTurn, run, seat, turnKey])
 
   useEffect(() => {
     if (!drawnCard) return
@@ -330,7 +333,8 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
         <span>{game.message}</span>
         {game.topCard && <span className="color-turn-current-card">Ortadaki kart: {cardLabel(game.topCard)}{game.color ? ` · ${colors[game.color]} aktif` : ''}</span>}
         {myTurn && game.phase === 'turn' && game.playableCardIds.length === 0 && connected &&
-          <span className="color-turn-auto-draw">{busy ? 'Oynanabilir kart yok · Desten kart çekiliyor…' : 'Oynanabilir kart yok · Otomatik kart çekilecek.'}</span>}
+          <span className="color-turn-auto-draw">{busy ? 'Oynanabilir kart yok · Desteden kart çekiliyor…'
+            : drawFailed ? 'Otomatik çekiş başarısız. Kart çek ile tekrar dene.' : 'Oynanabilir kart yok · Otomatik kart çekilecek.'}</span>}
         {myTurn && game.phase === 'drawn' && game.playableCardIds.length > 0 &&
           <span className="color-turn-drawn-guidance">Çektiğin vurgulu kartı oynayabilir veya sıranı geçebilirsin.</span>}
         {myTurn && game.playableCardIds.length > 0 && game.phase !== 'drawn' && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
@@ -375,7 +379,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       {canManage && (game.phase === 'match-over' || game.phase === 'abandoned') && <button type="button" className="primary-button"
         disabled={disabled} onClick={() => void run('reset')}>Yeni maç kur</button>}
       {myTurn && game.phase === 'turn' && <button type="button" className="primary-button" disabled={disabled}
-        onClick={() => void run('draw')}>Kart çek</button>}
+        onClick={() => void run('draw')}>{drawFailed ? 'Kart çek · Tekrar dene' : 'Kart çek'}</button>}
       {myTurn && game.phase === 'drawn' && <button type="button" className="secondary-button" disabled={disabled}
         onClick={() => void run('pass')}>Kartı oynamadan sıranı geçir</button>}
       {myTurn && game.phase === 'challenge' && <>

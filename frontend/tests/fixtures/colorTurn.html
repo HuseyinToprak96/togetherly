@@ -51,7 +51,11 @@
                   h('div', { className: 'room-people-grid' },
                     ...roomMembers.map((name) => h('div', { className: 'room-person-card', key: name }, name)))) },
             h(ColorTurnTable, { game: view, me, members: liveMembers, connected: true, canManage: me === 'deniz', showHeading: false,
-              onAction: async (move) => { moves.push(move) } })),
+              onAction: async (move) => {
+                moves.push(move)
+                if (query.has('drawFailure') && move.action === 'draw' && moves.length === 1)
+                  throw new Error('Çekiş isteği reddedildi.')
+              } })),
           h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')))
     }
     const render = (view, me = 'deniz', liveMembers = voiceMembers) => root.render(h(RoomFixture, { view, me, liveMembers }))
@@ -71,7 +75,29 @@
       return [x, y, width, height]
     })
     const screen = () => document.querySelector('.color-turn-screen')
-    if (query.has('sound')) {
+    if (query.has('drawFailure')) {
+      try {
+        const view = { ...game, id: 'draw-failure', version: 2, phase: 'turn', round: 1, players, turnAccountId: 'deniz',
+          deadline: Date.now() + 30000, topCard: { id: 19, color: 'blue', kind: 'number', number: 5 },
+          color: 'blue', hand: [{ id: 20, color: 'red', kind: 'number', number: 2 }], playableCardIds: [] }
+        render(view)
+        ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+        await wait(() => document.querySelector('.color-turn-auto-draw')?.textContent.includes('başarısız'),
+          'Otomatik çekiş hatası açıklanmadı')
+        check(moves.length === 1 && document.body.textContent.includes('Çekiş isteği reddedildi.'),
+          'Hata gösterilmedi veya işlem tekrarlandı')
+        render({ ...view, version: 3, message: 'Aynı tur yenilendi' })
+        await wait(() => document.body.textContent.includes('Aynı tur yenilendi'))
+        check(document.querySelector('.color-turn-auto-draw')?.textContent.includes('başarısız') && moves.length === 1,
+          'Aynı turda hata durumu veya tek çekiş sınırı korunmadı')
+        ;(await wait(() => button('Kart çek · Tekrar dene'))).click()
+        await wait(() => moves.length === 2, 'Manuel yeniden deneme gönderilmedi')
+        check(moves[1].action === 'draw' && moves[1].version === 3, 'Yeniden deneme güncel sürümü kullanmadı')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    } else if (query.has('sound')) {
       try {
         const tones = []
         class FakeAudioContext {
