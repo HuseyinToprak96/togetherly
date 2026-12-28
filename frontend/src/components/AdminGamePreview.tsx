@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Backgammon } from './Backgammon'
 import { BatakTable, type BatakTableView } from './BatakTable'
 import { CoopGame } from './CoopGame'
+import { ColorTurnTable } from './ColorTurnTable'
 import { DrawGuessTable, type DrawGuessView } from './DrawGuessTable'
 import { MemoryMatch } from './MemoryMatch'
 import { Okey101Table } from './Okey101Table'
@@ -11,7 +12,7 @@ import { TeamPistiTable, type PistiView } from './TeamPistiTable'
 import { TeamQuizTable, type TeamQuizView } from './TeamQuizTable'
 import { WordChainTable, type WordChainView } from './WordChainTable'
 import type { GameId } from '../lib/games'
-import type { BackgammonState, GamePlayerState, Member, MemoryMatchState, Okey101Color, Okey101State, TabooPlayer, TabooState } from '../lib/types'
+import type { BackgammonState, ColorTurnCard, ColorTurnView, GamePlayerState, Member, MemoryMatchState, Okey101Color, Okey101State, TabooPlayer, TabooState } from '../lib/types'
 import { initialCoopPlayer } from '../lib/coopGame'
 import './AdminControlRoom.css'
 
@@ -20,6 +21,13 @@ const members: Member[] = ['Deniz', 'Ece', 'Can', 'Ada'].map((displayName, index
   mic: false, cam: false, isHost: index === 0, seatIndex: index,
 }))
 const ids = members.map((member) => member.accountId!)
+const colorTurnHands: ColorTurnCard[][] = [
+  [{ id: 1, color: 'red', kind: 'number', number: 3 }, { id: 2, color: 'yellow', kind: 'number', number: 7 },
+    { id: 3, color: null, kind: 'wild' }, { id: 4, color: 'green', kind: 'reverse' }],
+  [{ id: 5, color: 'blue', kind: 'skip' }, { id: 6, color: 'blue', kind: 'number', number: 6 }],
+  [{ id: 7, color: 'yellow', kind: 'skip' }, { id: 8, color: 'blue', kind: 'draw-two' }, { id: 9, color: 'red', kind: 'number', number: 8 }],
+  [{ id: 10, color: null, kind: 'wild-four' }],
+]
 const scores: [number, number] = [12, 9]
 const cards = [
   { id: 'card-1', suit: 'hearts' as const, rank: 7 },
@@ -149,6 +157,10 @@ export function AdminGamePreview({ game }: { game: GameId }) {
   const [ludo, setLudo] = useState(initialLudo)
   const [wordChain, setWordChain] = useState(initialWordChain)
   const [okey, setOkey] = useState(initialOkey)
+  const [colorTurnTop, setColorTurnTop] = useState<ColorTurnCard>({ id: 44, color: 'red', kind: 'number', number: 7 })
+  const [colorTurnColor, setColorTurnColor] = useState<ColorTurnView['color']>('red')
+  const [colorTurnDeadline, setColorTurnDeadline] = useState(() => Date.now() + 30_000)
+  const [colorTurnVersion, setColorTurnVersion] = useState(0)
   const me = ids[activeIndex]
   const meMember = members[activeIndex]
   const selectableMembers = game === 'backgammon' || game === 'memory-match' || game === 'element-parkour'
@@ -162,11 +174,32 @@ export function AdminGamePreview({ game }: { game: GameId }) {
       <div className="admin-game-seed-choices">
         {selectableMembers.map((member, index) => <button type="button" key={member.accountId}
           className={`admin-game-seed-choice${activeIndex === index ? ' selected' : ''}`}
-          aria-pressed={activeIndex === index} onClick={() => setActiveIndex(index)}>
-          <strong>{member.displayName}</strong><small>{index < 2 ? 'İkili koltuk' : 'Takım koltuğu'} · Koltuk {index + 1}</small>
+          aria-pressed={activeIndex === index} onClick={() => {
+            setActiveIndex(index)
+            if (game === 'renk-sirasi') setColorTurnDeadline(Date.now() + 30_000)
+          }}>
+          <strong>{member.displayName}</strong><small>{game !== 'renk-sirasi' && (index < 2 ? 'İkili koltuk · ' : 'Takım koltuğu · ')}Koltuk {index + 1}</small>
         </button>)}
       </div>
     </section>
+    {game === 'renk-sirasi' && <ColorTurnTable key={me} me={me} canManage={false} connected game={{
+      id: 'preview-color-turn', version: colorTurnVersion, phase: 'turn', round: 2, direction: 1, stockCount: 58,
+      players: members.map((member, index) => ({ accountId: ids[index], name: member.displayName,
+        cardCount: colorTurnHands[index].length, score: [86, 122, 0, 28][index] })),
+      turnAccountId: me, deadline: colorTurnDeadline, color: colorTurnColor, topCard: colorTurnTop,
+      hand: colorTurnHands[activeIndex], roundPoints: 0, message: 'Önizleme: örnek kartları ve renk seçimini dene.',
+      playableCardIds: colorTurnHands[activeIndex].filter((card) => !card.color || card.color === colorTurnColor ||
+        card.kind === colorTurnTop.kind && (card.kind !== 'number' || card.number === colorTurnTop.number)).map((card) => card.id),
+    }} onAction={async (move) => {
+      const card = colorTurnHands[activeIndex].find((item) => item.id === move.cardId)
+      if (move.action === 'play' && card) {
+        setColorTurnTop(card)
+        setColorTurnColor(card.color ?? move.color)
+        record(`${meMember.displayName} örnek kart oynadı`)
+      } else if (move.action === 'draw') record(`${meMember.displayName} örnek kart çekti`)
+      setColorTurnVersion((value) => value + 1)
+      setColorTurnDeadline(Date.now() + 30_000)
+    }} />}
     {game === 'element-parkour' && <CoopGame members={members.slice(0, 2)} me={me}
       onPlayer={(handler) => seedPeerHandler(handler, members[activeIndex === 0 ? 1 : 0].connectionId,
         activeIndex === 0 ? 1 : 0)}

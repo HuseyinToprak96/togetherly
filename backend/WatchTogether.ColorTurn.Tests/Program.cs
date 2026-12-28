@@ -1,0 +1,195 @@
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Realtime;
+
+var dealer = Guid.NewGuid();
+var first = Guid.NewGuid();
+var spectator = Guid.NewGuid();
+HashSet<Guid> online = [dealer, first, spectator];
+const long now = 100_000;
+
+void Check(bool condition, string message)
+{
+    if (!condition) throw new Exception(message);
+    Console.WriteLine($"PASS {message}");
+}
+
+void Reject(Action action, string message)
+{
+    try { action(); }
+    catch (HubException) { Check(true, message); return; }
+    throw new Exception(message);
+}
+
+ColorTurnCard Find(string? color, string kind, int? number = null) =>
+    ColorTurnGame.CreateDeck().First(c => c.Color == color && c.Kind == kind && c.Number == number);
+
+ColorTurnCard Number(string color, int number) => Find(color, "number", number);
+
+ColorTurnGame Setup(ColorTurnCard opening, ColorTurnCard[] firstCards, ColorTurnCard[]? draws = null,
+    ColorTurnCard[]? dealerCards = null, ColorTurnCard? replacement = null)
+{
+    draws ??= [];
+    dealerCards ??= [];
+    var remaining = ColorTurnGame.CreateDeck().Except(firstCards.Concat(dealerCards).Concat(draws).Append(opening)
+        .Concat(replacement is null ? [] : [replacement])).ToList();
+    var sequence = new List<ColorTurnCard>();
+    for (var i = 0; i < 7; i++)
+    {
+        sequence.Add(i < firstCards.Length ? firstCards[i] : remaining[0]);
+        if (i >= firstCards.Length) remaining.RemoveAt(0);
+        sequence.Add(i < dealerCards.Length ? dealerCards[i] : remaining[0]);
+        if (i >= dealerCards.Length) remaining.RemoveAt(0);
+    }
+    sequence.Add(opening);
+    if (replacement is not null) sequence.Add(replacement);
+    sequence.AddRange(draws);
+    sequence.AddRange(remaining);
+    sequence.Reverse();
+    var game = new ColorTurnGame(() => sequence.ToArray(), _ => 0);
+    Move(game, dealer, "join");
+    Move(game, first, "join");
+    Move(game, dealer, "start");
+    return game;
+}
+
+void Move(ColorTurnGame game, Guid player, string action, ColorTurnCard? card = null, string? color = null,
+    bool call = false, long at = now)
+{
+    var view = game.ViewFor(player);
+    game.Apply(player, player == first ? "Deniz" : "Ece", player == dealer, online,
+        new(view.Id, view.Version, action, card?.Id, color, call), at);
+}
+
+var classic = ColorTurnGame.CreateDeck();
+Check(classic.Length == 108 && classic.Select(c => c.Id).Distinct().Count() == 108 &&
+    ColorTurnGame.Colors.All(color => classic.Count(c => c.Color == color) == 25 &&
+        classic.Count(c => c.Color == color && c.Number == 0) == 1 &&
+        Enumerable.Range(1, 9).All(number => classic.Count(c => c.Color == color && c.Number == number) == 2) &&
+        new[] { "reverse", "skip", "draw-two" }.All(kind => classic.Count(c => c.Color == color && c.Kind == kind) == 2)) &&
+    classic.Count(c => c.Color is null && c.Kind == "wild") == 4 &&
+    classic.Count(c => c.Color is null && c.Kind == "wild-four") == 4, "complete 108-card classic deck and action card distribution");
+
+var unstarted = new ColorTurnGame();
+Move(unstarted, dealer, "join");
+Reject(() => Move(unstarted, dealer, "start"), "one player cannot start");
+Move(unstarted, first, "join");
+Reject(() => Move(unstarted, first, "start"), "only a room manager starts play");
+Move(unstarted, dealer, "start");
+Check(unstarted.ViewFor(first).Hand.Length >= 7 && unstarted.ViewFor(spectator).Hand.Length == 0,
+    "two players can start and spectators get no hand");
+
+var redFive = Number("red", 5);
+var blueFive = Number("blue", 5);
+var greenFour = Number("green", 4);
+var redThree = Number("red", 3);
+var redReverse = Find("red", "reverse");
+var redSkip = Find("red", "skip");
+var redTwo = Find("red", "draw-two");
+var wild = Find(null, "wild");
+var wildFour = Find(null, "wild-four");
+var drawGame = Setup(redFive, [blueFive, greenFour], [redThree]);
+var beforeDraw = drawGame.ViewFor(first);
+Check(beforeDraw.Hand.Length == 7 && beforeDraw.PlayableCardIds.Contains(blueFive.Id) &&
+    !beforeDraw.PlayableCardIds.Contains(greenFour.Id), "rank matching works across colors; incompatible cards are rejected");
+Reject(() => Move(drawGame, dealer, "draw"), "opponent cannot take another player's turn");
+Reject(() => Move(drawGame, first, "play", greenFour), "client cannot force an incompatible card");
+Move(drawGame, first, "draw");
+Check(drawGame.ViewFor(first).Phase == "drawn" && drawGame.ViewFor(first).PlayableCardIds.SequenceEqual([redThree.Id]),
+    "voluntary draw permits only the drawn card");
+Reject(() => drawGame.Apply(first, "Deniz", false, online, new(beforeDraw.Id, beforeDraw.Version, "pass"), now),
+    "a stale or replayed command cannot change the current turn");
+Move(drawGame, first, "play", redThree);
+Check(drawGame.ViewFor(dealer).TopCard == redThree, "the drawn card can be played immediately");
+
+var twoPlayer = Setup(redFive, [redReverse, redSkip, redTwo]);
+Move(twoPlayer, first, "play", redReverse);
+Check(twoPlayer.ViewFor(first) is { TurnAccountId: var reversedTurn, Direction: -1 } && reversedTurn == first,
+    "with two players Reverse gives the same player another turn");
+Move(twoPlayer, first, "play", redSkip);
+Check(twoPlayer.ViewFor(dealer).TurnAccountId == first, "two-player Skip gives the same player another turn");
+Move(twoPlayer, first, "play", redTwo);
+Check(twoPlayer.ViewFor(dealer) is { TurnAccountId: var penalizedTurn, Hand.Length: 9 } && penalizedTurn == first,
+    "Draw Two forces a draw and a skipped turn, with no opportunity to stack");
+
+var openingWild = Setup(wild, [redThree]);
+Check(openingWild.ViewFor(first).Phase == "opening-color", "opening Wild lets the first player set the color");
+Move(openingWild, first, "color", color: "red");
+Check(openingWild.ViewFor(first) is { Phase: "turn", TurnAccountId: var wildTurn } && wildTurn == first,
+    "choosing the opening color does not consume the first player's turn");
+var openingReverse = Setup(redReverse, []);
+Check(openingReverse.ViewFor(dealer) is { TurnAccountId: var openingTurn, Direction: -1 } && openingTurn == dealer,
+    "opening Reverse starts with the dealer in the opposite direction");
+Check(Setup(wildFour, [], replacement: redFive).ViewFor(first) is { TopCard: var top, StockCount: 93 } && top == redFive,
+    "opening Wild Draw Four is replaced and returned to the deck");
+Check(Setup(redTwo, []).ViewFor(first) is { Hand.Length: 9, TurnAccountId: var openingDrawTurn } && openingDrawTurn == dealer,
+    "an opening Draw Two penalizes and skips the first player");
+
+var bluff = Setup(redFive, [wildFour, redThree]);
+Reject(() => Move(bluff, first, "play", wildFour, "purple"), "Wild Draw Four requires a valid color");
+Move(bluff, first, "play", wildFour, "green");
+Check(bluff.ViewFor(spectator) is { Phase: "challenge", Hand.Length: 0, Color: "green" },
+    "spectators see the challenge but not its result or the played hand");
+Reject(() => Move(bluff, spectator, "challenge"), "spectators cannot challenge a card");
+Move(bluff, dealer, "challenge");
+Check(bluff.ViewFor(first).Hand.Length == 10 && bluff.ViewFor(dealer).Hand.Length == 7 &&
+    bluff.ViewFor(dealer).TurnAccountId == dealer, "valid challenge gives +4 to the offender and preserves the challenger's turn");
+
+var greenHand = Enumerable.Range(1, 7).Select(number => Number("green", number)).ToArray();
+var legalFour = Setup(redFive, [wildFour, .. greenHand.Take(6)]);
+Move(legalFour, first, "play", wildFour, "green");
+Move(legalFour, dealer, "challenge");
+Check(legalFour.ViewFor(dealer).Hand.Length == 13 && legalFour.ViewFor(dealer).TurnAccountId == first,
+    "failed challenge costs six cards and forfeits the challenger's turn");
+
+var redActions = ColorTurnGame.CreateDeck().Where(c => c.Color == "red" && c.Kind is "reverse" or "skip").ToArray();
+var penaltyCards = classic.Where(c => c.Color == "blue" && c.Kind != "number").ToArray();
+var priorDraws = Enumerable.Range(6, 4).Select(number => Number("green", number)).ToArray();
+var initialVictimHand = ColorTurnGame.CreateDeck().Where(c => c.Color is null && c != wildFour).ToArray();
+var finalFour = Setup(redFive, [.. redActions, .. ColorTurnGame.CreateDeck().Where(c => c.Color == "red" && c.Kind == "draw-two"), wildFour],
+    [.. priorDraws, .. penaltyCards], initialVictimHand);
+foreach (var card in finalFour.ViewFor(first).Hand.Where(c => c.Kind != "wild-four").ToArray())
+    Move(finalFour, first, "play", card, call: true);
+Check(finalFour.ViewFor(first).UncalledAccountId is null, "last-card call can be sent atomically with the play");
+Move(finalFour, first, "play", wildFour, "red");
+Check(finalFour.ViewFor(dealer).WinnerAccountId is null, "a final Wild Draw Four waits for the decision before scoring");
+Move(finalFour, dealer, "challenge");
+var final = finalFour.ViewFor(first);
+Check(final.WinnerAccountId == first && final.RoundPoints == 500 &&
+    final.Players.Single(p => p.AccountId == first).Score == 500 && final.Phase == "match-over",
+    "scoring includes the final penalty, counts numeric/action/joker values and wins at exactly 500");
+Move(finalFour, dealer, "reset");
+Check(finalFour.ViewFor(first) is { Phase: "lobby", Hand.Length: 0 } &&
+    finalFour.ViewFor(first).Players.All(p => p.Score == 0), "rematch resets points and hands");
+
+var calls = Setup(redFive, [.. redActions, redTwo, wild, redThree]);
+foreach (var card in redActions.Append(redTwo).Append(wild))
+    Move(calls, first, "play", card, color: "red");
+Check(calls.ViewFor(dealer).UncalledAccountId == first, "the last-card call remains catchable until the next turn action");
+Move(calls, dealer, "catch");
+Check(calls.ViewFor(first).Hand.Length == 3 && calls.ViewFor(dealer).UncalledAccountId is null, "catching a missed call adds two cards exactly once");
+Reject(() => Move(calls, dealer, "catch"), "a missed call cannot be penalized twice");
+
+var recycle = Setup(redFive, [redReverse]);
+Move(recycle, first, "play", redReverse);
+for (var i = 1; recycle.ViewFor(dealer).StockCount != 0; i++)
+    recycle.Tick(online, now + i * ColorTurnGame.TurnDuration);
+var beforeRecycle = recycle.ViewFor(null);
+recycle.Tick(online, beforeRecycle.Deadline!.Value);
+var afterRecycle = recycle.ViewFor(null);
+Check(afterRecycle.TopCard == redReverse && afterRecycle.Players.Sum(player => player.CardCount) ==
+    beforeRecycle.Players.Sum(player => player.CardCount) + 1, "empty stock recycles the discard but preserves the visible top");
+
+var reconnect = Setup(redFive, [redThree]);
+var hand = reconnect.ViewFor(first).Hand;
+HashSet<Guid> disconnected = [dealer];
+reconnect.Tick(disconnected, now + 500);
+Check(reconnect.ViewFor(first).Players.Single(p => p.AccountId == first).ReconnectUntil == now + 500 + ColorTurnGame.ReconnectGrace,
+    "disconnect grants a bounded grace window");
+reconnect.Tick(online, now + 5_000);
+Check(reconnect.ViewFor(first).Hand.SequenceEqual(hand) && reconnect.ViewFor(first).Players.All(p => p.ReconnectUntil is null),
+    "the same account reconnects with its original hand");
+Reject(() => Move(reconnect, first, "draw", at: now + ColorTurnGame.TurnDuration), "a move at the deadline is rejected");
+reconnect.Tick(disconnected, now + ColorTurnGame.TurnDuration);
+Check(reconnect.ViewFor(dealer).TurnAccountId == dealer, "timeout automatically advances the table");
+reconnect.Tick(disconnected, now + ColorTurnGame.TurnDuration + ColorTurnGame.ReconnectGrace);
+Check(reconnect.ViewFor(dealer).Phase == "abandoned", "a missing player cannot stall the match beyond the grace window");

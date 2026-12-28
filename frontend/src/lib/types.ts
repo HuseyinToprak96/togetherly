@@ -341,6 +341,7 @@ export type RoomSnapshot = {
   okey101PairQueue: Okey101PairQueue | null
   taboo: TabooState | null
   teamGame: TeamGameState | null
+  colorTurn?: ColorTurnView | null
   teamGamePairQueue: TeamGamePairQueue | null
   teamGamePairTable: TeamGamePairTable | null
   teamGameTablePeerConnectionIds: string[]
@@ -350,6 +351,39 @@ export type RoomSnapshot = {
   isLocked: boolean
   voiceEntryError?: string | null
   adminBackgroundEnabled?: boolean
+}
+
+export type ColorTurnColor = 'red' | 'yellow' | 'green' | 'blue'
+export type ColorTurnCard = {
+  id: number
+  color: ColorTurnColor | null
+  kind: 'number' | 'skip' | 'reverse' | 'draw-two' | 'wild' | 'wild-four'
+  number?: number | null
+}
+export type ColorTurnView = {
+  id: string
+  version: number
+  phase: 'lobby' | 'opening-color' | 'turn' | 'drawn' | 'challenge' | 'round-over' | 'match-over' | 'abandoned'
+  round: number
+  players: { accountId: string; name: string; cardCount: number; score: number; reconnectUntil?: number | null }[]
+  turnAccountId?: string | null
+  deadline?: number | null
+  direction: number
+  stockCount: number
+  topCard?: ColorTurnCard | null
+  color?: ColorTurnColor | null
+  hand: ColorTurnCard[]
+  playableCardIds: number[]
+  uncalledAccountId?: string | null
+  winnerAccountId?: string | null
+  roundPoints: number
+  message: string
+}
+export type ColorTurnMove = Pick<ColorTurnView, 'id' | 'version'> & {
+  action: 'join' | 'leave' | 'start' | 'reset' | 'play' | 'draw' | 'pass' | 'call' | 'catch' | 'color' | 'accept' | 'challenge'
+  cardId?: number
+  color?: ColorTurnColor
+  callLastCard?: boolean
 }
 
 export type Countdown = { startsAt: number; by: string }

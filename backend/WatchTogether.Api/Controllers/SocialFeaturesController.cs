@@ -523,6 +523,7 @@ public sealed class SocialFeaturesController(
                         live.MemoryMatch = null;
                         live.TabooGame = null;
                         live.TeamGame = null;
+                        live.ColorTurn = null;
                         live.TabooSelections.Clear();
                         activity = new RoomActivity(live.CanUseYouTube, null, live.Playback, null, null);
                     }

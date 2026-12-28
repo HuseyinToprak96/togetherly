@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <main id="root"></main>
+  <script type="module">
+    import React from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
+
+    const query = new URLSearchParams(location.search)
+    document.documentElement.dataset.appTheme = query.get('theme')
+    document.getElementById('root').style.width = `${query.get('width')}px`
+    const root = createRoot(document.getElementById('root'))
+    const players = [
+      { accountId: 'deniz', name: 'Deniz', cardCount: 7, score: 0 },
+      { accountId: 'ece', name: 'Ece', cardCount: 7, score: 0 },
+    ]
+    const hand = [
+      { id: 1, color: null, kind: 'wild-four' }, { id: 2, color: 'red', kind: 'number', number: 8 },
+      ...[1, 2, 3, 4, 5].map((number) => ({ id: number + 2, color: 'blue', kind: 'number', number })),
+    ]
+    const game = {
+      id: 'seed-table', version: 0, phase: 'lobby', round: 0, players: players.slice(0, 1), stockCount: 0,
+      direction: 1, hand: [], playableCardIds: [], roundPoints: 0, message: 'Örnek masa',
+    }
+    const moves = []
+    const render = (view, me = 'deniz') => root.render(React.createElement(ColorTurnTable, {
+      game: view, me, connected: true, canManage: me === 'deniz',
+      onAction: async (move) => { moves.push(move) },
+    }))
+    const wait = async (fn) => {
+      for (let i = 0; i < 100; i++) {
+        const value = fn()
+        if (value) return value
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      throw new Error('Beklenen oyun durumu görünmedi')
+    }
+    const button = (name) => [...document.querySelectorAll('button')].find((el) =>
+      el.getAttribute('aria-label') === name || el.textContent.trim() === name)
+    const check = (condition, message) => { if (!condition) throw new Error(message) }
+    try {
+      render(game)
+      check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
+      render({ ...game, players, version: 1 })
+      const start = await wait(() => !button('Oyunu başlat')?.disabled && button('Oyunu başlat'))
+      start.click()
+      check(moves.at(-1)?.action === 'start' && moves.at(-1)?.version === 1, 'İki oyuncuyla başlatılamadı')
+
+      const view = { ...game, players, phase: 'turn', round: 1, turnAccountId: 'deniz', deadline: Date.now() + 30000,
+        stockCount: 93, topCard: { id: 10, color: 'red', kind: 'number', number: 9 }, color: 'red',
+        hand, playableCardIds: [1, 2], version: 2 }
+      render(view)
+      const wild = await wait(() => button('Dört kart çektir ve renk seç'))
+      check(button('Mavi 1').disabled && !button('Kırmızı 8').disabled, 'Uygun olmayan kart etkin')
+      wild.click()
+      const yellow = await wait(() => button('Sarı'))
+      check(document.querySelector('.color-turn-chooser').textContent.includes('4 kartı sen çekersin'), 'Risk uyarısı eksik')
+      yellow.click()
+      await wait(() => moves.at(-1)?.color === 'yellow')
+      check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 1 && moves.at(-1).version === 2, 'Joker ve renk birlikte gönderilmedi')
+      const width = document.querySelector('.color-turn').getBoundingClientRect().width
+      check(document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+        document.querySelector('.color-turn-cards').clientWidth < width, 'Kartlar sayfanın dışına taşıyor')
+
+      render({ ...view, hand: [], playableCardIds: [], phase: 'challenge', turnAccountId: 'ece', version: 3 }, 'viewer')
+      await wait(() => document.body.textContent.includes('Masayı izliyorsun'))
+      check(!button('+4’e itiraz et') && !document.querySelector('.color-turn-hand'), 'İzleyici el veya hamle görüyor')
+      render({ ...view, hand: [hand[2]], playableCardIds: [], phase: 'challenge', turnAccountId: 'ece', version: 3 }, 'ece')
+      ;(await wait(() => button('+4’e itiraz et'))).click()
+      await wait(() => moves.at(-1)?.action === 'challenge')
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    }
+  </script>
+</body>
+</html>

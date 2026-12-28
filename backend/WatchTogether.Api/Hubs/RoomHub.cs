@@ -81,14 +81,15 @@ public sealed record RoomSnapshot(
     TournamentView? Tournament = null,
     long? PistiStartAt = null,
     bool KaraokeMode = false,
-    string? KaraokeSingerConnectionId = null);
+    string? KaraokeSingerConnectionId = null,
+    ColorTurnView? ColorTurn = null);
 public sealed record RoomActivity(bool CanUseYouTube, string? ActiveGame, PlaybackState Playback, BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch, Okey101MatchView? Okey101 = null, TeamGameView? TeamGame = null);
 public sealed record PlaybackUpdate(Guid? ItemId, bool Playing, double Position);
 public sealed record GamePlayerUpdate(double X, double Y, double VelocityX, double VelocityY, bool Grounded, bool Ready, bool GateUnlocked, bool Won);
 public sealed record RoomLikeEvent(string Id, string TargetConnectionId, int LikeCount, string LikerConnectionId, Guid? LikerAccountId, bool IsLiked, long Revision);
 public sealed record RoomPollPersonalView(RoomPollView? Poll, int? MyVote);
 
-public sealed class RoomHub(
+public sealed partial class RoomHub(
     IRoomService rooms,
     RoomPresence presence,
     RoomUsageService usage,
@@ -815,7 +816,8 @@ public sealed class RoomHub(
                         live.TournamentWatches.TryGetValue(Context.ConnectionId, out var watchedMatch) ? watchedMatch : null),
                     PistiStartAt: live.PistiStartAt,
                     KaraokeMode: live.KaraokeMode,
-                    KaraokeSingerConnectionId: live.KaraokeSingerConnectionId);
+                    KaraokeSingerConnectionId: live.KaraokeSingerConnectionId,
+                    ColorTurn: live.ActiveGame == ColorTurnGame.GameId ? live.ColorTurn?.ViewFor(ColorTurnAccount(member)) : null);
             }
         }
         finally
@@ -887,6 +889,7 @@ public sealed class RoomHub(
                     {
                         live.ActiveGame = null; live.Backgammon = null; live.MemoryMatch = null; live.RoomPairGame = null;
                         live.TabooGame = null; live.TeamGame = null; live.TabooSelections.Clear();
+                        live.ColorTurn = null;
                         live.PublicGameParticipants.Clear();
                         live.Tournament = null; live.GroupTwoPlayerMode = null; live.TournamentWatches.Clear();
                     }
@@ -931,7 +934,7 @@ public sealed class RoomHub(
         var privateTeamGame = PrivateTeamGame.IsKnown(game);
         if ((privateTeamGame && !PrivateTeamGame.IsAllowedInRoom(game, live.OwnerAccountId)) ||
             (!live.IsOneToOne && game is not null &&
-             game is not ("taboo" or "backgammon" or "memory-match" or "okey101") && !privateTeamGame) ||
+             game is not ("taboo" or "backgammon" or "memory-match" or "okey101" or ColorTurnGame.GameId) && !privateTeamGame) ||
             (game is not null && !GameVisibilityService.IsKnown(game)))
             throw new HubException("Bu oyun bu odada kullanılamıyor.");
         if (!live.IsOneToOne && (game == "taboo" || live.ActiveGame == "taboo" && game is null) &&
@@ -956,6 +959,11 @@ public sealed class RoomHub(
             try
             {
                 EnsureCurrentMember(live, me);
+                if (game == ColorTurnGame.GameId && (live.IsAdminControlRoom || !live.IsPrivateGroupRoom))
+                    throw new HubException("Renk Sırası yalnızca özel grup odalarında oynanır.");
+                if ((game == ColorTurnGame.GameId || live.ActiveGame == ColorTurnGame.GameId) &&
+                    (ColorTurnAccount(me) is null || !CanManageColorTurn(me)))
+                    throw new HubException("Renk Sırası'nı yalnızca oda yöneticisi veya moderatörü değiştirebilir.");
                 if (game is not null) await EnsureRoomGameVisibleAsync(live, game);
                 if (game is not null && !(await gameVisibility.GetAsync(Context.ConnectionAborted))[game] &&
                     !live.IsTestGameEnabled(game))
@@ -1010,6 +1018,7 @@ public sealed class RoomHub(
                         live.Okey101 = null;
                         live.TabooGame = null;
                         live.TeamGame = null;
+                        live.ColorTurn = game == ColorTurnGame.GameId ? new ColorTurnGame() : null;
                         live.GroupTwoPlayerMode = null;
                         live.Tournament = null;
                         live.TournamentWatches.Clear();
@@ -1097,6 +1106,8 @@ public sealed class RoomHub(
                 foreach (var member in restoredMembers)
                     await Clients.Group(Group(live.Id)).SendAsync("memberUpdated", member);
                 await Clients.Group(Group(live.Id)).SendAsync("roomActivityChanged", activity);
+                if (game == ColorTurnGame.GameId)
+                    await BroadcastColorTurnAsync(live, Clients);
                 if (live.IsGroupRoom && previousActiveGame != game)
                 {
                     await Clients.Group(Group(live.Id)).SendAsync("groupTwoPlayerModeChanged", (string?)null);

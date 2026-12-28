@@ -209,6 +209,7 @@ dotnet build backend/WatchTogether.sln
 dotnet run --project backend/WatchTogether.Admin.Tests
 dotnet run --project backend/WatchTogether.Backgammon.Tests
 dotnet run --project backend/WatchTogether.MemoryMatch.Tests
+dotnet run --project backend/WatchTogether.ColorTurn.Tests
 ```
 
 Bu test projeleri derleme sırasında kod çalıştıran konsol executable'larıdır; ortak `dotnet test` yapılandırması değildir.
@@ -240,6 +241,14 @@ Oda kapandığında, 101 Okey kapatıldığında, dört farklı oyuncu oturduğu
 
 Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyut ve konumda kalır; YouTube ve oyunlar koltukların altında kaydırılarak görüntülenir. Film ve Tabu modlarında koltuk değişiklikleri bu alandan yapılamaz.
 
+### Renk Sırası
+
+Özel grup odasında oda sahibi veya moderatör, **Oyunlar → Renk Sırası** üzerinden ücretsiz masayı açar. Oyuncular masaya ayrı ayrı katılır; iki kişiyle başlanabilir, en fazla altı kişi oynar. Diğer oda üyeleri izleyebilir. Deste, eller ve hamleler sunucudadır; SignalR her bağlantıya yalnızca kendi elini verir.
+
+Oyun, [klasik 108 kartlık W2085 kurallarını](https://service.mattel.com/instruction_sheets/W2085-Eng.pdf) esas alır: dört renk, yedi başlangıç kartı, kart/simge eşleştirme, özel kartlar, +4 itirazı, son kart bildirimi ve 500 puanlık maç. Ceza kartları üst üste eklenmez. İki oyuncuda yön değiştirme de sıra atlatır. Bir sonraki hamle başlamadan yakalanan oyuncu iki kart çeker. İtirazda el gösterilmez; sunucu sonucu açıklar ve cezayı uygular.
+
+Çevrimiçi masada hamle süresi 30 saniyedir; süre dolarsa normal turda bir kart çekilip pas geçilir, açılış rengi otomatik seçilir veya bekleyen +4 kabul edilir. Kopan oyuncu 60 saniye içinde aynı hesapla dönebilir; dönmezse maç galip ilan edilmeden kapanır. Masa sunucu belleğindedir; oda etkinliği kapanınca veya sunucu yeniden başlayınca maç saklanmaz.
+
 ## 9. Özellik eşlemesi
 
 | İstek | Başlangıç noktaları |
@@ -251,6 +260,7 @@ Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyu
 | 101 Okey | `Realtime/Okey101Round.cs`, `Realtime/Okey101MatchmakingService.cs`, `RoomHub.cs`, `components/Okey101Game.tsx` |
 | Tavla | `Realtime/Backgammon.cs`, `RoomHub.cs`, `components/Backgammon.tsx` |
 | Eşini Bul | `Realtime/MemoryMatch.cs`, `RoomHub.cs`, `components/MemoryMatch.tsx` |
+| Renk Sırası | `Realtime/ColorTurnGame.cs`, `Hubs/RoomHub.ColorTurn.cs`, `components/ColorTurnTable.tsx` |
 | Ses/görüntü | `frontend/src/lib/useCall.ts`, `RoomHub.cs`, ICE yapılandırması |
 | Bire bir arama | `frontend/src/components/PrivateCall.tsx`, `Hubs/PrivateCallHub.cs` |
 | Senkron oynatma | `components/Player.tsx`, `useRoom.ts`, `RoomHub.cs`, gerekirse `extension` |

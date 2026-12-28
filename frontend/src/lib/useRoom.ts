@@ -9,6 +9,7 @@ import { useTypingState } from './useTyping'
 import { applyMemberLikeState, getCachedProfileLikes, getWatchedMemberLikes, hasMemberLikesTransport, loadProfileLikes,
   sendLikeOnce, subscribeProfileLikes, updateProfileLikes, updateWatchedMemberLikes, type MemberLikeState, type WatchedLikes } from './roomLikes'
 import { applyRoomGift } from './roomGifts'
+import type { ColorTurnMove, ColorTurnView } from './types'
 
 export type ConnectionStatus = 'connecting' | 'online' | 'reconnecting' | 'offline'
 export type SignalHandler = (from: string, payload: SignalPayload) => void
@@ -18,6 +19,7 @@ export type ScreenSignalHandler = (from: string, shareId: string, payload: Scree
 export type GamePlayerHandler = (state: GamePlayerState) => void
 
 type RoomState = Omit<RoomSnapshot, 'serverTime'> & { serverOffset: number; memberLikeRevisions: Record<string, number> }
+type RoomActivity = Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>
 
 export function useRoom(code: string, displayName: string, forceVisibleAdmin = false) {
   const { names: typingNames, update: updateTyping, clear: clearTyping } = useTypingState()
@@ -102,6 +104,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let cameraLockDuringJoin: boolean | null = null
     let ownerReturnDuringJoin: number | null | undefined
     let giftsDuringJoin: RoomGiftEffect[] = []
+    const colorTurnDuringJoin: { activity?: RoomActivity; view?: ColorTurnView } = {}
+    const getColorTurnDuringJoin = () => colorTurnDuringJoin
     const memberAccounts = new Map<string, string>()
     let myConnectionId: string | null = null
     let pollVersion = 0
@@ -327,8 +331,13 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       })
       announceSetting('Oda yönetici yetkileri değiştirildi.')
     })
-    connection.on('roomActivityChanged', (activity: Pick<RoomSnapshot, 'canUseYouTube' | 'activeGame' | 'playback' | 'backgammon' | 'memoryMatch' | 'okey101'>) => {
+    connection.on('roomActivityChanged', (activity: RoomActivity) => {
+      if (joining) {
+        colorTurnDuringJoin.activity = activity
+        if (activity.activeGame !== 'renk-sirasi') colorTurnDuringJoin.view = undefined
+      }
       update((r) => ({ ...r, ...activity,
+        colorTurn: activity.activeGame === 'renk-sirasi' ? r.colorTurn : null,
         pistiStartAt: r.activeGame === activity.activeGame ? r.pistiStartAt : null,
         publicGameParticipantAccountIds: r.activeGame === activity.activeGame ? r.publicGameParticipantAccountIds : [],
         groupTwoPlayerMode: r.activeGame === activity.activeGame ? r.groupTwoPlayerMode : null,
@@ -396,6 +405,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     connection.on('okey101PairConsentChanged', (okey101PairQueue: Okey101PairQueue | null) =>
       update((r) => ({ ...r, okey101PairQueue })))
     connection.on('tabooChanged', (taboo: TabooState | null) => update((r) => ({ ...r, taboo })))
+    connection.on('colorTurnChanged', (colorTurn: ColorTurnView) => {
+      if (joining) colorTurnDuringJoin.view = colorTurn
+      update((r) => r.activeGame === 'renk-sirasi' ? { ...r, colorTurn } : r)
+    })
     connection.on('teamGameChanged', (teamGame: TeamGameState | null, peerConnectionIds: string[] = [], peers?: RoomSnapshot['teamGameTablePeers']) =>
       update((r) => ({ ...r, teamGame, teamGameTablePeerConnectionIds: peerConnectionIds, teamGameTablePeers: peers })))
     connection.on('teamGamePairConsentChanged', (teamGamePairQueue: TeamGamePairQueue | null) =>
@@ -448,6 +461,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       cameraLockDuringJoin = null
       ownerReturnDuringJoin = undefined
       giftsDuringJoin = []
+      colorTurnDuringJoin.activity = colorTurnDuringJoin.view = undefined
       setRoomGiftEffects([])
       joining = true
       setRoomPoll(null)
@@ -489,8 +503,16 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       screenShareRef.current = snapshot.screenShare
       const { serverTime, ...rest } = snapshot
       const joinedKaraoke = getKaraokeDuringJoin()
+      const { activity, view: joinedColorTurn } = getColorTurnDuringJoin()
+      const joinedActivity = snapshot.activeGame === 'renk-sirasi' || activity?.activeGame === 'renk-sirasi'
+        ? activity : undefined
+      const joinedGame = joinedActivity ? joinedActivity.activeGame : snapshot.activeGame
+      const newestColorTurn = joinedColorTurn && (joinedColorTurn.id !== snapshot.colorTurn?.id ||
+        joinedColorTurn.version > (snapshot.colorTurn?.version ?? -1)) ? joinedColorTurn : snapshot.colorTurn
       setRoom({
         ...rest,
+        ...joinedActivity,
+        colorTurn: joinedGame === 'renk-sirasi' ? newestColorTurn : null,
         memberLikeCounts: snapshot.memberLikeCounts ?? {},
         likedMemberConnectionIds: snapshot.likedMemberConnectionIds ?? [],
         memberLikeRevisions: {},
@@ -775,6 +797,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       },
       setTruthOrDareGameOpen: async (open: boolean) => { await invoke('SetTruthOrDareGameOpen', open) },
       spinTruthOrDareBottle: async () => { await invoke('SpinTruthOrDareBottle') },
+      playColorTurn: async (move: ColorTurnMove) => {
+        const connection = connectionRef.current
+        if (connection?.state !== HubConnectionState.Connected)
+          throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        await connection.invoke('PlayColorTurn', move)
+      },
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
       setGroupTwoPlayerMode: (mode: NonNullable<RoomSnapshot['groupTwoPlayerMode']>) => invoke('SetGroupTwoPlayerMode', mode),
       joinTournament: (join: boolean) => invoke('JoinTournament', join),

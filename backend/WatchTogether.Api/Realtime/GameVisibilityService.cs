@@ -22,6 +22,7 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         ["team-ludo"] = true,
         ["word-chain"] = true,
         ["okey101"] = true,
+        [ColorTurnGame.GameId] = true,
     };
 
     public static bool IsKnown(string game) => Defaults.ContainsKey(game);
@@ -31,8 +32,11 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         CancellationToken cancellationToken = default)
     {
         var saved = await database.GetAsync<Dictionary<string, PrivateGameRoomVisibility>>(RoomVisibilityPath, cancellationToken);
-        return Defaults.Keys.Append(TruthOrDare).ToDictionary(game => game,
-            game => saved?.GetValueOrDefault(game) ?? new PrivateGameRoomVisibility());
+        return Defaults.Keys.Append(TruthOrDare).ToDictionary(game => game, game =>
+        {
+            var visibility = saved?.GetValueOrDefault(game) ?? new PrivateGameRoomVisibility();
+            return game == ColorTurnGame.GameId ? visibility with { Pair = false, PublicGroup = false } : visibility;
+        });
     }
 
     public async Task<bool> IsVisibleInRoomAsync(string game, LiveRoom room, CancellationToken cancellationToken = default)

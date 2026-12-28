@@ -513,7 +513,8 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom, 
               <p>Seçilen oyunlar bu odanın Oyunlar menüsüne eklenir; mevcut oyunu başlatmaz veya global ayarı değiştirmez.</p>
             </div>
             <div className="admin-control-room-test-games">
-              {GAMES.filter((game) => selectedRoom.isOneToOne || game.id !== 'element-parkour').map((game) => {
+              {GAMES.filter((game) => game.id === 'renk-sirasi' ? !selectedRoom.isOneToOne :
+                selectedRoom.isOneToOne || game.id !== 'element-parkour').map((game) => {
                 const isTestGame = selectedRoom.testGameIds?.includes(game.id) ?? false
                 return <label key={game.id}>
                   <input type="checkbox" checked={isTestGame} disabled={busy || selectedRoom.isClosed}

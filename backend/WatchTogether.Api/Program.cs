@@ -157,6 +157,7 @@ builder.Services.AddSingleton<RoomUsageAnalyticsService>();
 builder.Services.AddHostedService<ActivityAuditCleanupService>();
 builder.Services.AddHostedService<RoomUsageAnalyticsSamplingService>();
 builder.Services.AddHostedService<MemoryMatchTimeoutService>();
+builder.Services.AddHostedService<ColorTurnTimeoutService>();
 builder.Services.AddHostedService<PistiStartCountdownService>();
 builder.Services.AddHostedService<RoomTournamentService>();
 builder.Services.AddSingleton<PrivateCallRegistry>();

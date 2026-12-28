@@ -225,6 +225,7 @@ public sealed class AdminPublicRoomsController(
                         live.Okey101 = null;
                         live.TabooGame = null;
                         live.TeamGame = null;
+                        live.ColorTurn = null;
                         live.TabooSelections.Clear();
                         live.PublicGameParticipants.Clear();
                     }
@@ -292,6 +293,8 @@ public sealed class AdminPublicRoomsController(
                 return NotFound();
             if (gameIds.Any(game => !record.IsOneToOne && game == "element-parkour"))
                 return BadRequest(new { detail = "İkili Element Parkuru yalnızca ikili odalara eklenebilir." });
+            if (record.IsOneToOne && gameIds.Contains(ColorTurnGame.GameId))
+                return BadRequest(new { detail = "Renk Sırası yalnızca özel grup odalarına eklenebilir." });
             live = presence.ForRoom(roomId);
             if (live is null || live.IsClosed) return NotFound();
 

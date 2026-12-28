@@ -15,6 +15,7 @@ import { Icon as MemberActionIcon } from './Icons'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
+import { ColorTurnTable } from './ColorTurnTable'
 import { GroupTournament } from './GroupTournament'
 import { PairGameLobby } from './PairGameLobby'
 import { Okey101Game } from './Okey101Game'
@@ -621,10 +622,14 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
     me?.accountId && me.seatIndex != null)
-  const availableRoomGames = state ? GAMES.filter((game) => PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId)
-    ? game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
-    : game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
-      game.id === 'okey101' && Boolean(state.ownerAccountId) && !state.isOneToOne) : []
+  const availableRoomGames = state ? GAMES.filter((game) => {
+    if (game.id === 'renk-sirasi') return !state.isPublic && !state.isOneToOne && !state.isAdminControlRoom &&
+      Boolean(state.ownerAccountId) && canManageRoom
+    if (PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId))
+      return game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
+    return game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
+      game.id === 'okey101' && Boolean(state.ownerAccountId)
+  }) : []
   const displayedRoomGames = availableRoomGames.filter((game) =>
     (room.gameVisibility?.[game.id] || state?.testGameIds?.includes(game.id)) &&
     (!privateRoom || state?.isAdminControlRoom || room.privateGamesRoomVisibility?.[game.id]?.[privateGameRoomType] === true))
@@ -637,6 +642,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     state.activeGame === 'backgammon' ||
     state.activeGame === 'memory-match' ||
     state.activeGame === 'okey101' ||
+    state.activeGame === 'renk-sirasi' ||
     pairTableActive
   ))
   const groupTwoPlayerGameActive = Boolean(gamesEnabled && isGroupRoom &&
@@ -2059,6 +2065,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
+        {gamesEnabled && state.activeGame === 'renk-sirasi' && (state.colorTurn
+          ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={me?.accountId}
+              canManage={canManageRoom} connected={status === 'online'} serverOffset={state.serverOffset}
+              onAction={room.playColorTurn} onClose={canManageRoom ? () => void selectGame(null) : undefined} />
+          : <p className="account-empty">Renk Sırası masası yükleniyor…</p>)}
         {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) ||
           state.isPublic && privateTeamGame === 'pisti' || state.isOneToOne && privateTeamGame === 'pisti') && (
           <div className="private-team-game-room">

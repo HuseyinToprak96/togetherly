@@ -90,6 +90,7 @@ public sealed class LiveRoom(Guid id, bool isPublic, bool canUseYouTube, Guid? o
     public Okey101Match? Okey101 { get; set; }
     public TabooGame? TabooGame { get; set; }
     public PrivateTeamGame? TeamGame { get; set; }
+    internal ColorTurnGame? ColorTurn { get; set; }
     public Guid? GameAnalyticsMatchId { get; set; }
     public string? GameAnalyticsGame { get; set; }
     public Dictionary<string, int> TabooSelections { get; } = new();
@@ -601,6 +602,7 @@ public sealed class RoomPresence
             room.ScreenShare = null;
             room.TabooGame = null;
             room.TeamGame = null;
+            room.ColorTurn = null;
             room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;
@@ -638,6 +640,7 @@ public sealed class RoomPresence
             room.GameStateSentAt.Clear();
             room.TabooGame = null;
             room.TeamGame = null;
+            room.ColorTurn = null;
             room.TabooSelections.Clear();
             room.DisconnectedOwner = null;
             room.OwnerReconnectUntil = null;

@@ -10,6 +10,7 @@ export const GAMES = [
   { id: 'team-ludo', name: 'Takım Ludo', icon: '🎲', description: 'Taşlarını takımınla bitişe ulaştır' },
   { id: 'word-chain', name: 'Kelime Zinciri', icon: '🔤', description: 'Yerel Türkçe sözlükle kelime üret' },
   { id: 'okey101', name: 'Eşli 101 Okey', icon: '101', description: 'Dört kişi, eşli 101 Okey' },
+  { id: 'renk-sirasi', name: 'Renk Sırası', icon: '🎴', description: '2–6 kişi · Rengi veya simgeyi eşleştir, elini bitir' },
 ] as const
 
 export type GameId = typeof GAMES[number]['id']

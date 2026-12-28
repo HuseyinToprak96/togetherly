@@ -7275,6 +7275,50 @@ RoomHub ManagedHub(string connectionId, Guid? accountId) => new(rooms, presence,
     Clients = new TestCallerClients(hub.Proxy),
     Groups = hub.Groups,
 };
+var colorRoomOwner = Guid.NewGuid();
+var colorRoomGuest = Guid.NewGuid();
+var colorRoomViewer = Guid.NewGuid();
+foreach (var (account, name) in new[] { (colorRoomOwner, "Deniz"), (colorRoomGuest, "Ece"), (colorRoomViewer, "Can") })
+    await database.TryCreateAsync($"accounts/{account:N}", new FirebaseAccountRecord(account, "", "", name, "", 0));
+var colorRoom = await rooms.CreateAsync(new CreateRoomRequest("Renk masası", "Deniz", colorRoomOwner));
+var colorRoomCode = colorRoom.JoinCode;
+var colorOwnerHub = ManagedHub("color-owner", colorRoomOwner);
+var colorGuestHub = ManagedHub("color-guest", colorRoomGuest);
+var colorViewerHub = ManagedHub("color-viewer", colorRoomViewer);
+await colorOwnerHub.JoinRoom(colorRoomCode, "Deniz");
+await colorGuestHub.JoinRoom(colorRoomCode, "Ece");
+await colorViewerHub.JoinRoom(colorRoomCode, "Can");
+try { await colorGuestHub.SetActiveGame("renk-sirasi"); throw new Exception("spectator opened the card game"); }
+catch (HubException) { }
+await colorOwnerHub.SetActiveGame("renk-sirasi");
+ColorTurnView ColorView(RoomHub sender, string connection) => (ColorTurnView)((TestCallerClients)sender.Clients)
+    .ClientEvents.Last(entry => entry.Connection == connection && entry.Method == "colorTurnChanged").Args[0]!;
+async Task ColorMove(RoomHub sender, ColorTurnView view, string action) =>
+    await sender.PlayColorTurn(new(view.Id, view.Version, action));
+await ColorMove(colorOwnerHub, ColorView(colorOwnerHub, "color-owner"), "join");
+await ColorMove(colorGuestHub, ColorView(colorOwnerHub, "color-guest"), "join");
+await ColorMove(colorOwnerHub, ColorView(colorGuestHub, "color-owner"), "start");
+var colorOwnerView = ColorView(colorOwnerHub, "color-owner");
+var colorGuestView = ColorView(colorOwnerHub, "color-guest");
+Check(colorOwnerView.Players.Length == 2 && colorOwnerView.Hand.Length >= 7 && colorGuestView.Hand.Length >= 7 &&
+      !colorOwnerView.Hand.Select(card => card.Id).Intersect(colorGuestView.Hand.Select(card => card.Id)).Any() &&
+      ColorView(colorOwnerHub, "color-viewer").Hand.Length == 0 &&
+      !((TestCallerClients)colorOwnerHub.Clients).GroupPayloads.Any(entry =>
+          entry.Method == "colorTurnChanged" || entry.Args.Any(arg => arg is ColorTurnView)),
+    "two room players receive different private hands without exposing cards to the group or a spectator");
+await colorGuestHub.OnDisconnectedAsync(null);
+var reconnectedColorGuest = ManagedHub("color-guest-new", colorRoomGuest);
+var reconnectedColorSnapshot = await reconnectedColorGuest.JoinRoom(colorRoomCode, "Ece");
+Check(reconnectedColorSnapshot.ColorTurn?.Hand.SequenceEqual(colorGuestView.Hand) == true,
+    "room reconnect restores only the authenticated player's hand");
+await colorOwnerHub.SetActiveGame(null);
+var closedColorSnapshot = await colorViewerHub.JoinRoom(colorRoomCode, "Can");
+Check(closedColorSnapshot.ActiveGame is null && closedColorSnapshot.ColorTurn is null,
+    "closing the activity clears the card table from reconnect snapshots");
+await colorOwnerHub.OnDisconnectedAsync(null);
+await reconnectedColorGuest.OnDisconnectedAsync(null);
+await colorViewerHub.OnDisconnectedAsync(null);
+
 var originalGoldEnabled = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold);
 var originalOperationTariffs = await socialFeatures.GetOperationTariffsAsync();
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);
