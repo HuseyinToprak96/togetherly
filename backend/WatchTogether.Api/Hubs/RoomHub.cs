@@ -960,7 +960,7 @@ public sealed partial class RoomHub(
             {
                 EnsureCurrentMember(live, me);
                 if (game == ColorTurnGame.GameId && !SupportsColorTurn(live))
-                    throw new HubException("Renk Sırası yalnızca ikili ve özel grup odalarında oynanır.");
+                    throw new HubException("Renk Sırası yalnızca özel odalarda oynanır.");
                 if ((game == ColorTurnGame.GameId || live.ActiveGame == ColorTurnGame.GameId) &&
                     (ColorTurnAccount(live, me) is null || !CanManageColorTurn(me)))
                     throw new HubException("Renk Sırası'nı yalnızca oda yöneticisi veya moderatörü değiştirebilir.");

@@ -35,6 +35,11 @@ type Props = {
   showHeading?: boolean
 }
 
+function tableSeat(index: number, count: number) {
+  const angle = index * 2 * Math.PI / count - Math.PI / 2
+  return { left: `${50 + 43 * Math.cos(angle)}%`, top: `${50 + 43 * Math.sin(angle)}%` }
+}
+
 export function ColorTurnDialog({ open, onDismiss, seats, groupRoom, children }: {
   open: boolean
   onDismiss: () => void
@@ -50,17 +55,17 @@ export function ColorTurnDialog({ open, onDismiss, seats, groupRoom, children }:
     return () => dialog.close()
   }, [open])
 
-  const showSeatRow = open && groupRoom
   return <>
-    {!showSeatRow && seats}
-    <dialog ref={dialogRef} id="room-color-turn-dialog" className="color-turn-dialog"
+    {!open && seats}
+    <dialog ref={dialogRef} id="room-color-turn-dialog"
+      className={`color-turn-dialog${groupRoom ? '' : ' color-turn-dialog-pair'}`}
       aria-labelledby="room-color-turn-title" onCancel={(event) => { event.preventDefault(); onDismiss() }}>
       <header className="color-turn-dialog-heading">
         <h2 id="room-color-turn-title">Renk Sırası</h2>
         <button type="button" className="ghost-button room-toolbar-icon" onClick={onDismiss}
           aria-label="Oyun penceresini kapat" title="Odaya dön" autoFocus>×</button>
       </header>
-      {showSeatRow && <div className="color-turn-dialog-seats">{seats}</div>}
+      {open && seats && <div className="color-turn-dialog-seats">{seats}</div>}
       <div className="color-turn-dialog-content">{children}</div>
     </dialog>
   </>
@@ -72,6 +77,8 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ id: number; version: number } | null>(null)
   const [callVersion, setCallVersion] = useState<number | null>(null)
+  const previousView = useRef(game)
+  const [draws, setDraws] = useState<{ version: number; accountId: string; count: number; position: ReturnType<typeof tableSeat> }[]>([])
   const seat = game.players.find((player) => player.accountId === me)
   const turn = game.players.find((player) => player.accountId === game.turnAccountId)
   const uncalled = game.players.find((player) => player.accountId === game.uncalledAccountId)
@@ -92,6 +99,24 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
     const timer = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(timer)
   }, [game.deadline, game.players])
+
+  useEffect(() => {
+    const previous = previousView.current
+    previousView.current = game
+    if (previous.id !== game.id || previous.version >= game.version || previous.round !== game.round) return
+    const additions = game.players.flatMap((player, index) => {
+      const before = previous.players.find((candidate) => candidate.accountId === player.accountId)
+      const count = before ? player.cardCount - before.cardCount : 0
+      return count > 0 ? [{ accountId: player.accountId, count, version: game.version, position: tableSeat(index, game.players.length) }] : []
+    })
+    if (additions.length) setDraws((current) => [...current, ...additions])
+  }, [game])
+
+  useEffect(() => {
+    if (!draws.length) return
+    const timer = window.setTimeout(() => setDraws([]), 1700)
+    return () => window.clearTimeout(timer)
+  }, [draws])
 
   const run = async (action: ColorTurnMove['action'], options: Partial<Pick<ColorTurnMove, 'cardId' | 'color' | 'callLastCard'>> = {}) => {
     if (disabled) return
@@ -125,16 +150,22 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
         <strong>{lobby ? 'Oyuncular bekleniyor' : `${game.round}. el`}</strong>
         <span>{lobby ? `${game.players.length}/${game.capacity} oyuncu` : `Hedef 500 puan · ${game.direction === 1 ? 'Saat yönü ↻' : 'Ters yön ↺'}`}</span>
       </div>
-      <ul className="color-turn-players" aria-label="Masa koltukları ve puanlar">
-        {game.players.map((player) => <li key={player.accountId} data-turn={player === turn}>
-          <strong title={player.name}>{player.accountId === me ? `${player.name} (sen)` : player.name}</strong>
-          <small>{lobby ? 'Hazır' : `${player.cardCount} kart · ${player.score} puan`}</small>
-          {player.reconnectUntil != null && game.phase !== 'abandoned' && <small>
-            Dönüş: {Math.max(0, Math.ceil((player.reconnectUntil - now - serverOffset) / 1000))} sn
-          </small>}
-        </li>)}
-      </ul>
-      {!lobby && game.topCard && <div className="color-turn-center">
+      <div className="color-turn-arena">
+        <ul className="color-turn-players" aria-label="Masa koltukları ve puanlar">
+          {game.players.map((player, index) => <li key={player.accountId} data-turn={player === turn}
+            style={tableSeat(index, game.players.length)}>
+            <strong title={player.name}>{player.accountId === me ? `${player.name} (sen)` : player.name}</strong>
+            {player.cardCount > 0 && <span className="color-turn-player-hand" aria-hidden="true"
+              style={{ width: `min(100% - 5px, ${player.cardCount * 6}px)`, gridTemplateColumns: `repeat(${player.cardCount}, minmax(0, 1fr))` }}>
+              {Array.from({ length: player.cardCount }, (_, card) => <i key={card} />)}
+            </span>}
+            <small>{lobby ? 'Hazır' : `${player.cardCount} kart · ${player.score} puan`}</small>
+            {player.reconnectUntil != null && game.phase !== 'abandoned' && <small>
+              Dönüş: {Math.max(0, Math.ceil((player.reconnectUntil - now - serverOffset) / 1000))} sn
+            </small>}
+          </li>)}
+        </ul>
+        {game.topCard ? <div className="color-turn-center">
         <div className="color-turn-pile">
           <div className="color-turn-card color-turn-back" aria-hidden="true"><strong>✦</strong></div>
           <small>Deste · {game.stockCount}</small>
@@ -148,7 +179,17 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
             {game.color ? `${colors[game.color]} aktif` : 'Renk seçilecek'}
           </small>
         </div>
-      </div>}
+        </div> : <div className="color-turn-table-mark" aria-hidden="true"><span>✦</span>RENK SIRASI</div>}
+        <div className="color-turn-draws" aria-hidden="true">
+          {draws.map(({ accountId, count, version, position }) => {
+            return <div key={`${accountId}:${version}`} className="color-turn-draw-target">
+              {Array.from({ length: Math.min(count, 6) }, (_, card) => <i key={card} className="color-turn-draw-card"
+                style={{ ...position, animationDelay: `${card * 75}ms` }} />)}
+              <b className="color-turn-draw-count" style={position}>+{count}</b>
+            </div>
+          })}
+        </div>
+      </div>
       <div className="color-turn-status" role="status">
         <strong>{turn ? myTurn ? 'Sıra sende' : `Sıra: ${turn.name}`
           : winner ? game.phase === 'match-over' ? `${winner.name} maçı kazandı!` : `${winner.name} eli kazandı!`

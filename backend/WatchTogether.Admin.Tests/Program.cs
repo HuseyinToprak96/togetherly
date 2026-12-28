@@ -7280,7 +7280,7 @@ var colorRoomGuest = Guid.NewGuid();
 var colorRoomViewer = Guid.NewGuid();
 foreach (var (account, name) in new[] { (colorRoomOwner, "Deniz"), (colorRoomGuest, "Ece"), (colorRoomViewer, "Can") })
     await database.TryCreateAsync($"accounts/{account:N}", new FirebaseAccountRecord(account, "", "", name, "", 0));
-var colorRoom = await rooms.CreateAsync(new CreateRoomRequest("Renk masası", "Deniz", colorRoomOwner));
+var colorRoom = await rooms.CreateAsync(new CreateRoomRequest("Renk masası", "Deniz", colorRoomOwner, IsPublic: true));
 var colorRoomCode = colorRoom.JoinCode;
 var colorOwnerHub = ManagedHub("color-owner", colorRoomOwner);
 var colorGuestHub = ManagedHub("color-guest", colorRoomGuest);
@@ -7305,7 +7305,7 @@ Check(colorOwnerView.Players.Length == 2 && colorOwnerView.Hand.Length >= 7 && c
       ColorView(colorOwnerHub, "color-viewer").Hand.Length == 0 &&
       !((TestCallerClients)colorOwnerHub.Clients).GroupPayloads.Any(entry =>
           entry.Method == "colorTurnChanged" || entry.Args.Any(arg => arg is ColorTurnView)),
-    "two room players receive different private hands without exposing cards to the group or a spectator");
+    "two public group players receive different private hands without exposing cards to the group or a spectator");
 await colorGuestHub.OnDisconnectedAsync(null);
 var reconnectedColorGuest = ManagedHub("color-guest-new", colorRoomGuest);
 var reconnectedColorSnapshot = await reconnectedColorGuest.JoinRoom(colorRoomCode, "Ece");
@@ -7324,8 +7324,8 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"friendships/{colorRoomOwner:N}/{colorRoomGuest:N}"] = true,
     ["settings/privateGameRoomVisibility/renk-sirasi"] = new PrivateGameRoomVisibility(false, false, false),
 });
-Check((await games.GetRoomVisibilityAsync())["renk-sirasi"] == new PrivateGameRoomVisibility(true, false, false),
-    "legacy group-only settings keep the group preference and enable the new pair option by default");
+Check((await games.GetRoomVisibilityAsync())["renk-sirasi"] == new PrivateGameRoomVisibility(true, true, false),
+    "legacy settings keep the private group preference and enable newly supported room types");
 var colorPair = await rooms.CreateAsync(new CreateRoomRequest("İkili renk masası", "Deniz", colorRoomOwner,
     IsOneToOne: true, InvitedFriendAccountId: colorRoomGuest));
 Check(await rooms.AcceptInvitationAsync(colorPair.Id, colorRoomGuest), "the pair player accepts the private room invitation");
@@ -7337,12 +7337,14 @@ await pairColorGuest.JoinRoom(colorPair.JoinCode, "Ece");
 await pairColorObserver.JoinRoom(colorPair.JoinCode, "Yönetici");
 As(gamesController, admin);
 Check(await gamesController.SetRoomVisibility("renk-sirasi", new(false, true, true), default) is
-        OkObjectResult { Value: PrivateGameRoomVisibility { Pair: false, PublicGroup: false, PrivateGroup: true } } &&
-      (await games.GetRoomVisibilityAsync())["renk-sirasi"] == new PrivateGameRoomVisibility(false, false, true),
-    "admins can hide Renk Sırası in pairs without changing private groups or enabling public rooms");
+        OkObjectResult { Value: PrivateGameRoomVisibility { Pair: false, PublicGroup: true, PrivateGroup: true } } &&
+      (await games.GetRoomVisibilityAsync())["renk-sirasi"] == new PrivateGameRoomVisibility(false, true, true),
+    "admins can hide Renk Sırası in pairs while both group room types remain available");
 try { await pairColorGuest.SetActiveGame("renk-sirasi"); throw new Exception("hidden pair game opened"); }
 catch (HubException error) { Check(error.Message.Contains("oda türünde"), "the pair game respects room visibility"); }
 await gamesController.SetRoomVisibility("renk-sirasi", new(true, false, true), default);
+Check(!(await games.GetRoomVisibilityAsync())["renk-sirasi"].PublicGroup,
+    "an explicit public group opt-out is retained");
 try { await pairColorObserver.SetActiveGame("renk-sirasi"); throw new Exception("observer opened the pair game"); }
 catch (HubException) { }
 await pairColorGuest.SetActiveGame("renk-sirasi");

@@ -45,7 +45,7 @@ test('the control room displays public room and game sections without a redundan
   }
 })
 
-test('Renk Sırası fills pair screens and keeps a scrollable voice row in group rooms', { timeout: 60_000 }, async (t) => {
+test('Renk Sırası keeps pair participants visible in a compact popup and group seats in a scrollable row', { timeout: 60_000 }, async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
@@ -55,13 +55,13 @@ test('Renk Sırası fills pair screens and keeps a scrollable voice row in group
   const server = await createServer({ logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } })
   try {
     await server.listen()
-    for (const [width, theme, capacity] of [[320, 'day', 2], [320, 'day', 6], [1024, 'night', 6]]) {
-      const url = new URL(`tests/fixtures/colorTurn.html?width=${width}&theme=${theme}&capacity=${capacity}`, server.resolvedUrls.local[0])
+    for (const [width, height, theme, capacity] of [[320, 640, 'day', 2], [740, 360, 'night', 2], [1024, 768, 'night', 2], [320, 768, 'day', 6], [1024, 768, 'night', 6]]) {
+      const url = new URL(`tests/fixtures/colorTurn.html?width=${width}&height=${height}&theme=${theme}&capacity=${capacity}`, server.resolvedUrls.local[0])
       const { stdout } = await promisify(execFile)(chrome, [
         '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
         `--user-data-dir=${profile}`, `--window-size=${width},844`, '--virtual-time-budget=10000', '--dump-dom', url.href,
       ], { timeout: 15_000 })
-      assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', `${width}px ${theme}, capacity ${capacity}`)
+      assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', `${width}×${height} ${theme}, capacity ${capacity}`)
     }
   } finally {
     await server.close()

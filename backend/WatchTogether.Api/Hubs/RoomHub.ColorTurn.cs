@@ -6,7 +6,7 @@ namespace WatchTogether.Api.Hubs;
 public sealed partial class RoomHub
 {
     private static bool SupportsColorTurn(LiveRoom room) =>
-        !room.IsPublic && !room.IsAdminControlRoom && room.OwnerAccountId is not null;
+        !room.IsAdminControlRoom && room.OwnerAccountId is not null;
 
     private static bool CanManageColorTurn(LiveMember member) => member.IsRoomOwner || member.CanKick;
 

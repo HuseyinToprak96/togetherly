@@ -22,7 +22,7 @@ test('inline games apply the full room game layout', () => {
 test('Renk Sırası uses a popup without enabling the layout that hides room seats', () => {
   const layout = roomSource.slice(roomSource.indexOf('const roomGameActive ='), roomSource.indexOf('const groupTwoPlayerGameActive ='))
   assert.doesNotMatch(layout, /renk-sirasi|colorTurn/)
-  assert.match(roomSource, /<ColorTurnDialog open=\{colorTurnOpen\} groupRoom=\{!state\.isOneToOne\}[\s\S]*?seats=\{<RoomPeopleGrid/)
+  assert.match(roomSource, /<ColorTurnDialog open=\{colorTurnOpen\} groupRoom=\{!state\.isOneToOne\}[\s\S]*?seats=\{<><RoomPeopleGrid[\s\S]*?\{colorTurnOpen && voiceSeats\}/)
   assert.match(roomSource, /aria-controls="room-color-turn-dialog" onClick=\{\(\) => setColorTurnHidden\(false\)\}/)
 })
 

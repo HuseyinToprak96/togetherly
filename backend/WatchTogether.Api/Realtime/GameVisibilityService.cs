@@ -7,7 +7,7 @@ public sealed record PrivateGameRoomVisibility(bool Pair = true, bool PublicGrou
 public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
 {
     private sealed record SavedRoomVisibility(bool Pair = true, bool PublicGroup = true, bool PrivateGroup = true,
-        bool? ColorTurnPair = null);
+        bool? ColorTurnPair = null, bool? ColorTurnPublicGroup = null);
 
     private const string Path = "settings/gameVisibility";
     private const string RoomVisibilityPath = "settings/privateGameRoomVisibility";
@@ -38,9 +38,9 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         return Defaults.Keys.Append(TruthOrDare).ToDictionary(game => game, game =>
         {
             var visibility = saved?.GetValueOrDefault(game) ?? new SavedRoomVisibility();
-            // Existing Renk Sırası entries stored Pair=false before pair rooms were supported.
+            // Older entries stored false for room types that did not yet support Renk Sırası.
             return game == ColorTurnGame.GameId
-                ? new PrivateGameRoomVisibility(visibility.ColorTurnPair ?? true, false, visibility.PrivateGroup)
+                ? new PrivateGameRoomVisibility(visibility.ColorTurnPair ?? true, visibility.ColorTurnPublicGroup ?? true, visibility.PrivateGroup)
                 : new PrivateGameRoomVisibility(visibility.Pair, visibility.PublicGroup, visibility.PrivateGroup);
         });
     }
@@ -57,9 +57,8 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
     {
         if (!IsPrivateGame(game)) throw new ArgumentException("Bilinmeyen oyun.", nameof(game));
         var colorTurn = game == ColorTurnGame.GameId;
-        if (colorTurn) visibility = visibility with { PublicGroup = false };
         object saved = colorTurn
-            ? new SavedRoomVisibility(visibility.Pair, false, visibility.PrivateGroup, visibility.Pair)
+            ? new SavedRoomVisibility(visibility.Pair, visibility.PublicGroup, visibility.PrivateGroup, visibility.Pair, visibility.PublicGroup)
             : visibility;
         await database.PatchRootAsync(new Dictionary<string, object?> { [$"{RoomVisibilityPath}/{game}"] = saved }, cancellationToken);
         return visibility;

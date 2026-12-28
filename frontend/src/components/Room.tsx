@@ -436,7 +436,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
 
   const seatPromptKey = state?.isPublic && !state.isOneToOne && state.activeGame &&
     !(isGroupTwoPlayerRoom && (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') && state.groupTwoPlayerMode !== 'pair') &&
-    state.activeGame !== 'taboo' && state.activeGame !== 'element-parkour' &&
+    state.activeGame !== 'taboo' && state.activeGame !== 'element-parkour' && state.activeGame !== 'renk-sirasi' &&
     (!me?.accountId || !state.publicGameParticipantAccountIds.includes(me.accountId))
     ? JSON.stringify([state.activeGame, state.publicGameParticipantAccountIds, me?.accountId])
     : null
@@ -632,7 +632,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
     me?.accountId && me.seatIndex != null)
   const availableRoomGames = state ? GAMES.filter((game) => {
-    if (game.id === 'renk-sirasi') return !state.isPublic && !state.isAdminControlRoom &&
+    if (game.id === 'renk-sirasi') return !state.isAdminControlRoom &&
       Boolean(state.ownerAccountId) && canManageColorTurn
     if (PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId))
       return game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
@@ -1117,7 +1117,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setSocialError(null)
     try {
       await room.setActiveGame(game)
-      if (game && state.isPublic && !state.isOneToOne)
+      if (game && game !== 'renk-sirasi' && state.isPublic && !state.isOneToOne)
         setShowSeatPrompt(true)
     } catch (e) {
       setSocialError(e instanceof Error ? e.message : 'Oyun değiştirilemedi.')
@@ -1303,6 +1303,30 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly && !state.isAdminControlRoom
   const listenerMembers = state.members.filter((member) => !member.isHiddenFromListeners && !isVoiceMember(state, member, serverNow))
   const listenerCount = listenerMembers.length + state.additionalListeners.length
+  const voiceSeats = !isMeetingPoint && state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && !state.karaokeMode && (
+    <RoomSeats
+      seatCount={state.microphoneSeats}
+      members={cameraMembers}
+      me={state.you}
+      currentTime={serverNow}
+      hideVoiceTimers={state.cardKind === 0}
+      disabled={status !== 'online' || call.micBusy || Boolean(tabooActive)}
+      onTakeSeat={room.takeSeat}
+      onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
+      onSelectMember={setSelectedMemberId}
+      privateRoom={isGroupRoom}
+      videoStreams={isGroupRoom && cameraEnabled ? call.streams : undefined}
+      localStream={isGroupRoom && cameraEnabled && call.cam ? call.localStream : null}
+      speakingMembers={call.speakingMembers}
+      roomLikes={room.roomLikes}
+      roomGiftEffects={room.roomGiftEffects}
+      likeCounts={state.memberLikeCounts}
+      likedMemberConnectionIds={state.likedMemberConnectionIds}
+      myAccountId={me?.accountId}
+      onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
+      connected={status === 'online'}
+    />
+  )
 
   return (
     <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
@@ -1919,7 +1943,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         </section>
       )}
       <ColorTurnDialog open={colorTurnOpen} groupRoom={!state.isOneToOne} onDismiss={() => setColorTurnHidden(true)}
-        seats={<RoomPeopleGrid
+        seats={<><RoomPeopleGrid
         members={cameraMembers}
         me={state.you}
         canKick={state.canKick || canAdminKick}
@@ -2005,7 +2029,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         likedMemberConnectionIds={state.likedMemberConnectionIds}
         onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
         connected={status === 'online'}
-      />}>
+      />{colorTurnOpen && voiceSeats}</>}>
         {colorTurnActive && <>
           {colorTurnOpen && socialErrorNotice}
           {canManageColorTurn && <button type="button" className="secondary-button color-turn-end-table"
@@ -2030,31 +2054,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onOrderCoffee={room.orderMeetingPointCoffee}
         onRemoveMember={room.removeMeetingPointMemberFromTable}
       /></Suspense>}
-      {!isMeetingPoint && state.isPublic && state.seatsRequired && !state.listenerOnly && !state.cinemaMode && !state.karaokeMode && (
-        <RoomSeats
-          seatCount={state.microphoneSeats}
-          members={cameraMembers}
-          me={state.you}
-          currentTime={clockNow + state.serverOffset}
-          hideVoiceTimers={state.cardKind === 0}
-          disabled={status !== 'online' || call.micBusy || state.cinemaMode || state.karaokeMode || Boolean(tabooActive)}
-          onTakeSeat={room.takeSeat}
-          onRemoveSeat={canManageSeats && state.ownerAccountId ? room.removeSeat : undefined}
-          onSelectMember={setSelectedMemberId}
-          privateRoom={isGroupRoom}
-          videoStreams={isGroupRoom && cameraEnabled ? call.streams : undefined}
-          localStream={isGroupRoom && cameraEnabled && call.cam ? call.localStream : null}
-          speakingMembers={call.speakingMembers}
-          roomLikes={room.roomLikes}
-          roomGiftEffects={room.roomGiftEffects}
-          likeCounts={state.memberLikeCounts}
-          likedMemberConnectionIds={state.likedMemberConnectionIds}
-          myAccountId={me?.accountId}
-          onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
-          connected={status === 'online'}
-          cinemaSeats={canUseYouTube && (state.cinemaMode || state.karaokeMode) ? state.cinemaSeats : undefined}
-        />
-      )}
+      {!colorTurnOpen && voiceSeats}
 
       <div className="room-content">
         <CallPanel call={call} members={cameraMembers} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}
