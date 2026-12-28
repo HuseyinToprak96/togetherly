@@ -23,8 +23,15 @@
     clues[route[0]] = 1
     clues[route.at(-1)] = 2
     let submitted
+    let hintRequest
+    const hintRules = { cooldownSeconds: 8, penaltySeconds: 3 }
     window.fetch = async (input, init) => {
       const url = new URL(input, location.href)
+      if (url.pathname.endsWith('/hint')) {
+        hintRequest = JSON.parse(init.body).zipPath
+        return Response.json({ zipCells: route.slice(1, 4), sudokuDigit: null, hintRules,
+          hintPenaltyMilliseconds: 3000, hintAvailableAt: Date.now() + 8000 })
+      }
       if (url.pathname.endsWith('/complete')) {
         submitted = JSON.parse(init.body).zipPath
         return Response.json({ elapsedMilliseconds: 5000 })
@@ -33,7 +40,7 @@
       return Response.json({
         period: 'seed', resetAt: Date.now() + 3600000, canReplay: false,
         games: [
-          { type: 'zip', zipCheckpoints: clues, startedAt: Date.now() - 1000, elapsedMilliseconds: null, leaders: [], hasMoreLeaders: false },
+          { type: 'zip', zipCheckpoints: clues, startedAt: Date.now() - 1000, elapsedMilliseconds: null, hintRules, leaders: [], hasMoreLeaders: false },
           { type: 'sudoku', sudokuPuzzle: '0'.repeat(36), startedAt: null, elapsedMilliseconds: null, leaders: [], hasMoreLeaders: false },
         ],
       })
@@ -66,6 +73,17 @@
         element.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch',
           clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 }))
       }
+      pointer('pointerdown', route[0])
+      await wait(() => board.querySelector('circle'))
+      check(!board.querySelector('polyline'), 'The first square must display the trail before moving')
+      pointer('pointerup', route[0])
+      document.querySelector('.daily-game-help button').click()
+      await wait(() => board.querySelectorAll('.daily-zip-hint-step').length === 3)
+      check(JSON.stringify(hintRequest) === JSON.stringify([route[0]]) &&
+        board.querySelectorAll('.daily-zip-cell.selected').length === 1 &&
+        route.slice(1, 4).every((cell, index) => board.querySelector(`[data-zip-cell="${cell}"] .daily-zip-hint-step`).textContent === String(index + 1)) &&
+        document.querySelector('.daily-game-timer strong').textContent.includes('+3 sn'),
+      'The Zip hint must mark the next three cells in order without extending the trail')
       pointer('pointerdown', route[0])
       for (const [index, cell] of route.slice(1).entries()) {
         pointer('pointermove', cell)

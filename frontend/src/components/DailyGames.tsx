@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   AUTH_TOKEN_KEY, completeDailyGame, getDailyGames, getWallet, markDailyGamesSeen,
-  resetDailyGameResults, startDailyGame,
-  type DailyGameEntry, type DailyGamesOverview,
+  requestDailyGameHint, resetDailyGameResults, startDailyGame,
+  type DailyGameEntry, type DailyGameHintTiming, type DailyGamesOverview,
 } from '../lib/api'
 import {
-  findMiniSudokuConflicts, findMiniSudokuSolution, getMiniSudokuHint, isCompleteMiniSudoku,
+  findMiniSudokuConflicts, findMiniSudokuHintCell, isCompleteMiniSudoku,
 } from '../lib/dailySudoku'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
 
@@ -15,16 +15,17 @@ const gameLabels = {
 } as const
 const difficultyLabels = { easy: 'Kolay', medium: 'Orta', hard: 'Zor', custom: 'Özel' } as const
 
-type PracticeSession = {
+type PracticeSession = DailyGameHintTiming & {
   type: DailyGameEntry['type']
   startedAt: number
   elapsedMilliseconds: number | null
 }
 
-type SudokuHintCooldown = { key: string; until: number }
+type ZipHint = { prefix: number[]; cells: number[] }
+const initialHintTiming = { hintPenaltyMilliseconds: 0, hintAvailableAt: 0 }
 
-function currentElapsed(game: DailyGameEntry, now: number) {
-  return game.elapsedMilliseconds ?? (game.startedAt === null ? 0 : now - game.startedAt)
+function currentElapsed(startedAt: number, now: number, hintPenaltyMilliseconds: number) {
+  return Math.max(0, now - startedAt) + hintPenaltyMilliseconds
 }
 
 export function DailyGames({ accountId, isMember, onSignIn }: {
@@ -35,10 +36,10 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   const [overview, setOverview] = useState<DailyGamesOverview | null>(null)
   const [activeGame, setActiveGame] = useState<DailyGameEntry['type'] | null>(null)
   const [zipPath, setZipPath] = useState<number[]>([])
+  const [zipHint, setZipHint] = useState<ZipHint | null>(null)
   const [sudokuValues, setSudokuValues] = useState<string[]>([])
   const [sudokuSelection, setSudokuSelection] = useState<number | null>(null)
   const [sudokuHistory, setSudokuHistory] = useState<string[][]>([])
-  const [sudokuHintCooldown, setSudokuHintCooldown] = useState<SudokuHintCooldown | null>(null)
   const [practice, setPractice] = useState<PracticeSession | null>(null)
   const [now, setNow] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -100,6 +101,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
     if (displayedPeriod.current !== null && displayedPeriod.current !== overview.period) {
       setActiveGame(null)
       setZipPath([])
+      setZipHint(null)
       setSudokuValues([])
       setSudokuHistory([])
       setPractice(null)
@@ -161,6 +163,7 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
       }
       setSudokuHistory([])
       setSudokuSelection(null)
+      setZipHint(null)
       setPractice(null)
       setActiveGame(type)
     } catch (failure) { setError(failure instanceof Error ? failure.message : 'Oyun başlatılamadı.') }
@@ -175,7 +178,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         await completeDailyGame(activeGame, result)
         const endedAt = Date.now()
         setPractice((current) => current?.type === activeGame
-          ? { ...current, elapsedMilliseconds: Math.max(1, endedAt - current.startedAt) }
+          ? { ...current, elapsedMilliseconds: Math.max(1,
+            currentElapsed(current.startedAt, endedAt, current.hintPenaltyMilliseconds)) }
           : current)
         setNow(endedAt)
       } catch (failure) { setError(failure instanceof Error ? failure.message : 'Çözüm doğrulanamadı.') }
@@ -193,12 +197,63 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
   const startPractice = () => {
     if (!overview?.canReplay || !selected || selected.elapsedMilliseconds === null) return
     const startedAt = Date.now()
-    setPractice({ type: selected.type, startedAt, elapsedMilliseconds: null })
+    setPractice({ type: selected.type, startedAt, elapsedMilliseconds: null, ...initialHintTiming })
     setZipPath([])
+    setZipHint(null)
     setSudokuValues(selected.type === 'sudoku' ? selected.sudokuPuzzle?.split('') ?? [] : [])
     setSudokuHistory([])
     setSudokuSelection(null)
     setNow(startedAt)
+  }
+
+  const takeHint = async () => {
+    if (!overview || !selected || selected.startedAt === null || !isMember || busy) return
+    const attempt = practice ?? selected
+    if (attempt.elapsedMilliseconds !== null || Date.now() < attempt.hintAvailableAt) return
+    const game = selected.type
+    const puzzle = selected.sudokuPuzzle ?? ''
+    const cell = game === 'sudoku' ? findMiniSudokuHintCell(puzzle, sudokuValues, sudokuSelection) : -1
+    if (game === 'sudoku' && cell < 0) return
+
+    setBusy(true)
+    setError(null)
+    try {
+      const { sudokuDigit, zipCells, hintRules, ...timing } = await requestDailyGameHint(game, {
+        startedAt: selected.startedAt, practice: practice !== null,
+        ...(game === 'zip' ? { zipPath } : { sudokuCell: cell }),
+      })
+      ++requestSequence.current
+      setOverview((current) => current && current.period === overview.period && current.resetRevision === overview.resetRevision
+        ? {
+          ...current,
+          games: current.games.map((entry) => entry.type === game && entry.startedAt === selected.startedAt
+            ? { ...entry, hintRules, ...(!practice ? timing : {}) } : entry),
+        }
+        : current)
+      if (practice) {
+        setPractice({
+          ...practice,
+          hintPenaltyMilliseconds: practice.hintPenaltyMilliseconds + timing.hintPenaltyMilliseconds,
+          hintAvailableAt: timing.hintAvailableAt,
+        })
+      }
+      setNow(Date.now())
+      if (game === 'zip' && zipCells) {
+        setZipHint({ prefix: zipPath, cells: zipCells })
+      } else if (game === 'sudoku' && sudokuDigit) {
+        const next = sudokuValues.map((value, index) => index === cell ? sudokuDigit : value)
+        setSudokuSelection(cell)
+        setSudokuHistory((current) => [...current, sudokuValues])
+        setSudokuValues(next)
+        if (isCompleteMiniSudoku(puzzle, next)) await finish({ sudokuSolution: next.join('') })
+      } else {
+        throw new Error('Yardım yanıtı doğrulanamadı.')
+      }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Yardım alınamadı.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const countdown = overview ? formatDailyGameTime(overview.resetAt - now) : '--:--:--'
@@ -231,12 +286,13 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
           resetRevision: result.resetRevision,
           games: current.games.map((game) => ({
             ...game, startedAt: null, elapsedMilliseconds: null, rank: null,
-            leaders: [], hasMoreLeaders: false,
+            leaders: [], hasMoreLeaders: false, ...initialHintTiming,
           })),
         } : current)
       }
       setActiveGame(null)
       setZipPath([])
+      setZipHint(null)
       setSudokuValues([])
       setSudokuHistory([])
       setSudokuSelection(null)
@@ -284,13 +340,13 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         now={now}
         busy={busy}
         zipPath={zipPath}
+        zipHint={zipHint}
         setZipPath={setZipPath}
         sudokuValues={sudokuValues}
         setSudokuValues={setSudokuValues}
         sudokuHistory={sudokuHistory}
         setSudokuHistory={setSudokuHistory}
-        sudokuHintCooldown={sudokuHintCooldown}
-        setSudokuHintCooldown={setSudokuHintCooldown}
+        onHint={takeHint}
         sudokuSelection={sudokuSelection}
         setSudokuSelection={setSudokuSelection}
         practice={practice?.type === activeGame ? practice : null}
@@ -365,8 +421,8 @@ function Leaderboard({ game, unlocked, loading, onLoadMore }: {
 }
 
 function DailyGameScreen({
-  game, now, busy, zipPath, setZipPath, sudokuValues, setSudokuValues,
-  sudokuHistory, setSudokuHistory, sudokuHintCooldown, setSudokuHintCooldown,
+  game, now, busy, zipPath, zipHint, setZipPath, sudokuValues, setSudokuValues,
+  sudokuHistory, setSudokuHistory, onHint,
   sudokuSelection, setSudokuSelection, practice,
   canReplay, onPractice, onBack, onStart, onFinish, isMember, onSignIn, loadingMore, onLoadMore,
 }: {
@@ -374,13 +430,13 @@ function DailyGameScreen({
   now: number
   busy: boolean
   zipPath: number[]
+  zipHint: ZipHint | null
   setZipPath: (path: number[] | ((current: number[]) => number[])) => void
   sudokuValues: string[]
   setSudokuValues: (values: string[] | ((current: string[]) => string[])) => void
   sudokuHistory: string[][]
   setSudokuHistory: (history: string[][] | ((current: string[][]) => string[][])) => void
-  sudokuHintCooldown: SudokuHintCooldown | null
-  setSudokuHintCooldown: (cooldown: SudokuHintCooldown) => void
+  onHint: () => Promise<void>
   sudokuSelection: number | null
   setSudokuSelection: (cell: number | null) => void
   practice: PracticeSession | null
@@ -395,17 +451,14 @@ function DailyGameScreen({
   onLoadMore: () => void
 }) {
   const label = gameLabels[game.type]
-  const started = practice !== null || game.startedAt !== null
-  const completed = practice
-    ? practice.elapsedMilliseconds !== null
-    : game.elapsedMilliseconds !== null
-  const elapsed = practice
-    ? practice.elapsedMilliseconds ?? Math.max(0, now - practice.startedAt)
-    : currentElapsed(game, now)
-  const [hintError, setHintError] = useState(false)
-  const hintKey = `${game.type}:${game.startedAt ?? 'not-started'}:${practice?.startedAt ?? 'official'}:${game.sudokuPuzzle ?? ''}`
-  const hintAvailableAt = sudokuHintCooldown?.key === hintKey ? sudokuHintCooldown.until : 0
-  const hintSecondsRemaining = Math.max(0, Math.ceil((hintAvailableAt - now) / 1000))
+  const attempt = practice ?? game
+  const startedAt = attempt.startedAt
+  const started = startedAt !== null
+  const completed = attempt.elapsedMilliseconds !== null
+  const penalty = attempt.hintPenaltyMilliseconds ?? 0
+  const elapsed = attempt.elapsedMilliseconds ?? (started ? currentElapsed(startedAt, now, penalty) : 0)
+  const hintSecondsRemaining = Math.max(0, Math.ceil(((attempt.hintAvailableAt ?? 0) - now) / 1000))
+  const hintRules = game.hintRules
   const zipPathRef = useRef(zipPath)
   const zipPointerId = useRef<number | null>(null)
   useEffect(() => { zipPathRef.current = zipPath }, [zipPath])
@@ -414,6 +467,11 @@ function DailyGameScreen({
   const finalClue = Math.max(0, ...clues.values())
   const zipCellCount = game.zipCheckpoints?.length ?? 0
   const zipSize = Math.sqrt(zipCellCount)
+  const zipHintCells = zipHint && zipPath.length >= zipHint.prefix.length &&
+    zipPath.every((cell, index) => cell === (index < zipHint.prefix.length
+      ? zipHint.prefix[index] : zipHint.cells[index - zipHint.prefix.length]))
+    ? zipHint.cells : []
+  const zipPoint = (cell: number) => [(cell % zipSize + 0.5) * 100, (Math.floor(cell / zipSize) + 0.5) * 100]
 
   const selectZipCell = (cell: number) => {
     if (busy || completed || !started) return
@@ -483,24 +541,6 @@ function DailyGameScreen({
       void onFinish({ sudokuSolution: next.join('') })
   }
 
-  const useSudokuHint = () => {
-    if (hintSecondsRemaining > 0 || completed || busy || !isMember) return
-    const puzzle = game.sudokuPuzzle ?? ''
-    const answer = getMiniSudokuHint(puzzle, sudokuValues, sudokuSelection)
-    if (!answer) {
-      setHintError(findMiniSudokuSolution(puzzle) === null)
-      return
-    }
-
-    const next = sudokuValues.map((value, index) => index === answer.cell ? answer.digit : value)
-    setSudokuSelection(answer.cell)
-    setSudokuHistory((current) => [...current, sudokuValues])
-    setSudokuValues(next)
-    setSudokuHintCooldown({ key: hintKey, until: Date.now() + 15_000 })
-    setHintError(false)
-    if (isCompleteMiniSudoku(puzzle, next)) void onFinish({ sudokuSolution: next.join('') })
-  }
-
   const undoSudoku = () => {
     const previous = sudokuHistory.at(-1)
     if (!previous || completed || busy) return
@@ -509,12 +549,18 @@ function DailyGameScreen({
   }
 
   return <div className="daily-game-screen">
-    <button className="daily-game-back" type="button" onClick={onBack}>‹ Oyunlara dön</button>
+    <button className="daily-game-back" type="button" disabled={busy} onClick={onBack}>‹ Oyunlara dön</button>
     <header className="daily-game-screen-heading">
       <div><span className="daily-games-kicker">BUGÜNÜN BULMACASI</span><h2>{label.name}</h2>
         <p>{game.difficulty ? `${difficultyLabels[game.difficulty]} seviye · ` : ''}
           {game.type === 'zip' ? '1’den başlayarak sürükle; tüm karelerden geçip son sayıda bitir.' : label.detail}</p></div>
-      {started && <time className="daily-game-timer">{formatDailyGameTime(elapsed)}</time>}
+      {started && <div className="daily-game-timer">
+        <span>{completed ? 'Bitirme süresi' : 'Toplam süre'}</span>
+        <time>{formatDailyGameTime(elapsed)}</time>
+        <strong role="status">
+          {penalty > 0 ? `+${penalty / 1000} sn yardım dahil` : ''}
+        </strong>
+      </div>}
     </header>
     {!started ? <div className="daily-game-start-card">
       <p>Bu günlük bulmacada tek denemen var. Süre, başlattığın anda başlar.</p>
@@ -532,18 +578,22 @@ function DailyGameScreen({
             <defs><linearGradient id="daily-zip-gradient" x1="0" y1="1" x2="1" y2="0">
               <stop offset="0%" stopColor="#9850cc" /><stop offset="100%" stopColor="#ed607a" />
             </linearGradient></defs>
-            {zipPath.length > 1 && <polyline points={zipPath.map((cell) =>
-              `${(cell % zipSize + 0.5) * 100},${(Math.floor(cell / zipSize) + 0.5) * 100}`).join(' ')} />}
+            {zipPath.length === 1 && <circle cx={zipPoint(zipPath[0])[0]} cy={zipPoint(zipPath[0])[1]}
+              r="42" fill="url(#daily-zip-gradient)" />}
+            {zipPath.length > 1 && <polyline points={zipPath.map((cell) => zipPoint(cell).join(',')).join(' ')} />}
           </svg>
           {(game.zipCheckpoints ?? []).map((clue, cell) => {
             const position = zipPath.indexOf(cell)
+            const hintStep = position < 0 ? zipHintCells.indexOf(cell) + 1 : 0
+            const cellLabel = clue ? `${clue} numaralı kare` : `Kare ${cell + 1}`
             return <button type="button" role="gridcell" key={cell}
               data-zip-cell={cell}
-              aria-label={clue ? `${clue} numaralı kare${position >= 0 ? ', seçildi' : ''}` : `Kare ${cell + 1}${position >= 0 ? ', seçildi' : ''}`}
+              aria-label={`${cellLabel}${position >= 0 ? ', seçildi' : ''}${hintStep ? `, yardım adımı ${hintStep}` : ''}`}
               className={`daily-zip-cell${position >= 0 ? ' selected' : ''}`}
               disabled={completed || busy || !isMember}
               onClick={() => selectZipCell(cell)}>
               {clue > 0 ? <span className="daily-zip-clue">{clue}</span> : null}
+              {hintStep > 0 && <span className="daily-zip-hint-step" aria-hidden="true">{hintStep}</span>}
             </button>
           })}
         </div>
@@ -578,18 +628,25 @@ function DailyGameScreen({
           {game.type === 'zip'
             ? <span>İlerleme <strong>{zipPath.length} / {zipCellCount} kare</strong></span>
             : <span>Dolu kare <strong>{sudokuValues.filter((value) => value !== '0').length} / 36</strong></span>}
-          {game.type === 'sudoku' && <button type="button"
-            disabled={busy || !isMember || hintSecondsRemaining > 0 ||
-              !sudokuValues.some((value, index) => value === '0' && game.sudokuPuzzle?.[index] === '0')}
-            onClick={useSudokuHint}>
-            {hintSecondsRemaining > 0 ? `Yardım al (${hintSecondsRemaining} sn)` : '💡 Yardım al'}
-          </button>}
           {game.type === 'zip' && <button type="button" disabled={busy || zipPath.length === 0}
             onClick={undoZipStep}>↶ Geri al</button>}
+          {hintRules && <div className="daily-game-help">
+            <button type="button" aria-describedby="daily-game-hint-rule"
+              disabled={busy || !isMember || hintSecondsRemaining > 0 ||
+                (game.type === 'zip' ? zipPath.length >= zipCellCount :
+                  findMiniSudokuHintCell(game.sudokuPuzzle ?? '', sudokuValues, sudokuSelection) < 0)}
+              onClick={() => void onHint()}>
+              {hintSecondsRemaining > 0 ? `Yardım al (${hintSecondsRemaining} sn)` : '💡 Yardım al'}
+            </button>
+            <strong id="daily-game-hint-rule">
+              {hintRules.penaltySeconds > 0 ? `Bitirme süresine +${hintRules.penaltySeconds} sn` : 'Süre cezası yok'}
+              {' · '}{hintRules.cooldownSeconds > 0 ? `${hintRules.cooldownSeconds} sn bekleme` : 'Bekleme yok'}
+            </strong>
+          </div>}
         </div>
+        {game.type === 'zip' && hintRules && <p className="daily-game-note">Yardım, rotadaki sonraki üç kareyi sırasıyla gösterir.</p>}
         {game.type === 'sudoku' && <>
-          <p className="daily-game-note">Yardım seçili boş kareyi, seçim yoksa ilk boş kareyi doldurur. 15 saniyede bir kullanılabilir.</p>
-          {hintError && <p className="form-error" role="alert">Bu Sudoku için çözüm bulunamadı.</p>}
+          <p className="daily-game-note">Yardım seçili boş kareyi, seçim yoksa ilk boş kareyi doldurur.</p>
           <p className="daily-game-note">Doğru çözüm tamamlanınca otomatik gönderilir · Günde bir deneme</p>
         </>}
       </>}

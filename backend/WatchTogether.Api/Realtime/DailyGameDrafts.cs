@@ -123,7 +123,8 @@ public sealed partial class DailyGameService
             if (clues is null || ZipBoardSize(clues.Length) == 0 || clues.Any(value => value < 0 || value > clues.Length))
                 throw new ArgumentException("İz Rotası için 5×5, 6×6 veya 7×7 geçerli kare gerekli.");
             var ordered = clues.Where(value => value > 0).Order().ToArray();
-            if (ordered.Length < 2 || !ordered.SequenceEqual(Enumerable.Range(1, ordered.Length)) || !HasZipSolution(clues))
+            if (ordered.Length < 2 || !ordered.SequenceEqual(Enumerable.Range(1, ordered.Length)) ||
+                FindZipSolution(clues, [], CancellationToken.None) is null)
                 throw new ArgumentException("İpuçları sıralı ve bulmaca çözülebilir olmalı.");
             return new DailyGamePuzzleRecord("zip", clues, null, null);
         }
@@ -135,15 +136,23 @@ public sealed partial class DailyGameService
         return new DailyGamePuzzleRecord("sudoku", null, puzzle, solution);
     }
 
-    private static bool HasZipSolution(int[] clues)
+    private static int[]? FindZipSolution(int[] clues, int[] prefix, CancellationToken cancellationToken)
     {
         var start = Array.IndexOf(clues, 1);
-        if (start < 0) return false;
+        if (start < 0 || prefix.Length >= clues.Length || (prefix.Length > 0 && prefix[0] != start)) return null;
         var finalClue = clues.Max();
         var size = ZipBoardSize(clues.Length);
+        var neighbors = Enumerable.Range(0, clues.Length).Select(cell =>
+        {
+            int row = cell / size, column = cell % size;
+            return new[] { row > 0 ? cell - size : -1, row < size - 1 ? cell + size : -1,
+                column > 0 ? cell - 1 : -1, column < size - 1 ? cell + 1 : -1 }.Where(neighbor => neighbor >= 0).ToArray();
+        }).ToArray();
+        var path = new int[clues.Length];
         var remainingSearch = 1_000_000;
         bool Search(int cell, ulong visited, int next, int length)
         {
+            if ((remainingSearch & 1023) == 0) cancellationToken.ThrowIfCancellationRequested();
             if (--remainingSearch < 0)
                 throw new ArgumentException("Bulmaca doğrulaması çok uzun sürdü; daha fazla ipucu ekle.");
             var value = clues[cell];
@@ -151,28 +160,35 @@ public sealed partial class DailyGameService
             if (value == finalClue && length != clues.Length) return false;
             if (value != 0) next++;
             visited |= 1UL << cell;
+            path[length - 1] = cell;
             if (length == clues.Length) return value == finalClue && next == finalClue + 1;
             for (var remaining = 0; remaining < clues.Length; remaining++)
             {
                 if ((visited & (1UL << remaining)) != 0) continue;
-                var remainingRow = remaining / size;
-                var remainingColumn = remaining % size;
                 var degree = 0;
-                foreach (var neighbor in new[] { remainingRow > 0 ? remaining - size : -1,
-                             remainingRow < size - 1 ? remaining + size : -1,
-                             remainingColumn > 0 ? remaining - 1 : -1,
-                             remainingColumn < size - 1 ? remaining + 1 : -1 })
-                    if (neighbor >= 0 && (neighbor == cell || (visited & (1UL << neighbor)) == 0)) degree++;
+                foreach (var neighbor in neighbors[remaining])
+                    if (neighbor == cell || (visited & (1UL << neighbor)) == 0) degree++;
                 if (degree < (clues[remaining] == finalClue ? 1 : 2)) return false;
             }
-            int row = cell / size, column = cell % size;
-            foreach (var candidate in new[] { row > 0 ? cell - size : -1, row < size - 1 ? cell + size : -1,
-                         column > 0 ? cell - 1 : -1, column < size - 1 ? cell + 1 : -1 })
-                if (candidate >= 0 && (visited & (1UL << candidate)) == 0 &&
+            foreach (var candidate in neighbors[cell])
+                if ((visited & (1UL << candidate)) == 0 &&
                     Search(candidate, visited, next, length + 1)) return true;
             return false;
         }
-        return Search(start, 0, 1, 1);
+        ulong visited = 0;
+        var nextClue = 1;
+        for (var index = 0; index < prefix.Length; index++)
+        {
+            var cell = prefix[index];
+            if (cell < 0 || cell >= clues.Length || (visited & (1UL << cell)) != 0 ||
+                (index > 0 && !neighbors[prefix[index - 1]].Contains(cell))) return null;
+            if (index == prefix.Length - 1)
+                return Search(cell, visited, nextClue, prefix.Length) ? path : null;
+            if (clues[cell] != 0 && (clues[cell] == finalClue || clues[cell] != nextClue++)) return null;
+            path[index] = cell;
+            visited |= 1UL << cell;
+        }
+        return Search(start, 0, 1, 1) ? path : null;
     }
 
     private static (int Count, string? Solution) SolveSudoku(string puzzle)

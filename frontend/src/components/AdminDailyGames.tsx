@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
-import { getAdminDailyGames, updateAdminDailyGame, type AdminDailyGameDraft, type AdminDailyGameReview } from '../lib/api'
+import { useEffect, useState, type FormEvent } from 'react'
+import {
+  getAdminDailyGameHintRules, getAdminDailyGames, updateAdminDailyGame, updateAdminDailyGameHintRules,
+  type AdminDailyGameDraft, type AdminDailyGameReview, type DailyGameHintRules,
+} from '../lib/api'
 
 type Game = 'zip' | 'sudoku'
 type Difficulty = 'easy' | 'medium' | 'hard'
@@ -63,6 +66,61 @@ export function DraftEditor({ game, draft, period, onUpdated, onDirtyChange, onB
   </fieldset>
 }
 
+function HintRulesEditor({ game, rules }: { game: Game; rules: DailyGameHintRules }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const save = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    setBusy(true); setError(null); setSaved(false)
+    try {
+      await updateAdminDailyGameHintRules(game, {
+        cooldownSeconds: Number(values.get('cooldownSeconds')),
+        penaltySeconds: Number(values.get('penaltySeconds')),
+      })
+      setSaved(true)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Yardım ayarları kaydedilemedi.')
+    } finally { setBusy(false) }
+  }
+  return <form onSubmit={(event) => void save(event)} onChange={() => setSaved(false)}>
+    <fieldset className="admin-daily-task" disabled={busy}>
+      <legend>{game === 'zip' ? 'İz Rotası' : 'Sayı Örgüsü'} yardım ayarları</legend>
+      <label>Bekleme süresi (sn)
+        <input name="cooldownSeconds" type="number" min="0" max="3600" step="1" required defaultValue={rules.cooldownSeconds} />
+      </label>
+      <label>Bitirme süresi cezası (sn)
+        <input name="penaltySeconds" type="number" min="0" max="3600" step="1" required defaultValue={rules.penaltySeconds} />
+      </label>
+      <button type="submit" className="secondary-button">{busy ? 'Kaydediliyor…' : 'Yardım ayarlarını kaydet'}</button>
+      {saved && <p className="account-empty" role="status">Yardım ayarları kaydedildi.</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+    </fieldset>
+  </form>
+}
+
+function HintRulesSettings() {
+  const [rules, setRules] = useState<Record<Game, DailyGameHintRules> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let active = true
+    void getAdminDailyGameHintRules().then((result) => {
+      if (active) setRules(result)
+    }).catch((failure: unknown) => {
+      if (active) setError(failure instanceof Error ? failure.message : 'Yardım ayarları alınamadı.')
+    })
+    return () => { active = false }
+  }, [])
+  return <>
+    <h3>Yardım ayarları</h3>
+    <p className="account-empty">Değişiklikler sonraki yardımdan itibaren uygulanır. 0, bekleme veya ceza olmadığı anlamına gelir.</p>
+    {error ? <p className="form-error" role="alert">{error}</p> : rules
+      ? (['zip', 'sudoku'] as const).map((game) => <HintRulesEditor key={game} game={game} rules={rules[game]} />)
+      : <p className="account-empty">Yardım ayarları yükleniyor…</p>}
+  </>
+}
+
 export function AdminDailyGames() {
   const [review, setReview] = useState<AdminDailyGameReview | null>(null)
   const [loaded, setLoaded] = useState(false)
@@ -120,5 +178,6 @@ export function AdminDailyGames() {
       setReview(null); setLoaded(false); setError(null)
       setReload((value) => value + 1)
     }}>Listeyi yenile</button>
+    <HintRulesSettings />
   </section>
 }

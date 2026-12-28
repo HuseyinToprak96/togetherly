@@ -10,7 +10,9 @@ public sealed record DailyGameAttempt(
     string DisplayName,
     long StartedAt,
     long? CompletedAt = null,
-    long? ElapsedMilliseconds = null);
+    long? ElapsedMilliseconds = null,
+    long HintPenaltyMilliseconds = 0,
+    long HintAvailableAt = 0);
 
 public sealed record DailyGameLeader(string DisplayName, long ElapsedMilliseconds, int Rank);
 public sealed record DailyGameStreak(string LastPeriod, int Days);
@@ -24,11 +26,17 @@ public sealed record DailyGameView(
     DailyGameLeader[] Leaders,
     bool HasMoreLeaders,
     string? Difficulty = null,
-    int StreakDays = 0);
+    int StreakDays = 0,
+    long HintPenaltyMilliseconds = 0,
+    long HintAvailableAt = 0,
+    DailyGameHintRules? HintRules = null);
 public sealed record DailyGamesOverview(string Period, long ResetAt, DailyGameView[] Games, bool CanReplay = false,
     int ResetRevision = 0);
 public sealed class DailyGameResetState { public int Revision { get; set; } }
 public sealed record DailyGameCompletion(int[]? ZipPath = null, string? SudokuSolution = null);
+public sealed record DailyGameHintRules(int CooldownSeconds, int PenaltySeconds);
+public sealed record DailyGameHint(int[]? ZipCells, string? SudokuDigit, long HintPenaltyMilliseconds,
+    long HintAvailableAt, DailyGameHintRules HintRules);
 public sealed record DailyGamePuzzleRecord(string Type, int[]? ZipCheckpoints, string? SudokuPuzzle, string? SudokuSolution,
     string? Difficulty = null);
 public sealed record DailyGameDraft(DailyGamePuzzleRecord Puzzle, string Difficulty, bool Approved, bool Frozen, int Revision);
@@ -45,6 +53,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
     GoldWalletService wallet, TimeProvider? timeProvider = null)
 {
     private const int MiniSudokuSize = 6;
+    private const string HintSettingsPath = "settings/dailyGameHints";
     private const long DayMilliseconds = 86_400_000;
     private static readonly string[] GameTypes = ["zip", "sudoku"];
     private static readonly ConcurrentDictionary<(string Period, string Game), DailyGamePuzzleRecord> PuzzleCache = new();
@@ -61,6 +70,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         var period = PeriodKey(now);
         var resetAt = DailyTaskService.NewProgress(DailyTaskRules.Period(now).AddDays(1)).ActiveSince;
         var resetRevision = await GetResetRevisionAsync(period, cancellationToken);
+        var hintRules = await GetHintRulesAsync(cancellationToken);
         var games = new List<DailyGameView>();
         foreach (var type in GameTypes)
         {
@@ -96,7 +106,8 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
                 : 0;
             games.Add(new DailyGameView(type, puzzle.ZipCheckpoints, puzzle.SudokuPuzzle,
                 userAttempt?.StartedAt, userAttempt?.ElapsedMilliseconds, userRank, leaders.ToArray(),
-                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count, puzzle.Difficulty, streak));
+                userAttempt?.ElapsedMilliseconds is not null && completed.Length > leaders.Count, puzzle.Difficulty, streak,
+                userAttempt?.HintPenaltyMilliseconds ?? 0, userAttempt?.HintAvailableAt ?? 0, hintRules[type]));
         }
         return new DailyGamesOverview(period, resetAt, games.ToArray(), canReplay, resetRevision);
     }
@@ -179,6 +190,85 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
         return attempt;
     }
 
+    public async Task<Dictionary<string, DailyGameHintRules>> GetHintRulesAsync(CancellationToken cancellationToken = default)
+    {
+        var stored = await database.GetAsync<Dictionary<string, DailyGameHintRules>>(HintSettingsPath, cancellationToken);
+        return GameTypes.ToDictionary(game => game, game => stored?.GetValueOrDefault(game) ??
+            new DailyGameHintRules(15, game == "sudoku" ? 5 : 2));
+    }
+
+    public async Task SetHintRulesAsync(string game, DailyGameHintRules rules, CancellationToken cancellationToken = default)
+    {
+        EnsureGame(game);
+        if (rules.CooldownSeconds is < 0 or > 3600 || rules.PenaltySeconds is < 0 or > 3600)
+            throw new ArgumentException("Bekleme ve süre cezası 0–3600 saniye arasında olmalı.");
+        await database.PatchRootAsync(new Dictionary<string, object?> { [$"{HintSettingsPath}/{game}"] = rules },
+            cancellationToken);
+    }
+
+    public async Task<DailyGameHint> UseHintAsync(Guid accountId, string game, long startedAt, int? sudokuCell, int[]? zipPath,
+        bool practice, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        EnsureGame(game);
+        var period = PeriodKey(now);
+        var timestamp = now.ToUnixTimeMilliseconds();
+        var path = AttemptPath(period, game, accountId);
+        void VerifyAttempt(DailyGameAttempt? attempt)
+        {
+            if (attempt is null || attempt.AccountId != accountId || attempt.StartedAt != startedAt ||
+                (attempt.CompletedAt is not null) != practice)
+                throw new InvalidOperationException("Günlük oyun denemesi doğrulanamadı.");
+            if (!practice && timestamp < attempt.HintAvailableAt)
+                throw new InvalidOperationException("Tekrar yardım almak için bekle.");
+        }
+
+        VerifyAttempt(await database.GetAsync<DailyGameAttempt>(path, cancellationToken));
+        var puzzle = await GetPuzzleAsync(period, game, cancellationToken);
+        int[]? zipCells = null;
+        string? sudokuDigit = null;
+        if (game == "zip")
+        {
+            if (zipPath is null) throw new ArgumentException("Yardım için mevcut rotayı gönder.");
+            if (puzzle.ZipCheckpoints is not { } checkpoints || ZipBoardSize(checkpoints.Length) == 0)
+                throw new InvalidOperationException("İz Rotası bulmacası doğrulanamadı.");
+            var solution = FindZipSolution(checkpoints, zipPath, cancellationToken);
+            if (solution is null)
+                throw new InvalidOperationException("Bu rotadan çözüme ulaşılamıyor. Birkaç kare geri alıp tekrar dene.");
+            zipCells = solution.Skip(zipPath.Length).Take(3).ToArray();
+        }
+        else
+        {
+            if (puzzle.SudokuPuzzle is not { Length: MiniSudokuSize * MiniSudokuSize } clues ||
+                puzzle.SudokuSolution is not { Length: MiniSudokuSize * MiniSudokuSize } solution)
+                throw new InvalidOperationException("Bu Sudoku için çözüm bulunamadı.");
+            if (sudokuCell is not int cell || cell < 0 || cell >= clues.Length || clues[cell] != '0')
+                throw new ArgumentException("Yardım almak için boş bir kare seç.");
+            sudokuDigit = solution[cell].ToString();
+        }
+
+        var rules = (await GetHintRulesAsync(cancellationToken))[game];
+        var penalty = rules.PenaltySeconds * 1000L;
+        var availableAt = timestamp + rules.CooldownSeconds * 1000L;
+        if (practice) return new DailyGameHint(zipCells, sudokuDigit, penalty, availableAt, rules);
+        try
+        {
+            var updated = await database.UpdateAsync<DailyGameAttempt>(path, attempt =>
+            {
+                VerifyAttempt(attempt);
+                return attempt with
+                {
+                    HintPenaltyMilliseconds = attempt.HintPenaltyMilliseconds + penalty,
+                    HintAvailableAt = availableAt
+                };
+            }, cancellationToken);
+            return new DailyGameHint(zipCells, sudokuDigit, updated.HintPenaltyMilliseconds, updated.HintAvailableAt, rules);
+        }
+        catch (KeyNotFoundException)
+        {
+            throw new InvalidOperationException("Önce bugünün oyununu başlatmalısın.");
+        }
+    }
+
     public async Task<DailyGameAttempt> CompleteAsync(Guid accountId, string game, DailyGameCompletion completion,
         DateTimeOffset now, CancellationToken cancellationToken = default)
     {
@@ -194,7 +284,7 @@ public sealed partial class DailyGameService(FirebaseRealtimeDatabase database, 
                 if (attempt.AccountId != accountId)
                     throw new InvalidOperationException("Günlük oyun denemesi doğrulanamadı.");
                 if (attempt.CompletedAt is not null) return attempt;
-                var elapsed = Math.Max(1, now.ToUnixTimeMilliseconds() - attempt.StartedAt);
+                var elapsed = Math.Max(1, now.ToUnixTimeMilliseconds() - attempt.StartedAt) + attempt.HintPenaltyMilliseconds;
                 return attempt with { CompletedAt = now.ToUnixTimeMilliseconds(), ElapsedMilliseconds = elapsed };
             }, cancellationToken);
             return completed;

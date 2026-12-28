@@ -17,6 +17,11 @@
       document.documentElement.dataset.appTheme = 'day'
     let failSudoku = true
     let zipPending = false
+    let sudokuAttempt
+    let sudokuHintRequests = 0
+    const solution = '123456456123234561561234345612612345'
+    const puzzle = '00' + solution.slice(2)
+    const hintRules = { cooldownSeconds: 15, penaltySeconds: 5 }
     let period = '2026-12-23'
     let refreshDailyGames
     const setInterval = window.setInterval.bind(window)
@@ -24,8 +29,28 @@
       if (delay === 15000) refreshDailyGames = callback
       return setInterval(callback, delay, ...args)
     }
-    window.fetch = async (input) => {
+    const json = (body, status = 200) => new Response(JSON.stringify(body), {
+      status, headers: { 'Content-Type': 'application/json' },
+    })
+    window.fetch = async (input, options) => {
       const url = new URL(input, location.href)
+      if (url.pathname.endsWith('/sudoku/hint')) {
+        const { sudokuCell: cell, startedAt } = JSON.parse(options.body)
+        if (startedAt !== sudokuAttempt.startedAt || ++sudokuHintRequests === 1)
+          return json({ detail: 'Yardım alınamadı.' }, 409)
+        if (Date.now() < sudokuAttempt.hintAvailableAt || cell !== sudokuHintRequests - 2)
+          return json({ detail: 'Yardım henüz kullanılamaz.' }, 409)
+        sudokuAttempt.hintPenaltyMilliseconds += 5000
+        sudokuAttempt.hintAvailableAt = Date.now() + 15000
+        return json({ sudokuDigit: solution[cell], zipCells: null, hintPenaltyMilliseconds: sudokuAttempt.hintPenaltyMilliseconds,
+          hintAvailableAt: sudokuAttempt.hintAvailableAt, hintRules })
+      }
+      if (url.pathname.endsWith('/sudoku/complete')) {
+        if (JSON.parse(options.body).sudokuSolution !== solution) return json({ detail: 'Çözüm yanlış.' }, 400)
+        sudokuAttempt.elapsedMilliseconds = Date.now() - sudokuAttempt.startedAt + sudokuAttempt.hintPenaltyMilliseconds
+        sudokuAttempt.leaders = [{ displayName: 'Oyuncu', elapsedMilliseconds: sudokuAttempt.elapsedMilliseconds, rank: 1 }]
+        return json({ elapsedMilliseconds: sudokuAttempt.elapsedMilliseconds })
+      }
       const limits = {
         zip: Number(url.searchParams.get('zipLeaderLimit') || 5),
         sudoku: Number(url.searchParams.get('sudokuLeaderLimit') || 5),
@@ -38,6 +63,7 @@
       }
       const games = ['zip', 'sudoku'].map((type) => {
         const total = type === 'zip' ? 12 : 6
+        if (type === 'sudoku' && sudokuAttempt) return sudokuAttempt
         return {
           type, zipCheckpoints: null, sudokuPuzzle: null, startedAt: 1,
           elapsedMilliseconds: type === 'zip' && zipPending ? null : 5000, rank: 1,
@@ -56,12 +82,12 @@
     createRoot(document.getElementById('root')).render(React.createElement(DailyGames, {
       accountId: 'player', isMember: true, onSignIn: () => {},
     }))
-    const waitFor = async (condition) => {
+    const waitFor = async (condition, message = 'Beklenen durum oluşmadı') => {
       for (let attempt = 0; attempt < 100; attempt++) {
         if (condition()) return
         await new Promise((resolve) => setTimeout(resolve, 25))
       }
-      throw new Error('Beklenen durum oluşmadı')
+      throw new Error(message)
     }
     const check = (condition, message) => { if (!condition) throw new Error(message) }
     try {
@@ -120,6 +146,41 @@
       check(document.querySelector('.daily-game-card-zip').textContent.includes('2 günlük seri') &&
         document.querySelector('.daily-game-summary .daily-game-leaderboard').textContent.includes('tamamlayınca açılır'),
       'an unfinished game must preserve the previous streak and keep the leaderboard locked')
+      let clock = Date.now()
+      Date.now = () => clock
+      sudokuAttempt = {
+        type: 'sudoku', sudokuPuzzle: puzzle, startedAt: clock - 10000, elapsedMilliseconds: null,
+        hintPenaltyMilliseconds: 0, hintAvailableAt: 0, hintRules, rank: 1, leaders: [], hasMoreLeaders: false,
+      }
+      document.querySelector('.daily-game-card-sudoku').click()
+      const timer = () => document.querySelector('.daily-game-timer time')?.textContent
+      const help = () => document.querySelector('.daily-game-help button')
+      const penalty = () => document.querySelector('.daily-game-timer [role="status"]')?.textContent
+      await waitFor(() => timer() === '00:00:10' && help(), 'timer must start at ten seconds')
+      check(document.getElementById(help().getAttribute('aria-describedby')).textContent.includes('+5 sn'),
+        'the hint button must identify the time penalty before use')
+      help().click()
+      await waitFor(() => document.querySelector('[role="alert"]')?.textContent.includes('Yardım alınamadı.'), 'failed hint must explain the error')
+      check(timer() === '00:00:10' && !penalty() && !help().disabled, 'a rejected hint must not change the timer')
+      help().click()
+      await waitFor(() => timer() === '00:00:15' && penalty()?.includes('+5 sn') && help()?.disabled,
+        'confirmed hint must immediately add five seconds and start the cooldown')
+      check(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'the enhanced timer must fit the screen')
+      document.querySelector('.daily-game-back').click()
+      await waitFor(() => document.querySelector('.daily-game-card-sudoku'))
+      document.querySelector('.daily-game-card-sudoku').click()
+      await waitFor(() => timer() === '00:00:15' && help()?.disabled, 'penalty and cooldown must survive reopening the board')
+      clock += 14_000
+      refreshDailyGames()
+      await waitFor(() => help()?.disabled && help()?.textContent.includes('(1 sn)'), 'hint must stay disabled for 15 seconds')
+      clock += 1000
+      refreshDailyGames()
+      await waitFor(() => help() && !help().disabled, 'hint must become available after exactly 15 seconds')
+      help().click()
+      await waitFor(() => document.querySelector('.daily-game-result strong')?.textContent.includes('00:00:35'),
+        'a hint in the final cell must automatically submit the penalized result')
+      check(document.querySelector('.daily-game-leader-row time').textContent === '00:00:35',
+        'the result and leaderboard must show the penalized finish time')
       check(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'page must not overflow horizontally')
       document.documentElement.dataset.appTheme = 'day'
       check(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'day theme must not overflow horizontally')

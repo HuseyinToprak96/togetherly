@@ -162,7 +162,9 @@ export const getDailyTaskStatus = getDailyTasksStatus
 export const markDailyTasksSeen = (period: string) => request<void>('/api/daily-tasks/seen',
   { method: 'POST', body: JSON.stringify({ period }) })
 export type DailyGameLeader = { displayName: string; elapsedMilliseconds: number; rank: number }
-export type DailyGameEntry = {
+export type DailyGameHintRules = { cooldownSeconds: number; penaltySeconds: number }
+export type DailyGameHintTiming = { hintPenaltyMilliseconds: number; hintAvailableAt: number }
+export type DailyGameEntry = DailyGameHintTiming & {
   type: 'zip' | 'sudoku'
   difficulty?: 'easy' | 'medium' | 'hard' | 'custom' | null
   zipCheckpoints: number[] | null
@@ -173,6 +175,7 @@ export type DailyGameEntry = {
   leaders: DailyGameLeader[]
   hasMoreLeaders: boolean
   streakDays: number
+  hintRules: DailyGameHintRules
 }
 export type DailyGamesOverview = {
   period: string; resetAt: number; games: DailyGameEntry[]; canReplay: boolean; resetRevision: number
@@ -193,6 +196,19 @@ export const getDailyGames = (limits?: { zip: number; sudoku: number }) => {
 export const startDailyGame = (game: DailyGameEntry['type']) =>
   request<{ startedAt: number; completed: boolean; elapsedMilliseconds: number | null }>(
     `/api/daily-games/${game}/start`, { method: 'POST' })
+export const requestDailyGameHint = (game: DailyGameEntry['type'], payload: {
+  startedAt: number; practice: boolean; sudokuCell?: number; zipPath?: number[]
+}) =>
+  request<DailyGameHintTiming & { sudokuDigit: string | null; zipCells: number[] | null; hintRules: DailyGameHintRules }>(
+    `/api/daily-games/${game}/hint`, {
+      method: 'POST', body: JSON.stringify(payload),
+    })
+export const getAdminDailyGameHintRules = () =>
+  request<Record<DailyGameEntry['type'], DailyGameHintRules>>('/api/admin/daily-games/hint-rules', { cache: 'no-store' })
+export const updateAdminDailyGameHintRules = (game: DailyGameEntry['type'], rules: DailyGameHintRules) =>
+  request<DailyGameHintRules>(`/api/admin/daily-games/${game}/hint-rules`, {
+    method: 'PUT', body: JSON.stringify(rules),
+  })
 export const completeDailyGame = (game: DailyGameEntry['type'], result: {
   zipPath?: number[]
   sudokuSolution?: string

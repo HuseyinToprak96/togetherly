@@ -111,6 +111,29 @@ public sealed class DailyGamesController(
         }
     }
 
+    [HttpPost("api/daily-games/{game}/hint")]
+    public async Task<IActionResult> Hint(string game, DailyGameHintRequest request, CancellationToken cancellationToken)
+    {
+        var (accountId, _, failure) = await MemberAccountAsync(cancellationToken);
+        if (failure is not null) return failure;
+        if (request.Practice && !await moderation.IsAdministratorAsync(accountId, cancellationToken)) return Forbid();
+        try
+        {
+            var hint = await games.UseHintAsync(accountId, game, request.StartedAt, request.SudokuCell, request.ZipPath,
+                request.Practice, DateTimeOffset.UtcNow, cancellationToken);
+            Response.Headers.CacheControl = "no-store";
+            return Ok(hint);
+        }
+        catch (ArgumentException exception)
+        {
+            return BadRequest(new { detail = exception.Message });
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Conflict(new { detail = exception.Message });
+        }
+    }
+
     [HttpPost("api/daily-games/{game}/complete")]
     public async Task<IActionResult> Complete(string game, DailyGameCompletion completion,
         CancellationToken cancellationToken)
@@ -150,4 +173,5 @@ public sealed class DailyGamesController(
 }
 
 public sealed record DailyGamesSeenRequest(string? Period, int? ResetRevision = null);
+public sealed record DailyGameHintRequest(long StartedAt, int? SudokuCell = null, int[]? ZipPath = null, bool Practice = false);
 internal sealed class DailyGamesPeriodChangedException : Exception;

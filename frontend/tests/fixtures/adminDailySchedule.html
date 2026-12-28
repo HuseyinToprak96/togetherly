@@ -9,6 +9,7 @@
     import { AdminDailyGames } from '/src/components/AdminDailyGames.tsx'
 
     const records = new Map()
+    const hintRules = { zip: { cooldownSeconds: 15, penaltySeconds: 2 }, sudoku: { cooldownSeconds: 15, penaltySeconds: 5 } }
     const make = (period) => ({
       period, games: {
         zip: { puzzle: { type: 'zip', zipCheckpoints: Array(25).fill(0), sudokuPuzzle: null, sudokuSolution: null }, difficulty: 'easy', approved: false, frozen: false, revision: 0 },
@@ -18,6 +19,14 @@
     window.fetch = async (input, init) => {
       const url = new URL(input, location.href)
       const body = init?.body ? JSON.parse(init.body) : null
+      if (url.pathname.endsWith('/hint-rules')) {
+        if (init?.method === 'PUT') {
+          const game = url.pathname.split('/').at(-2)
+          hintRules[game] = body
+          return Response.json(body)
+        }
+        return Response.json(hintRules)
+      }
       const period = body?.period ?? url.searchParams.get('period') ?? '20420602'
       if (!records.has(period)) records.set(period, make(period))
       const review = records.get(period)
@@ -67,6 +76,14 @@
       await wait(() => document.querySelector('fieldset')?.textContent.includes('Mevcut zorluk: Zor'))
       check(date.min === '2042-06-02', 'Incorrect minimum date')
       check(records.get('20420603').games.zip.difficulty === 'medium', 'Different dates were not kept separate')
+      const [zip, sudoku] = [...document.querySelectorAll('form')].filter(form => form.elements.namedItem('cooldownSeconds'))
+      check(zip.elements.penaltySeconds.value === '2' && sudoku.elements.penaltySeconds.value === '5', 'Incorrect default rules')
+      zip.elements.cooldownSeconds.value = '8'
+      zip.elements.penaltySeconds.value = '3'
+      zip.requestSubmit()
+      await wait(() => zip.querySelector('[role=status]'))
+      check(hintRules.zip.cooldownSeconds === 8 && hintRules.zip.penaltySeconds === 3 &&
+        hintRules.sudoku.cooldownSeconds === 15 && hintRules.sudoku.penaltySeconds === 5, 'Rules must be saved per game')
       document.body.dataset.result = 'ok'
     } catch (error) {
       document.body.dataset.result = error.message

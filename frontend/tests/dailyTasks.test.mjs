@@ -125,8 +125,6 @@ test('Zip draws a path by dragging and submits when the final clue completes all
   assert.match(games, /next\.length === zipCellCount && clues\.get\(next\.at\(-1\)!\) === finalClue/)
   assert.match(games, /<polyline points=/)
   assert.doesNotMatch(games, /daily-zip-step/)
-  assert.match(games, /Yardım seçili boş kareyi, seçim yoksa ilk boş kareyi doldurur/)
-  assert.match(games, /15 saniyede bir kullanılabilir/)
   assert.match(games, /gridTemplateRows: `repeat\(\$\{zipSize\}, minmax\(0, 1fr\)\)`/)
   assert.match(styles, /\.daily-zip-board \{[^}]*aspect-ratio:\s*1/)
 })

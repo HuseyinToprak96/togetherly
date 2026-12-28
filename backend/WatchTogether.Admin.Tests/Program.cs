@@ -1397,16 +1397,33 @@ try
     throw new Exception("invalid Sudoku was accepted");
 }
 catch (DailyGameInvalidSolutionException) { }
+var hintCell = dailyPuzzle.Games[1].SudokuPuzzle!.IndexOf('0');
+var firstHint = await dailyGames.UseHintAsync(dailyPlayer, "sudoku", firstRun.StartedAt, hintCell, null, false,
+    dailyPuzzleDate.AddSeconds(10));
+var resumedSudoku = (await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddSeconds(10)))
+    .Games.Single(game => game.Type == "sudoku");
+Check(firstHint.SudokuDigit == sudokuBoard[hintCell].ToString() &&
+      resumedSudoku.HintPenaltyMilliseconds == 5_000 &&
+      resumedSudoku.HintAvailableAt == dailyPuzzleDate.AddSeconds(25).ToUnixTimeMilliseconds(),
+    "a Sudoku hint reveals the correct digit and persists five seconds and the cooldown for resumed attempts");
+try
+{
+    await dailyGames.UseHintAsync(dailyPlayer, "sudoku", firstRun.StartedAt, hintCell, null, false, dailyPuzzleDate.AddSeconds(24));
+    throw new Exception("Sudoku hint cooldown was bypassed");
+}
+catch (InvalidOperationException) { }
+var secondCell = dailyPuzzle.Games[1].SudokuPuzzle!.IndexOf('0', hintCell + 1);
+await dailyGames.UseHintAsync(dailyPlayer, "sudoku", firstRun.StartedAt, secondCell, null, false, dailyPuzzleDate.AddSeconds(25));
 var completedRun = await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
-    new DailyGameCompletion(SudokuSolution: new string(sudokuBoard)), dailyPuzzleDate.AddSeconds(20));
+    new DailyGameCompletion(SudokuSolution: new string(sudokuBoard)), dailyPuzzleDate.AddSeconds(25));
 var duplicateCompletion = await dailyGames.CompleteAsync(dailyPlayer, "sudoku",
     new DailyGameCompletion(SudokuSolution: new string(sudokuBoard)), dailyPuzzleDate.AddMinutes(2));
-var completedOverview = await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddSeconds(20));
-Check(completedRun.ElapsedMilliseconds == 20_000 && duplicateCompletion.ElapsedMilliseconds == 20_000 &&
-      completedOverview.Games.Single(game => game.Type == "sudoku").Leaders.Length == 1 &&
+var completedOverview = await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddSeconds(25));
+Check(completedRun.ElapsedMilliseconds == 35_000 && duplicateCompletion.ElapsedMilliseconds == 35_000 &&
+      completedOverview.Games.Single(game => game.Type == "sudoku").Leaders is [{ ElapsedMilliseconds: 35_000 }] &&
       completedOverview.Games.Single(game => game.Type == "zip").Leaders.Length == 0 &&
       await wallet.GetBalanceAsync(dailyPlayer) == 1,
-    "only a correct submission completes the one-try run and retries preserve its original time and participation reward");
+    "both hints count in the official completion and leaderboard, including a hint immediately before completion");
 var resetDailyResults = await dailyGames.ResetCurrentPeriodAsync(dailyPuzzleDate.AddMinutes(3));
 var resetDailyOverview = await dailyGames.GetOverviewAsync(dailyPlayer, dailyPuzzleDate.AddMinutes(3));
 var restartedDailyAttempt = await dailyGames.StartAsync(dailyPlayer, "Daily player", "sudoku",
@@ -1421,6 +1438,36 @@ Check(resetDailyResults.Period == dailyPuzzle.Period && resetDailyResults.ResetR
       restartedDailyAttempt.StartedAt == dailyPuzzleDate.AddMinutes(4).ToUnixTimeMilliseconds() &&
       await wallet.GetBalanceAsync(dailyPlayer) == 1,
     "resetting daily results clears attempts but preserves puzzles and idempotent participation rewards");
+As(adminGamesController, other);
+Check(await adminGamesController.SetHintRules("zip", new(8, 3), default) is ForbidResult,
+    "only authorized admins can change hint rules");
+As(adminGamesController, admin);
+Check(await adminGamesController.SetHintRules("zip", new(-1, 3), default) is BadRequestObjectResult &&
+      await adminGamesController.SetHintRules("zip", new(8, 3), default) is OkObjectResult &&
+      (await dailyGames.GetHintRulesAsync())["sudoku"] == new DailyGameHintRules(15, 5),
+    "saving Zip rules validates the values and leaves Sudoku rules unchanged");
+var zipHintDay = DateTimeOffset.Parse("2043-02-10T09:00:00Z");
+var zipHintPeriod = DailyGameService.PeriodKey(zipHintDay);
+Check(await database.TryCreateAsync($"dailyGamePuzzles/{zipHintPeriod}/zip",
+    new DailyGamePuzzleRecord("zip", zipCheckpoints, null, null)), "seed a known Zip hint route");
+var zipRun = await dailyGames.StartAsync(dailyPlayer, "Daily player", "zip", zipHintDay);
+try
+{
+    await dailyGames.UseHintAsync(dailyPlayer, "zip", zipRun.StartedAt, null, [zipRoute[0], zipRoute[2]], false,
+        zipHintDay.AddSeconds(9));
+    throw new Exception("Zip hint accepted an invalid prefix");
+}
+catch (InvalidOperationException) { }
+var zipHint = await dailyGames.UseHintAsync(dailyPlayer, "zip", zipRun.StartedAt, null, zipRoute[..21], false,
+    zipHintDay.AddSeconds(10));
+Check(zipHint.ZipCells!.SequenceEqual(zipRoute[21..24]) && zipHint.HintPenaltyMilliseconds == 3_000 &&
+      zipHint.HintAvailableAt == zipHintDay.AddSeconds(18).ToUnixTimeMilliseconds(),
+    "Zip hints reveal only the next three ordered cells, charge only when available, and use Zip's own rules");
+var zipEndHint = await dailyGames.UseHintAsync(dailyPlayer, "zip", zipRun.StartedAt, null, zipRoute[..24], false, zipHintDay.AddSeconds(18));
+var zipCompletion = await dailyGames.CompleteAsync(dailyPlayer, "zip", new DailyGameCompletion(ZipPath: zipRoute),
+    zipHintDay.AddSeconds(20));
+Check(zipEndHint.ZipCells!.SequenceEqual(zipRoute[24..]) && zipCompletion.ElapsedMilliseconds == 26_000,
+    "Zip hints near the finish show only remaining cells and the finish time includes both penalties");
 var reminderNow = DateTimeOffset.Parse("2041-03-20T08:00:00Z");
 var reminderCurrentPeriod = DailyGameService.PeriodKey(reminderNow);
 var reminderPreviousPeriod = DailyTaskService.Key(DailyTaskRules.Period(reminderNow).AddDays(-1));

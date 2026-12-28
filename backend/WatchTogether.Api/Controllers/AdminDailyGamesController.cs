@@ -24,6 +24,29 @@ public sealed class AdminDailyGamesController(DailyGameService games, Moderation
         catch (DailyGameDraftConflictException exception) { return Conflict(new { detail = exception.Message }); }
     }
 
+    [HttpGet("hint-rules")]
+    public async Task<IActionResult> GetHintRules(CancellationToken cancellationToken)
+    {
+        if (!await CanManage(cancellationToken)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await games.GetHintRulesAsync(cancellationToken));
+    }
+
+    [HttpPut("{game}/hint-rules")]
+    public async Task<IActionResult> SetHintRules(string game, DailyGameHintRulesRequest request, CancellationToken cancellationToken)
+    {
+        if (!await CanManage(cancellationToken)) return Forbid();
+        if (request.CooldownSeconds is not int cooldown || request.PenaltySeconds is not int penalty)
+            return BadRequest(new { detail = "Bekleme ve süre cezası gerekli." });
+        var rules = new DailyGameHintRules(cooldown, penalty);
+        try
+        {
+            await games.SetHintRulesAsync(game, rules, cancellationToken);
+            return Ok(rules);
+        }
+        catch (ArgumentException exception) { return BadRequest(new { detail = exception.Message }); }
+    }
+
     [HttpPut("{game}")]
     public async Task<IActionResult> Update(string game, DailyGameDraftRequest request, CancellationToken cancellationToken)
     {
@@ -46,3 +69,4 @@ public sealed class AdminDailyGamesController(DailyGameService games, Moderation
 }
 
 public sealed record DailyGameDraftRequest(string? Period, int? Revision, DailyGamePuzzleRecord? Puzzle, string? Difficulty, bool Approve);
+public sealed record DailyGameHintRulesRequest(int? CooldownSeconds, int? PenaltySeconds);

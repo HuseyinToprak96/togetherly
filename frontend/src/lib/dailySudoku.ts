@@ -61,16 +61,19 @@ export function getMiniSudokuHint(
   values: readonly string[],
   selection: number | null,
 ): { cell: number; digit: string } | null {
-  if (values.length !== cellCount) return null
+  const cell = findMiniSudokuHintCell(puzzle, values, selection)
+  if (cell < 0) return null
   const solution = findMiniSudokuSolution(puzzle)
-  if (!solution) return null
+  return solution ? { cell, digit: solution[cell] } : null
+}
 
+export function findMiniSudokuHintCell(puzzle: string, values: readonly string[], selection: number | null) {
+  if (values.length !== cellCount || puzzle.length !== cellCount) return -1
   const isEmptyEditableCell = (cell: number) =>
     cell >= 0 && cell < cellCount && puzzle[cell] === '0' && values[cell] === '0'
-  const cell = selection !== null && isEmptyEditableCell(selection)
+  return selection !== null && isEmptyEditableCell(selection)
     ? selection
     : values.findIndex((value, index) => value === '0' && puzzle[index] === '0')
-  return cell < 0 ? null : { cell, digit: solution[cell] }
 }
 
 export function findMiniSudokuConflicts(values: readonly string[]): Set<number> {
