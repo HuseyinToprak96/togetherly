@@ -72,6 +72,7 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
 
     void import('phaser').then(({ default: Phaser }) => {
       if (cancelled) return
+      const pixelRatio = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
 
       class ColorTurnArenaScene extends Phaser.Scene {
         private board?: PhaserTypes.GameObjects.Graphics
@@ -140,8 +141,8 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
           const feltHeight = tableHeight * 0.78
           const text = (x: number, y: number, value: string, size: number, color = '#ffffff') => {
             const label = this.add.text(x, y, value, {
-              fontFamily: 'Arial, sans-serif', fontSize: `${Math.max(9, Math.round(size))}px`,
-              fontStyle: 'bold', color, stroke: '#1b102c', strokeThickness: 3,
+              fontFamily: 'Arial, sans-serif', fontSize: `${Math.max(10 * pixelRatio, Math.round(size))}px`,
+              fontStyle: 'bold', color, stroke: '#1b102c', strokeThickness: 2 * pixelRatio,
             }).setOrigin(0.5)
             this.objects.push(label)
             return label
@@ -251,7 +252,7 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
           }
           const cardColors = { red: 0xd8273e, yellow: 0xe4b321, green: 0x16995a, blue: 0x2266ca }
           const symbols = { number: '', skip: '⊘', reverse: '↔', 'draw-two': '+2', wild: '✦', 'wild-four': '+4' }
-          const drawCard = (card: ColorTurnCard | null, x: number, y: number, w: number, h: number, playable = false) => {
+          const drawCard = (card: ColorTurnCard | null, x: number, y: number, w: number, h: number, playable = false, muted = false) => {
             board.fillStyle(0x100b1b, 0.55)
             board.fillRoundedRect(x + 2, y + 3, w, h, 5)
             board.fillStyle(playable ? 0xffdc6a : 0xf9f6f1, 1)
@@ -270,18 +271,22 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
             }
             board.lineStyle(2, 0xffffff, 0.8)
             board.strokeEllipse(x + w * 0.5, y + h * 0.5, w * 0.7, h * 0.65)
+            if (muted) {
+              board.fillStyle(0x140e20, 0.48)
+              board.fillRoundedRect(x + w * 0.07, y + h * 0.05, w * 0.86, h * 0.9, 4)
+            }
             const symbol = !card ? '✦' : card.kind === 'number' ? String(card.number) : symbols[card.kind]
-            text(x + w * 0.5, y + h * 0.5, symbol, w * 0.48)
+            text(x + w * 0.5, y + h * 0.5, symbol, w * 0.48, muted ? '#bcb1c7' : '#ffffff')
           }
           if (game.topCard) {
-            const w = width * 0.065
-            const h = height * 0.14
-            drawCard(null, width * 0.39, height * 0.52, w, h)
-            drawCard(game.topCard, width * 0.52, height * 0.52, w, h)
-            text(width * 0.422, height * 0.69, `Deste ${game.stockCount}`, width * 0.013)
+            const w = width * 0.095
+            const h = height * 0.18
+            drawCard(null, width * 0.37, height * 0.50, w, h)
+            drawCard(game.topCard, width * 0.53, height * 0.50, w, h)
+            text(width * 0.417, height * 0.72, `Deste ${game.stockCount}`, width * 0.022)
             if (game.color) {
               const names = { red: 'Kırmızı', yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi' }
-              text(width * 0.553, height * 0.69, names[game.color], width * 0.013)
+              text(width * 0.577, height * 0.72, names[game.color], width * 0.022)
             }
           } else text(centerX, centerY, 'RENK SIRASI', width * 0.027, '#eed4ff')
 
@@ -320,20 +325,25 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
               const image = this.add.image(x, y, avatar.key).setDisplaySize(radius * 2, radius * 2)
               this.objects.push(image)
             } else text(x, y, player.name.slice(0, 1).toLocaleUpperCase('tr-TR'), radius)
+            const nameY = y + radius * 1.1
+            const scoreY = nameY + Math.max(radius * 0.45, 11 * pixelRatio)
             board.fillStyle(0x1e1230, 0.95)
-            board.fillRoundedRect(x - radius * 1.65, y + radius * 0.8, radius * 3.3, radius * 0.85, radius * 0.3)
-            text(x, y + radius * 1.1, player.name.length > 12 ? `${player.name.slice(0, 11)}…` : player.name, radius * 0.38)
-            text(x, y + radius * 1.47, game.phase === 'lobby' ? 'Hazır' : `${player.cardCount} kart · ${player.score} puan`, radius * 0.3, '#e1cce9')
+            board.fillRoundedRect(x - radius * 1.9, y + radius * 0.8, radius * 3.8, scoreY - y - radius * 0.8 + 7 * pixelRatio, radius * 0.3)
+            const name = text(x, nameY, player.name.length > 12 ? `${player.name.slice(0, 11)}…` : player.name, radius * 0.38)
+            const score = text(x, scoreY, game.phase === 'lobby' ? 'Hazır' : `${player.cardCount} kart · ${player.score} puan`, radius * 0.3, '#e1cce9')
+            for (const label of [name, score]) {
+              if (label.width > radius * 3.6) label.setScale(radius * 3.6 / label.width)
+            }
             if (player.reconnectUntil != null && game.phase !== 'abandoned')
-              text(x, y + radius * 1.8, `Dönüş: ${Math.max(0, Math.ceil((player.reconnectUntil - Date.now() - state.serverOffset) / 1000))} sn`, radius * 0.3, '#ffdc9a')
+              text(x, scoreY + 11 * pixelRatio, `Dönüş: ${Math.max(0, Math.ceil((player.reconnectUntil - Date.now() - state.serverOffset) / 1000))} sn`, radius * 0.3, '#ffdc9a')
             if (player.accountId !== state.me && player.cardCount > 0) {
               const count = Math.min(player.cardCount, 6)
               const cardWidth = radius * 0.3
               for (let card = 0; card < count; card++) {
                 board.fillStyle(0xfaf2ec, 1)
-                board.fillRoundedRect(x - count * cardWidth * 0.3 + card * cardWidth * 0.6, y + radius * 1.8, cardWidth, cardWidth * 1.4, 2)
+                board.fillRoundedRect(x - count * cardWidth * 0.3 + card * cardWidth * 0.6, scoreY + 7 * pixelRatio, cardWidth, cardWidth * 1.4, 2)
                 board.fillStyle(0x552877, 1)
-                board.fillRoundedRect(x - count * cardWidth * 0.3 + card * cardWidth * 0.6 + 1, y + radius * 1.8 + 1, cardWidth - 2, cardWidth * 1.4 - 2, 1)
+                board.fillRoundedRect(x - count * cardWidth * 0.3 + card * cardWidth * 0.6 + 1, scoreY + 7 * pixelRatio + 1, cardWidth - 2, cardWidth * 1.4 - 2, 1)
               }
             }
           })
@@ -342,8 +352,8 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
             const { h, w, spacing, first, y } = this.handLayout(game.hand.length)
             game.hand.forEach((card, index) => {
               const x = first + index * spacing
-              const playable = !state.disabled && game.playableCardIds.includes(card.id)
-              drawCard(card, x, y, w, h, playable)
+              const playable = !state.disabled && game.turnAccountId === state.me && game.playableCardIds.includes(card.id)
+              drawCard(card, x, y, w, h, playable, !playable)
             })
           }
           if (parent) {
@@ -358,15 +368,27 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
       const game = new Phaser.Game({
         type: Phaser.AUTO,
         parent,
-        width: 900,
-        height: 520,
+        width: Math.max(1, Math.round(parent.clientWidth * pixelRatio)),
+        height: Math.max(1, Math.round(parent.clientHeight * pixelRatio)),
+        zoom: 1 / pixelRatio,
         transparent: true,
         scene: [ColorTurnArenaScene],
-        scale: { mode: Phaser.Scale.RESIZE },
-        render: { antialias: true, roundPixels: true },
+        scale: { mode: Phaser.Scale.NONE },
+        render: { antialias: true, roundPixels: false },
       })
-      destroy = () => game.destroy(true)
-      game.events.once(Phaser.Core.Events.READY, () => game.canvas.setAttribute('aria-hidden', 'true'))
+      const resize = () => {
+        const width = Math.round(parent.clientWidth * pixelRatio)
+        const height = Math.round(parent.clientHeight * pixelRatio)
+        if (width > 0 && height > 0 && (game.scale.width !== width || game.scale.height !== height))
+          game.scale.resize(width, height)
+      }
+      const observer = new ResizeObserver(resize)
+      destroy = () => { observer.disconnect(); game.destroy(true) }
+      game.events.once(Phaser.Core.Events.READY, () => {
+        game.canvas.setAttribute('aria-hidden', 'true')
+        resize()
+        observer.observe(parent)
+      })
     }).catch(() => {
       if (cancelled) return
       setLoadError(true)

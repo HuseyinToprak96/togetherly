@@ -19,11 +19,11 @@ test('inline games apply the full room game layout', () => {
   assert.match(roomSource, /pairTableActive/)
 })
 
-test('Renk Sırası uses a popup without enabling the layout that hides room seats', () => {
+test('Renk Sırası uses a full screen while preserving access to room seats', () => {
   const layout = roomSource.slice(roomSource.indexOf('const roomGameActive ='), roomSource.indexOf('const groupTwoPlayerGameActive ='))
   assert.doesNotMatch(layout, /renk-sirasi|colorTurn/)
-  assert.match(roomSource, /<ColorTurnDialog open=\{colorTurnOpen\} groupRoom=\{!state\.isOneToOne\}[\s\S]*?seats=\{<><RoomPeopleGrid[\s\S]*?\{colorTurnOpen && voiceSeats\}/)
-  assert.match(roomSource, /aria-controls="room-color-turn-dialog" onClick=\{\(\) => setColorTurnHidden\(false\)\}/)
+  assert.match(roomSource, /<ColorTurnScreen open=\{colorTurnOpen\}[\s\S]*?seats=\{<><RoomPeopleGrid[\s\S]*?\{colorTurnOpen && voiceSeats\}/)
+  assert.match(roomSource, /aria-controls="room-color-turn-screen" onClick=\{\(\) => setColorTurnHidden\(false\)\}/)
 })
 
 test('two-person games are offered in pair and public rooms', () => {

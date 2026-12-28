@@ -11,7 +11,8 @@
   <script type="module">
     import React from 'react'
     import { createRoot } from 'react-dom/client'
-    import { ColorTurnDialog, ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
+    import { ColorTurnScreen, ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
+    import { AdminGamePreview } from '/src/components/AdminGamePreview.tsx'
     import { RoomSeats } from '/src/components/RoomSeats.tsx'
 
     const query = new URLSearchParams(location.search)
@@ -43,7 +44,7 @@
       const [open, setOpen] = React.useState(false)
       return h('main', { className: publicRoom ? 'app-shell public-seat-room' : 'app-shell' },
         h('div', { className: 'room-main-flow' },
-          h(ColorTurnDialog, { open, groupRoom, onDismiss: () => setOpen(false),
+          h(ColorTurnScreen, { open, onDismiss: () => setOpen(false),
             seats: publicRoom
               ? h(RoomSeats, { seatCount: roomMembers.length, members: voiceMembers, privateRoom: true })
               : h('section', { className: 'room-people-section private-room-people' },
@@ -69,8 +70,21 @@
       const { x, y, width, height } = seat.getBoundingClientRect()
       return [x, y, width, height]
     })
-    const dialog = () => document.querySelector('.color-turn-dialog')
-    if (query.has('preview')) {
+    const screen = () => document.querySelector('.color-turn-screen')
+    if (query.has('adminPreview')) {
+      try {
+        root.render(h(AdminGamePreview, { game: 'renk-sirasi' }))
+        const card = await wait(() => button('Kırmızı 3'))
+        card.click()
+        await wait(() => !button('Kırmızı 3'), 'Örnek oynanan kart elden kaldırılmadı')
+        check(document.body.textContent.includes('Senin kartların · 3') &&
+          document.body.textContent.includes('Ortadaki kart: Kırmızı 3') &&
+          document.body.textContent.includes('Deniz örnek kart oynadı'), 'Örnek hamle masa durumunu güncellemedi')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    } else if (query.has('preview')) {
       const previewPlayers = groupRoom
         ? [...players, ...roomMembers.slice(2, 4).map((name) => ({ accountId: name, name, cardCount: 5, score: 20 }))]
         : players
@@ -94,21 +108,22 @@
         check(innerWidth === Number(query.get('width')) && innerHeight === Number(query.get('height')), 'Yanlış ekran boyutu')
         render(game)
         const reopen = await wait(() => button('Renk Sırası masasını aç'))
+        reopen.focus()
         const roomSeats = seats()
         check(roomSeats.length === roomMembers.length && roomSeats.every((seat) => seat[3] > 0), 'Oda koltukları görünmüyor')
-        reopen.focus()
         reopen.click()
-        await wait(() => dialog()?.matches(':modal'))
-        const popup = dialog().getBoundingClientRect()
-        if (groupRoom) {
-          check(popup.left === 0 && popup.top === 0 && popup.width === innerWidth && popup.height === innerHeight, 'Grup penceresi ekranı doldurmuyor')
-        } else {
-          check(popup.height <= innerHeight * 0.8 && popup.bottom < innerHeight && popup.width < innerWidth,
-            'İkili oda penceresi ekranı kaplıyor')
-        }
-        const row = dialog().querySelector(publicRoom ? '.room-seat-grid' : '.room-people-grid')
-        const content = dialog().querySelector('.color-turn-dialog-content')
+        await wait(() => screen())
+        const bounds = screen().getBoundingClientRect()
+        check(bounds.left === 0 && bounds.top === 0 && bounds.width === innerWidth && bounds.height === innerHeight,
+          'Oyun ekranı tüm alanı doldurmuyor')
+        const details = screen().querySelector('.color-turn-room-seats')
+        check(details && !details.open && !document.querySelector('dialog'), 'Oyun popup olmadan açılmalı ve koltuklar başlangıçta kapalı olmalı')
+        check(document.getElementById('root').inert, 'Arkadaki oda klavye odağına kapatılmadı')
+        details.open = true
+        const row = screen().querySelector(publicRoom ? '.room-seat-grid' : '.room-people-grid')
+        const content = screen().querySelector('.color-turn-dialog-content')
         const assertTableFits = () => {
+          const content = screen().querySelector('.color-turn-dialog-content')
           const bounds = content.getBoundingClientRect()
           const right = bounds.left + content.clientWidth + 1
           const board = content.querySelector('.color-turn-board').getBoundingClientRect()
@@ -123,7 +138,7 @@
         const activeSeats = seats()
         check(activeSeats.every((seat) => seat[1] === activeSeats[0][1]), 'Koltuklar tek sırada değil')
         check(content.getBoundingClientRect().top >= row.getBoundingClientRect().bottom &&
-          Math.abs(content.getBoundingClientRect().bottom - popup.bottom) <= 1, 'Oyun kalan alanı kullanmıyor')
+          Math.abs(content.getBoundingClientRect().bottom - bounds.bottom) <= 1, 'Oyun kalan alanı kullanmıyor')
         if (groupRoom && innerWidth <= 390) {
           row.scrollLeft = row.scrollWidth
           check(row.scrollLeft > 0, 'Taşan koltuklar yatay kaydırılamıyor')
@@ -131,9 +146,10 @@
           const rowBounds = row.getBoundingClientRect()
           check(activeSeats.every(([x, y, width, height]) =>
             width > 0 && height > 0 && x >= rowBounds.left && x + width <= rowBounds.right &&
-            y >= popup.top && y + height <= content.getBoundingClientRect().top), 'İkili oda üyeleri kısmen veya tamamen örtülüyor')
+            y >= bounds.top && y + height <= content.getBoundingClientRect().top), 'İkili oda üyeleri kısmen veya tamamen örtülüyor')
         }
-        check(document.activeElement === button('Oyun penceresini kapat'), 'Kapat düğmesi odaklanmadı')
+        details.open = false
+        check(document.activeElement === button('Odaya dön'), 'Geri düğmesi odaklanmadı')
         check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
         check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')
         assertTableFits()
@@ -159,6 +175,8 @@
         await wait(() => Number(scene.querySelector('.color-turn-phaser-arena')?.dataset.avatarCount) === roundPlayers.length,
           'Oyuncu avatarları Phaser dokularına yüklenmedi')
         const canvasBox = canvas.getBoundingClientRect()
+        check(canvas.width >= Math.floor(canvasBox.width * Math.min(2, devicePixelRatio)) - 1 &&
+          canvas.height >= Math.floor(canvasBox.height * Math.min(2, devicePixelRatio)) - 1, 'Sahne cihaz piksel yoğunluğunda çizilmiyor')
         const cardHeight = Math.min(canvasBox.height * 0.18, canvasBox.width * 0.14)
         const cardWidth = cardHeight * 0.7
         const cardSpacing = Math.min(cardWidth * 0.75, (canvasBox.width * 0.66 - cardWidth) / (hand.length - 1))
@@ -182,25 +200,28 @@
         check(getComputedStyle(document.querySelector('.color-turn-cards')).clipPath === 'none',
           'Klavye odağında erişilebilir kart listesi görünmüyor')
         button('Kırmızı 8').blur()
+        render({ ...view, version: 3, message: 'Bağlantı durumu güncellendi.' })
+        await wait(() => document.body.textContent.includes('Bağlantı durumu güncellendi.'))
+        check(!document.querySelector('.color-turn-play-card'), 'Kart değişmeden hamle animasyonu gösterildi')
+        render({ ...view, topCard: hand[1], version: 4, message: 'Deniz kart oynadı.' })
+        await wait(() => document.querySelector('.color-turn-last-play')?.textContent.includes('Deniz: Kırmızı 8 oynadı'),
+          'Onaylanan kart hamlesi gösterilmedi')
+        check(document.querySelector('.color-turn-play-card[data-color="red"]'), 'Atılan kart animasyonu görünmüyor')
         const moveCount = moves.length
-        button('Oyun penceresini kapat').click()
-        await wait(() => !dialog()?.open)
+        button('Odaya dön').click()
+        await wait(() => !screen())
+        check(!document.getElementById('root').inert, 'Odaya dönünce klavye erişimi geri gelmedi')
         check(document.activeElement === reopen, 'Pencere kapanınca odak odaya dönmedi')
         check(moves.length === moveCount, 'Pencereyi kapatmak oyun hamlesi gönderdi')
-        check(JSON.stringify(seats()) === JSON.stringify(roomSeats), 'Pencere kapanınca koltuklar yer değiştirdi')
+        check(seats().length === roomSeats.length && seats().every((seat, index) =>
+          seat[2] === roomSeats[index][2] && seat[3] === roomSeats[index][3]), 'Odaya dönünce koltuklar korunmadı')
         render({ ...view, message: 'Masa açık kalıyor' })
-        await wait(() => dialog().textContent.includes('Masa açık kalıyor'))
-        check(!dialog().open, 'Masa güncellenince pencere kendiliğinden açıldı')
+        check(!screen(), 'Masa güncellenince ekran kendiliğinden açıldı')
         reopen.click()
-        await wait(() => dialog().open)
+        await wait(() => screen())
+        const reopenedContent = screen().querySelector('.color-turn-dialog-content')
         const wild = await wait(() => button('Dört kart çektir ve renk seç'))
-        if (!groupRoom) {
-          const beforeScroll = seats()
-          content.scrollTop = content.scrollHeight
-          check(content.scrollTop > 0 && JSON.stringify(seats()) === JSON.stringify(beforeScroll),
-            'Oyunda kaydırınca oda üyeleri kayboluyor')
-          content.scrollTop = 0
-        }
+        reopenedContent.scrollTop = 0
         check(button('Mavi 1').disabled && !button('Kırmızı 8').disabled, 'Uygun olmayan kart etkin')
         wild.click()
         const yellow = await wait(() => button('Sarı'))
@@ -209,9 +230,9 @@
         await wait(() => moves.at(-1)?.color === 'yellow')
         check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 1 && moves.at(-1).version === 2, 'Joker ve renk birlikte gönderilmedi')
         const width = document.querySelector('.color-turn').getBoundingClientRect().width
-        const bounds = dialog().getBoundingClientRect()
+        const reopenedBounds = screen().getBoundingClientRect()
         assertTableFits()
-        const arena = dialog().querySelector('.color-turn-arena')
+        const arena = screen().querySelector('.color-turn-arena')
         const arenaBounds = arena.getBoundingClientRect()
         const piles = arena.querySelector('.color-turn-center').getBoundingClientRect()
         const tableSeats = [...arena.querySelectorAll('li')].map((seat) => seat.getBoundingClientRect())
@@ -220,14 +241,14 @@
           piles.left >= arenaBounds.left && piles.right <= arenaBounds.right, 'Oyuncular orta destelerin etrafına dizilmedi')
         check(document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
           document.querySelector('.color-turn-cards').clientWidth < width &&
-          bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight &&
-          dialog().scrollWidth === dialog().clientWidth, 'Oyun penceresi ekrana sığmıyor')
+          reopenedBounds.left >= 0 && reopenedBounds.right <= innerWidth && reopenedBounds.bottom <= innerHeight &&
+          screen().scrollWidth === screen().clientWidth, 'Oyun ekranı ekrana sığmıyor')
 
         const drawnPlayers = roundPlayers.map((player) => player.accountId === 'ece' ? { ...player, cardCount: 9 } : player)
         const afterPenalty = { ...view, players: drawnPlayers, hand: [], playableCardIds: [], stockCount: 91, version: 3 }
         render(afterPenalty, 'viewer', voiceMembers.filter((member) => member.accountId !== 'ece'))
         await wait(() => arena.querySelector('.color-turn-draw-count')?.textContent === '+2', 'Ceza animasyonu başlamadı')
-        check(scene.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
+        check(arena.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
           'Bağlantısı kopan oyuncunun avatarı korunmadı')
         const eceSeat = [...arena.querySelectorAll('li')].find((seat) => seat.querySelector('strong')?.textContent === 'Ece')
         check(eceSeat.textContent.includes('9 kart') && eceSeat.querySelectorAll('.color-turn-player-hand i').length === 9 &&
@@ -246,8 +267,8 @@
         render({ ...afterPenalty, hand: [hand[2]], phase: 'challenge', turnAccountId: 'ece', version: 5 }, 'ece')
         ;(await wait(() => button('+4’e itiraz et'))).click()
         await wait(() => moves.at(-1)?.action === 'challenge')
-        dialog().dispatchEvent(new Event('cancel', { cancelable: true }))
-        await wait(() => !dialog()?.open)
+        screen().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await wait(() => !screen())
         parent.postMessage({ result: 'ok', seatSize: activeSeats[0].slice(2).join('×') }, location.origin)
       } catch (error) {
         parent.postMessage({ result: error.message }, location.origin)

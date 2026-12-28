@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { errorMessage } from '../lib/api'
 import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView, Member } from '../lib/types'
 import { TransientError } from './TransientError'
@@ -43,34 +44,54 @@ function tableSeat(index: number, count: number) {
   return { left: `${left}%`, top: `${top}%` }
 }
 
-export function ColorTurnDialog({ open, onDismiss, seats, groupRoom, children }: {
+export function ColorTurnScreen({ open, onDismiss, seats, children }: {
   open: boolean
   onDismiss: () => void
   seats?: ReactNode
-  groupRoom?: boolean
   children: ReactNode
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
-    const dialog = dialogRef.current
-    if (!open || !dialog) return
-    dialog.showModal()
-    return () => dialog.close()
+    if (!open) return
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const root = document.getElementById('root')
+    const previousOverflow = root?.style.overflow
+    const previousInert = root?.inert
+    if (root) {
+      root.style.overflow = 'hidden'
+      root.inert = true
+    }
+    closeRef.current?.focus()
+    return () => {
+      if (root) {
+        root.style.overflow = previousOverflow ?? ''
+        root.inert = previousInert ?? false
+      }
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+    }
   }, [open])
 
   return <>
     {!open && seats}
-    <dialog ref={dialogRef} id="room-color-turn-dialog"
-      className={`color-turn-dialog${groupRoom ? '' : ' color-turn-dialog-pair'}`}
-      aria-labelledby="room-color-turn-title" onCancel={(event) => { event.preventDefault(); onDismiss() }}>
+    {open && createPortal(<section id="room-color-turn-screen"
+      className="color-turn-screen" aria-labelledby="room-color-turn-title"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault()
+          onDismiss()
+        }
+      }}>
       <header className="color-turn-dialog-heading">
         <h2 id="room-color-turn-title">Renk Sırası</h2>
-        <button type="button" className="ghost-button room-toolbar-icon" onClick={onDismiss}
-          aria-label="Oyun penceresini kapat" title="Odaya dön" autoFocus>×</button>
+        <button ref={closeRef} type="button" className="ghost-button" onClick={onDismiss}
+          aria-label="Odaya dön">← Odaya dön</button>
       </header>
-      {open && seats && <div className="color-turn-dialog-seats">{seats}</div>}
+      {seats && <details className="color-turn-room-seats">
+        <summary>Oda üyeleri ve ses koltukları</summary>
+        <div className="color-turn-dialog-seats">{seats}</div>
+      </details>}
       <div className="color-turn-dialog-content">{children}</div>
-    </dialog>
+    </section>, document.body)}
   </>
 }
 
@@ -83,6 +104,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const [sceneReady, setSceneReady] = useState(false)
   const previousView = useRef(game)
   const [draws, setDraws] = useState<{ version: number; accountId: string; count: number; position: ReturnType<typeof tableSeat> }[]>([])
+  const [played, setPlayed] = useState<{ card: ColorTurnCard; version: number; player: string; position: ReturnType<typeof tableSeat> } | null>(null)
   const seat = game.players.find((player) => player.accountId === me)
   const turn = game.players.find((player) => player.accountId === game.turnAccountId)
   const uncalled = game.players.find((player) => player.accountId === game.uncalledAccountId)
@@ -107,14 +129,31 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   useEffect(() => {
     const previous = previousView.current
     previousView.current = game
-    if (previous.id !== game.id || previous.version >= game.version || previous.round !== game.round) return
+    if (previous.id !== game.id || previous.round !== game.round) {
+      setPlayed(null)
+      return
+    }
+    if (previous.version >= game.version) return
+    if (game.topCard && previous.topCard && game.topCard.id !== previous.topCard.id) {
+      const index = game.version === previous.version + 1
+        ? previous.players.findIndex((player) => player.accountId === previous.turnAccountId) : -1
+      const player = previous.players[index]
+      setPlayed({ card: game.topCard, version: game.version, player: player?.name ?? 'Oyuncu',
+        position: player?.accountId === me ? { left: '50%', top: '90%' } : tableSeat(Math.max(index, 0), previous.players.length) })
+    }
     const additions = game.players.flatMap((player, index) => {
       const before = previous.players.find((candidate) => candidate.accountId === player.accountId)
       const count = before ? player.cardCount - before.cardCount : 0
       return count > 0 ? [{ accountId: player.accountId, count, version: game.version, position: tableSeat(index, game.players.length) }] : []
     })
     if (additions.length) setDraws((current) => [...current, ...additions])
-  }, [game])
+  }, [game, me])
+
+  useEffect(() => {
+    if (!played) return
+    const timer = window.setTimeout(() => setPlayed(null), 2200)
+    return () => window.clearTimeout(timer)
+  }, [played])
 
   useEffect(() => {
     if (!draws.length) return
@@ -195,12 +234,20 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
             </div>
           })}
         </div>
+        {played && <div key={played.version} className="color-turn-play-feedback" aria-hidden="true"
+          style={{ '--play-from-x': played.position.left, '--play-from-y': played.position.top } as CSSProperties}>
+          <div className="color-turn-play-card color-turn-card" data-color={played.card.color ?? 'wild'}><CardFace card={played.card} /></div>
+          <strong>{played.player} oynadı</strong>
+        </div>}
       </div>
       <div className="color-turn-status" role="status">
         <strong>{turn ? myTurn ? 'Sıra sende' : `Sıra: ${turn.name}`
           : winner ? game.phase === 'match-over' ? `${winner.name} maçı kazandı!` : `${winner.name} eli kazandı!`
             : lobby ? 'En az 2 oyuncu gerekli' : 'Maç sona erdi'}</strong>
         <span>{game.message}</span>
+        {game.topCard && <span className="color-turn-current-card">Ortadaki kart: {cardLabel(game.topCard)}{game.color ? ` · ${colors[game.color]} aktif` : ''}</span>}
+        {myTurn && game.playableCardIds.length > 0 && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
+        {played && <span className="color-turn-last-play">{played.player}: {cardLabel(played.card)} oynadı</span>}
       </div>
       {seconds !== null && <div className="color-turn-clock" data-urgent={seconds <= 5} aria-label="Kalan süre">
         <progress max={30} value={seconds} aria-label="Hamle süresi" /><strong>{seconds} sn</strong>

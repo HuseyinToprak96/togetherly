@@ -45,7 +45,7 @@ test('the control room displays public room and game sections without a redundan
   }
 })
 
-test('Renk Sırası keeps pair participants visible in a compact popup and group seats in a scrollable row', { timeout: 60_000 }, async (t) => {
+test('Renk Sırası uses a full screen with accessible room seats and confirmed move feedback', { timeout: 60_000 }, async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
@@ -64,6 +64,7 @@ test('Renk Sırası keeps pair participants visible in a compact popup and group
       if (publicRoom) url.searchParams.set('publicRoom', '1')
       const { stdout } = await promisify(execFile)(chrome, [
         '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+        '--force-device-scale-factor=2',
         `--user-data-dir=${profile}`, `--window-size=${width},844`, '--virtual-time-budget=10000', '--dump-dom', url.href,
       ], { timeout: 15_000 })
       assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', `${width}×${height} ${theme}, capacity ${capacity}`)
@@ -72,6 +73,12 @@ test('Renk Sırası keeps pair participants visible in a compact popup and group
       if (capacity === 2) pairSeatSizes.set(width, seatSize)
       else assert.equal(seatSize, pairSeatSizes.get(width), `pair and group avatars at ${width}×${height}`)
     }
+    const previewUrl = new URL('tests/fixtures/colorTurn.html?adminPreview=1', server.resolvedUrls.local[0])
+    const { stdout } = await promisify(execFile)(chrome, [
+      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', previewUrl.href,
+    ], { timeout: 15_000 })
+    assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Seed preview removes a played card')
   } finally {
     await server.close()
     await rm(profile, { recursive: true, force: true })
