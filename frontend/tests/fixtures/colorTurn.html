@@ -99,16 +99,21 @@
       }
     } else if (query.has('sound')) {
       try {
-        const tones = []
+        const sounds = []
+        const parameter = () => ({ value: 0, setValueAtTime(value) { sounds.push(`frequency:${value}`) }, exponentialRampToValueAtTime() {} })
         class FakeAudioContext {
           state = 'running'
           currentTime = 0
+          sampleRate = 44100
           destination = {}
           resume() { this.state = 'running'; return Promise.resolve() }
           close() { this.state = 'closed'; return Promise.resolve() }
           createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} } }
+          createBuffer(_channels, length) { return { getChannelData() { return new Float32Array(length) } } }
+          createBiquadFilter() { return { Q: {}, frequency: parameter(), connect() {}, disconnect() {} } }
+          createBufferSource() { return { connect() {}, disconnect() {}, start() { sounds.push('noise') }, stop() {} } }
           createOscillator() {
-            return { frequency: { setValueAtTime(value) { tones.push(value) }, exponentialRampToValueAtTime() {} },
+            return { frequency: parameter(),
               connect() {}, disconnect() {}, start() {}, stop() {} }
           }
         }
@@ -121,31 +126,33 @@
         await wait(() => button('Ses açık'))
         document.dispatchEvent(new Event('pointerdown', { bubbles: true }))
         const signatures = []
-        for (const [index, kind] of ['skip', 'reverse', 'draw-two', 'wild', 'wild-four'].entries()) {
-          const before = tones.length
+        for (const [index, kind] of ['number', 'skip', 'reverse', 'draw-two', 'wild', 'wild-four'].entries()) {
+          const before = sounds.length
           view = { ...view, version: view.version + 1, topCard: { id: 101 + index, color: kind.startsWith('wild') ? null : 'red', kind },
             message: `Özel ses ${index}` }
           render(view)
           await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
-          await wait(() => tones.length > before, `${kind} sesi çalınmadı`)
-          signatures.push(tones.slice(before).join(','))
+          await wait(() => sounds.length > before, `${kind} sesi çalınmadı`)
+          const played = sounds.slice(before)
+          check(played.includes('noise'), `${kind} kart atma sesi çalınmadı`)
+          signatures.push(played.join(','))
         }
-        check(new Set(signatures).size === 5, 'Özel kart sesleri birbirinden farklı değil')
-        const beforeUpdate = tones.length
+        check(new Set(signatures).size === 6, 'Kart sesleri birbirinden farklı değil')
+        const beforeUpdate = sounds.length
         view = { ...view, version: view.version + 1, message: 'Kart değişmeden güncellendi' }
         render(view)
         await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
-        check(tones.length === beforeUpdate, 'Kart değişmeden oynama sesi çalındı')
+        check(sounds.length === beforeUpdate, 'Kart değişmeden oynama sesi çalındı')
         view = { ...view, version: view.version + 1, players: players.map((player) =>
           player.accountId === 'ece' ? { ...player, cardCount: player.cardCount + 1 } : player), message: 'Kart çekildi' }
         render(view)
         await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
-        await wait(() => tones.length > beforeUpdate, 'Kart çekme sesi çalınmadı')
+        await wait(() => sounds.length > beforeUpdate, 'Kart çekme sesi çalınmadı')
         button('Ses açık').click()
-        const beforeMute = tones.length
+        const beforeMute = sounds.length
         render({ ...view, version: view.version + 1, topCard: { id: 110, color: 'red', kind: 'skip' }, message: 'Sessiz hamle' })
         await wait(() => document.querySelector('.color-turn-status')?.textContent.includes('Sessiz hamle'))
-        check(tones.length === beforeMute && button('Ses kapalı'), 'Sessize alma sesi durdurmadı')
+        check(sounds.length === beforeMute && button('Ses kapalı'), 'Sessize alma sesi durdurmadı')
         document.body.dataset.result = 'ok'
       } catch (error) {
         document.body.dataset.result = error.message
@@ -253,6 +260,13 @@
             actions.every((action) => action.left >= bounds.left && action.right <= right) &&
             content.scrollWidth <= content.clientWidth + 1, 'Oyun alanı yana taşıyor')
         }
+        const assertVisible = (element, message) => {
+          const box = element.getBoundingClientRect()
+          const bounds = screen().getBoundingClientRect()
+          const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+          check(box.width > 0 && box.height > 0 && box.left >= bounds.left && box.right <= bounds.right &&
+            box.top >= bounds.top && box.bottom <= bounds.bottom && (target === element || element.contains(target)), message)
+        }
         check(row?.children.length === roomMembers.length, 'Pencerede oda üyeleri eksik')
         const activeSeats = seats()
         check(activeSeats.every((seat) => seat[1] === activeSeats[0][1]), 'Koltuklar tek sırada değil')
@@ -270,6 +284,8 @@
         details.open = false
         check(document.activeElement === button('Odaya dön'), 'Geri düğmesi odaklanmadı')
         check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
+        assertVisible(button('Masadan ayrıl'), 'Masadan ayrıl düğmesi kaydırmadan görünmüyor')
+        assertVisible(button('Oyunu başlat'), 'Başlat düğmesi kaydırmadan görünmüyor')
         check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')
         assertTableFits()
         render({ ...game, players, version: 1 })
@@ -284,8 +300,25 @@
           hand, playableCardIds: [1, 2], version: 2 }
         render(view)
         await wait(() => button('Kırmızı 8'))
+        assertVisible(button('Kart çek'), 'Kart çekme düğmesi kaydırmadan görünmüyor')
+        render({ ...view, hand: hand.slice(0, 2), uncalledAccountId: 'ece' })
+        await wait(() => button('Ece bildirmedi'))
+        assertVisible(button('Ece bildirmedi'), 'Son kart yakalama düğmesi kaydırmadan görünmüyor')
+        assertVisible(document.querySelector('.color-turn-call'), 'Son kart bildirimi kaydırmadan görünmüyor')
+        render(view)
+        await wait(() => !document.querySelector('.color-turn-call'))
         const scene = await wait(() => document.querySelector('.color-turn-arena[data-scene-ready="true"]'))
         const canvas = await wait(() => scene.querySelector('canvas'), 'Phaser sahnesi yüklenmedi')
+        const cards = document.querySelector('.color-turn-cards')
+        assertVisible(button('Önceki kartlar'), 'Önceki kartlar düğmesi kaydırmadan görünmüyor')
+        assertVisible(button('Sonraki kartlar'), 'Sonraki kartlar düğmesi kaydırmadan görünmüyor')
+        assertVisible(button('Kırmızı 8'), 'Eldeki kart kaydırmadan görünmüyor')
+        if (cards.scrollWidth > cards.clientWidth) {
+          button('Sonraki kartlar').click()
+          await wait(() => cards.scrollLeft > 0, 'Sonraki kartlara geçilemedi')
+          button('Önceki kartlar').click()
+          await wait(() => cards.scrollLeft === 0, 'Önceki kartlara dönülemedi')
+        }
         const avatarSources = scene.querySelectorAll('.color-turn-avatar-sources [data-account-id]')
         check(avatarSources.length === roundPlayers.length &&
           scene.querySelector('[data-account-id="deniz"] svg circle')?.getAttribute('fill') === '#f5b561' &&
@@ -317,7 +350,7 @@
         await wait(() => !button('Kırmızı 8').disabled, 'Kart eylemi tamamlanmadı')
         button('Kırmızı 8').focus()
         check(getComputedStyle(document.querySelector('.color-turn-cards')).clipPath === 'none',
-          'Klavye odağında erişilebilir kart listesi görünmüyor')
+          'Erişilebilir kart listesi görünmüyor')
         button('Kırmızı 8').blur()
         render({ ...view, version: 3, message: 'Bağlantı durumu güncellendi.' })
         await wait(() => document.body.textContent.includes('Bağlantı durumu güncellendi.'))
@@ -343,11 +376,28 @@
         reopenedContent.scrollTop = 0
         check(button('Mavi 1').disabled && !button('Kırmızı 8').disabled, 'Uygun olmayan kart etkin')
         wild.click()
-        const yellow = await wait(() => button('Sarı'))
-        check(document.querySelector('.color-turn-chooser').textContent.includes('4 kartı sen çekersin'), 'Risk uyarısı eksik')
-        yellow.click()
+        await wait(() => button('Sarı'))
+        const chooser = document.querySelector('.color-turn-chooser')
+        const options = [...chooser.querySelectorAll('.color-turn-color-options button')]
+        check(chooser.getAttribute('role') === 'dialog' && options.length === 4 &&
+          chooser.textContent.includes('4 kartı sen çekersin'), 'Dört renk veya risk uyarısı eksik')
+        options.forEach((option) => assertVisible(option, 'Renk kartı kaydırmadan görünmüyor'))
+        assertVisible(button('Vazgeç'), 'Renk seçiminden vazgeçme düğmesi görünmüyor')
+        check(reopenedContent.scrollTop === 0 && chooser.contains(document.activeElement), 'Renk seçimi odağı veya kaydırma konumu yanlış')
+        chooser.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await wait(() => !document.querySelector('.color-turn-chooser'))
+        check(screen(), 'Renk seçiminden vazgeçmek oyun ekranını kapattı')
+        wild.click()
+        await wait(() => button('Sarı'))
+        button('Sarı').click()
         await wait(() => moves.at(-1)?.color === 'yellow')
         check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 1 && moves.at(-1).version === 2, 'Joker ve renk birlikte gönderilmedi')
+        render({ ...view, color: 'yellow', topCard: hand[0], version: 3, message: 'Sarı seçildi.' })
+        await wait(() => document.querySelector('.color-turn-current-card')?.textContent.includes('Sarı aktif'))
+        check(document.querySelector('.color-turn-center [role="img"]').dataset.color === 'yellow',
+          'Onaylanan renk ortadaki jokerde gösterilmedi')
+        render({ ...view, message: 'Masa devam ediyor.' })
+        await wait(() => document.querySelector('.color-turn-status')?.textContent.includes('Masa devam ediyor.'))
         const width = document.querySelector('.color-turn').getBoundingClientRect().width
         const reopenedBounds = screen().getBoundingClientRect()
         assertTableFits()
@@ -383,7 +433,21 @@
         render({ ...afterPenalty, phase: 'challenge', turnAccountId: 'ece', version: 5 }, 'viewer')
         await wait(() => document.body.textContent.includes('Masayı izliyorsun'))
         check(!button('+4’e itiraz et') && !document.querySelector('.color-turn-hand'), 'İzleyici el veya hamle görüyor')
+        render({ ...view, phase: 'opening-color', version: 6 })
+        await wait(() => document.querySelector('.color-turn-chooser'))
+        check(!button('Vazgeç'), 'Açılış renk seçimi iptal edilebilir olmamalı')
+        ;[...document.querySelectorAll('.color-turn-color-options button')].forEach((option) =>
+          assertVisible(option, 'Açılış renk kartı kaydırmadan görünmüyor'))
+        button('Mavi').click()
+        await wait(() => moves.at(-1)?.action === 'color')
+        check(moves.at(-1).color === 'blue', 'Açılış rengi sunucuya gönderilmedi')
+        render({ ...view, phase: 'drawn', version: 7 })
+        await wait(() => button('Kartı oynamadan sıranı geçir'))
+        assertVisible(button('Kartı oynamadan sıranı geçir'), 'Pas düğmesi kaydırmadan görünmüyor')
         render({ ...afterPenalty, hand: [hand[2]], phase: 'challenge', turnAccountId: 'ece', version: 5 }, 'ece')
+        await wait(() => button('+4’e itiraz et'))
+        assertVisible(button('+4 kabul et'), '+4 kabul düğmesi kaydırmadan görünmüyor')
+        assertVisible(button('+4’e itiraz et'), '+4 itiraz düğmesi kaydırmadan görünmüyor')
         ;(await wait(() => button('+4’e itiraz et'))).click()
         await wait(() => moves.at(-1)?.action === 'challenge')
         screen().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

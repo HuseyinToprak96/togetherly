@@ -123,6 +123,11 @@ Check(openingWild.ViewFor(first).Phase == "opening-color", "opening Wild lets th
 Move(openingWild, first, "color", color: "red");
 Check(openingWild.ViewFor(first) is { Phase: "turn", TurnAccountId: var wildTurn } && wildTurn == first,
     "choosing the opening color does not consume the first player's turn");
+var timedOpeningWild = Setup(wild, [redThree]);
+var timedOpeningTurn = timedOpeningWild.ViewFor(first);
+timedOpeningWild.Tick(online, timedOpeningTurn.Deadline!.Value);
+Check(timedOpeningWild.ViewFor(first) is { Phase: "turn", TurnAccountId: var timedWildTurn } && timedWildTurn == first,
+    "timed opening color selection does not consume the first player's turn");
 var openingReverse = Setup(redReverse, []);
 Check(openingReverse.ViewFor(dealer) is { TurnAccountId: var openingTurn, Direction: -1 } && openingTurn == dealer,
     "opening Reverse starts with the dealer in the opposite direction");

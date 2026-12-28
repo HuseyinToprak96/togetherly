@@ -249,7 +249,9 @@ Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyu
 
 Sırası gelen oyuncunun oynayabileceği kart yoksa istemci o sıra için bir kez otomatik kart çeker. Çekilen kart oynanabiliyorsa animasyonla gösterilir ve oyuncu kartı oynamayı veya pas geçmeyi seçebilir; oynanamıyorsa sıra otomatik geçer. Özel kartlar altın çerçeveyle belirtilir ve oynanınca kartın etkisi belirgin biçimde gösterilir. Bağlantı ve sunucu zaman aşımındaki çekiş kuralları değişmez.
 
-Kart oynama ve çekme için cihazda üretilen kısa ses efektleri kullanılır; her özel kartın sesi farklıdır. Tarayıcı ses izni için ilk dokunuş veya tuş vuruşu gerekir. **Ses açık/kapalı** düğmesi sesleri yalnızca bu oyun görünümünde kontrol eder.
+Joker veya açılış rengi için dört renk kartı ekranın ortasında açılır; seçim sunucuya gönderilir ve onaylanan renk masada gösterilir. Joker seçimi iptal edilebilir. Masa katılımı, kart çekme, pas, itiraz ve son kart bildirimi kontrolleri oyun ekranının üstünde, el kartları ise altında kalır. Çok kartlı elde önceki/sonraki düğmeleriyle kartlara erişilebilir; hamleler için sayfayı aşağı kaydırmak gerekmez.
+
+Her onaylı kart atışında kart sesi, özel kartlarda buna ek olarak kartın etkisine özgü ses çalınır; yön değiştirmede dönüş, ceza kartlarında çekilen kartları çağrıştıran sesler kullanılır. Kart çekme için de cihazda üretilen ayrı ses kullanılır. Tarayıcı ses izni için ilk dokunuş veya tuş vuruşu gerekir. **Ses açık/kapalı** düğmesi sesleri yalnızca bu oyun görünümünde kontrol eder.
 
 Oyun, [klasik 108 kartlık W2085 kurallarını](https://service.mattel.com/instruction_sheets/W2085-Eng.pdf) esas alır: dört renk, yedi başlangıç kartı, kart/simge eşleştirme, özel kartlar, +4 itirazı, son kart bildirimi ve 500 puanlık maç. Ceza kartları üst üste eklenmez. İki oyuncuda yön değiştirme de sıra atlatır. Bir sonraki hamle başlamadan yakalanan oyuncu iki kart çeker. İtirazda el gösterilmez; sunucu sonucu açıklar ve cezayı uygular.
 

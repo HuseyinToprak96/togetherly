@@ -221,7 +221,7 @@ internal sealed class ColorTurnGame
                 else if (_phase == Phase.OpeningColor)
                 {
                     _color = Colors.OrderByDescending(color => _players[_turn].Hand.Count(c => c.Color == color)).First();
-                    SetTurn(Next(), now);
+                    SetTurn(_turn, now);
                     _message = $"{name} süreyi aştı. Başlangıç rengi otomatik seçildi.";
                 }
                 else

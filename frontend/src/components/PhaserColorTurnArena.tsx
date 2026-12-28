@@ -291,7 +291,8 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
             const w = width * 0.095
             const h = height * 0.18
             drawCard(null, width * 0.37, height * 0.50, w, h)
-            drawCard(game.topCard, width * 0.53, height * 0.50, w, h, game.topCard.kind !== 'number')
+            const topCard = game.topCard.color === null && game.color ? { ...game.topCard, color: game.color } : game.topCard
+            drawCard(topCard, width * 0.53, height * 0.50, w, h, game.topCard.kind !== 'number')
             text(width * 0.417, height * 0.72, `Deste ${game.stockCount}`, width * 0.022)
             if (game.color) {
               const names = { red: 'Kırmızı', yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi' }

@@ -109,6 +109,8 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [soundError, setSoundError] = useState(false)
   const audioContext = useRef<AudioContext | null>(null)
+  const chooserRef = useRef<HTMLDivElement>(null)
+  const cardsRef = useRef<HTMLDivElement>(null)
   const previousView = useRef(game)
   const [draws, setDraws] = useState<{ version: number; accountId: string; count: number; position: ReturnType<typeof tableSeat> }[]>([])
   const [drawnCard, setDrawnCard] = useState<{ card: ColorTurnCard; version: number } | null>(null)
@@ -123,6 +125,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const myTurn = Boolean(seat && seat === turn)
   const openingColor = myTurn && game.phase === 'opening-color'
   const choosing = selected?.version === game.version && game.playableCardIds.includes(selected.id) ? selected.id : null
+  const showChooser = openingColor || choosing !== null
   const riskyDrawFour = choosing !== null && game.hand.some((card) => card.id === choosing && card.kind === 'wild-four') &&
     game.color != null && game.hand.some((card) => card.color === game.color)
   const seconds = game.deadline != null ? Math.min(30, Math.max(0, Math.ceil((game.deadline - now - serverOffset) / 1000))) : null
@@ -131,6 +134,16 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const canStart = game.players.length >= 2 && !game.players.some((player) => player.reconnectUntil != null)
   const turnKey = `${game.id}:${game.round}:${game.turnAccountId}:${game.deadline}`
   const drawFailed = failedDrawTurn === turnKey
+
+  useLayoutEffect(() => {
+    if (!showChooser) return
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    chooserRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+    return () => {
+      if (previousFocus?.isConnected && !(previousFocus instanceof HTMLButtonElement && previousFocus.disabled))
+        previousFocus.focus({ preventScroll: true })
+    }
+  }, [showChooser])
 
   const unlockSound = useCallback(() => {
     try {
@@ -256,12 +269,42 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
     if (openingColor) void run('color', { color })
     else if (choosing !== null) void run('play', { cardId: choosing, color, callLastCard: called })
   }
+  const scrollCards = (direction: -1 | 1) => {
+    const cards = cardsRef.current
+    if (cards) cards.scrollBy({ left: direction * cards.clientWidth * .8, behavior: 'smooth' })
+  }
 
   return <section className="color-turn" aria-label="Renk Sırası masası">
     <header className="color-turn-header">
       <p className="color-turn-kicker">KART MASASI · {game.capacity === 2 ? '2' : `2–${game.capacity}`} KİŞİ</p>
       {showHeading && <h2>Renk Sırası</h2>}
     </header>
+    <div className="color-turn-actions">
+      {lobby && me && <button type="button" className="secondary-button" disabled={disabled || !seat && game.players.length >= game.capacity}
+        onClick={() => void run(seat ? 'leave' : 'join')}>{seat ? 'Masadan ayrıl' : 'Masaya katıl'}</button>}
+      {canManage && (lobby || game.phase === 'round-over') && <button type="button" className="primary-button"
+        disabled={disabled || !canStart} onClick={() => void run('start')}>{lobby ? 'Oyunu başlat' : 'Sonraki eli başlat'}</button>}
+      {canManage && (game.phase === 'match-over' || game.phase === 'abandoned') && <button type="button" className="primary-button"
+        disabled={disabled} onClick={() => void run('reset')}>Yeni maç kur</button>}
+      {myTurn && game.phase === 'turn' && <button type="button" className="primary-button" disabled={disabled}
+        onClick={() => void run('draw')}>{drawFailed ? 'Kart çek · Tekrar dene' : 'Kart çek'}</button>}
+      {myTurn && game.phase === 'drawn' && <button type="button" className="secondary-button" disabled={disabled}
+        onClick={() => void run('pass')}>Kartı oynamadan sıranı geçir</button>}
+      {myTurn && game.phase === 'challenge' && <>
+        <button type="button" className="primary-button" disabled={disabled} onClick={() => void run('accept')}>+4 kabul et</button>
+        <button type="button" className="secondary-button" disabled={disabled} onClick={() => void run('challenge')}>+4’e itiraz et</button>
+      </>}
+      {seat && uncalled && <button type="button" className="secondary-button" disabled={disabled}
+        onClick={() => void run(uncalled === seat ? 'call' : 'catch')}>
+        {uncalled === seat ? 'Son kart!' : `${uncalled.name} bildirmedi`}
+      </button>}
+      {seat && myTurn && game.playableCardIds.length > 0 && game.hand.length === 2 && <label className="color-turn-call">
+        <input type="checkbox" checked={called} disabled={disabled}
+          onChange={(event) => setCallVersion(event.target.checked ? game.version : null)} /> Son kartı bildir
+      </label>}
+    </div>
+    {!connected && <p className="color-turn-note" role="status">Oda bağlantısı bekleniyor…</p>}
+    {error && !showChooser && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
     <div className="color-turn-board">
       <div className="color-turn-toolbar">
         <strong>{lobby ? 'Oyuncular bekleniyor' : `${game.round}. el`}</strong>
@@ -297,7 +340,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
           <small>Deste · {game.stockCount}</small>
         </div>
         <div className="color-turn-pile">
-          <div className="color-turn-card" data-color={game.topCard.color ?? 'wild'} role="img" aria-label={cardLabel(game.topCard)}>
+          <div className="color-turn-card" data-color={game.topCard.color ?? game.color ?? 'wild'} role="img" aria-label={cardLabel(game.topCard)}>
             <CardFace card={game.topCard} />
           </div>
           <small className="color-turn-active-color">
@@ -344,53 +387,52 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
         <progress max={30} value={seconds} aria-label="Hamle süresi" /><strong>{seconds} sn</strong>
       </div>}
     </div>
-    {!connected && <p className="color-turn-note" role="status">Oda bağlantısı bekleniyor…</p>}
-    {error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
     {seat && game.hand.length > 0 && game.phase !== 'abandoned' && <div className="color-turn-hand">
       <div className="color-turn-hand-header">
         <strong>Senin kartların · {game.hand.length}</strong>
-        {myTurn && game.playableCardIds.length > 0 && game.hand.length === 2 && <label>
-          <input type="checkbox" checked={called} disabled={disabled}
-            onChange={(event) => setCallVersion(event.target.checked ? game.version : null)} /> Son kartı bildir
-        </label>}
       </div>
-      <div className="color-turn-cards">
-        {game.hand.map((card) => <button type="button" key={card.id}
-          className="color-turn-card" data-color={card.color ?? 'wild'} aria-label={cardLabel(card)}
-          aria-pressed={choosing === card.id ? true : undefined}
-          disabled={disabled || !game.playableCardIds.includes(card.id)} onClick={() => play(card)}>
-          <CardFace card={card} />
-        </button>)}
+      <div className="color-turn-hand-controls">
+        {game.hand.length > 4 && <button type="button" className="color-turn-hand-nav" aria-label="Önceki kartlar"
+          onClick={() => scrollCards(-1)}>‹</button>}
+        <div ref={cardsRef} className="color-turn-cards">
+          {game.hand.map((card) => <button type="button" key={card.id}
+            className="color-turn-card" data-color={card.color ?? 'wild'} aria-label={cardLabel(card)}
+            aria-pressed={choosing === card.id ? true : undefined}
+            disabled={disabled || !game.playableCardIds.includes(card.id)} onClick={() => play(card)}>
+            <CardFace card={card} />
+          </button>)}
+        </div>
+        {game.hand.length > 4 && <button type="button" className="color-turn-hand-nav" aria-label="Sonraki kartlar"
+          onClick={() => scrollCards(1)}>›</button>}
       </div>
     </div>}
-    {(openingColor || choosing !== null) && <div className="color-turn-chooser" role="group" aria-label="Renk seç">
-      <strong>Devam rengini seç</strong>
-      {riskyDrawFour && <small>Elinde aktif renkten kart var. Rakibin itiraz ederse 4 kartı sen çekersin.</small>}
-      <div>{colorKeys.map((color) => <button type="button" key={color} data-color={color} disabled={disabled} onClick={() => choose(color)}>
-        {colors[color]}
-      </button>)}
-      {!openingColor && <button type="button" className="secondary-button" onClick={() => setSelected(null)}>Vazgeç</button>}</div>
+    {showChooser && <div className="color-turn-chooser-backdrop">
+      <div ref={chooserRef} className="color-turn-chooser" role="dialog" aria-modal="true" aria-label="Devam rengini seç"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            if (!openingColor && !busy) setSelected(null)
+          } else if (event.key === 'Tab') {
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+            if (!buttons.length) { event.preventDefault(); return }
+            const first = buttons[0]
+            const last = buttons[buttons.length - 1]
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+          }
+        }}>
+        <strong>Devam rengini seç</strong>
+        {riskyDrawFour && <small>Elinde aktif renkten kart var. Rakibin itiraz ederse 4 kartı sen çekersin.</small>}
+        {error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
+        <div className="color-turn-color-options">{colorKeys.map((color) => <button type="button" key={color} data-color={color}
+          aria-label={colors[color]} disabled={disabled} onClick={() => choose(color)}>
+          <span aria-hidden="true">✦</span>{colors[color]}
+        </button>)}</div>
+        {!openingColor && <button type="button" className="secondary-button color-turn-cancel"
+          disabled={busy} onClick={() => setSelected(null)}>Vazgeç</button>}
+      </div>
     </div>}
-    <div className="color-turn-actions">
-      {lobby && me && <button type="button" className="secondary-button" disabled={disabled || !seat && game.players.length >= game.capacity}
-        onClick={() => void run(seat ? 'leave' : 'join')}>{seat ? 'Masadan ayrıl' : 'Masaya katıl'}</button>}
-      {canManage && (lobby || game.phase === 'round-over') && <button type="button" className="primary-button"
-        disabled={disabled || !canStart} onClick={() => void run('start')}>{lobby ? 'Oyunu başlat' : 'Sonraki eli başlat'}</button>}
-      {canManage && (game.phase === 'match-over' || game.phase === 'abandoned') && <button type="button" className="primary-button"
-        disabled={disabled} onClick={() => void run('reset')}>Yeni maç kur</button>}
-      {myTurn && game.phase === 'turn' && <button type="button" className="primary-button" disabled={disabled}
-        onClick={() => void run('draw')}>{drawFailed ? 'Kart çek · Tekrar dene' : 'Kart çek'}</button>}
-      {myTurn && game.phase === 'drawn' && <button type="button" className="secondary-button" disabled={disabled}
-        onClick={() => void run('pass')}>Kartı oynamadan sıranı geçir</button>}
-      {myTurn && game.phase === 'challenge' && <>
-        <button type="button" className="primary-button" disabled={disabled} onClick={() => void run('accept')}>+4 kabul et</button>
-        <button type="button" className="secondary-button" disabled={disabled} onClick={() => void run('challenge')}>+4’e itiraz et</button>
-      </>}
-      {seat && uncalled && <button type="button" className="secondary-button" disabled={disabled}
-        onClick={() => void run(uncalled === seat ? 'call' : 'catch')}>
-        {uncalled === seat ? 'Son kart!' : `${uncalled.name} bildirmedi`}
-      </button>}
-    </div>
     {!seat && !lobby && <p className="color-turn-note">Masayı izliyorsun. Oyuncuların elleri gizli.</p>}
     <details className="color-turn-rules">
       <summary>Nasıl oynanır?</summary>

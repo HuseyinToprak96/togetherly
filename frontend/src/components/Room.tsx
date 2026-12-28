@@ -2032,13 +2032,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       />{colorTurnOpen && voiceSeats}</>}>
         {colorTurnActive && <>
           {colorTurnOpen && socialErrorNotice}
-          {canManageColorTurn && <button type="button" className="secondary-button color-turn-end-table"
-            disabled={status !== 'online' || activityBusy} onClick={() => void selectGame(null)}>Masayı herkes için kapat</button>}
           {state.colorTurn
             ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
                 canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
                 onAction={room.playColorTurn} showHeading={false} members={visibleRoomMembers} />
             : <p className="account-empty" role="status">Renk Sırası masası yükleniyor…</p>}
+          {canManageColorTurn && <button type="button" className="secondary-button color-turn-end-table"
+            disabled={status !== 'online' || activityBusy} onClick={() => void selectGame(null)}>Masayı herkes için kapat</button>}
         </>}
       </ColorTurnScreen>
       {isMeetingPoint && <Suspense fallback={<p className="account-empty">Buluşma Noktası yükleniyor…</p>}><MeetingPointRoom
