@@ -87,6 +87,8 @@
 :root[data-app-theme="day"] .color-turn { --felt: #673c8c; --felt-deep: #39204f; }
 .color-turn-toolbar, .color-turn-players small, .color-turn-pile small { color: var(--felt-muted); font-size: 12px; }
 .color-turn-toolbar strong { color: var(--felt-ink); }
+.color-turn-sound { min-height: 36px; padding: 5px 10px; border: 1px solid #bc9acb; border-radius: 9px; background: #4a2d62; color: #fff; font-size: 12px; font-weight: 700; }
+.color-turn-sound-error { margin: 0; color: #ffe487; font-size: 12px; }
 .color-turn-arena {
   position: relative;
   display: grid;

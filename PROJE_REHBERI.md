@@ -247,7 +247,9 @@ Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyu
 
 İkili ve grup odalarında oyun tam ekran görünümünde açılır; oda üyeleri ve ses koltukları üstteki açılabilir bölümden kullanılabilir. Oyuncuların kapalı kartları ve toplam kart sayıları masada görünür. Sunucudan onaylanan kart hamlesi ve normal veya cezalı çekiş görsel olarak gösterilir. **Odaya dön** oyun ekranını yalnızca senin için gizler, oyun ve hamle süresi devam eder. **Renk Sırası masasını aç** ile geri dönülebilir. **Masayı herkes için kapat** yalnızca oda yöneticilerine görünür ve oyunu bitirir.
 
-Sırası gelen oyuncunun oynayabileceği kart yoksa istemci o sıra için bir kez otomatik kart çeker. Çekilen kart desteden oyuncunun eline animasyonla taşınır ve öne çıkar; oynanabiliyorsa oyuncu oynar, değilse kartı oynamadan sırayı geçirebilir. Özel kartlar altın çerçeveyle belirtilir ve oynanınca kartın etkisi belirgin biçimde gösterilir. Bağlantı ve sunucu zaman aşımındaki çekiş kuralları değişmez.
+Sırası gelen oyuncunun oynayabileceği kart yoksa istemci o sıra için bir kez otomatik kart çeker. Çekilen kart oynanabiliyorsa animasyonla gösterilir ve oyuncu kartı oynamayı veya pas geçmeyi seçebilir; oynanamıyorsa sıra otomatik geçer. Özel kartlar altın çerçeveyle belirtilir ve oynanınca kartın etkisi belirgin biçimde gösterilir. Bağlantı ve sunucu zaman aşımındaki çekiş kuralları değişmez.
+
+Kart oynama ve çekme için cihazda üretilen kısa ses efektleri kullanılır; her özel kartın sesi farklıdır. Tarayıcı ses izni için ilk dokunuş veya tuş vuruşu gerekir. **Ses açık/kapalı** düğmesi sesleri yalnızca bu oyun görünümünde kontrol eder.
 
 Oyun, [klasik 108 kartlık W2085 kurallarını](https://service.mattel.com/instruction_sheets/W2085-Eng.pdf) esas alır: dört renk, yedi başlangıç kartı, kart/simge eşleştirme, özel kartlar, +4 itirazı, son kart bildirimi ve 500 puanlık maç. Ceza kartları üst üste eklenmez. İki oyuncuda yön değiştirme de sıra atlatır. Bir sonraki hamle başlamadan yakalanan oyuncu iki kart çeker. İtirazda el gösterilmez; sunucu sonucu açıklar ve cezayı uygular.
 

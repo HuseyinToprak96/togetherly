@@ -85,6 +85,12 @@ test('Renk Sırası uses a full screen with accessible room seats and confirmed 
       `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', drawUrl.href,
     ], { timeout: 15_000 })
     assert.equal(drawOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Empty turn draws once and highlights the drawn special card')
+    const soundUrl = new URL('tests/fixtures/colorTurn.html?sound=1', server.resolvedUrls.local[0])
+    const { stdout: soundOutput } = await promisify(execFile)(chrome, [
+      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', soundUrl.href,
+    ], { timeout: 15_000 })
+    assert.equal(soundOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Special cards have distinct sounds and can be muted')
   } finally {
     await server.close()
     await rm(profile, { recursive: true, force: true })
