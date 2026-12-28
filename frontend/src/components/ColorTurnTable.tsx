@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { errorMessage } from '../lib/api'
-import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView } from '../lib/types'
+import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView, Member } from '../lib/types'
 import { TransientError } from './TransientError'
+import { PhaserColorTurnArena } from './PhaserColorTurnArena'
 import './ColorTurnTable.css'
 
 const colors = { red: 'Kırmızı', yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi' } as const
@@ -33,11 +34,13 @@ type Props = {
   serverOffset?: number
   onAction: (move: ColorTurnMove) => Promise<unknown>
   showHeading?: boolean
+  members?: Member[]
 }
 
 function tableSeat(index: number, count: number) {
-  const angle = index * 2 * Math.PI / count - Math.PI / 2
-  return { left: `${50 + 43 * Math.cos(angle)}%`, top: `${50 + 43 * Math.sin(angle)}%` }
+  const left = count === 1 ? 50 : 16 + index * 68 / (count - 1)
+  const top = count <= 2 ? 28 : index === 0 || index === count - 1 ? 32 : 15
+  return { left: `${left}%`, top: `${top}%` }
 }
 
 export function ColorTurnDialog({ open, onDismiss, seats, groupRoom, children }: {
@@ -71,12 +74,13 @@ export function ColorTurnDialog({ open, onDismiss, seats, groupRoom, children }:
   </>
 }
 
-export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 0, onAction, showHeading = true }: Props) {
+export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 0, onAction, showHeading = true, members = [] }: Props) {
   const [now, setNow] = useState(Date.now)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ id: number; version: number } | null>(null)
   const [callVersion, setCallVersion] = useState<number | null>(null)
+  const [sceneReady, setSceneReady] = useState(false)
   const previousView = useRef(game)
   const [draws, setDraws] = useState<{ version: number; accountId: string; count: number; position: ReturnType<typeof tableSeat> }[]>([])
   const seat = game.players.find((player) => player.accountId === me)
@@ -150,7 +154,9 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
         <strong>{lobby ? 'Oyuncular bekleniyor' : `${game.round}. el`}</strong>
         <span>{lobby ? `${game.players.length}/${game.capacity} oyuncu` : `Hedef 500 puan · ${game.direction === 1 ? 'Saat yönü ↻' : 'Ters yön ↺'}`}</span>
       </div>
-      <div className="color-turn-arena">
+      <div className="color-turn-arena" data-scene-ready={sceneReady}>
+        <PhaserColorTurnArena view={game} members={members} me={me} disabled={disabled}
+          serverOffset={serverOffset} onPlayCard={play} onReadyChange={setSceneReady} />
         <ul className="color-turn-players" aria-label="Masa koltukları ve puanlar">
           {game.players.map((player, index) => <li key={player.accountId} data-turn={player === turn}
             style={tableSeat(index, game.players.length)}>
