@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { errorMessage } from '../lib/api'
 import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView } from '../lib/types'
 import { TransientError } from './TransientError'
+import { PhaserColorTurnArena } from './PhaserColorTurnArena'
 import './ColorTurnTable.css'
 
 const colors = { red: 'Kırmızı', yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi' } as const
@@ -151,6 +152,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
         <span>{lobby ? `${game.players.length}/${game.capacity} oyuncu` : `Hedef 500 puan · ${game.direction === 1 ? 'Saat yönü ↻' : 'Ters yön ↺'}`}</span>
       </div>
       <div className="color-turn-arena">
+        <PhaserColorTurnArena />
         <ul className="color-turn-players" aria-label="Masa koltukları ve puanlar">
           {game.players.map((player, index) => <li key={player.accountId} data-turn={player === turn}
             style={tableSeat(index, game.players.length)}>

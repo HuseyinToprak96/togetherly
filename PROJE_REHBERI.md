@@ -249,6 +249,8 @@ Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyu
 
 Oyun, [klasik 108 kartlık W2085 kurallarını](https://service.mattel.com/instruction_sheets/W2085-Eng.pdf) esas alır: dört renk, yedi başlangıç kartı, kart/simge eşleştirme, özel kartlar, +4 itirazı, son kart bildirimi ve 500 puanlık maç. Ceza kartları üst üste eklenmez. İki oyuncuda yön değiştirme de sıra atlatır. Bir sonraki hamle başlamadan yakalanan oyuncu iki kart çeker. İtirazda el gösterilmez; sunucu sonucu açıklar ve cezayı uygular.
 
+Oyun masasının dekoratif zemini Phaser ile çizilir; oyuncu adları, kart eylemleri ve erişilebilir oyun kontrolleri React/HTML olarak kalır. Phaser yalnızca `ColorTurnView` ile sunum yapar; hamleler mevcut SignalR sözleşmesi ve sunucu kuralları üzerinden ilerler.
+
 Çevrimiçi masada hamle süresi 30 saniyedir; süre dolarsa normal turda bir kart çekilip pas geçilir, açılış rengi otomatik seçilir veya bekleyen +4 kabul edilir. Kopan oyuncu 60 saniye içinde aynı hesapla dönebilir; dönmezse maç galip ilan edilmeden kapanır. Masa sunucu belleğindedir; oda etkinliği kapanınca veya sunucu yeniden başlayınca maç saklanmaz.
 
 ## 9. Özellik eşlemesi
