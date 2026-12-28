@@ -7,16 +7,15 @@
   <link rel="stylesheet" href="/src/App.css">
 </head>
 <body>
-  <main id="root"></main>
+  <div id="root"></div>
   <script type="module">
     import React from 'react'
     import { createRoot } from 'react-dom/client'
-    import { ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
+    import { ColorTurnDialog, ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
 
     const query = new URLSearchParams(location.search)
     const capacity = Number(query.get('capacity'))
     document.documentElement.dataset.appTheme = query.get('theme')
-    document.getElementById('root').style.width = `${query.get('width')}px`
     const root = createRoot(document.getElementById('root'))
     const players = [
       { accountId: 'deniz', name: 'Deniz', cardCount: 7, score: 0 },
@@ -31,10 +30,20 @@
       direction: 1, hand: [], playableCardIds: [], roundPoints: 0, message: 'Örnek masa',
     }
     const moves = []
-    const render = (view, me = 'deniz') => root.render(React.createElement(ColorTurnTable, {
-      game: view, me, connected: true, canManage: me === 'deniz',
-      onAction: async (move) => { moves.push(move) },
-    }))
+    const h = React.createElement
+    function RoomFixture({ view, me }) {
+      const [open, setOpen] = React.useState(false)
+      return h('main', { className: 'app-shell' },
+        h('div', { className: 'room-main-flow' },
+          h('section', { className: 'room-people-section private-room-people' },
+            h('div', { className: 'room-people-grid' },
+              ...players.map((player) => h('div', { className: 'room-person-card', key: player.accountId }, player.name)))),
+          h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')),
+        h(ColorTurnDialog, { open, onDismiss: () => setOpen(false) },
+          h(ColorTurnTable, { game: view, me, connected: true, canManage: me === 'deniz', showHeading: false,
+            onAction: async (move) => { moves.push(move) } })))
+    }
+    const render = (view, me = 'deniz') => root.render(h(RoomFixture, { view, me }))
     const wait = async (fn) => {
       for (let i = 0; i < 100; i++) {
         const value = fn()
@@ -46,41 +55,83 @@
     const button = (name) => [...document.querySelectorAll('button')].find((el) =>
       el.getAttribute('aria-label') === name || el.textContent.trim() === name)
     const check = (condition, message) => { if (!condition) throw new Error(message) }
-    try {
-      render(game)
-      check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
-      check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')
-      render({ ...game, players, version: 1 })
-      const start = await wait(() => !button('Oyunu başlat')?.disabled && button('Oyunu başlat'))
-      check(document.querySelector('.color-turn-toolbar').textContent.includes(`2/${capacity} oyuncu`), 'İkinci koltuk gösterilmiyor')
-      start.click()
-      check(moves.at(-1)?.action === 'start' && moves.at(-1)?.version === 1, 'İki oyuncuyla başlatılamadı')
+    const seats = () => [...document.querySelectorAll('.room-person-card')].map((seat) => {
+      const { x, y, width, height } = seat.getBoundingClientRect()
+      return [x, y, width, height]
+    })
+    const dialog = () => document.querySelector('.color-turn-dialog')
+    if (window === window.top) {
+      // Headless Chrome's outer window can be wider than the requested mobile viewport.
+      const frame = document.createElement('iframe')
+      Object.assign(frame.style, { display: 'block', border: '0', width: `${query.get('width')}px`, height: '768px' })
+      window.addEventListener('message', (event) => {
+        if (event.origin === location.origin && event.source === frame.contentWindow) document.body.dataset.result = event.data
+      })
+      frame.src = location.href
+      document.body.append(frame)
+    } else {
+      try {
+        check(innerWidth === Number(query.get('width')), 'Yanlış ekran genişliği')
+        render(game)
+        const reopen = await wait(() => button('Renk Sırası masasını aç'))
+        const roomSeats = seats()
+        check(roomSeats.length === 2 && roomSeats.every((seat) => seat[3] > 0), 'Oda koltukları görünmüyor')
+        reopen.focus()
+        reopen.click()
+        await wait(() => dialog()?.matches(':modal'))
+        check(JSON.stringify(seats()) === JSON.stringify(roomSeats), 'Pencere oda koltuklarının düzenini değiştirdi')
+        check(document.activeElement === button('Oyun penceresini kapat'), 'Kapat düğmesi odaklanmadı')
+        check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
+        check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')
+        render({ ...game, players, version: 1 })
+        const start = await wait(() => !button('Oyunu başlat')?.disabled && button('Oyunu başlat'))
+        check(document.querySelector('.color-turn-toolbar').textContent.includes(`2/${capacity} oyuncu`), 'İkinci koltuk gösterilmiyor')
+        start.click()
+        check(moves.at(-1)?.action === 'start' && moves.at(-1)?.version === 1, 'İki oyuncuyla başlatılamadı')
 
-      const view = { ...game, players, phase: 'turn', round: 1, turnAccountId: 'deniz', deadline: Date.now() + 30000,
-        stockCount: 93, topCard: { id: 10, color: 'red', kind: 'number', number: 9 }, color: 'red',
-        hand, playableCardIds: [1, 2], version: 2 }
-      render(view)
-      const wild = await wait(() => button('Dört kart çektir ve renk seç'))
-      check(button('Mavi 1').disabled && !button('Kırmızı 8').disabled, 'Uygun olmayan kart etkin')
-      wild.click()
-      const yellow = await wait(() => button('Sarı'))
-      check(document.querySelector('.color-turn-chooser').textContent.includes('4 kartı sen çekersin'), 'Risk uyarısı eksik')
-      yellow.click()
-      await wait(() => moves.at(-1)?.color === 'yellow')
-      check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 1 && moves.at(-1).version === 2, 'Joker ve renk birlikte gönderilmedi')
-      const width = document.querySelector('.color-turn').getBoundingClientRect().width
-      check(document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
-        document.querySelector('.color-turn-cards').clientWidth < width, 'Kartlar sayfanın dışına taşıyor')
+        const view = { ...game, players, phase: 'turn', round: 1, turnAccountId: 'deniz', deadline: Date.now() + 30000,
+          stockCount: 93, topCard: { id: 10, color: 'red', kind: 'number', number: 9 }, color: 'red',
+          hand, playableCardIds: [1, 2], version: 2 }
+        render(view)
+        await wait(() => button('Kırmızı 8'))
+        const moveCount = moves.length
+        button('Oyun penceresini kapat').click()
+        await wait(() => !dialog()?.open)
+        check(document.activeElement === reopen, 'Pencere kapanınca odak odaya dönmedi')
+        check(moves.length === moveCount, 'Pencereyi kapatmak oyun hamlesi gönderdi')
+        check(JSON.stringify(seats()) === JSON.stringify(roomSeats), 'Pencere kapanınca koltuklar yer değiştirdi')
+        render({ ...view, message: 'Masa açık kalıyor' })
+        await wait(() => dialog().textContent.includes('Masa açık kalıyor'))
+        check(!dialog().open, 'Masa güncellenince pencere kendiliğinden açıldı')
+        reopen.click()
+        await wait(() => dialog().open)
+        const wild = await wait(() => button('Dört kart çektir ve renk seç'))
+        check(button('Mavi 1').disabled && !button('Kırmızı 8').disabled, 'Uygun olmayan kart etkin')
+        wild.click()
+        const yellow = await wait(() => button('Sarı'))
+        check(document.querySelector('.color-turn-chooser').textContent.includes('4 kartı sen çekersin'), 'Risk uyarısı eksik')
+        yellow.click()
+        await wait(() => moves.at(-1)?.color === 'yellow')
+        check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 1 && moves.at(-1).version === 2, 'Joker ve renk birlikte gönderilmedi')
+        const width = document.querySelector('.color-turn').getBoundingClientRect().width
+        const bounds = dialog().getBoundingClientRect()
+        check(document.documentElement.scrollWidth <= document.documentElement.clientWidth &&
+          document.querySelector('.color-turn-cards').clientWidth < width &&
+          bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight &&
+          dialog().scrollWidth === dialog().clientWidth, 'Oyun penceresi ekrana sığmıyor')
 
-      render({ ...view, hand: [], playableCardIds: [], phase: 'challenge', turnAccountId: 'ece', version: 3 }, 'viewer')
-      await wait(() => document.body.textContent.includes('Masayı izliyorsun'))
-      check(!button('+4’e itiraz et') && !document.querySelector('.color-turn-hand'), 'İzleyici el veya hamle görüyor')
-      render({ ...view, hand: [hand[2]], playableCardIds: [], phase: 'challenge', turnAccountId: 'ece', version: 3 }, 'ece')
-      ;(await wait(() => button('+4’e itiraz et'))).click()
-      await wait(() => moves.at(-1)?.action === 'challenge')
-      document.body.dataset.result = 'ok'
-    } catch (error) {
-      document.body.dataset.result = error.message
+        render({ ...view, hand: [], playableCardIds: [], phase: 'challenge', turnAccountId: 'ece', version: 3 }, 'viewer')
+        await wait(() => document.body.textContent.includes('Masayı izliyorsun'))
+        check(!button('+4’e itiraz et') && !document.querySelector('.color-turn-hand'), 'İzleyici el veya hamle görüyor')
+        render({ ...view, hand: [hand[2]], playableCardIds: [], phase: 'challenge', turnAccountId: 'ece', version: 3 }, 'ece')
+        ;(await wait(() => button('+4’e itiraz et'))).click()
+        await wait(() => moves.at(-1)?.action === 'challenge')
+        dialog().dispatchEvent(new Event('cancel', { cancelable: true }))
+        await wait(() => !dialog()?.open)
+        parent.postMessage('ok', location.origin)
+      } catch (error) {
+        parent.postMessage(error.message, location.origin)
+      }
     }
   </script>
 </body>

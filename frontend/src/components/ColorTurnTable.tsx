@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { errorMessage } from '../lib/api'
 import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView } from '../lib/types'
 import { TransientError } from './TransientError'
@@ -32,10 +32,34 @@ type Props = {
   connected: boolean
   serverOffset?: number
   onAction: (move: ColorTurnMove) => Promise<unknown>
-  onClose?: () => void
+  showHeading?: boolean
 }
 
-export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 0, onAction, onClose }: Props) {
+export function ColorTurnDialog({ open, onDismiss, children }: {
+  open: boolean
+  onDismiss: () => void
+  children: ReactNode
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!open || !dialog) return
+    dialog.showModal()
+    return () => dialog.close()
+  }, [open])
+
+  return <dialog ref={dialogRef} id="room-color-turn-dialog" className="color-turn-dialog"
+    aria-labelledby="room-color-turn-title" onCancel={(event) => { event.preventDefault(); onDismiss() }}>
+    <header className="color-turn-dialog-heading">
+      <h2 id="room-color-turn-title">Renk Sırası</h2>
+      <button type="button" className="ghost-button room-toolbar-icon" onClick={onDismiss}
+        aria-label="Oyun penceresini kapat" title="Odaya dön" autoFocus>×</button>
+    </header>
+    <div className="color-turn-dialog-content">{children}</div>
+  </dialog>
+}
+
+export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 0, onAction, showHeading = true }: Props) {
   const [now, setNow] = useState(Date.now)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -86,8 +110,8 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
 
   return <section className="color-turn" aria-label="Renk Sırası masası">
     <header className="color-turn-header">
-      <div><p className="color-turn-kicker">KART MASASI · {game.capacity === 2 ? '2' : `2–${game.capacity}`} KİŞİ</p><h2>Renk Sırası</h2></div>
-      {onClose && <button type="button" className="secondary-button" onClick={onClose}>Masayı kapat</button>}
+      <p className="color-turn-kicker">KART MASASI · {game.capacity === 2 ? '2' : `2–${game.capacity}`} KİŞİ</p>
+      {showHeading && <h2>Renk Sırası</h2>}
     </header>
     <div className="color-turn-board">
       <div className="color-turn-toolbar">

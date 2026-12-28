@@ -45,7 +45,7 @@ test('the control room displays public room and game sections without a redundan
   }
 })
 
-test('Renk Sırası plays and fits on a narrow screen and a desktop in both themes', { timeout: 60_000 }, async (t) => {
+test('Renk Sırası uses a playable popup while preserving the seats on mobile and desktop', { timeout: 60_000 }, async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }

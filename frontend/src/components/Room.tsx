@@ -15,7 +15,7 @@ import { Icon as MemberActionIcon } from './Icons'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
 import { MemoryMatch } from './MemoryMatch'
-import { ColorTurnTable } from './ColorTurnTable'
+import { ColorTurnDialog, ColorTurnTable } from './ColorTurnTable'
 import { GroupTournament } from './GroupTournament'
 import { PairGameLobby } from './PairGameLobby'
 import { Okey101Game } from './Okey101Game'
@@ -233,6 +233,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [publicBanBusy, setPublicBanBusy] = useState(false)
   const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
+  const [colorTurnHidden, setColorTurnHidden] = useState(false)
   const [showSeatPrompt, setShowSeatPrompt] = useState(false)
   const [previousSeatPromptKey, setPreviousSeatPromptKey] = useState<string | null>(null)
   const [seatPromptBusy, setSeatPromptBusy] = useState(false)
@@ -623,6 +624,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const colorTurnAccountId = me && !me.isGuest && !me.isAdminMonitor && !me.isHiddenFromListeners &&
     (!state?.isOneToOne || canManageRoom) ? me.accountId : null
   const canManageColorTurn = Boolean(colorTurnAccountId && canManageRoom)
+  const colorTurnActive = gamesEnabled && state?.activeGame === 'renk-sirasi'
+  if (!colorTurnActive && colorTurnHidden) setColorTurnHidden(false)
+  const colorTurnOpen = colorTurnActive && !colorTurnHidden && !backgrounded && !showRoomSettings && !showGames &&
+    !call.previewOpen && !showGuests && !showPairExpiryPrompt && !(state.isOneToOne && showPairOkey) &&
+    !(state.truthOrDareGameOpen && canPlayTruthOrDare)
   const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
     me?.accountId && me.seatIndex != null)
   const availableRoomGames = state ? GAMES.filter((game) => {
@@ -645,7 +651,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     state.activeGame === 'backgammon' ||
     state.activeGame === 'memory-match' ||
     state.activeGame === 'okey101' ||
-    state.activeGame === 'renk-sirasi' ||
     pairTableActive
   ))
   const groupTwoPlayerGameActive = Boolean(gamesEnabled && isGroupRoom &&
@@ -1104,7 +1109,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       return
     }
 
-    if (state.activeGame === game) return
+    if (state.activeGame === game) {
+      if (game === 'renk-sirasi') setColorTurnHidden(false)
+      return
+    }
     setActivityBusy(true)
     setSocialError(null)
     try {
@@ -1286,6 +1294,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     </div>
   )
   const actionNotice = settingNotice || socialNotice || extensionNotice
+  const socialErrorNotice = socialError && (
+    <TransientError message={socialError} onDismiss={() => setSocialError(null)}>
+      <div className="banner error" role="alert">{socialError}</div>
+    </TransientError>
+  )
 
   const fitPublicSeats = state.isPublic && state.seatsRequired && !state.listenerOnly && !state.isAdminControlRoom
   const listenerMembers = state.members.filter((member) => !member.isHiddenFromListeners && !isVoiceMember(state, member, serverNow))
@@ -1310,7 +1323,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         <OwnerReturnCountdown key={state.dailyOwnerReturnUntil} deadline={state.dailyOwnerReturnUntil} serverOffset={state.serverOffset} />}
       {hasAdminRoomBackground && activeThemeStyle && <div className="room-admin-theme-layer" aria-hidden="true" style={activeThemeStyle} />}
       <div className="room-toast-stack" aria-live="polite">
-        {!showRoomSettings && !showGames && actionNotice}
+        {!showRoomSettings && !showGames && !colorTurnOpen && actionNotice}
         {socialFeaturesError && (
           <div>
             <TransientError message={socialFeaturesError}><div className="banner error" role="alert">Sosyal ayarlar alınamadı: {socialFeaturesError}</div></TransientError>
@@ -1323,11 +1336,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               {displayErrorMessage(call.error || room.error || '')}
           </div></TransientError>
         )}
-        {!showRoomSettings && socialError && (
-          <TransientError message={socialError} onDismiss={() => setSocialError(null)}><div className="banner error" role="alert" onClick={() => setSocialError(null)}>
-            {socialError} <span>✕</span>
-          </div></TransientError>
-        )}
+        {!showRoomSettings && !colorTurnOpen && socialErrorNotice}
       </div>
       <header className={`topbar${state.isPublic ? ' public-room-topbar' : ''}`}>
         <div className="brand room-brand">
@@ -2068,11 +2077,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         {privateRoom && state.screenShare && <ScreenSharePanel screen={screen} share={state.screenShare} me={state.you}
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
-        {gamesEnabled && state.activeGame === 'renk-sirasi' && (state.colorTurn
-          ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
-              canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
-              onAction={room.playColorTurn} onClose={canManageColorTurn ? () => void selectGame(null) : undefined} />
-          : <p className="account-empty">Renk Sırası masası yükleniyor…</p>)}
+        {colorTurnActive && (
+          <button type="button" className="secondary-button" aria-haspopup="dialog" aria-expanded={colorTurnOpen}
+            aria-controls="room-color-turn-dialog" onClick={() => setColorTurnHidden(false)}>Renk Sırası masasını aç</button>
+        )}
         {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) ||
           state.isPublic && privateTeamGame === 'pisti' || state.isOneToOne && privateTeamGame === 'pisti') && (
           <div className="private-team-game-room">
@@ -2399,6 +2407,16 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         )}
       </div>
       </div>
+      {colorTurnActive && <ColorTurnDialog open={colorTurnOpen} onDismiss={() => setColorTurnHidden(true)}>
+        {colorTurnOpen && socialErrorNotice}
+        {canManageColorTurn && <button type="button" className="secondary-button color-turn-end-table"
+          disabled={status !== 'online' || activityBusy} onClick={() => void selectGame(null)}>Masayı herkes için kapat</button>}
+        {state.colorTurn
+          ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
+              canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
+              onAction={room.playColorTurn} showHeading={false} />
+          : <p className="account-empty" role="status">Renk Sırası masası yükleniyor…</p>}
+      </ColorTurnDialog>}
       <TruthOrDareGame
         open={Boolean(state.truthOrDareGameOpen && gamesEnabled && canPlayTruthOrDare && !backgrounded)}
         participants={state.members.filter((member) => !member.isAdminMonitor && isVoiceMember(state, member, serverNow))}

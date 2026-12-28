@@ -7,7 +7,7 @@ const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'ut
 const lobbySource = await readFile(new URL('../src/components/PrivateTeamGameLobby.tsx', import.meta.url), 'utf8')
 const pistiSource = await readFile(new URL('../src/components/TeamPistiTable.tsx', import.meta.url), 'utf8')
 
-test('active games apply the full room game layout for every supported game mode', () => {
+test('inline games apply the full room game layout', () => {
   assert.match(roomSource, /const roomGameActive = Boolean/)
   assert.match(roomSource, /roomGameActive \? ' room-game-active' : ''/)
   assert.match(roomSource, /tabooActive/)
@@ -17,6 +17,13 @@ test('active games apply the full room game layout for every supported game mode
   assert.match(roomSource, /state\.activeGame === 'memory-match'/)
   assert.match(roomSource, /state\.activeGame === 'okey101'/)
   assert.match(roomSource, /pairTableActive/)
+})
+
+test('Renk Sırası uses a popup without enabling the layout that hides room seats', () => {
+  const layout = roomSource.slice(roomSource.indexOf('const roomGameActive ='), roomSource.indexOf('const groupTwoPlayerGameActive ='))
+  assert.doesNotMatch(layout, /renk-sirasi|colorTurn/)
+  assert.match(roomSource, /colorTurnActive && <ColorTurnDialog/)
+  assert.match(roomSource, /aria-controls="room-color-turn-dialog" onClick=\{\(\) => setColorTurnHidden\(false\)\}/)
 })
 
 test('two-person games are offered in pair and public rooms', () => {
