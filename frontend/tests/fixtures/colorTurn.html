@@ -30,18 +30,20 @@
       direction: 1, hand: [], playableCardIds: [], roundPoints: 0, message: 'Örnek masa',
     }
     const moves = []
+    const groupRoom = capacity === 6
+    const roomMembers = groupRoom ? ['Deniz', 'Ece', 'Ada', 'Efe', 'Can', 'Elif'] : ['Deniz', 'Ece']
     const h = React.createElement
     function RoomFixture({ view, me }) {
       const [open, setOpen] = React.useState(false)
       return h('main', { className: 'app-shell' },
         h('div', { className: 'room-main-flow' },
-          h('section', { className: 'room-people-section private-room-people' },
-            h('div', { className: 'room-people-grid' },
-              ...players.map((player) => h('div', { className: 'room-person-card', key: player.accountId }, player.name)))),
-          h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')),
-        h(ColorTurnDialog, { open, onDismiss: () => setOpen(false) },
-          h(ColorTurnTable, { game: view, me, connected: true, canManage: me === 'deniz', showHeading: false,
-            onAction: async (move) => { moves.push(move) } })))
+          h(ColorTurnDialog, { open, groupRoom, onDismiss: () => setOpen(false),
+            seats: h('section', { className: 'room-people-section private-room-people' },
+              h('div', { className: 'room-people-grid' },
+                ...roomMembers.map((name) => h('div', { className: 'room-person-card', key: name }, name)))) },
+            h(ColorTurnTable, { game: view, me, connected: true, canManage: me === 'deniz', showHeading: false,
+              onAction: async (move) => { moves.push(move) } })),
+          h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')))
     }
     const render = (view, me = 'deniz') => root.render(h(RoomFixture, { view, me }))
     const wait = async (fn) => {
@@ -75,11 +77,25 @@
         render(game)
         const reopen = await wait(() => button('Renk Sırası masasını aç'))
         const roomSeats = seats()
-        check(roomSeats.length === 2 && roomSeats.every((seat) => seat[3] > 0), 'Oda koltukları görünmüyor')
+        check(roomSeats.length === roomMembers.length && roomSeats.every((seat) => seat[3] > 0), 'Oda koltukları görünmüyor')
         reopen.focus()
         reopen.click()
         await wait(() => dialog()?.matches(':modal'))
-        check(JSON.stringify(seats()) === JSON.stringify(roomSeats), 'Pencere oda koltuklarının düzenini değiştirdi')
+        const popup = dialog().getBoundingClientRect()
+        check(popup.left === 0 && popup.top === 0 && popup.width === innerWidth && popup.height === innerHeight, 'Pencere ekranı doldurmuyor')
+        const row = dialog().querySelector('.room-people-grid')
+        const content = dialog().querySelector('.color-turn-dialog-content')
+        check(Boolean(row) === groupRoom, 'Koltuk sırası yanlış oda türünde gösterildi')
+        if (row) {
+          const activeSeats = seats()
+          check(activeSeats.every((seat) => seat[1] === activeSeats[0][1]), 'Koltuklar tek sırada değil')
+          check(content.getBoundingClientRect().top >= row.getBoundingClientRect().bottom &&
+            content.getBoundingClientRect().bottom === popup.bottom, 'Oyun kalan alanı kullanmıyor')
+          if (innerWidth === 320) {
+            row.scrollLeft = row.scrollWidth
+            check(row.scrollLeft > 0, 'Taşan koltuklar yatay kaydırılamıyor')
+          }
+        }
         check(document.activeElement === button('Oyun penceresini kapat'), 'Kapat düğmesi odaklanmadı')
         check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
         check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')

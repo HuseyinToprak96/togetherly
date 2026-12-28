@@ -45,7 +45,7 @@ test('the control room displays public room and game sections without a redundan
   }
 })
 
-test('Renk Sırası uses a playable popup while preserving the seats on mobile and desktop', { timeout: 60_000 }, async (t) => {
+test('Renk Sırası fills pair screens and keeps a scrollable voice row in group rooms', { timeout: 60_000 }, async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
@@ -55,13 +55,13 @@ test('Renk Sırası uses a playable popup while preserving the seats on mobile a
   const server = await createServer({ logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } })
   try {
     await server.listen()
-    for (const [width, theme, capacity] of [[320, 'day', 2], [1024, 'night', 6]]) {
+    for (const [width, theme, capacity] of [[320, 'day', 2], [320, 'day', 6], [1024, 'night', 6]]) {
       const url = new URL(`tests/fixtures/colorTurn.html?width=${width}&theme=${theme}&capacity=${capacity}`, server.resolvedUrls.local[0])
       const { stdout } = await promisify(execFile)(chrome, [
         '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
         `--user-data-dir=${profile}`, `--window-size=${width},844`, '--virtual-time-budget=10000', '--dump-dom', url.href,
       ], { timeout: 15_000 })
-      assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', `${width}px ${theme}`)
+      assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', `${width}px ${theme}, capacity ${capacity}`)
     }
   } finally {
     await server.close()

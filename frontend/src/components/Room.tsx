@@ -627,7 +627,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const colorTurnActive = gamesEnabled && state?.activeGame === 'renk-sirasi'
   if (!colorTurnActive && colorTurnHidden) setColorTurnHidden(false)
   const colorTurnOpen = colorTurnActive && !colorTurnHidden && !backgrounded && !showRoomSettings && !showGames &&
-    !call.previewOpen && !showGuests && !showPairExpiryPrompt && !(state.isOneToOne && showPairOkey) &&
+    !call.previewOpen && !showGuests && !showPairExpiryPrompt && !reportTarget && !publicBanTarget && !(state.isOneToOne && showPairOkey) &&
     !(state.truthOrDareGameOpen && canPlayTruthOrDare)
   const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
     me?.accountId && me.seatIndex != null)
@@ -1918,7 +1918,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               roomGiftEffects={room.roomGiftEffects} />}
         </section>
       )}
-      <RoomPeopleGrid
+      <ColorTurnDialog open={colorTurnOpen} groupRoom={!state.isOneToOne} onDismiss={() => setColorTurnHidden(true)}
+        seats={<RoomPeopleGrid
         members={cameraMembers}
         me={state.you}
         canKick={state.canKick || canAdminKick}
@@ -1988,7 +1989,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         sendingRoomCardTo={sendingRoomCardTo}
         visibleMembers={state.isOneToOne ? visibleRoomMembers : tabooActive
           ? visibleRoomMembers.filter((member) => (member.inTabooVoice || member.seatIndex != null) && !state.tabooSelections.some((player) => player.connectionId === member.connectionId))
-          : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam) : visibleRoomMembers.filter((member) => member.mic || member.cam)}
+          : state.isPublic && state.seatsRequired ? visibleRoomMembers.filter((member) => isGroupRoom && member.seatIndex == null && member.cam)
+            : visibleRoomMembers.filter((member) => member.mic || member.cam || colorTurnOpen && isVoiceMember(state, member, serverNow))}
         cinemaSeats={canUseYouTube && (state.cinemaMode || state.karaokeMode) ? state.cinemaSeats : undefined}
         guests={listenerMembers}
         additionalGuests={state.additionalListeners}
@@ -2003,7 +2005,18 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         likedMemberConnectionIds={state.likedMemberConnectionIds}
         onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
         connected={status === 'online'}
-      />
+      />}>
+        {colorTurnActive && <>
+          {colorTurnOpen && socialErrorNotice}
+          {canManageColorTurn && <button type="button" className="secondary-button color-turn-end-table"
+            disabled={status !== 'online' || activityBusy} onClick={() => void selectGame(null)}>Masayı herkes için kapat</button>}
+          {state.colorTurn
+            ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
+                canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
+                onAction={room.playColorTurn} showHeading={false} />
+            : <p className="account-empty" role="status">Renk Sırası masası yükleniyor…</p>}
+        </>}
+      </ColorTurnDialog>
       {isMeetingPoint && <Suspense fallback={<p className="account-empty">Buluşma Noktası yükleniyor…</p>}><MeetingPointRoom
         members={state.members}
         me={state.you}
@@ -2407,16 +2420,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         )}
       </div>
       </div>
-      {colorTurnActive && <ColorTurnDialog open={colorTurnOpen} onDismiss={() => setColorTurnHidden(true)}>
-        {colorTurnOpen && socialErrorNotice}
-        {canManageColorTurn && <button type="button" className="secondary-button color-turn-end-table"
-          disabled={status !== 'online' || activityBusy} onClick={() => void selectGame(null)}>Masayı herkes için kapat</button>}
-        {state.colorTurn
-          ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
-              canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
-              onAction={room.playColorTurn} showHeading={false} />
-          : <p className="account-empty" role="status">Renk Sırası masası yükleniyor…</p>}
-      </ColorTurnDialog>}
       <TruthOrDareGame
         open={Boolean(state.truthOrDareGameOpen && gamesEnabled && canPlayTruthOrDare && !backgrounded)}
         participants={state.members.filter((member) => !member.isAdminMonitor && isVoiceMember(state, member, serverNow))}

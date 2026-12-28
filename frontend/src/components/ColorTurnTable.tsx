@@ -35,9 +35,11 @@ type Props = {
   showHeading?: boolean
 }
 
-export function ColorTurnDialog({ open, onDismiss, children }: {
+export function ColorTurnDialog({ open, onDismiss, seats, groupRoom, children }: {
   open: boolean
   onDismiss: () => void
+  seats?: ReactNode
+  groupRoom?: boolean
   children: ReactNode
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -48,15 +50,20 @@ export function ColorTurnDialog({ open, onDismiss, children }: {
     return () => dialog.close()
   }, [open])
 
-  return <dialog ref={dialogRef} id="room-color-turn-dialog" className="color-turn-dialog"
-    aria-labelledby="room-color-turn-title" onCancel={(event) => { event.preventDefault(); onDismiss() }}>
-    <header className="color-turn-dialog-heading">
-      <h2 id="room-color-turn-title">Renk Sırası</h2>
-      <button type="button" className="ghost-button room-toolbar-icon" onClick={onDismiss}
-        aria-label="Oyun penceresini kapat" title="Odaya dön" autoFocus>×</button>
-    </header>
-    <div className="color-turn-dialog-content">{children}</div>
-  </dialog>
+  const showSeatRow = open && groupRoom
+  return <>
+    {!showSeatRow && seats}
+    <dialog ref={dialogRef} id="room-color-turn-dialog" className="color-turn-dialog"
+      aria-labelledby="room-color-turn-title" onCancel={(event) => { event.preventDefault(); onDismiss() }}>
+      <header className="color-turn-dialog-heading">
+        <h2 id="room-color-turn-title">Renk Sırası</h2>
+        <button type="button" className="ghost-button room-toolbar-icon" onClick={onDismiss}
+          aria-label="Oyun penceresini kapat" title="Odaya dön" autoFocus>×</button>
+      </header>
+      {showSeatRow && <div className="color-turn-dialog-seats">{seats}</div>}
+      <div className="color-turn-dialog-content">{children}</div>
+    </dialog>
+  </>
 }
 
 export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 0, onAction, showHeading = true }: Props) {

@@ -11,23 +11,23 @@
 }
 .color-turn-dialog {
   box-sizing: border-box;
-  width: min(820px, calc(100% - 24px));
-  max-height: min(80dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px));
-  margin: auto;
-  padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: var(--app-height);
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overflow: hidden;
+  border: 0;
   background: var(--panel);
   color: var(--ink);
-  box-shadow: 0 20px 60px #0006;
 }
+.color-turn-dialog[open] { display: flex; flex-direction: column; }
 .color-turn-dialog::backdrop { background: #0006; }
 .color-turn-dialog-heading {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -38,11 +38,26 @@
 }
 .color-turn-dialog-heading h2 { margin: 0; font-size: clamp(20px, 5vw, 26px); }
 .color-turn-dialog-heading button { font-size: 22px; }
-.color-turn-dialog-content { padding: 12px 14px; }
-.color-turn-end-table { margin-bottom: 12px; }
-@media (max-width: 640px) {
-  .color-turn-dialog { max-height: min(72dvh, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)); margin-bottom: max(12px, env(safe-area-inset-bottom)); }
+.color-turn-dialog-seats { flex: none; min-width: 0; }
+.color-turn-dialog-seats > .room-people-section { margin: 0; padding: 0; max-width: none; }
+.color-turn-dialog-seats .room-people-section > .room-people-grid {
+  display: flex;
+  max-width: none;
+  gap: 8px;
+  padding: 6px 14px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
+.color-turn-dialog-seats .room-people-grid > .room-person-card {
+  flex: 0 0 clamp(76px, 22vw, 106px);
+  height: clamp(68px, 13dvh, 100px);
+  min-height: 0;
+}
+.color-turn-dialog-seats .private-room-people .room-person-copy { inset: auto 2px 2px; height: 25px; padding-inline: 3px 26px; }
+.color-turn-dialog-seats .private-room-people .room-seat-mic-indicator { width: 22px; height: 22px; }
+.color-turn-dialog-seats .private-room-people .room-seat-reactions { bottom: 30px; right: 2px; }
+.color-turn-dialog-content { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 14px; }
+.color-turn-end-table { margin-bottom: 12px; }
 .color-turn-toolbar, .color-turn-hand-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .color-turn-header { margin-bottom: 10px; }
 .color-turn-header h2 { margin: 0; font-size: clamp(23px, 5vw, 34px); line-height: 1.13; }
