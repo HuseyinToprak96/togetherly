@@ -380,6 +380,8 @@ export type ColorTurnView = {
   roundPoints: number
   pendingDrawTwo: number
   message: string
+  drawEffect?: { version: number; accountId: string; count: number; startedAt: number; endsAt: number } | null
+  drawTwoCards?: ColorTurnCard[]
 }
 export type ColorTurnMove = Pick<ColorTurnView, 'id' | 'version'> & {
   action: 'join' | 'leave' | 'start' | 'reset' | 'play' | 'draw' | 'pass' | 'call' | 'catch' | 'color' | 'accept' | 'challenge' | 'accept-draw'

@@ -155,7 +155,7 @@
   box-shadow: 0 2px 4px #0009;
 }
 .color-turn-player-hand i { width: 11px; height: 15px; border-radius: 2px; }
-.color-turn-draws { position: absolute; inset: 0 14px; z-index: 2; pointer-events: none; }
+.color-turn-draws { position: absolute; inset: 0 14px; z-index: 4; pointer-events: none; }
 .color-turn-draw-card, .color-turn-draw-count { position: absolute; translate: -50% -50%; }
 .color-turn-play-feedback { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .color-turn-play-card {
@@ -240,10 +240,37 @@
   100% { opacity: 0; transform: scale(1); }
 }
 .color-turn-draw-card {
-  width: 24px;
-  height: 33px;
-  border-radius: 4px;
-  animation: color-turn-deal 1.1s cubic-bezier(.2,.68,.32,1) both;
+  width: clamp(32px, 6vw, 48px);
+  aspect-ratio: 0.7;
+  border-radius: 6px;
+  box-shadow: 0 0 12px #ffd35a, 0 4px 12px #000b;
+  animation: color-turn-deal 300ms linear both;
+}
+.color-turn-penalty-stack {
+  position: absolute;
+  left: 58%;
+  top: 60%;
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.color-turn-penalty-cards { display: flex; padding-inline: 8px; }
+.color-turn-penalty-cards .color-turn-card {
+  position: relative;
+  width: clamp(36px, 8vw, 64px);
+  margin-left: -8px;
+  box-shadow: 0 0 8px #ffd35a99, 0 3px 6px #000b;
+}
+.color-turn-penalty-cards .color-turn-card:first-child { margin-left: 0; }
+.color-turn-penalty-stack > strong {
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #211334;
+  color: #ffe487;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .color-turn-draw-count {
   margin-top: -18px;
@@ -252,16 +279,26 @@
   background: var(--felt-accent);
   color: #142720;
   font-size: 13px;
-  animation: color-turn-draw-count 2.2s ease-out both;
+  box-shadow: 0 0 16px #ffd35a99;
+}
+.color-turn-draw-banner {
+  position: absolute;
+  left: 50%;
+  top: 76%;
+  translate: -50% -50%;
+  max-width: 90%;
+  padding: 5px 12px;
+  border: 1px solid #ffd35a;
+  border-radius: 99px;
+  background: #211334ed;
+  color: #ffe487;
+  font-size: clamp(11px, 2.8vw, 15px);
+  text-align: center;
 }
 @keyframes color-turn-deal {
-  0% { left: calc(50% - clamp(26px, 8vw, 46px)); top: calc(50% - 8px); opacity: 0; rotate: -16deg; }
-  15%, 75% { opacity: 1; }
-  100% { opacity: 0; rotate: 4deg; }
-}
-@keyframes color-turn-draw-count {
-  0%, 18%, 100% { opacity: 0; }
-  30%, 86% { opacity: 1; }
+  0% { left: 42%; top: 60%; opacity: 0; transform: scale(.65) rotate(-18deg); }
+  12%, 85% { opacity: 1; }
+  100% { opacity: 0; transform: scale(.8) rotate(8deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .color-turn-draw-card { display: none; }

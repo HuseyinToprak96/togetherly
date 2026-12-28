@@ -5,10 +5,12 @@ namespace WatchTogether.Api.Realtime;
 
 public sealed record ColorTurnCard(int Id, string? Color, string Kind, int? Number = null);
 public sealed record ColorTurnPlayer(Guid AccountId, string Name, int CardCount, int Score, long? ReconnectUntil);
+public sealed record ColorTurnDrawEffect(int Version, Guid AccountId, int Count, long StartedAt, long EndsAt);
 public sealed record ColorTurnView(Guid Id, int Version, string Phase, int Round, int Capacity, ColorTurnPlayer[] Players,
     Guid? TurnAccountId, long? Deadline, int Direction, int StockCount, ColorTurnCard? TopCard,
     string? Color, ColorTurnCard[] Hand, int[] PlayableCardIds, Guid? UncalledAccountId,
-    Guid? WinnerAccountId, int RoundPoints, int PendingDrawTwo, string Message);
+    Guid? WinnerAccountId, int RoundPoints, int PendingDrawTwo, string Message, ColorTurnDrawEffect? DrawEffect,
+    ColorTurnCard[] DrawTwoCards);
 public sealed record ColorTurnMove(Guid Id, int Version, string Action, int? CardId = null, string? Color = null,
     bool CallLastCard = false);
 
@@ -18,6 +20,9 @@ internal sealed class ColorTurnGame
     private const int WinningScore = 500;
     internal const long TurnDuration = 30_000;
     internal const long ReconnectGrace = 60_000;
+    internal const long DrawCardInterval = 300;
+    internal const long DrawAnimationDuration = 300;
+    internal const long DrawTwoAutoDelay = 500;
     internal static readonly IReadOnlyList<string> Colors = ["red", "yellow", "green", "blue"];
 
     private sealed class Player(Guid accountId, string name)
@@ -35,6 +40,7 @@ internal sealed class ColorTurnGame
     private readonly List<Player> _players = [];
     private readonly List<ColorTurnCard> _stock = [];
     private readonly List<ColorTurnCard> _discard = [];
+    private readonly List<ColorTurnCard> _drawTwoCards = [];
     private readonly Func<ColorTurnCard[]> _deal;
     private readonly Func<int, int> _chooseDealer;
     private readonly int _capacity;
@@ -51,10 +57,12 @@ internal sealed class ColorTurnGame
     private int? _uncalled;
     private DrawFour? _drawFour;
     private int _drawTwo;
+    private long? _drawTwoAutoAt;
     private int? _drawTwoWinner;
     private int? _winner;
     private int _roundPoints;
     private string _message = "Oynamak için masaya katıl.";
+    private ColorTurnDrawEffect? _drawEffect;
 
     public ColorTurnGame(Func<ColorTurnCard[]>? deal = null, Func<int, int>? chooseDealer = null, bool isPairRoom = false)
     {
@@ -96,6 +104,7 @@ internal sealed class ColorTurnGame
 
     private ColorTurnCard? Top => _discard.Count == 0 ? null : _discard[^1];
     private bool Timed => _deadline is not null;
+    internal bool AutomaticDrawDue(long now) => _phase == Phase.DrawTwo && _drawTwoAutoAt <= now;
     private int Next(int seats = 1) => (_turn + _direction * seats + _players.Count) % _players.Count;
     private Guid? Account(int? index) => index is { } seat ? _players[seat].AccountId : null;
 
@@ -111,14 +120,19 @@ internal sealed class ColorTurnGame
             p.ReconnectUntil)).ToArray(), Timed ? Account(_turn) : null, _deadline, _direction, _stock.Count, Top,
             _color, hand, player == _turn && _phase is Phase.Turn or Phase.Drawn or Phase.DrawTwo
                 ? hand.Where(CanPlay).Select(c => c.Id).ToArray() : [],
-            Account(_uncalled), Account(_winner), _roundPoints, _drawTwo, _message);
+            Account(_uncalled), Account(_winner), _roundPoints, _drawTwo, _message, _drawEffect,
+            _phase == Phase.DrawTwo ? _drawTwoCards.ToArray() : []);
     }
 
     public void Apply(Guid accountId, string name, bool manager, HashSet<Guid> online, ColorTurnMove move, long now)
     {
         if (move.Id != _id || move.Version != _version)
             throw new HubException("Masa güncellendi. Güncel duruma göre tekrar dene.");
+        if (_drawEffect is { } effect && now < effect.EndsAt)
+            throw new HubException("Kart çekilişi tamamlanana kadar bekle.");
         if (_deadline <= now) throw new HubException("Hamle süresi doldu.");
+        var counts = _players.ToDictionary(p => p.AccountId, p => p.Hand.Count);
+        var previousRound = _round;
         var player = _players.FindIndex(p => p.AccountId == accountId);
         switch (move.Action)
         {
@@ -151,6 +165,8 @@ internal sealed class ColorTurnGame
                 _drawn = _uncalled = null;
                 _drawFour = null;
                 _drawTwo = 0;
+                _drawTwoCards.Clear();
+                _drawTwoAutoAt = null;
                 _drawTwoWinner = null;
                 _winner = null;
                 _stock.Clear();
@@ -191,16 +207,21 @@ internal sealed class ColorTurnGame
             case "accept-draw" when player == _turn && _phase == Phase.DrawTwo:
                 if (_players[player].Hand.Any(card => card.Kind == "draw-two"))
                     throw new HubException("Elinde +2 varken ceza kartlarını kabul edemezsin.");
+                if (_drawTwoAutoAt > now)
+                    throw new HubException("Ceza kartları otomatik olarak çekilecek.");
                 ResolveDrawTwo(now);
                 break;
             default:
                 throw new HubException("Bu işlem masanın şu anki durumunda yapılamaz.");
         }
         _version++;
+        RecordDraw(counts, previousRound, now);
     }
 
     public bool Tick(HashSet<Guid> online, long now)
     {
+        var counts = _players.ToDictionary(p => p.AccountId, p => p.Hand.Count);
+        var previousRound = _round;
         var changed = false;
         if (_phase == Phase.Lobby)
             changed = _players.RemoveAll(p => !online.Contains(p.AccountId)) > 0;
@@ -221,6 +242,11 @@ internal sealed class ColorTurnGame
                 _uncalled = null;
                 _winner = null;
                 _roundPoints = 0;
+                changed = true;
+            }
+            else if (_phase == Phase.DrawTwo && _drawTwoAutoAt <= now)
+            {
+                ResolveDrawTwo(now);
                 changed = true;
             }
             else if (_deadline <= now)
@@ -249,8 +275,32 @@ internal sealed class ColorTurnGame
                 changed = true;
             }
         }
-        if (changed) _version++;
+        if (changed)
+        {
+            _version++;
+            RecordDraw(counts, previousRound, now);
+        }
         return changed;
+    }
+
+    private void RecordDraw(Dictionary<Guid, int> previousCounts, int previousRound, long now)
+    {
+        if (_phase == Phase.Lobby)
+        {
+            _drawEffect = null;
+            return;
+        }
+        foreach (var player in _players)
+        {
+            var before = _round != previousRound ? 7 : previousCounts.GetValueOrDefault(player.AccountId);
+            var count = player.Hand.Count - before;
+            if (count <= 0) continue;
+            var duration = DrawAnimationDuration + (count - 1) * DrawCardInterval;
+            _drawEffect = new(_version, player.AccountId, count, now, now + duration);
+            if (_deadline is not null) _deadline += duration;
+            if (_drawTwoAutoAt is not null) _drawTwoAutoAt += duration;
+            return;
+        }
     }
 
     private void StartRound(long now)
@@ -260,6 +310,8 @@ internal sealed class ColorTurnGame
         _direction = 1;
         _winner = null;
         _drawTwo = 0;
+        _drawTwoCards.Clear();
+        _drawTwoAutoAt = null;
         _drawTwoWinner = null;
         _stock.Clear();
         _stock.AddRange(_deal());
@@ -313,6 +365,8 @@ internal sealed class ColorTurnGame
         var count = TakeCards(target, _drawTwo);
         var winner = _drawTwoWinner;
         _drawTwo = 0;
+        _drawTwoCards.Clear();
+        _drawTwoAutoAt = null;
         _drawTwoWinner = null;
         _message = $"{_players[target].Name} {count} kart çekti ve sırasını geçti.";
         if (winner is { } roundWinner) FinishRound(roundWinner);
@@ -396,9 +450,11 @@ internal sealed class ColorTurnGame
         if (card.Kind == "draw-two")
         {
             _drawTwo = _phase == Phase.DrawTwo ? _drawTwo + 2 : 2;
+            _drawTwoCards.Add(card);
             if (player.Hand.Count == 0) _drawTwoWinner ??= actor;
             SetTurn(Next(), now);
             _phase = Phase.DrawTwo;
+            _drawTwoAutoAt = _players[_turn].Hand.Any(c => c.Kind == "draw-two") ? null : now + DrawTwoAutoDelay;
             _uncalled = uncalled;
             _message = $"{player.Name} +2 oynadı. Ceza {_drawTwo} karta çıktı. " +
                 $"{_players[_turn].Name} elinde +2 varsa atarak aktarır; yoksa cezayı çeker.";
@@ -453,6 +509,8 @@ internal sealed class ColorTurnGame
         _deadline = null;
         _uncalled = null;
         _drawTwo = 0;
+        _drawTwoCards.Clear();
+        _drawTwoAutoAt = null;
         _drawTwoWinner = null;
         _roundPoints = _players.SelectMany(p => p.Hand).Sum(c => c.Number ?? (c.Color is null ? 50 : 20));
         _players[winner].Score += _roundPoints;

@@ -100,6 +100,12 @@ test('Renk Sırası uses a full screen with accessible room seats and confirmed 
       `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', drawUrl.href,
     ], { timeout: 15_000 })
     assert.equal(drawOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Empty turn draws once and highlights the drawn special card')
+    const sequenceUrl = new URL('tests/fixtures/colorTurn.html?drawSequence=1', server.resolvedUrls.local[0])
+    const { stdout: sequenceOutput } = await promisify(execFile)(chrome, [
+      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', sequenceUrl.href,
+    ], { timeout: 15_000 })
+    assert.equal(sequenceOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Draws animate in sequence before the next automatic turn')
     const failureUrl = new URL('tests/fixtures/colorTurn.html?drawFailure=1', server.resolvedUrls.local[0])
     const { stdout: failureOutput } = await promisify(execFile)(chrome, [
       '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),

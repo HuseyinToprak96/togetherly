@@ -56,8 +56,15 @@ void Move(ColorTurnGame game, Guid player, string action, ColorTurnCard? card = 
     bool call = false, long at = now)
 {
     var view = game.ViewFor(player);
+    if (at == now && view.DrawEffect is { } effect) at = Math.Max(at, effect.EndsAt);
     game.Apply(player, player == first ? "Deniz" : "Ece", player == dealer, online,
         new(view.Id, view.Version, action, card?.Id, color, call), at);
+}
+
+void AutoDrawTwo(ColorTurnGame game)
+{
+    var pending = game.ViewFor(null);
+    game.Tick(online, pending.Deadline!.Value - ColorTurnGame.TurnDuration + ColorTurnGame.DrawTwoAutoDelay);
 }
 
 var classic = ColorTurnGame.CreateDeck();
@@ -103,6 +110,14 @@ Reject(() => Move(drawGame, first, "play", greenFour), "client cannot force an i
 Move(drawGame, first, "draw");
 Check(drawGame.ViewFor(first).Phase == "drawn" && drawGame.ViewFor(first).PlayableCardIds.SequenceEqual([redThree.Id]),
     "voluntary draw permits only the drawn card");
+var drawEffect = drawGame.ViewFor(first).DrawEffect!;
+Check(drawEffect is { Count: 1, AccountId: var drawingPlayer, StartedAt: now } && drawingPlayer == first &&
+    drawEffect.EndsAt == now + ColorTurnGame.DrawAnimationDuration &&
+    drawGame.ViewFor(spectator).DrawEffect == drawEffect &&
+    drawGame.ViewFor(first).Deadline == drawEffect.EndsAt + ColorTurnGame.TurnDuration,
+    "all viewers receive the same timed draw and the player retains a full turn");
+Reject(() => Move(drawGame, first, "play", redThree, at: drawEffect.EndsAt - 1),
+    "a player cannot move while the draw animation is in progress");
 Reject(() => drawGame.Apply(first, "Deniz", false, online, new(beforeDraw.Id, beforeDraw.Version, "pass"), now),
     "a stale or replayed command cannot change the current turn");
 Move(drawGame, first, "play", redThree);
@@ -118,9 +133,12 @@ Check(twoPlayer.ViewFor(dealer).TurnAccountId == first, "two-player Skip gives t
 Move(twoPlayer, first, "play", redTwo);
 Check(twoPlayer.ViewFor(dealer) is { Phase: "draw-two", TurnAccountId: var penalizedTurn, PendingDrawTwo: 2 } &&
     penalizedTurn == dealer, "Draw Two passes a two-card penalty to the next player");
-Move(twoPlayer, dealer, "accept-draw");
+Reject(() => Move(twoPlayer, dealer, "accept-draw"), "a player cannot bypass the automatic penalty delay");
+twoPlayer.Tick(online, now + ColorTurnGame.DrawTwoAutoDelay - 1);
+Check(twoPlayer.ViewFor(dealer).Phase == "draw-two", "automatic penalty waits half a second");
+AutoDrawTwo(twoPlayer);
 Check(twoPlayer.ViewFor(dealer) is { Phase: "turn", TurnAccountId: var resumedTurn, Hand.Length: 9 } && resumedTurn == first,
-    "accepting a Draw Two penalty draws the cards and skips that player's turn");
+    "a player without Draw Two automatically draws and loses their turn");
 
 var blueTwo = Find("blue", "draw-two");
 var greenTwo = Find("green", "draw-two");
@@ -129,7 +147,8 @@ var stackedTwos = Setup(redFive, [redTwo, blueTwo], dealerCards: [greenTwo, yell
 Move(stackedTwos, first, "play", redTwo);
 var firstPenalty = stackedTwos.ViewFor(dealer);
 Check(firstPenalty is { Phase: "draw-two", PendingDrawTwo: 2 } &&
-    firstPenalty.PlayableCardIds.SequenceEqual([greenTwo.Id, yellowTwo.Id]),
+    firstPenalty.PlayableCardIds.SequenceEqual([greenTwo.Id, yellowTwo.Id]) &&
+    firstPenalty.DrawTwoCards.Select(card => card.Id).SequenceEqual([redTwo.Id]),
     "a pending Draw Two only allows another Draw Two to be stacked");
 Move(stackedTwos, dealer, "play", greenTwo);
 Check(stackedTwos.ViewFor(first) is { Phase: "draw-two", PendingDrawTwo: 4, TurnAccountId: var nextPlayer } &&
@@ -141,12 +160,19 @@ Check(stackedTwos.ViewFor(dealer) is { Phase: "draw-two", PendingDrawTwo: 6, Tur
     lastPlayer == dealer, "each stacked Draw Two adds two cards to the penalty");
 Move(stackedTwos, dealer, "play", yellowTwo);
 Check(stackedTwos.ViewFor(first) is { Phase: "draw-two", PendingDrawTwo: 8, TurnAccountId: var exhaustedPlayer } &&
-    exhaustedPlayer == first && stackedTwos.ViewFor(first).PlayableCardIds.Length == 0,
+    exhaustedPlayer == first && stackedTwos.ViewFor(first).PlayableCardIds.Length == 0 &&
+    stackedTwos.ViewFor(spectator).DrawTwoCards.Select(card => card.Id)
+        .SequenceEqual([redTwo.Id, greenTwo.Id, blueTwo.Id, yellowTwo.Id]),
     "the chain continues while each player still has a Draw Two");
-Move(stackedTwos, first, "accept-draw");
+AutoDrawTwo(stackedTwos);
 Check(stackedTwos.ViewFor(first) is { Phase: "turn", PendingDrawTwo: 0, TurnAccountId: var resumedStackTurn } &&
     resumedStackTurn == dealer && stackedTwos.ViewFor(first).Hand.Length == 13,
     "the first player without a Draw Two draws all eight cards and loses their turn");
+var stackedEffect = stackedTwos.ViewFor(dealer).DrawEffect!;
+Check(stackedEffect.Count == 8 && stackedEffect.AccountId == first &&
+    stackedEffect.EndsAt - stackedEffect.StartedAt == ColorTurnGame.DrawAnimationDuration + 7 * ColorTurnGame.DrawCardInterval &&
+    stackedTwos.ViewFor(dealer).Deadline == stackedEffect.EndsAt + ColorTurnGame.TurnDuration,
+    "stacked penalties animate every card and preserve the next player's full turn");
 var timedStack = Setup(redFive, [redTwo], dealerCards: [greenTwo]);
 Move(timedStack, first, "play", redTwo);
 var timedStackTurn = timedStack.ViewFor(dealer);
@@ -198,7 +224,7 @@ var finalFour = Setup(redFive, [.. redActions, .. ColorTurnGame.CreateDeck().Whe
 foreach (var card in finalFour.ViewFor(first).Hand.Where(c => c.Kind != "wild-four").ToArray())
 {
     Move(finalFour, first, "play", card, call: true);
-    if (finalFour.ViewFor(dealer).Phase == "draw-two") Move(finalFour, dealer, "accept-draw");
+    if (finalFour.ViewFor(dealer).Phase == "draw-two") AutoDrawTwo(finalFour);
 }
 Check(finalFour.ViewFor(first).UncalledAccountId is null, "last-card call can be sent atomically with the play");
 Move(finalFour, first, "play", wildFour, "red");
@@ -216,7 +242,7 @@ var calls = Setup(redFive, [.. redActions, redTwo, wild, redThree]);
 foreach (var card in redActions.Append(redTwo).Append(wild))
 {
     Move(calls, first, "play", card, color: "red");
-    if (calls.ViewFor(dealer).Phase == "draw-two") Move(calls, dealer, "accept-draw");
+    if (calls.ViewFor(dealer).Phase == "draw-two") AutoDrawTwo(calls);
 }
 Check(calls.ViewFor(dealer).UncalledAccountId == first, "the last-card call remains catchable until the next turn action");
 Move(calls, dealer, "catch");

@@ -97,6 +97,54 @@
       } catch (error) {
         document.body.dataset.result = error.message
       }
+    } else if (query.has('drawSequence')) {
+      try {
+        const view = { ...game, id: 'draw-sequence', version: 1, phase: 'draw-two', round: 1, players, turnAccountId: 'deniz',
+          deadline: Date.now() + 30000, topCard: { id: 19, color: 'blue', kind: 'number', number: 5 },
+          color: 'blue', hand: [{ id: 20, color: 'red', kind: 'number', number: 2 }], playableCardIds: [],
+          pendingDrawTwo: 2, drawTwoCards: [{ id: 30, color: 'red', kind: 'draw-two' }] }
+        render(view)
+        ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+        await wait(() => document.querySelectorAll('.color-turn-penalty-cards .color-turn-card').length === 1)
+        check(![...document.querySelectorAll('button')].some((el) => el.textContent.includes('kart çek ve')),
+          'Zorunlu ceza için düğme gösterildi')
+        render({ ...view, version: 2, pendingDrawTwo: 4, drawTwoCards: [
+          { id: 30, color: 'red', kind: 'draw-two' }, { id: 31, color: 'blue', kind: 'draw-two' },
+        ] })
+        await wait(() => document.querySelectorAll('.color-turn-penalty-cards .color-turn-card').length === 2)
+        const startedAt = Date.now()
+        render({ ...view, version: 3, phase: 'turn', turnAccountId: 'deniz', message: 'Ece ceza çekiyor.',
+          players: players.map((player) => player.accountId === 'ece' ? { ...player, cardCount: 11 } : player),
+          drawEffect: { version: 3, accountId: 'ece', count: 4, startedAt, endsAt: startedAt + 1200 } })
+        await wait(() => document.querySelectorAll('.color-turn-draw-card').length === 4)
+        const cards = [...document.querySelectorAll('.color-turn-draw-card')]
+        check(cards.slice(1).every((card, index) =>
+          parseFloat(card.style.animationDelay) - parseFloat(cards[index].style.animationDelay) === 300) &&
+          getComputedStyle(cards[0]).animationDuration === '0.3s',
+        'Kartlar tek tek ve aralıklı çekilmedi')
+        check(button('Kart çek').disabled && moves.length === 0 &&
+          document.querySelector('.color-turn-draw-banner')?.textContent === 'Ece 4 kart çekiyor',
+        'Çekiş sırasında sonraki hamle bekletilmedi veya oyuncu gösterilmedi')
+        const eceSeat = [...document.querySelectorAll('.color-turn-players li')].find((seat) => seat.textContent.includes('Ece'))
+        check(eceSeat.textContent.includes('7 kart'), 'Kartlar daha çekilmeden ele eklendi')
+        await wait(() => eceSeat.textContent.includes('8 kart'), 'İlk kart ele eklenmedi')
+        check(!eceSeat.textContent.includes('11 kart'), 'Kartlar tek tek ele eklenmedi')
+        await wait(() => moves.length === 1, 'Çekiş bitince otomatik hamle devam etmedi')
+        check(moves[0].action === 'draw' && !document.querySelector('.color-turn-draw-banner'),
+          'Çekiş tamamlandıktan sonra sıra devam etmedi')
+        const ownStart = Date.now()
+        const ownHand = Array.from({ length: 11 }, (_, index) =>
+          ({ id: index + 40, color: 'red', kind: 'number', number: index % 10 }))
+        render({ ...view, id: 'own-draw-sequence', version: 3, phase: 'turn', turnAccountId: 'ece',
+          players: players.map((player) => player.accountId === 'deniz' ? { ...player, cardCount: 11 } : player),
+          hand: ownHand, drawEffect: { version: 3, accountId: 'deniz', count: 4, startedAt: ownStart, endsAt: ownStart + 1200 } })
+        await wait(() => document.querySelectorAll('.color-turn-cards button').length === 7)
+        await wait(() => document.querySelectorAll('.color-turn-cards button').length === 8,
+          'Kendi eline ilk kart ayrı eklenmedi')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
     } else if (query.has('sound')) {
       try {
         const sounds = []
@@ -143,8 +191,10 @@
         render(view)
         await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
         check(sounds.length === beforeUpdate, 'Kart değişmeden oynama sesi çalındı')
+        const startedAt = Date.now()
         view = { ...view, version: view.version + 1, players: players.map((player) =>
-          player.accountId === 'ece' ? { ...player, cardCount: player.cardCount + 1 } : player), message: 'Kart çekildi' }
+          player.accountId === 'ece' ? { ...player, cardCount: player.cardCount + 1 } : player), message: 'Kart çekildi',
+          drawEffect: { version: view.version + 1, accountId: 'ece', count: 1, startedAt, endsAt: startedAt + 300 } }
         render(view)
         await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
         await wait(() => sounds.length > beforeUpdate, 'Kart çekme sesi çalınmadı')
@@ -431,21 +481,25 @@
           screen().scrollWidth === screen().clientWidth, 'Oyun ekranı ekrana sığmıyor')
 
         const drawnPlayers = roundPlayers.map((player) => player.accountId === 'ece' ? { ...player, cardCount: 9 } : player)
-        const afterPenalty = { ...view, players: drawnPlayers, hand: [], playableCardIds: [], stockCount: 91, version: 3 }
+        const penaltyStart = Date.now()
+        const afterPenalty = { ...view, players: drawnPlayers, hand: [], playableCardIds: [], stockCount: 91, version: 3,
+          drawEffect: { version: 3, accountId: 'ece', count: 2, startedAt: penaltyStart, endsAt: penaltyStart + 600 } }
         render(afterPenalty, 'viewer', voiceMembers.filter((member) => member.accountId !== 'ece'))
         await wait(() => arena.querySelector('.color-turn-draw-count')?.textContent === '+2', 'Ceza animasyonu başlamadı')
         check(arena.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
           'Bağlantısı kopan oyuncunun avatarı korunmadı')
         const eceSeat = [...arena.querySelectorAll('li')].find((seat) => seat.querySelector('strong')?.textContent === 'Ece')
-        check(eceSeat.textContent.includes('9 kart') && eceSeat.querySelectorAll('.color-turn-player-hand i').length === 9 &&
-          arena.querySelectorAll('.color-turn-draw-card').length === 2 &&
-          arena.querySelector('.color-turn-draw-count').style.top === eceSeat.style.top &&
+        check(arena.querySelectorAll('.color-turn-draw-card').length === 2 &&
           !document.querySelector('.color-turn-hand'), 'Rakibin ceza kartları veya yeni toplamı doğru gösterilmedi')
         await wait(() => !arena.querySelector('.color-turn-draw-count'), 'Ceza bildirimi kapanmadı')
+        check(eceSeat.textContent.includes('9 kart') && eceSeat.querySelectorAll('.color-turn-player-hand i').length === 9,
+          'Ceza sonunda kart toplamı güncellenmedi')
+        const nextDrawStart = Date.now()
         render({ ...afterPenalty, players: drawnPlayers.map((player) => player.accountId === 'ece' ? { ...player, cardCount: 10 } : player),
-          stockCount: 90, version: 4 }, 'viewer')
+          stockCount: 90, version: 4,
+          drawEffect: { version: 4, accountId: 'ece', count: 1, startedAt: nextDrawStart, endsAt: nextDrawStart + 300 } }, 'viewer')
         await wait(() => arena.querySelector('.color-turn-draw-count')?.textContent === '+1', 'Normal çekiş animasyonu başlamadı')
-        check(eceSeat.textContent.includes('10 kart'), 'Normal çekişte rakibin kart sayısı güncellenmedi')
+        await wait(() => eceSeat.textContent.includes('10 kart'), 'Normal çekişte rakibin kart sayısı güncellenmedi')
 
         render({ ...afterPenalty, phase: 'challenge', turnAccountId: 'ece', version: 5 }, 'viewer')
         await wait(() => document.body.textContent.includes('Masayı izliyorsun'))
