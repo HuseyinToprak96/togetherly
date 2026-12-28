@@ -50,6 +50,7 @@ import { PlaylistLibrary } from './PlaylistLibrary'
 import { AdminControlRoom } from './AdminControlRoom'
 import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
+import { formatDailyGameTime } from '../lib/dailyGameTime'
 import { canStartPublicRoomSwipe, publicRoomSwipeDirection, nextPublicRoom } from '../lib/publicRoomSwipe'
 
 type Props = {
@@ -331,6 +332,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [roomElement, setRoomElement] = useState<HTMLElement | null>(null)
   const roomChatRef = useRef<RoomChatHandle>(null)
   const hasTimedMembers = state?.members.some((member) => member.expiresAt != null) ?? false
+  const hasPairRoomTimer = Boolean(state?.isOneToOne && state.pairRoomExpiresAt != null)
   const flagGame = state && !state.isOneToOne
     ? state.isPublic && (state.ownerAccountId || state.cardKind === 0) && state.cinemaMode && !state.karaokeMode && state.canUseYouTube ? 'cinema'
       : !state.isPublic && state.ownerAccountId && (state.activeGame === 'okey101' || PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)) ? state.activeGame : null
@@ -476,11 +478,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }, [room.voiceExpiryVersion, stopMicrophone])
 
   useEffect(() => {
-    if (!hasTimedMembers) return
+    if (!hasTimedMembers && !hasPairRoomTimer) return
     const initialTimer = window.setTimeout(() => setClockNow(Date.now()), 0)
     const timer = window.setInterval(() => setClockNow(Date.now()), 1000)
     return () => { window.clearTimeout(initialTimer); window.clearInterval(timer) }
-  }, [hasTimedMembers])
+  }, [hasTimedMembers, hasPairRoomTimer])
 
   useEffect(() => {
     if (!socialFeatures?.gold || !state?.roomId || !localStorage.getItem(AUTH_TOKEN_KEY)) return
@@ -1338,6 +1340,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
                   '--room-title-duration': `${Math.max(6, roomTitleOverflow / 20 + 3)}s`,
                 } as CSSProperties : undefined}>{state.name}</span>
             </span>
+            {pairRoomSecondsRemaining !== null && <span
+              className={`pair-room-header-timer${pairRoomSecondsRemaining <= 300 ? ' urgent' : ''}`}
+              role="timer" aria-label={`Oda süresine kalan ${Math.floor(pairRoomSecondsRemaining / 60)} dakika ${pairRoomSecondsRemaining % 60} saniye`}>
+              {formatDailyGameTime(pairRoomSecondsRemaining * 1000)}
+            </span>}
           </span>
         </div>
         <div className="top-actions">
@@ -1943,7 +1950,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         currentTime={clockNow + state.serverOffset}
-        pairRoomExpiresAt={state.isOneToOne ? state.pairRoomExpiresAt : null}
         hideVoiceTimers={state.cardKind === 0}
         walletBalance={socialFeatures?.gold && !walletError ? room.walletBalance : null}
         memberTimeExtensionPrice={operationTariffs?.memberTimeExtension ?? null}

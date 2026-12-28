@@ -28,6 +28,18 @@ test('mobile room title keeps its layout and scrolls overflowing text', async ()
   assert.match(styles, /\.app-shell > \.topbar\.public-room-topbar \.top-actions \{ order: 1;/)
 })
 
+test('pair room countdown is in the header and keeps ticking without timed members', async () => {
+  const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  const panel = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
+  const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+  assert.match(room, /if \(!hasTimedMembers && !hasPairRoomTimer\) return/)
+  assert.match(room, /pairRoomExpiresAt - serverNow/)
+  assert.match(room, /className=\{`pair-room-header-timer/)
+  assert.match(room, /formatDailyGameTime\(pairRoomSecondsRemaining \* 1000\)/)
+  assert.doesNotMatch(panel, /pairRoomExpiresAt|pair-room-person-expiry/)
+  assert.match(styles, /\.pair-room-header-timer \{[^}]*flex: none/)
+})
+
 test('new direct-message popup sits below the mobile safe area', async () => {
   const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
   assert.match(styles, /\.direct-message-toast \{[^}]*top: max\(32px, calc\(env\(safe-area-inset-top\) \+ 20px\)\);/)
@@ -143,10 +155,10 @@ test('public and pair room names remain visible beside toolbar actions', { skip:
       <link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
       <style>@media (min-width: 641px) { .app-shell { width: 1024px !important; } }</style>
       ${['public-seat-room', ''].flatMap((roomClass) => [false, true].map((animated) => `
-        <main class="app-shell ${roomClass}" data-animated="${animated}" style="width:320px">
+        <main class="app-shell ${roomClass}" ${roomClass ? '' : 'data-room-one-to-one'} data-animated="${animated}" style="width:320px">
           <header class="topbar ${roomClass ? 'public-room-topbar' : ''}">
             <div class="brand room-brand"><span class="live-dot"></span>
-              <span class="room-header-name"><span class="room-header-name-clip"><span>Film Gecesi</span></span></span>
+              <span class="room-header-name"><span class="room-header-name-clip"><span>Film Gecesi</span></span>${roomClass ? '' : '<span class="pair-room-header-timer">12:00:00</span>'}</span>
             </div>
             <div class="top-actions">
               <div class="room-wallet-balance"><span>🪙</span><strong>${animated ? '84074' : '5000'}</strong>${animated ? '<span class="lobby-gold-credit-effect">+50</span>' : ''}<span class="room-wallet-label">altın</span></div>
@@ -160,9 +172,12 @@ test('public and pair room names remain visible beside toolbar actions', { skip:
           const clip = room.querySelector('.room-header-name-clip');
           const actions = room.querySelector('.top-actions');
           const header = room.querySelector('.topbar');
+          const timer = room.querySelector('.pair-room-header-timer');
           return { animated: room.dataset.animated === 'true', width: clip.clientWidth, textWidth: clip.firstElementChild.scrollWidth, display: getComputedStyle(clip).display,
             textDisplay: getComputedStyle(clip.firstElementChild).display,
             headerWidth: header.clientWidth, scrollWidth: header.scrollWidth,
+            timerFits: !timer || timer.getBoundingClientRect().right <= header.getBoundingClientRect().right,
+            timerAfterTitle: !timer || timer.getBoundingClientRect().left >= clip.getBoundingClientRect().right,
             overlap: clip.getBoundingClientRect().right > actions.getBoundingClientRect().left &&
               clip.getBoundingClientRect().top < actions.getBoundingClientRect().bottom &&
               clip.getBoundingClientRect().bottom > actions.getBoundingClientRect().top };
@@ -182,6 +197,8 @@ test('public and pair room names remain visible beside toolbar actions', { skip:
         assert.ok(header.textWidth > 0, JSON.stringify(header))
         if (!header.animated) assert.ok(header.width >= Math.min(header.textWidth, 80), JSON.stringify(header))
         assert.ok(header.scrollWidth <= header.headerWidth, JSON.stringify(header))
+        assert.equal(header.timerFits, true, JSON.stringify(header))
+        assert.equal(header.timerAfterTitle, true, JSON.stringify(header))
         assert.equal(header.overlap, false, JSON.stringify(header))
       }
     }
