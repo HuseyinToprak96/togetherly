@@ -243,7 +243,7 @@ Koltuklu public odalarda ses koltukları etkinlikler açıldığında aynı boyu
 
 ### Renk Sırası
 
-Özel grup odasında oda sahibi veya moderatör, **Oyunlar → Renk Sırası** üzerinden ücretsiz masayı açar. Oyuncular masaya ayrı ayrı katılır; iki kişiyle başlanabilir, en fazla altı kişi oynar. Diğer oda üyeleri izleyebilir. Deste, eller ve hamleler sunucudadır; SignalR her bağlantıya yalnızca kendi elini verir.
+**Oyunlar → Renk Sırası** üzerinden ücretsiz masa açılır. İkili özel odada oda sahibi ve daveti kabul eden arkadaşı, eşleştirme beklemeden aynı masada oynar. Özel grup odasında masa oda sahibi veya moderatör tarafından açılır ve 2–6 kişi oynayabilir. Oyuncular masaya ayrı ayrı katılır. Yönetim panelinde ikili ve özel grup odası görünürlüğü ayrı ayarlanabilir. Deste, eller ve hamleler sunucudadır; SignalR her bağlantıya yalnızca kendi elini verir.
 
 Oyun, [klasik 108 kartlık W2085 kurallarını](https://service.mattel.com/instruction_sheets/W2085-Eng.pdf) esas alır: dört renk, yedi başlangıç kartı, kart/simge eşleştirme, özel kartlar, +4 itirazı, son kart bildirimi ve 500 puanlık maç. Ceza kartları üst üste eklenmez. İki oyuncuda yön değiştirme de sıra atlatır. Bir sonraki hamle başlamadan yakalanan oyuncu iki kart çeker. İtirazda el gösterilmez; sunucu sonucu açıklar ve cezayı uygular.
 

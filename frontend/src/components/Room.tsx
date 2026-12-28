@@ -620,11 +620,14 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
+  const colorTurnAccountId = me && !me.isGuest && !me.isAdminMonitor && !me.isHiddenFromListeners &&
+    (!state?.isOneToOne || canManageRoom) ? me.accountId : null
+  const canManageColorTurn = Boolean(colorTurnAccountId && canManageRoom)
   const publicPistiPlayer = Boolean(state?.isPublic && !isGroupRoom && state.activeGame === 'pisti' &&
     me?.accountId && me.seatIndex != null)
   const availableRoomGames = state ? GAMES.filter((game) => {
-    if (game.id === 'renk-sirasi') return !state.isPublic && !state.isOneToOne && !state.isAdminControlRoom &&
-      Boolean(state.ownerAccountId) && canManageRoom
+    if (game.id === 'renk-sirasi') return !state.isPublic && !state.isAdminControlRoom &&
+      Boolean(state.ownerAccountId) && canManageColorTurn
     if (PRIVATE_TEAM_GAME_IDS.includes(game.id as PrivateTeamGameId))
       return game.id === 'pisti' || game.id === 'draw-guess' || game.id === 'team-quiz' || Boolean(state.ownerAccountId)
     return game.id === 'taboo' || game.id === 'backgammon' || game.id === 'memory-match' || state.isOneToOne ||
@@ -2066,9 +2069,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           name={state.members.find((member) => member.connectionId === state.screenShare?.connectionId)?.displayName ?? 'Bir kişi'}
           canModerate={canModerate} />}
         {gamesEnabled && state.activeGame === 'renk-sirasi' && (state.colorTurn
-          ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={me?.accountId}
-              canManage={canManageRoom} connected={status === 'online'} serverOffset={state.serverOffset}
-              onAction={room.playColorTurn} onClose={canManageRoom ? () => void selectGame(null) : undefined} />
+          ? <ColorTurnTable key={state.colorTurn.id} game={state.colorTurn} me={colorTurnAccountId}
+              canManage={canManageColorTurn} connected={status === 'online'} serverOffset={state.serverOffset}
+              onAction={room.playColorTurn} onClose={canManageColorTurn ? () => void selectGame(null) : undefined} />
           : <p className="account-empty">Renk Sırası masası yükleniyor…</p>)}
         {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) ||
           state.isPublic && privateTeamGame === 'pisti' || state.isOneToOne && privateTeamGame === 'pisti') && (

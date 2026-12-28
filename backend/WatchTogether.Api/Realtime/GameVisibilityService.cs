@@ -6,6 +6,9 @@ public sealed record PrivateGameRoomVisibility(bool Pair = true, bool PublicGrou
 
 public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
 {
+    private sealed record SavedRoomVisibility(bool Pair = true, bool PublicGroup = true, bool PrivateGroup = true,
+        bool? ColorTurnPair = null);
+
     private const string Path = "settings/gameVisibility";
     private const string RoomVisibilityPath = "settings/privateGameRoomVisibility";
     public const string TruthOrDare = "truth-or-dare";
@@ -31,11 +34,14 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
     public async Task<Dictionary<string, PrivateGameRoomVisibility>> GetRoomVisibilityAsync(
         CancellationToken cancellationToken = default)
     {
-        var saved = await database.GetAsync<Dictionary<string, PrivateGameRoomVisibility>>(RoomVisibilityPath, cancellationToken);
+        var saved = await database.GetAsync<Dictionary<string, SavedRoomVisibility>>(RoomVisibilityPath, cancellationToken);
         return Defaults.Keys.Append(TruthOrDare).ToDictionary(game => game, game =>
         {
-            var visibility = saved?.GetValueOrDefault(game) ?? new PrivateGameRoomVisibility();
-            return game == ColorTurnGame.GameId ? visibility with { Pair = false, PublicGroup = false } : visibility;
+            var visibility = saved?.GetValueOrDefault(game) ?? new SavedRoomVisibility();
+            // Existing Renk Sırası entries stored Pair=false before pair rooms were supported.
+            return game == ColorTurnGame.GameId
+                ? new PrivateGameRoomVisibility(visibility.ColorTurnPair ?? true, false, visibility.PrivateGroup)
+                : new PrivateGameRoomVisibility(visibility.Pair, visibility.PublicGroup, visibility.PrivateGroup);
         });
     }
 
@@ -46,11 +52,17 @@ public sealed class GameVisibilityService(FirebaseRealtimeDatabase database)
         return room.IsOneToOne ? settings.Pair : room.IsPublic ? settings.PublicGroup : settings.PrivateGroup;
     }
 
-    public async Task SetRoomVisibilityAsync(string game, PrivateGameRoomVisibility visibility,
+    public async Task<PrivateGameRoomVisibility> SetRoomVisibilityAsync(string game, PrivateGameRoomVisibility visibility,
         CancellationToken cancellationToken = default)
     {
         if (!IsPrivateGame(game)) throw new ArgumentException("Bilinmeyen oyun.", nameof(game));
-        await database.PatchRootAsync(new Dictionary<string, object?> { [$"{RoomVisibilityPath}/{game}"] = visibility }, cancellationToken);
+        var colorTurn = game == ColorTurnGame.GameId;
+        if (colorTurn) visibility = visibility with { PublicGroup = false };
+        object saved = colorTurn
+            ? new SavedRoomVisibility(visibility.Pair, false, visibility.PrivateGroup, visibility.Pair)
+            : visibility;
+        await database.PatchRootAsync(new Dictionary<string, object?> { [$"{RoomVisibilityPath}/{game}"] = saved }, cancellationToken);
+        return visibility;
     }
 
     public async Task<Dictionary<string, bool>> GetAsync(CancellationToken cancellationToken = default)

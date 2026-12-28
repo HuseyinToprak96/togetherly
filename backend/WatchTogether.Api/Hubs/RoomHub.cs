@@ -817,7 +817,7 @@ public sealed partial class RoomHub(
                     PistiStartAt: live.PistiStartAt,
                     KaraokeMode: live.KaraokeMode,
                     KaraokeSingerConnectionId: live.KaraokeSingerConnectionId,
-                    ColorTurn: live.ActiveGame == ColorTurnGame.GameId ? live.ColorTurn?.ViewFor(ColorTurnAccount(member)) : null);
+                    ColorTurn: live.ActiveGame == ColorTurnGame.GameId ? live.ColorTurn?.ViewFor(ColorTurnAccount(live, member)) : null);
             }
         }
         finally
@@ -959,10 +959,10 @@ public sealed partial class RoomHub(
             try
             {
                 EnsureCurrentMember(live, me);
-                if (game == ColorTurnGame.GameId && (live.IsAdminControlRoom || !live.IsPrivateGroupRoom))
-                    throw new HubException("Renk Sırası yalnızca özel grup odalarında oynanır.");
+                if (game == ColorTurnGame.GameId && !SupportsColorTurn(live))
+                    throw new HubException("Renk Sırası yalnızca ikili ve özel grup odalarında oynanır.");
                 if ((game == ColorTurnGame.GameId || live.ActiveGame == ColorTurnGame.GameId) &&
-                    (ColorTurnAccount(me) is null || !CanManageColorTurn(me)))
+                    (ColorTurnAccount(live, me) is null || !CanManageColorTurn(me)))
                     throw new HubException("Renk Sırası'nı yalnızca oda yöneticisi veya moderatörü değiştirebilir.");
                 if (game is not null) await EnsureRoomGameVisibleAsync(live, game);
                 if (game is not null && !(await gameVisibility.GetAsync(Context.ConnectionAborted))[game] &&
@@ -975,7 +975,8 @@ public sealed partial class RoomHub(
                 if (game != live.ActiveGame && live.Tournament is { Started: true, Finished: false } &&
                     !me.IsRoomOwner && !me.CanKick)
                     throw new HubException("Devam eden turnuvayı yalnızca oda yöneticisi kapatabilir.");
-                if (game is not null && (live.IsOneToOne || game == "okey101" || privateTeamGame) && game != live.ActiveGame)
+                if (game is not (null or ColorTurnGame.GameId) &&
+                    (live.IsOneToOne || game == "okey101" || privateTeamGame) && game != live.ActiveGame)
                 {
                     if (me.AccountId is not { } payerId) throw new HubException("Etkinlik için üye hesabı gerekli.");
                     await PurchaseActivity(live, payerId, game, expectedPrice);
@@ -1018,7 +1019,7 @@ public sealed partial class RoomHub(
                         live.Okey101 = null;
                         live.TabooGame = null;
                         live.TeamGame = null;
-                        live.ColorTurn = game == ColorTurnGame.GameId ? new ColorTurnGame() : null;
+                        live.ColorTurn = game == ColorTurnGame.GameId ? new ColorTurnGame(isPairRoom: live.IsOneToOne) : null;
                         live.GroupTwoPlayerMode = null;
                         live.Tournament = null;
                         live.TournamentWatches.Clear();

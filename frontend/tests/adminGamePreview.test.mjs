@@ -55,8 +55,8 @@ test('Renk Sırası plays and fits on a narrow screen and a desktop in both them
   const server = await createServer({ logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } })
   try {
     await server.listen()
-    for (const [width, theme] of [[320, 'day'], [1024, 'night']]) {
-      const url = new URL(`tests/fixtures/colorTurn.html?width=${width}&theme=${theme}`, server.resolvedUrls.local[0])
+    for (const [width, theme, capacity] of [[320, 'day', 2], [1024, 'night', 6]]) {
+      const url = new URL(`tests/fixtures/colorTurn.html?width=${width}&theme=${theme}&capacity=${capacity}`, server.resolvedUrls.local[0])
       const { stdout } = await promisify(execFile)(chrome, [
         '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
         `--user-data-dir=${profile}`, `--window-size=${width},844`, '--virtual-time-budget=10000', '--dump-dom', url.href,

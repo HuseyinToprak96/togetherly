@@ -365,6 +365,7 @@ export type ColorTurnView = {
   version: number
   phase: 'lobby' | 'opening-color' | 'turn' | 'drawn' | 'challenge' | 'round-over' | 'match-over' | 'abandoned'
   round: number
+  capacity: number
   players: { accountId: string; name: string; cardCount: number; score: number; reconnectUntil?: number | null }[]
   turnAccountId?: string | null
   deadline?: number | null

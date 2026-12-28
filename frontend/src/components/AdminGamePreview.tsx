@@ -183,7 +183,7 @@ export function AdminGamePreview({ game }: { game: GameId }) {
       </div>
     </section>
     {game === 'renk-sirasi' && <ColorTurnTable key={me} me={me} canManage={false} connected game={{
-      id: 'preview-color-turn', version: colorTurnVersion, phase: 'turn', round: 2, direction: 1, stockCount: 58,
+      id: 'preview-color-turn', version: colorTurnVersion, phase: 'turn', round: 2, capacity: 6, direction: 1, stockCount: 58,
       players: members.map((member, index) => ({ accountId: ids[index], name: member.displayName,
         cardCount: colorTurnHands[index].length, score: [86, 122, 0, 28][index] })),
       turnAccountId: me, deadline: colorTurnDeadline, color: colorTurnColor, topCard: colorTurnTop,

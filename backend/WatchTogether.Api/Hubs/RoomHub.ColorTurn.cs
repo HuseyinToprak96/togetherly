@@ -5,13 +5,17 @@ namespace WatchTogether.Api.Hubs;
 
 public sealed partial class RoomHub
 {
+    private static bool SupportsColorTurn(LiveRoom room) =>
+        !room.IsPublic && !room.IsAdminControlRoom && room.OwnerAccountId is not null;
+
     private static bool CanManageColorTurn(LiveMember member) => member.IsRoomOwner || member.CanKick;
 
-    private static Guid? ColorTurnAccount(LiveMember member) =>
-        member.IsGuest || member.IsAdminMonitor || member.IsHiddenFromListeners ? null : member.AccountId;
+    private static Guid? ColorTurnAccount(LiveRoom room, LiveMember member) =>
+        member.IsGuest || member.IsAdminMonitor || member.IsHiddenFromListeners ||
+        room.IsOneToOne && !IsPairParticipant(member) ? null : member.AccountId;
 
     private static HashSet<Guid> ColorTurnOnline(LiveRoom room) => room.Members.Values
-        .Select(ColorTurnAccount).OfType<Guid>().ToHashSet();
+        .Select(member => ColorTurnAccount(room, member)).OfType<Guid>().ToHashSet();
 
     public async Task PlayColorTurn(ColorTurnMove? move)
     {
@@ -23,7 +27,7 @@ public sealed partial class RoomHub
             {
                 EnsureCurrentMember(live, me);
                 var current = live.Members[Context.ConnectionId];
-                if (ColorTurnAccount(current) is not { } accountId || live.IsAdminControlRoom || !live.IsPrivateGroupRoom ||
+                if (ColorTurnAccount(live, current) is not { } accountId || !SupportsColorTurn(live) ||
                     live.ActiveGame != ColorTurnGame.GameId || live.ColorTurn is not { } game)
                     throw new HubException("Renk Sırası masası bu oda oturumunda kullanılamıyor.");
                 if (move is null) throw new HubException("Geçerli bir hamle gönder.");
@@ -56,7 +60,7 @@ public sealed partial class RoomHub
         {
             if (live.IsClosed || live.ColorTurn is not { } game) return Task.CompletedTask;
             updates = live.Members.Values.Select(member =>
-                (member.ConnectionId, game.ViewFor(ColorTurnAccount(member)))).ToArray();
+                (member.ConnectionId, game.ViewFor(ColorTurnAccount(live, member)))).ToArray();
         }
         return Task.WhenAll(updates.Select(update =>
             clients.Client(update.ConnectionId).SendAsync("colorTurnChanged", update.View)));

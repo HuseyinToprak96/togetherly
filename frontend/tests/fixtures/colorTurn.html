@@ -14,6 +14,7 @@
     import { ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
 
     const query = new URLSearchParams(location.search)
+    const capacity = Number(query.get('capacity'))
     document.documentElement.dataset.appTheme = query.get('theme')
     document.getElementById('root').style.width = `${query.get('width')}px`
     const root = createRoot(document.getElementById('root'))
@@ -26,7 +27,7 @@
       ...[1, 2, 3, 4, 5].map((number) => ({ id: number + 2, color: 'blue', kind: 'number', number })),
     ]
     const game = {
-      id: 'seed-table', version: 0, phase: 'lobby', round: 0, players: players.slice(0, 1), stockCount: 0,
+      id: 'seed-table', version: 0, phase: 'lobby', round: 0, capacity, players: players.slice(0, 1), stockCount: 0,
       direction: 1, hand: [], playableCardIds: [], roundPoints: 0, message: 'Örnek masa',
     }
     const moves = []
@@ -48,8 +49,10 @@
     try {
       render(game)
       check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
+      check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')
       render({ ...game, players, version: 1 })
       const start = await wait(() => !button('Oyunu başlat')?.disabled && button('Oyunu başlat'))
+      check(document.querySelector('.color-turn-toolbar').textContent.includes(`2/${capacity} oyuncu`), 'İkinci koltuk gösterilmiyor')
       start.click()
       check(moves.at(-1)?.action === 'start' && moves.at(-1)?.version === 1, 'İki oyuncuyla başlatılamadı')
 

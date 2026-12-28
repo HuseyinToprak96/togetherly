@@ -78,6 +78,13 @@ Move(unstarted, dealer, "start");
 Check(unstarted.ViewFor(first).Hand.Length >= 7 && unstarted.ViewFor(spectator).Hand.Length == 0,
     "two players can start and spectators get no hand");
 
+var pairTable = new ColorTurnGame(isPairRoom: true);
+Move(pairTable, dealer, "join");
+Move(pairTable, first, "join");
+Reject(() => Move(pairTable, spectator, "join"), "a pair table cannot seat a third account");
+Check(pairTable.ViewFor(null) is { Capacity: 2, Players.Length: 2 } && unstarted.ViewFor(null).Capacity == 6,
+    "pair and group tables expose their own seat limit");
+
 var redFive = Number("red", 5);
 var blueFive = Number("blue", 5);
 var greenFour = Number("green", 4);

@@ -86,13 +86,13 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
 
   return <section className="color-turn" aria-label="Renk Sırası masası">
     <header className="color-turn-header">
-      <div><p className="color-turn-kicker">KART MASASI · 2–6 KİŞİ</p><h2>Renk Sırası</h2></div>
+      <div><p className="color-turn-kicker">KART MASASI · {game.capacity === 2 ? '2' : `2–${game.capacity}`} KİŞİ</p><h2>Renk Sırası</h2></div>
       {onClose && <button type="button" className="secondary-button" onClick={onClose}>Masayı kapat</button>}
     </header>
     <div className="color-turn-board">
       <div className="color-turn-toolbar">
         <strong>{lobby ? 'Oyuncular bekleniyor' : `${game.round}. el`}</strong>
-        <span>{lobby ? `${game.players.length}/6 oyuncu` : `Hedef 500 puan · ${game.direction === 1 ? 'Saat yönü ↻' : 'Ters yön ↺'}`}</span>
+        <span>{lobby ? `${game.players.length}/${game.capacity} oyuncu` : `Hedef 500 puan · ${game.direction === 1 ? 'Saat yönü ↻' : 'Ters yön ↺'}`}</span>
       </div>
       <ul className="color-turn-players" aria-label="Masa koltukları ve puanlar">
         {game.players.map((player) => <li key={player.accountId} data-turn={player === turn}>
@@ -156,7 +156,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       {!openingColor && <button type="button" className="secondary-button" onClick={() => setSelected(null)}>Vazgeç</button>}</div>
     </div>}
     <div className="color-turn-actions">
-      {lobby && me && <button type="button" className="secondary-button" disabled={disabled || !seat && game.players.length >= 6}
+      {lobby && me && <button type="button" className="secondary-button" disabled={disabled || !seat && game.players.length >= game.capacity}
         onClick={() => void run(seat ? 'leave' : 'join')}>{seat ? 'Masadan ayrıl' : 'Masaya katıl'}</button>}
       {canManage && (lobby || game.phase === 'round-over') && <button type="button" className="primary-button"
         disabled={disabled || !canStart} onClick={() => void run('start')}>{lobby ? 'Oyunu başlat' : 'Sonraki eli başlat'}</button>}

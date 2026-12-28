@@ -43,7 +43,7 @@ public sealed class GameVisibilityController(
         await features.ChangeGate.WaitAsync(cancellationToken);
         try
         {
-            await games.SetRoomVisibilityAsync(game, visibility, cancellationToken);
+            visibility = await games.SetRoomVisibilityAsync(game, visibility, cancellationToken);
             await hub.Clients.All.SendAsync("gameVisibilityChanged", cancellationToken);
             return Ok(visibility);
         }

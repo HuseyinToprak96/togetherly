@@ -304,6 +304,22 @@ test('public group team games quote the room price before starting', async () =>
   h.dispose()
 })
 
+test('Renk Sırası opens directly in a pair room without a price quote', async () => {
+  const h = harness()
+  try {
+    h.hub.snapshot = { isPublic: false, isOneToOne: true, ownerAccountId: 'owner' }
+    h.hub.activityPrice = 37
+    await h.settle()
+    await h.render().setActiveGame('renk-sirasi')
+    assert.deepEqual(h.hub.invocations.filter(([method]) => method === 'GetActivityPrice' || method === 'SetActiveGameWithPrice'), [
+      ['SetActiveGameWithPrice', 'renk-sirasi', 0],
+    ])
+    assert.deepEqual(h.confirmations, [])
+  } finally {
+    h.dispose()
+  }
+})
+
 test('pair table peer account mappings follow updates and reconnection snapshots', async () => {
   const h = harness()
   await h.settle()

@@ -5,7 +5,7 @@ namespace WatchTogether.Api.Realtime;
 
 public sealed record ColorTurnCard(int Id, string? Color, string Kind, int? Number = null);
 public sealed record ColorTurnPlayer(Guid AccountId, string Name, int CardCount, int Score, long? ReconnectUntil);
-public sealed record ColorTurnView(Guid Id, int Version, string Phase, int Round, ColorTurnPlayer[] Players,
+public sealed record ColorTurnView(Guid Id, int Version, string Phase, int Round, int Capacity, ColorTurnPlayer[] Players,
     Guid? TurnAccountId, long? Deadline, int Direction, int StockCount, ColorTurnCard? TopCard,
     string? Color, ColorTurnCard[] Hand, int[] PlayableCardIds, Guid? UncalledAccountId,
     Guid? WinnerAccountId, int RoundPoints, string Message);
@@ -15,7 +15,6 @@ public sealed record ColorTurnMove(Guid Id, int Version, string Action, int? Car
 internal sealed class ColorTurnGame
 {
     public const string GameId = "renk-sirasi";
-    private const int MaxPlayers = 6;
     private const int WinningScore = 500;
     internal const long TurnDuration = 30_000;
     internal const long ReconnectGrace = 60_000;
@@ -38,6 +37,7 @@ internal sealed class ColorTurnGame
     private readonly List<ColorTurnCard> _discard = [];
     private readonly Func<ColorTurnCard[]> _deal;
     private readonly Func<int, int> _chooseDealer;
+    private readonly int _capacity;
     private readonly Guid _id = Guid.NewGuid();
     private Phase _phase;
     private int _version;
@@ -54,10 +54,11 @@ internal sealed class ColorTurnGame
     private int _roundPoints;
     private string _message = "Oynamak için masaya katıl.";
 
-    public ColorTurnGame(Func<ColorTurnCard[]>? deal = null, Func<int, int>? chooseDealer = null)
+    public ColorTurnGame(Func<ColorTurnCard[]>? deal = null, Func<int, int>? chooseDealer = null, bool isPairRoom = false)
     {
         _deal = deal ?? (() => Shuffle(CreateDeck()));
         _chooseDealer = chooseDealer ?? RandomNumberGenerator.GetInt32;
+        _capacity = isPairRoom ? 2 : 6;
     }
 
     internal static ColorTurnCard[] CreateDeck()
@@ -104,7 +105,7 @@ internal sealed class ColorTurnGame
         {
             Phase.OpeningColor => "opening-color", Phase.RoundOver => "round-over",
             Phase.MatchOver => "match-over", _ => _phase.ToString().ToLowerInvariant(),
-        }, _round, _players.Select(p => new ColorTurnPlayer(p.AccountId, p.Name, p.Hand.Count, p.Score,
+        }, _round, _capacity, _players.Select(p => new ColorTurnPlayer(p.AccountId, p.Name, p.Hand.Count, p.Score,
             p.ReconnectUntil)).ToArray(), Timed ? Account(_turn) : null, _deadline, _direction, _stock.Count, Top,
             _color, hand, player == _turn && _phase is Phase.Turn or Phase.Drawn
                 ? hand.Where(CanPlay).Select(c => c.Id).ToArray() : [],
@@ -119,7 +120,7 @@ internal sealed class ColorTurnGame
         var player = _players.FindIndex(p => p.AccountId == accountId);
         switch (move.Action)
         {
-            case "join" when _phase == Phase.Lobby && player < 0 && _players.Count < MaxPlayers:
+            case "join" when _phase == Phase.Lobby && player < 0 && _players.Count < _capacity:
                 _players.Add(new(accountId, name));
                 break;
             case "leave" when _phase == Phase.Lobby && player >= 0:

@@ -7319,6 +7319,58 @@ await colorOwnerHub.OnDisconnectedAsync(null);
 await reconnectedColorGuest.OnDisconnectedAsync(null);
 await colorViewerHub.OnDisconnectedAsync(null);
 
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"friendships/{colorRoomOwner:N}/{colorRoomGuest:N}"] = true,
+    ["settings/privateGameRoomVisibility/renk-sirasi"] = new PrivateGameRoomVisibility(false, false, false),
+});
+Check((await games.GetRoomVisibilityAsync())["renk-sirasi"] == new PrivateGameRoomVisibility(true, false, false),
+    "legacy group-only settings keep the group preference and enable the new pair option by default");
+var colorPair = await rooms.CreateAsync(new CreateRoomRequest("İkili renk masası", "Deniz", colorRoomOwner,
+    IsOneToOne: true, InvitedFriendAccountId: colorRoomGuest));
+Check(await rooms.AcceptInvitationAsync(colorPair.Id, colorRoomGuest), "the pair player accepts the private room invitation");
+var pairColorOwner = ManagedHub("color-pair-owner", colorRoomOwner);
+var pairColorGuest = ManagedHub("color-pair-guest", colorRoomGuest);
+var pairColorObserver = ManagedHub("color-pair-observer", admin);
+await pairColorOwner.JoinRoom(colorPair.JoinCode, "Deniz");
+await pairColorGuest.JoinRoom(colorPair.JoinCode, "Ece");
+await pairColorObserver.JoinRoom(colorPair.JoinCode, "Yönetici");
+As(gamesController, admin);
+Check(await gamesController.SetRoomVisibility("renk-sirasi", new(false, true, true), default) is
+        OkObjectResult { Value: PrivateGameRoomVisibility { Pair: false, PublicGroup: false, PrivateGroup: true } } &&
+      (await games.GetRoomVisibilityAsync())["renk-sirasi"] == new PrivateGameRoomVisibility(false, false, true),
+    "admins can hide Renk Sırası in pairs without changing private groups or enabling public rooms");
+try { await pairColorGuest.SetActiveGame("renk-sirasi"); throw new Exception("hidden pair game opened"); }
+catch (HubException error) { Check(error.Message.Contains("oda türünde"), "the pair game respects room visibility"); }
+await gamesController.SetRoomVisibility("renk-sirasi", new(true, false, true), default);
+try { await pairColorObserver.SetActiveGame("renk-sirasi"); throw new Exception("observer opened the pair game"); }
+catch (HubException) { }
+await pairColorGuest.SetActiveGame("renk-sirasi");
+var pairLobby = ColorView(pairColorGuest, "color-pair-owner");
+try { await ColorMove(pairColorObserver, pairLobby, "join"); throw new Exception("observer took a pair seat"); }
+catch (HubException) { }
+await ColorMove(pairColorOwner, pairLobby, "join");
+try { await ColorMove(pairColorGuest, ColorView(pairColorOwner, "color-pair-guest"), "start"); throw new Exception("pair started with one player"); }
+catch (HubException error) { Check(error.Message.Contains("en az 2"), "a pair waits until both players join the table"); }
+await ColorMove(pairColorGuest, ColorView(pairColorOwner, "color-pair-guest"), "join");
+await ColorMove(pairColorGuest, ColorView(pairColorGuest, "color-pair-guest"), "start");
+var ownerPairHand = ColorView(pairColorGuest, "color-pair-owner");
+var guestPairHand = ColorView(pairColorGuest, "color-pair-guest");
+Check(ownerPairHand is { Capacity: 2, Players.Length: 2, Hand.Length: >= 7 } &&
+      guestPairHand.Hand.Length >= 7 &&
+      !ownerPairHand.Hand.Intersect(guestPairHand.Hand).Any() &&
+      ColorView(pairColorGuest, "color-pair-observer").Hand.Length == 0,
+    "the accepted friend opens and starts a free two-seat game without sharing either hand");
+await pairColorGuest.OnDisconnectedAsync(null);
+var returningPairColorGuest = ManagedHub("color-pair-guest-return", colorRoomGuest);
+var returnedPair = await returningPairColorGuest.JoinRoom(colorPair.JoinCode, "Ece");
+Check(returnedPair.ColorTurn?.Hand.SequenceEqual(guestPairHand.Hand) == true,
+    "returning to the pair room restores the same private hand");
+await returningPairColorGuest.SetActiveGame(null);
+await pairColorOwner.OnDisconnectedAsync(null);
+await returningPairColorGuest.OnDisconnectedAsync(null);
+await pairColorObserver.OnDisconnectedAsync(null);
+
 var originalGoldEnabled = await socialFeatures.IsEnabledAsync(SocialFeatureSettings.Gold);
 var originalOperationTariffs = await socialFeatures.GetOperationTariffsAsync();
 await socialFeatures.SetAsync(SocialFeatureSettings.Gold, true);

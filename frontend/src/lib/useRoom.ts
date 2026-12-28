@@ -791,7 +791,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         const current = roomRef.current
         const privateTeamGame = PRIVATE_TEAM_GAME_IDS.includes(game as PrivateTeamGameId) &&
           current !== null && !current.isOneToOne && Boolean(current.ownerAccountId)
-        const price = game && (current?.isOneToOne || game === 'okey101' || privateTeamGame)
+        const price = game && game !== 'renk-sirasi' && (current?.isOneToOne || game === 'okey101' || privateTeamGame)
           ? await confirmActivityPrice(game) : 0
         if (price !== null) await invoke('SetActiveGameWithPrice', game, price)
       },

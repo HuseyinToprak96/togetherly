@@ -138,6 +138,8 @@ export function AdminGames() {
           const selection = roomVisibility[game.id]
           if (game.id === 'renk-sirasi') return <fieldset className="admin-item" key={game.id} disabled={busy !== null}>
             <legend>{game.name}</legend>
+            <label><input type="checkbox" checked={selection.pair}
+              onChange={(event) => void changeRoomVisibility(game.id, { ...selection, pair: event.target.checked })} /> İkili özel odalar</label>
             <label><input type="checkbox" checked={selection.privateGroup}
               onChange={(event) => void changeRoomVisibility(game.id, { ...selection, privateGroup: event.target.checked })} /> Özel grup odaları</label>
           </fieldset>
