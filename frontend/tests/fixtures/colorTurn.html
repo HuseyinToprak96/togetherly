@@ -310,12 +310,29 @@
         const scene = await wait(() => document.querySelector('.color-turn-arena[data-scene-ready="true"]'))
         const canvas = await wait(() => scene.querySelector('canvas'), 'Phaser sahnesi yüklenmedi')
         const cards = document.querySelector('.color-turn-cards')
-        assertVisible(button('Önceki kartlar'), 'Önceki kartlar düğmesi kaydırmadan görünmüyor')
-        assertVisible(button('Sonraki kartlar'), 'Sonraki kartlar düğmesi kaydırmadan görünmüyor')
-        assertVisible(button('Kırmızı 8'), 'Eldeki kart kaydırmadan görünmüyor')
+        const handPanel = document.querySelector('.color-turn-hand')
+        check(handPanel.getBoundingClientRect().width <= 1 && handPanel.getBoundingClientRect().height <= 1,
+          'Tam ekranda alt kart şeridi görünür kaldı')
+        const actions = document.querySelector('.color-turn-actions')
+        const actionHeight = actions.getBoundingClientRect().height
+        const boardTop = document.querySelector('.color-turn-board').getBoundingClientRect().top
+        render({ ...view, phase: 'challenge', version: 3, message: 'Dört kart kabul veya itiraz bekliyor.' })
+        await wait(() => button('+4 kabul et'))
+        check(actions.getBoundingClientRect().height === actionHeight &&
+          document.querySelector('.color-turn-board').getBoundingClientRect().top === boardTop,
+          '+4 kabul/itiraz çubuğu açılınca oyun ekranı kaydı')
+        render(view)
+        await wait(() => !button('+4 kabul et'))
+        button('Kırmızı 8').focus()
+        assertVisible(button('Önceki kartlar'), 'Klavye odağında önceki kartlar görünmüyor')
+        assertVisible(button('Sonraki kartlar'), 'Klavye odağında sonraki kartlar görünmüyor')
+        assertVisible(button('Kırmızı 8'), 'Klavye odağında eldeki kart görünmüyor')
         if (cards.scrollWidth > cards.clientWidth) {
           button('Sonraki kartlar').click()
-          await wait(() => cards.scrollLeft > 0, 'Sonraki kartlara geçilemedi')
+          await wait(() => cards.scrollLeft > 0,
+            `Sonraki kartlara geçilemedi (${cards.scrollLeft}/${cards.clientWidth}/${cards.scrollWidth}, ` +
+            `${getComputedStyle(cards).overflowX}, ${button('Sonraki kartlar').disabled}, ` +
+            `${document.activeElement?.className}, ${handPanel.getBoundingClientRect().width}x${handPanel.getBoundingClientRect().height})`)
           button('Önceki kartlar').click()
           await wait(() => cards.scrollLeft === 0, 'Önceki kartlara dönülemedi')
         }
@@ -329,7 +346,7 @@
         const canvasBox = canvas.getBoundingClientRect()
         check(canvas.width >= Math.floor(canvasBox.width * Math.min(2, devicePixelRatio)) - 1 &&
           canvas.height >= Math.floor(canvasBox.height * Math.min(2, devicePixelRatio)) - 1, 'Sahne cihaz piksel yoğunluğunda çizilmiyor')
-        const cardHeight = Math.min(canvasBox.height * 0.18, canvasBox.width * 0.14)
+        const cardHeight = Math.min(canvasBox.height * 0.2, canvasBox.width * 0.155)
         const cardWidth = cardHeight * 0.7
         const cardSpacing = Math.min(cardWidth * 0.75, (canvasBox.width * 0.66 - cardWidth) / (hand.length - 1))
         const firstCardX = canvasBox.left + canvasBox.width / 2 - (cardWidth + cardSpacing * (hand.length - 1)) / 2

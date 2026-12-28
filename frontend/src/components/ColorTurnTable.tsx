@@ -221,7 +221,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
 
   useEffect(() => {
     if (!draws.length) return
-    const timer = window.setTimeout(() => setDraws([]), 1700)
+    const timer = window.setTimeout(() => setDraws([]), 2500)
     return () => window.clearTimeout(timer)
   }, [draws])
 
@@ -257,7 +257,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
 
   useEffect(() => {
     if (!drawnCard) return
-    const timer = window.setTimeout(() => setDrawnCard(null), 1500)
+    const timer = window.setTimeout(() => setDrawnCard(null), 2100)
     return () => window.clearTimeout(timer)
   }, [drawnCard])
 
@@ -271,7 +271,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   }
   const scrollCards = (direction: -1 | 1) => {
     const cards = cardsRef.current
-    if (cards) cards.scrollBy({ left: direction * cards.clientWidth * .8, behavior: 'smooth' })
+    if (cards) cards.scrollLeft += direction * cards.clientWidth * .8
   }
 
   return <section className="color-turn" aria-label="Renk Sırası masası">
@@ -290,6 +290,8 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
         onClick={() => void run('draw')}>{drawFailed ? 'Kart çek · Tekrar dene' : 'Kart çek'}</button>}
       {myTurn && game.phase === 'drawn' && <button type="button" className="secondary-button" disabled={disabled}
         onClick={() => void run('pass')}>Kartı oynamadan sıranı geçir</button>}
+      {myTurn && game.phase === 'draw-two' && game.playableCardIds.length === 0 && <button type="button" className="secondary-button" disabled={disabled}
+        onClick={() => void run('accept-draw')}>+{game.pendingDrawTwo} kart çek ve sıranı geçir</button>}
       {myTurn && game.phase === 'challenge' && <>
         <button type="button" className="primary-button" disabled={disabled} onClick={() => void run('accept')}>+4 kabul et</button>
         <button type="button" className="secondary-button" disabled={disabled} onClick={() => void run('challenge')}>+4’e itiraz et</button>
@@ -353,7 +355,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
           {draws.map(({ accountId, count, version, position }) => {
             return <div key={`${accountId}:${version}`} className="color-turn-draw-target">
               {Array.from({ length: Math.min(count, 6) }, (_, card) => <i key={card} className="color-turn-draw-card"
-                style={{ ...position, animationDelay: `${card * 75}ms` }} />)}
+                style={{ ...position, animationDelay: `${card * 150}ms` }} />)}
               <b className="color-turn-draw-count" style={position}>+{count}</b>
             </div>
           })}
@@ -380,6 +382,10 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
             : drawFailed ? 'Otomatik çekiş başarısız. Kart çek ile tekrar dene.' : 'Oynanabilir kart yok · Otomatik kart çekilecek.'}</span>}
         {myTurn && game.phase === 'drawn' && game.playableCardIds.length > 0 &&
           <span className="color-turn-drawn-guidance">Çektiğin vurgulu kartı oynayabilir veya sıranı geçebilirsin.</span>}
+        {myTurn && game.phase === 'draw-two' && <span className="color-turn-drawn-guidance">
+          +{game.pendingDrawTwo} ceza var. {game.playableCardIds.length > 0
+            ? 'Elindeki +2 ile aktar.' : 'Elinde +2 yok, cezayı kabul et.'}
+        </span>}
         {myTurn && game.playableCardIds.length > 0 && game.phase !== 'drawn' && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
         {played && <span className="color-turn-last-play">{played.player}: {cardLabel(played.card)} oynadı</span>}
       </div>

@@ -52,7 +52,22 @@ test('Renk Sırası uses a full screen with accessible room seats and confirmed 
   }
   if (!chrome) return t.skip('Chrome is not installed')
   const profile = await mkdtemp(join(tmpdir(), 'togetherly-color-turn-'))
-  const server = await createServer({ logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } })
+  const server = await createServer({
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0 },
+    plugins: [{
+      name: 'color-turn-test-wait-window',
+      transformIndexHtml: {
+        order: 'pre',
+        handler(html) {
+          if (!html.includes("import { ColorTurnScreen, ColorTurnTable } from '/src/components/ColorTurnTable.tsx'")) return html
+          const waitLoop = 'for (let i = 0; i < 100; i++)'
+          if (!html.includes(waitLoop)) throw new Error('Renk Sırası bekleme döngüsü bulunamadı')
+          return html.replace(waitLoop, 'for (let i = 0; i < 160; i++)')
+        },
+      },
+    }],
+  })
   try {
     await server.listen()
     const pairSeatSizes = new Map()

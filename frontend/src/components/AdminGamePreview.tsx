@@ -188,7 +188,8 @@ export function AdminGamePreview({ game }: { game: GameId }) {
       players: members.map((member, index) => ({ accountId: ids[index], name: member.displayName,
         cardCount: colorTurnHands[index].length, score: [86, 122, 0, 28][index] })),
       turnAccountId: me, deadline: colorTurnDeadline, color: colorTurnColor, topCard: colorTurnTop,
-      hand: colorTurnHands[activeIndex], roundPoints: 0, message: 'Önizleme: örnek kartları ve renk seçimini dene.',
+      hand: colorTurnHands[activeIndex], roundPoints: 0, pendingDrawTwo: 0,
+      message: 'Önizleme: örnek kartları ve renk seçimini dene.',
       playableCardIds: colorTurnHands[activeIndex].filter((card) => !card.color || card.color === colorTurnColor ||
         card.kind === colorTurnTop.kind && (card.kind !== 'number' || card.number === colorTurnTop.number)).map((card) => card.id),
     }} onAction={async (move) => {

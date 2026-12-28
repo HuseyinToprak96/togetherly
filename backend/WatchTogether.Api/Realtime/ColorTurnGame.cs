@@ -8,7 +8,7 @@ public sealed record ColorTurnPlayer(Guid AccountId, string Name, int CardCount,
 public sealed record ColorTurnView(Guid Id, int Version, string Phase, int Round, int Capacity, ColorTurnPlayer[] Players,
     Guid? TurnAccountId, long? Deadline, int Direction, int StockCount, ColorTurnCard? TopCard,
     string? Color, ColorTurnCard[] Hand, int[] PlayableCardIds, Guid? UncalledAccountId,
-    Guid? WinnerAccountId, int RoundPoints, string Message);
+    Guid? WinnerAccountId, int RoundPoints, int PendingDrawTwo, string Message);
 public sealed record ColorTurnMove(Guid Id, int Version, string Action, int? CardId = null, string? Color = null,
     bool CallLastCard = false);
 
@@ -30,7 +30,7 @@ internal sealed class ColorTurnGame
     }
 
     private sealed record DrawFour(int Actor, bool WasIllegal);
-    private enum Phase { Lobby, OpeningColor, Turn, Drawn, Challenge, RoundOver, MatchOver, Abandoned }
+    private enum Phase { Lobby, OpeningColor, Turn, Drawn, DrawTwo, Challenge, RoundOver, MatchOver, Abandoned }
 
     private readonly List<Player> _players = [];
     private readonly List<ColorTurnCard> _stock = [];
@@ -50,6 +50,8 @@ internal sealed class ColorTurnGame
     private int? _drawn;
     private int? _uncalled;
     private DrawFour? _drawFour;
+    private int _drawTwo;
+    private int? _drawTwoWinner;
     private int? _winner;
     private int _roundPoints;
     private string _message = "Oynamak için masaya katıl.";
@@ -104,12 +106,12 @@ internal sealed class ColorTurnGame
         return new(_id, _version, _phase switch
         {
             Phase.OpeningColor => "opening-color", Phase.RoundOver => "round-over",
-            Phase.MatchOver => "match-over", _ => _phase.ToString().ToLowerInvariant(),
+            Phase.DrawTwo => "draw-two", Phase.MatchOver => "match-over", _ => _phase.ToString().ToLowerInvariant(),
         }, _round, _capacity, _players.Select(p => new ColorTurnPlayer(p.AccountId, p.Name, p.Hand.Count, p.Score,
             p.ReconnectUntil)).ToArray(), Timed ? Account(_turn) : null, _deadline, _direction, _stock.Count, Top,
-            _color, hand, player == _turn && _phase is Phase.Turn or Phase.Drawn
+            _color, hand, player == _turn && _phase is Phase.Turn or Phase.Drawn or Phase.DrawTwo
                 ? hand.Where(CanPlay).Select(c => c.Id).ToArray() : [],
-            Account(_uncalled), Account(_winner), _roundPoints, _message);
+            Account(_uncalled), Account(_winner), _roundPoints, _drawTwo, _message);
     }
 
     public void Apply(Guid accountId, string name, bool manager, HashSet<Guid> online, ColorTurnMove move, long now)
@@ -148,6 +150,8 @@ internal sealed class ColorTurnGame
                 _color = null;
                 _drawn = _uncalled = null;
                 _drawFour = null;
+                _drawTwo = 0;
+                _drawTwoWinner = null;
                 _winner = null;
                 _stock.Clear();
                 _discard.Clear();
@@ -169,7 +173,7 @@ internal sealed class ColorTurnGame
                 SetTurn(_turn, now);
                 _message = $"{name} başlangıç rengini seçti.";
                 break;
-            case "play" when player == _turn && _phase is Phase.Turn or Phase.Drawn:
+            case "play" when player == _turn && _phase is Phase.Turn or Phase.Drawn or Phase.DrawTwo:
                 var card = _players[player].Hand.Find(c => c.Id == move.CardId);
                 if (card is null || !CanPlay(card)) throw new HubException("Bu kartı şu anda oynayamazsın.");
                 Play(card, card.Color ?? RequireColor(move.Color), move.CallLastCard, now);
@@ -183,6 +187,11 @@ internal sealed class ColorTurnGame
                 break;
             case "accept" or "challenge" when player == _turn && _phase == Phase.Challenge:
                 ResolveDrawFour(move.Action == "challenge", now);
+                break;
+            case "accept-draw" when player == _turn && _phase == Phase.DrawTwo:
+                if (_players[player].Hand.Any(card => card.Kind == "draw-two"))
+                    throw new HubException("Elinde +2 varken ceza kartlarını kabul edemezsin.");
+                ResolveDrawTwo(now);
                 break;
             default:
                 throw new HubException("Bu işlem masanın şu anki durumunda yapılamaz.");
@@ -218,6 +227,12 @@ internal sealed class ColorTurnGame
             {
                 var name = _players[_turn].Name;
                 if (_phase == Phase.Challenge) ResolveDrawFour(false, now);
+                else if (_phase == Phase.DrawTwo)
+                {
+                    var stackedCard = _players[_turn].Hand.FirstOrDefault(card => card.Kind == "draw-two");
+                    if (stackedCard is not null) Play(stackedCard, stackedCard.Color!, false, now);
+                    else ResolveDrawTwo(now);
+                }
                 else if (_phase == Phase.OpeningColor)
                 {
                     _color = Colors.OrderByDescending(color => _players[_turn].Hand.Count(c => c.Color == color)).First();
@@ -244,6 +259,8 @@ internal sealed class ColorTurnGame
         _roundPoints = 0;
         _direction = 1;
         _winner = null;
+        _drawTwo = 0;
+        _drawTwoWinner = null;
         _stock.Clear();
         _stock.AddRange(_deal());
         _discard.Clear();
@@ -290,12 +307,26 @@ internal sealed class ColorTurnGame
         }
     }
 
+    private void ResolveDrawTwo(long now)
+    {
+        var target = _turn;
+        var count = TakeCards(target, _drawTwo);
+        var winner = _drawTwoWinner;
+        _drawTwo = 0;
+        _drawTwoWinner = null;
+        _message = $"{_players[target].Name} {count} kart çekti ve sırasını geçti.";
+        if (winner is { } roundWinner) FinishRound(roundWinner);
+        else SetTurn(Next(), now);
+    }
+
     private static string RequireColor(string? color) =>
         color is not null && Colors.Contains(color) ? color : throw new HubException("Geçerli bir renk seç.");
 
-    private bool CanPlay(ColorTurnCard card) => (_phase != Phase.Drawn || _drawn == card.Id) &&
-        (card.Color is null || card.Color == _color ||
-         Top?.Kind == card.Kind && (card.Kind != "number" || Top.Number == card.Number));
+    private bool CanPlay(ColorTurnCard card) => _phase == Phase.DrawTwo
+        ? card.Kind == "draw-two"
+        : (_phase != Phase.Drawn || _drawn == card.Id) &&
+          (card.Color is null || card.Color == _color ||
+           Top?.Kind == card.Kind && (card.Kind != "number" || Top.Number == card.Number));
 
     private ColorTurnCard? TakeCard(int player)
     {
@@ -362,14 +393,20 @@ internal sealed class ColorTurnGame
             if (player.Hand.Count == 1 && called) _message += " Son kart!";
             return;
         }
+        if (card.Kind == "draw-two")
+        {
+            _drawTwo = _phase == Phase.DrawTwo ? _drawTwo + 2 : 2;
+            if (player.Hand.Count == 0) _drawTwoWinner ??= actor;
+            SetTurn(Next(), now);
+            _phase = Phase.DrawTwo;
+            _uncalled = uncalled;
+            _message = $"{player.Name} +2 oynadı. Ceza {_drawTwo} karta çıktı. " +
+                $"{_players[_turn].Name} elinde +2 varsa atarak aktarır; yoksa cezayı çeker.";
+            return;
+        }
         var seats = 1;
         switch (card.Kind)
         {
-            case "draw-two":
-                _message = $"{player.Name} +2 oynadı. {_players[Next()].Name} {TakeCards(Next(), 2)} kart çekti ve sırasını geçti.";
-                if (player.Hand.Count == 1 && called) _message += " Son kart!";
-                seats = 2;
-                break;
             case "skip":
                 seats = 2;
                 _message += $" {_players[Next()].Name} sırasını kaybetti.";
@@ -415,6 +452,8 @@ internal sealed class ColorTurnGame
         _phase = Phase.RoundOver;
         _deadline = null;
         _uncalled = null;
+        _drawTwo = 0;
+        _drawTwoWinner = null;
         _roundPoints = _players.SelectMany(p => p.Hand).Sum(c => c.Number ?? (c.Color is null ? 50 : 20));
         _players[winner].Score += _roundPoints;
         if (_players[winner].Score >= WinningScore) _phase = Phase.MatchOver;

@@ -88,7 +88,7 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
         private handLayout(count: number) {
           const width = this.scale.width
           const height = this.scale.height
-          const h = Math.min(height * 0.18, width * 0.14)
+          const h = Math.min(height * 0.2, width * 0.155)
           const w = h * 0.7
           const spacing = Math.min(w * 0.75, (width * 0.66 - w) / Math.max(1, count - 1))
           return { h, w, spacing, first: (width - w - spacing * (count - 1)) / 2, y: height - h - 4 }
@@ -288,8 +288,8 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
             }
           }
           if (game.topCard) {
-            const w = width * 0.095
-            const h = height * 0.18
+            const w = width * 0.105
+            const h = height * 0.2
             drawCard(null, width * 0.37, height * 0.50, w, h)
             const topCard = game.topCard.color === null && game.color ? { ...game.topCard, color: game.color } : game.topCard
             drawCard(topCard, width * 0.53, height * 0.50, w, h, game.topCard.kind !== 'number')

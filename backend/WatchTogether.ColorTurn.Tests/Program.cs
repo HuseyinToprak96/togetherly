@@ -108,15 +108,51 @@ Reject(() => drawGame.Apply(first, "Deniz", false, online, new(beforeDraw.Id, be
 Move(drawGame, first, "play", redThree);
 Check(drawGame.ViewFor(dealer).TopCard == redThree, "the drawn card can be played immediately");
 
-var twoPlayer = Setup(redFive, [redReverse, redSkip, redTwo]);
+var twoPlayer = Setup(redFive, [redReverse, redSkip, redTwo],
+    dealerCards: Enumerable.Range(1, 7).Select(number => Number("green", number)).ToArray());
 Move(twoPlayer, first, "play", redReverse);
 Check(twoPlayer.ViewFor(first) is { TurnAccountId: var reversedTurn, Direction: -1 } && reversedTurn == first,
     "with two players Reverse gives the same player another turn");
 Move(twoPlayer, first, "play", redSkip);
 Check(twoPlayer.ViewFor(dealer).TurnAccountId == first, "two-player Skip gives the same player another turn");
 Move(twoPlayer, first, "play", redTwo);
-Check(twoPlayer.ViewFor(dealer) is { TurnAccountId: var penalizedTurn, Hand.Length: 9 } && penalizedTurn == first,
-    "Draw Two forces a draw and a skipped turn, with no opportunity to stack");
+Check(twoPlayer.ViewFor(dealer) is { Phase: "draw-two", TurnAccountId: var penalizedTurn, PendingDrawTwo: 2 } &&
+    penalizedTurn == dealer, "Draw Two passes a two-card penalty to the next player");
+Move(twoPlayer, dealer, "accept-draw");
+Check(twoPlayer.ViewFor(dealer) is { Phase: "turn", TurnAccountId: var resumedTurn, Hand.Length: 9 } && resumedTurn == first,
+    "accepting a Draw Two penalty draws the cards and skips that player's turn");
+
+var blueTwo = Find("blue", "draw-two");
+var greenTwo = Find("green", "draw-two");
+var yellowTwo = Find("yellow", "draw-two");
+var stackedTwos = Setup(redFive, [redTwo, blueTwo], dealerCards: [greenTwo, yellowTwo]);
+Move(stackedTwos, first, "play", redTwo);
+var firstPenalty = stackedTwos.ViewFor(dealer);
+Check(firstPenalty is { Phase: "draw-two", PendingDrawTwo: 2 } &&
+    firstPenalty.PlayableCardIds.SequenceEqual([greenTwo.Id, yellowTwo.Id]),
+    "a pending Draw Two only allows another Draw Two to be stacked");
+Move(stackedTwos, dealer, "play", greenTwo);
+Check(stackedTwos.ViewFor(first) is { Phase: "draw-two", PendingDrawTwo: 4, TurnAccountId: var nextPlayer } &&
+    nextPlayer == first, "stacking a second Draw Two increases the pending penalty to four");
+Reject(() => Move(stackedTwos, first, "accept-draw"),
+    "a player who still has a Draw Two cannot accept the pending penalty");
+Move(stackedTwos, first, "play", blueTwo);
+Check(stackedTwos.ViewFor(dealer) is { Phase: "draw-two", PendingDrawTwo: 6, TurnAccountId: var lastPlayer } &&
+    lastPlayer == dealer, "each stacked Draw Two adds two cards to the penalty");
+Move(stackedTwos, dealer, "play", yellowTwo);
+Check(stackedTwos.ViewFor(first) is { Phase: "draw-two", PendingDrawTwo: 8, TurnAccountId: var exhaustedPlayer } &&
+    exhaustedPlayer == first && stackedTwos.ViewFor(first).PlayableCardIds.Length == 0,
+    "the chain continues while each player still has a Draw Two");
+Move(stackedTwos, first, "accept-draw");
+Check(stackedTwos.ViewFor(first) is { Phase: "turn", PendingDrawTwo: 0, TurnAccountId: var resumedStackTurn } &&
+    resumedStackTurn == dealer && stackedTwos.ViewFor(first).Hand.Length == 13,
+    "the first player without a Draw Two draws all eight cards and loses their turn");
+var timedStack = Setup(redFive, [redTwo], dealerCards: [greenTwo]);
+Move(timedStack, first, "play", redTwo);
+var timedStackTurn = timedStack.ViewFor(dealer);
+timedStack.Tick(online, timedStackTurn.Deadline!.Value);
+Check(timedStack.ViewFor(first) is { Phase: "draw-two", PendingDrawTwo: 4, TurnAccountId: var timedStackNext } &&
+    timedStackNext == first, "a timed-out player automatically stacks a held Draw Two");
 
 var openingWild = Setup(wild, [redThree]);
 Check(openingWild.ViewFor(first).Phase == "opening-color", "opening Wild lets the first player set the color");
@@ -160,7 +196,10 @@ var initialVictimHand = ColorTurnGame.CreateDeck().Where(c => c.Color is null &&
 var finalFour = Setup(redFive, [.. redActions, .. ColorTurnGame.CreateDeck().Where(c => c.Color == "red" && c.Kind == "draw-two"), wildFour],
     [.. priorDraws, .. penaltyCards], initialVictimHand);
 foreach (var card in finalFour.ViewFor(first).Hand.Where(c => c.Kind != "wild-four").ToArray())
+{
     Move(finalFour, first, "play", card, call: true);
+    if (finalFour.ViewFor(dealer).Phase == "draw-two") Move(finalFour, dealer, "accept-draw");
+}
 Check(finalFour.ViewFor(first).UncalledAccountId is null, "last-card call can be sent atomically with the play");
 Move(finalFour, first, "play", wildFour, "red");
 Check(finalFour.ViewFor(dealer).WinnerAccountId is null, "a final Wild Draw Four waits for the decision before scoring");
@@ -175,7 +214,10 @@ Check(finalFour.ViewFor(first) is { Phase: "lobby", Hand.Length: 0 } &&
 
 var calls = Setup(redFive, [.. redActions, redTwo, wild, redThree]);
 foreach (var card in redActions.Append(redTwo).Append(wild))
+{
     Move(calls, first, "play", card, color: "red");
+    if (calls.ViewFor(dealer).Phase == "draw-two") Move(calls, dealer, "accept-draw");
+}
 Check(calls.ViewFor(dealer).UncalledAccountId == first, "the last-card call remains catchable until the next turn action");
 Move(calls, dealer, "catch");
 Check(calls.ViewFor(first).Hand.Length == 3 && calls.ViewFor(dealer).UncalledAccountId is null, "catching a missed call adds two cards exactly once");

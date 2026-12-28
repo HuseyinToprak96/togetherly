@@ -363,7 +363,7 @@ export type ColorTurnCard = {
 export type ColorTurnView = {
   id: string
   version: number
-  phase: 'lobby' | 'opening-color' | 'turn' | 'drawn' | 'challenge' | 'round-over' | 'match-over' | 'abandoned'
+  phase: 'lobby' | 'opening-color' | 'turn' | 'drawn' | 'draw-two' | 'challenge' | 'round-over' | 'match-over' | 'abandoned'
   round: number
   capacity: number
   players: { accountId: string; name: string; cardCount: number; score: number; reconnectUntil?: number | null }[]
@@ -378,10 +378,11 @@ export type ColorTurnView = {
   uncalledAccountId?: string | null
   winnerAccountId?: string | null
   roundPoints: number
+  pendingDrawTwo: number
   message: string
 }
 export type ColorTurnMove = Pick<ColorTurnView, 'id' | 'version'> & {
-  action: 'join' | 'leave' | 'start' | 'reset' | 'play' | 'draw' | 'pass' | 'call' | 'catch' | 'color' | 'accept' | 'challenge'
+  action: 'join' | 'leave' | 'start' | 'reset' | 'play' | 'draw' | 'pass' | 'call' | 'catch' | 'color' | 'accept' | 'challenge' | 'accept-draw'
   cardId?: number
   color?: ColorTurnColor
   callLastCard?: boolean
