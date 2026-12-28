@@ -51,7 +51,11 @@
                   h('div', { className: 'room-people-grid' },
                     ...roomMembers.map((name) => h('div', { className: 'room-person-card', key: name }, name)))) },
             h(ColorTurnTable, { game: view, me, members: liveMembers, connected: true, canManage: me === 'deniz', showHeading: false,
-              onAction: async (move) => { moves.push(move) } })),
+              onAction: async (move) => {
+                moves.push(move)
+                if (query.has('drawFailure') && move.action === 'draw' && moves.length === 1)
+                  throw new Error('Çekiş isteği reddedildi.')
+              } })),
           h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')))
     }
     const render = (view, me = 'deniz', liveMembers = voiceMembers) => root.render(h(RoomFixture, { view, me, liveMembers }))
@@ -71,7 +75,122 @@
       return [x, y, width, height]
     })
     const screen = () => document.querySelector('.color-turn-screen')
-    if (query.has('adminPreview')) {
+    if (query.has('drawFailure')) {
+      try {
+        const view = { ...game, id: 'draw-failure', version: 2, phase: 'turn', round: 1, players, turnAccountId: 'deniz',
+          deadline: Date.now() + 30000, topCard: { id: 19, color: 'blue', kind: 'number', number: 5 },
+          color: 'blue', hand: [{ id: 20, color: 'red', kind: 'number', number: 2 }], playableCardIds: [] }
+        render(view)
+        ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+        await wait(() => document.querySelector('.color-turn-auto-draw')?.textContent.includes('başarısız'),
+          'Otomatik çekiş hatası açıklanmadı')
+        check(moves.length === 1 && document.body.textContent.includes('Çekiş isteği reddedildi.'),
+          'Hata gösterilmedi veya işlem tekrarlandı')
+        render({ ...view, version: 3, message: 'Aynı tur yenilendi' })
+        await wait(() => document.body.textContent.includes('Aynı tur yenilendi'))
+        check(document.querySelector('.color-turn-auto-draw')?.textContent.includes('başarısız') && moves.length === 1,
+          'Aynı turda hata durumu veya tek çekiş sınırı korunmadı')
+        ;(await wait(() => button('Kart çek · Tekrar dene'))).click()
+        await wait(() => moves.length === 2, 'Manuel yeniden deneme gönderilmedi')
+        check(moves[1].action === 'draw' && moves[1].version === 3, 'Yeniden deneme güncel sürümü kullanmadı')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    } else if (query.has('sound')) {
+      try {
+        const tones = []
+        class FakeAudioContext {
+          state = 'running'
+          currentTime = 0
+          destination = {}
+          resume() { this.state = 'running'; return Promise.resolve() }
+          close() { this.state = 'closed'; return Promise.resolve() }
+          createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} } }
+          createOscillator() {
+            return { frequency: { setValueAtTime(value) { tones.push(value) }, exponentialRampToValueAtTime() {} },
+              connect() {}, disconnect() {}, start() {}, stop() {} }
+          }
+        }
+        window.AudioContext = FakeAudioContext
+        let view = { ...game, id: 'sound-test', version: 1, phase: 'turn', round: 1, players, turnAccountId: 'deniz',
+          deadline: Date.now() + 30000, topCard: { id: 100, color: 'red', kind: 'number', number: 9 },
+          color: 'red', hand, playableCardIds: [1, 2], message: 'Ses testi' }
+        render(view)
+        ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+        await wait(() => button('Ses açık'))
+        document.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+        const signatures = []
+        for (const [index, kind] of ['skip', 'reverse', 'draw-two', 'wild', 'wild-four'].entries()) {
+          const before = tones.length
+          view = { ...view, version: view.version + 1, topCard: { id: 101 + index, color: kind.startsWith('wild') ? null : 'red', kind },
+            message: `Özel ses ${index}` }
+          render(view)
+          await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
+          await wait(() => tones.length > before, `${kind} sesi çalınmadı`)
+          signatures.push(tones.slice(before).join(','))
+        }
+        check(new Set(signatures).size === 5, 'Özel kart sesleri birbirinden farklı değil')
+        const beforeUpdate = tones.length
+        view = { ...view, version: view.version + 1, message: 'Kart değişmeden güncellendi' }
+        render(view)
+        await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
+        check(tones.length === beforeUpdate, 'Kart değişmeden oynama sesi çalındı')
+        view = { ...view, version: view.version + 1, players: players.map((player) =>
+          player.accountId === 'ece' ? { ...player, cardCount: player.cardCount + 1 } : player), message: 'Kart çekildi' }
+        render(view)
+        await wait(() => document.querySelector('.color-turn-status')?.textContent.includes(view.message))
+        await wait(() => tones.length > beforeUpdate, 'Kart çekme sesi çalınmadı')
+        button('Ses açık').click()
+        const beforeMute = tones.length
+        render({ ...view, version: view.version + 1, topCard: { id: 110, color: 'red', kind: 'skip' }, message: 'Sessiz hamle' })
+        await wait(() => document.querySelector('.color-turn-status')?.textContent.includes('Sessiz hamle'))
+        check(tones.length === beforeMute && button('Ses kapalı'), 'Sessize alma sesi durdurmadı')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    } else if (query.has('autoDraw')) {
+      try {
+        const view = { ...game, id: 'auto-draw', version: 2, phase: 'turn', round: 1, turnAccountId: 'deniz',
+          deadline: Date.now() + 30000, stockCount: 20, topCard: { id: 19, color: 'blue', kind: 'number', number: 5 },
+          color: 'blue', hand: [{ id: 20, color: 'red', kind: 'number', number: 2 }], playableCardIds: [] }
+        render(view)
+        ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+        await wait(() => moves[0]?.action === 'draw', 'Oynanabilir kart yokken otomatik çekmedi')
+        const drawn = { ...view, version: 3, phase: 'drawn', stockCount: 19,
+          hand: [{ id: 21, color: 'blue', kind: 'draw-two' }], playableCardIds: [21],
+          players: view.players.map((player) => player.accountId === 'deniz' ? { ...player, cardCount: 8 } : player) }
+        render(drawn)
+        await wait(() => button('Mavi İki kart çektir'))
+        await wait(() => document.querySelector('.color-turn-drawn-feedback'))
+        check(!button('Mavi İki kart çektir').disabled &&
+          button('Kartı oynamadan sıranı geçir') &&
+          document.querySelector('.color-turn-drawn-feedback > strong').textContent === 'ÇEKİLEN KART',
+          `Çekilen kart vurgulanmadı veya oynama/pas geç seçenekleri eksik: ${JSON.stringify({
+            hand: document.querySelector('.color-turn-hand')?.innerText,
+            playable: button('Mavi İki kart çektir')?.disabled,
+            pass: Boolean(button('Kartı oynamadan sıranı geçir')),
+            feedback: document.querySelector('.color-turn-drawn-feedback')?.innerText,
+            feedbackTitle: document.querySelector('.color-turn-drawn-feedback > strong')?.textContent,
+            status: document.querySelector('.color-turn-status')?.innerText,
+          })}`)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        check(moves.length === 1, 'Çekilen kart durumu ikinci bir hamleyi otomatik gönderdi')
+        render({ ...view, version: 4, turnAccountId: 'ece', message: 'Ece oynuyor.' })
+        await wait(() => document.querySelector('.color-turn-status')?.textContent.includes('Ece oynuyor.'))
+        render({ ...view, version: 5, message: 'Tekrar Deniz oynuyor.' })
+        await wait(() => moves.length === 2, 'Sonraki turda otomatik kart çekilmedi')
+        check(moves[1].action === 'draw' && moves[1].version === 5, 'Sonraki tur için yanlış hamle gönderildi')
+        render({ ...view, version: 6, message: 'Aynı turda durum güncellendi.' })
+        await wait(() => document.querySelector('.color-turn-status')?.textContent.includes('Aynı turda durum güncellendi.'))
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        check(moves.length === 2, 'Aynı turda durum güncellemesi fazladan kart çektirdi')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    } else if (query.has('adminPreview')) {
       try {
         root.render(h(AdminGamePreview, { game: 'renk-sirasi' }))
         const card = await wait(() => button('Kırmızı 3'))

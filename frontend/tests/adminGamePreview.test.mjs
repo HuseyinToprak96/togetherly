@@ -79,6 +79,24 @@ test('Renk Sırası uses a full screen with accessible room seats and confirmed 
       `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', previewUrl.href,
     ], { timeout: 15_000 })
     assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Seed preview removes a played card')
+    const drawUrl = new URL('tests/fixtures/colorTurn.html?autoDraw=1', server.resolvedUrls.local[0])
+    const { stdout: drawOutput } = await promisify(execFile)(chrome, [
+      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', drawUrl.href,
+    ], { timeout: 15_000 })
+    assert.equal(drawOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Empty turn draws once and highlights the drawn special card')
+    const failureUrl = new URL('tests/fixtures/colorTurn.html?drawFailure=1', server.resolvedUrls.local[0])
+    const { stdout: failureOutput } = await promisify(execFile)(chrome, [
+      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', failureUrl.href,
+    ], { timeout: 15_000 })
+    assert.equal(failureOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Failed automatic draw offers a manual retry')
+    const soundUrl = new URL('tests/fixtures/colorTurn.html?sound=1', server.resolvedUrls.local[0])
+    const { stdout: soundOutput } = await promisify(execFile)(chrome, [
+      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+      `--user-data-dir=${profile}`, '--virtual-time-budget=10000', '--dump-dom', soundUrl.href,
+    ], { timeout: 15_000 })
+    assert.equal(soundOutput.match(/data-result="([^"]*)"/)?.[1], 'ok', 'Special cards have distinct sounds and can be muted')
   } finally {
     await server.close()
     await rm(profile, { recursive: true, force: true })

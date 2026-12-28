@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { errorMessage } from '../lib/api'
 import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView, Member } from '../lib/types'
 import { TransientError } from './TransientError'
 import { PhaserColorTurnArena } from './PhaserColorTurnArena'
+import { playColorTurnSound } from './colorTurnSound'
 import './ColorTurnTable.css'
 
 const colors = { red: 'Kırmızı', yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi' } as const
@@ -11,6 +12,9 @@ const colorKeys = ['red', 'yellow', 'green', 'blue'] as const
 const kinds = {
   skip: ['⊘', 'Sıra atla'], reverse: ['⇄', 'Yön değiştir'], 'draw-two': ['+2', 'İki kart çektir'],
   wild: ['✦', 'Renk seç'], 'wild-four': ['+4', 'Dört kart çektir ve renk seç'],
+} as const
+const specialEffects = {
+  skip: 'SIRA ATLAR', reverse: 'YÖN DEĞİŞİR', 'draw-two': '+2 KART', wild: 'RENK SEÇ', 'wild-four': '+4 · RENK SEÇ',
 } as const
 
 function cardLabel(card: ColorTurnCard) {
@@ -102,9 +106,15 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const [selected, setSelected] = useState<{ id: number; version: number } | null>(null)
   const [callVersion, setCallVersion] = useState<number | null>(null)
   const [sceneReady, setSceneReady] = useState(false)
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [soundError, setSoundError] = useState(false)
+  const audioContext = useRef<AudioContext | null>(null)
   const previousView = useRef(game)
   const [draws, setDraws] = useState<{ version: number; accountId: string; count: number; position: ReturnType<typeof tableSeat> }[]>([])
+  const [drawnCard, setDrawnCard] = useState<{ card: ColorTurnCard; version: number } | null>(null)
   const [played, setPlayed] = useState<{ card: ColorTurnCard; version: number; player: string; position: ReturnType<typeof tableSeat> } | null>(null)
+  const autoDrawTurn = useRef<string | null>(null)
+  const [failedDrawTurn, setFailedDrawTurn] = useState<string | null>(null)
   const seat = game.players.find((player) => player.accountId === me)
   const turn = game.players.find((player) => player.accountId === game.turnAccountId)
   const uncalled = game.players.find((player) => player.accountId === game.uncalledAccountId)
@@ -119,6 +129,35 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const disabled = !connected || busy || seconds === 0
   const called = callVersion === game.version
   const canStart = game.players.length >= 2 && !game.players.some((player) => player.reconnectUntil != null)
+  const turnKey = `${game.id}:${game.round}:${game.turnAccountId}:${game.deadline}`
+  const drawFailed = failedDrawTurn === turnKey
+
+  const unlockSound = useCallback(() => {
+    try {
+      if (!audioContext.current) audioContext.current = new AudioContext()
+      if (audioContext.current.state === 'suspended')
+        void audioContext.current.resume().then(() => setSoundError(false), () => setSoundError(true))
+      else setSoundError(false)
+    } catch {
+      setSoundError(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!soundEnabled) return
+    document.addEventListener('pointerdown', unlockSound, true)
+    document.addEventListener('keydown', unlockSound, true)
+    return () => {
+      document.removeEventListener('pointerdown', unlockSound, true)
+      document.removeEventListener('keydown', unlockSound, true)
+    }
+  }, [soundEnabled, unlockSound])
+
+  useEffect(() => () => {
+    const context = audioContext.current
+    audioContext.current = null
+    if (context && context.state !== 'closed') void context.close().catch((error: unknown) => console.warn('Oyun sesi kapatılamadı:', error))
+  }, [])
 
   useEffect(() => {
     if (game.deadline == null && !game.players.some((player) => player.reconnectUntil != null)) return
@@ -134,7 +173,14 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       return
     }
     if (previous.version >= game.version) return
+    if (game.phase === 'drawn' && game.turnAccountId === me && game.version === previous.version + 1) {
+      const newCard = game.hand.find((card) => !previous.hand.some((previousCard) => previousCard.id === card.id))
+      if (newCard) setDrawnCard({ card: newCard, version: game.version })
+    }
     if (game.topCard && previous.topCard && game.topCard.id !== previous.topCard.id) {
+      if (soundEnabled && audioContext.current?.state === 'running') {
+        try { playColorTurnSound(audioContext.current, game.topCard.kind) } catch { setSoundError(true) }
+      }
       const index = game.version === previous.version + 1
         ? previous.players.findIndex((player) => player.accountId === previous.turnAccountId) : -1
       const player = previous.players[index]
@@ -146,8 +192,13 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       const count = before ? player.cardCount - before.cardCount : 0
       return count > 0 ? [{ accountId: player.accountId, count, version: game.version, position: tableSeat(index, game.players.length) }] : []
     })
-    if (additions.length) setDraws((current) => [...current, ...additions])
-  }, [game, me])
+    if (additions.length) {
+      setDraws((current) => [...current, ...additions])
+      if (game.topCard?.id === previous.topCard?.id && soundEnabled && audioContext.current?.state === 'running') {
+        try { playColorTurnSound(audioContext.current, 'draw') } catch { setSoundError(true) }
+      }
+    }
+  }, [game, me, soundEnabled])
 
   useEffect(() => {
     if (!played) return
@@ -161,7 +212,11 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
     return () => window.clearTimeout(timer)
   }, [draws])
 
-  const run = async (action: ColorTurnMove['action'], options: Partial<Pick<ColorTurnMove, 'cardId' | 'color' | 'callLastCard'>> = {}) => {
+  useEffect(() => {
+    setDrawnCard(null)
+  }, [game.id, game.round])
+
+  const run = useCallback(async (action: ColorTurnMove['action'], options: Partial<Pick<ColorTurnMove, 'cardId' | 'color' | 'callLastCard'>> = {}) => {
     if (disabled) return
     setBusy(true)
     setError(null)
@@ -170,10 +225,29 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       setSelected(null)
     } catch (e) {
       setError(errorMessage(e))
+      if (action === 'draw') setFailedDrawTurn(turnKey)
     } finally {
       setBusy(false)
     }
-  }
+  }, [disabled, game.id, game.version, onAction, turnKey])
+
+  useEffect(() => {
+    if (!myTurn || game.phase !== 'turn') {
+      autoDrawTurn.current = null
+      return
+    }
+    if (!connected || disabled || !seat || !myTurn || game.phase !== 'turn' || game.playableCardIds.length > 0) return
+    if (autoDrawTurn.current === turnKey) return
+    autoDrawTurn.current = turnKey
+    void run('draw')
+  }, [connected, disabled, game.phase, game.playableCardIds.length, myTurn, run, seat, turnKey])
+
+  useEffect(() => {
+    if (!drawnCard) return
+    const timer = window.setTimeout(() => setDrawnCard(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [drawnCard])
+
   const play = (card: ColorTurnCard) => {
     if (!card.color) setSelected({ id: card.id, version: game.version })
     else void run('play', { cardId: card.id, callLastCard: called })
@@ -192,7 +266,14 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       <div className="color-turn-toolbar">
         <strong>{lobby ? 'Oyuncular bekleniyor' : `${game.round}. el`}</strong>
         <span>{lobby ? `${game.players.length}/${game.capacity} oyuncu` : `Hedef 500 puan · ${game.direction === 1 ? 'Saat yönü ↻' : 'Ters yön ↺'}`}</span>
+        <button type="button" className="color-turn-sound" aria-pressed={soundEnabled}
+          onClick={() => {
+            if (!soundEnabled) unlockSound()
+            setSoundEnabled(!soundEnabled)
+            if (soundEnabled) setSoundError(false)
+          }}>{soundEnabled ? 'Ses açık' : 'Ses kapalı'}</button>
       </div>
+      {soundError && <p className="color-turn-sound-error" role="status">Oyun sesi açılamadı. Ses düğmesiyle tekrar deneyebilirsin.</p>}
       <div className="color-turn-arena" data-scene-ready={sceneReady}>
         <PhaserColorTurnArena view={game} members={members} me={me} disabled={disabled}
           serverOffset={serverOffset} onPlayCard={play} onReadyChange={setSceneReady} />
@@ -235,9 +316,14 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
           })}
         </div>
         {played && <div key={played.version} className="color-turn-play-feedback" aria-hidden="true"
+          data-special={played.card.kind !== 'number' || undefined}
           style={{ '--play-from-x': played.position.left, '--play-from-y': played.position.top } as CSSProperties}>
           <div className="color-turn-play-card color-turn-card" data-color={played.card.color ?? 'wild'}><CardFace card={played.card} /></div>
-          <strong>{played.player} oynadı</strong>
+          <strong>{played.player} oynadı{played.card.kind !== 'number' && ` · ${specialEffects[played.card.kind]}`}</strong>
+        </div>}
+        {drawnCard && game.phase === 'drawn' && <div key={drawnCard.version} className="color-turn-drawn-feedback" aria-hidden="true">
+          <div className="color-turn-drawn-card color-turn-card" data-color={drawnCard.card.color ?? 'wild'}><CardFace card={drawnCard.card} /></div>
+          <strong>ÇEKİLEN KART</strong>
         </div>}
       </div>
       <div className="color-turn-status" role="status">
@@ -246,7 +332,12 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
             : lobby ? 'En az 2 oyuncu gerekli' : 'Maç sona erdi'}</strong>
         <span>{game.message}</span>
         {game.topCard && <span className="color-turn-current-card">Ortadaki kart: {cardLabel(game.topCard)}{game.color ? ` · ${colors[game.color]} aktif` : ''}</span>}
-        {myTurn && game.playableCardIds.length > 0 && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
+        {myTurn && game.phase === 'turn' && game.playableCardIds.length === 0 && connected &&
+          <span className="color-turn-auto-draw">{busy ? 'Oynanabilir kart yok · Desteden kart çekiliyor…'
+            : drawFailed ? 'Otomatik çekiş başarısız. Kart çek ile tekrar dene.' : 'Oynanabilir kart yok · Otomatik kart çekilecek.'}</span>}
+        {myTurn && game.phase === 'drawn' && game.playableCardIds.length > 0 &&
+          <span className="color-turn-drawn-guidance">Çektiğin vurgulu kartı oynayabilir veya sıranı geçebilirsin.</span>}
+        {myTurn && game.playableCardIds.length > 0 && game.phase !== 'drawn' && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
         {played && <span className="color-turn-last-play">{played.player}: {cardLabel(played.card)} oynadı</span>}
       </div>
       {seconds !== null && <div className="color-turn-clock" data-urgent={seconds <= 5} aria-label="Kalan süre">
@@ -288,9 +379,9 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       {canManage && (game.phase === 'match-over' || game.phase === 'abandoned') && <button type="button" className="primary-button"
         disabled={disabled} onClick={() => void run('reset')}>Yeni maç kur</button>}
       {myTurn && game.phase === 'turn' && <button type="button" className="primary-button" disabled={disabled}
-        onClick={() => void run('draw')}>Kart çek</button>}
+        onClick={() => void run('draw')}>{drawFailed ? 'Kart çek · Tekrar dene' : 'Kart çek'}</button>}
       {myTurn && game.phase === 'drawn' && <button type="button" className="secondary-button" disabled={disabled}
-        onClick={() => void run('pass')}>Çektiğim kartı oynama</button>}
+        onClick={() => void run('pass')}>Kartı oynamadan sıranı geçir</button>}
       {myTurn && game.phase === 'challenge' && <>
         <button type="button" className="primary-button" disabled={disabled} onClick={() => void run('accept')}>+4 kabul et</button>
         <button type="button" className="secondary-button" disabled={disabled} onClick={() => void run('challenge')}>+4’e itiraz et</button>
