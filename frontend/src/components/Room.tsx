@@ -1808,6 +1808,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               canSeekForward={me?.accountId != null && current?.addedByAccountId === me.accountId}
               canRewind={adminAccess?.isAdmin === true}
               canSeek={Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema))}
+              canPause={!state.listenerOnly || adminAccess?.isAdmin === true}
               backgrounded={backgrounded}
             />
             {state.listenerOnly && current && <p className="playback-permissions">

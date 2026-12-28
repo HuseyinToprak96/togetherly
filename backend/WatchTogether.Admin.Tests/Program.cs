@@ -2838,26 +2838,24 @@ using (var botServices = new ServiceCollection()
     Check(musicLive.Playback.ItemId == firstSong.Id && musicLive.Playback.Playing &&
           (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Single(item => item.Id == firstSong.Id).AddedByAccountId == humanAccount,
         "adding to an idle music room starts the first song without interrupting it for later additions");
-    await realJoin.UpdatePlayback(new(firstSong.Id, false, 60));
+    await realJoin.UpdatePlayback(new(firstSong.Id, true, 60));
+    try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 60)); throw new Exception("non-admin music listener paused the song"); }
+    catch (HubException exception) when (exception.Message.Contains("yalnızca yönetici durdurabilir")) { }
+    Check(musicLive.Playback.Playing, "non-admin listeners cannot pause music-room playback");
     var beforeBlockedSeek = musicLive.Playback;
-    try { await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 90)); throw new Exception("another listener sought forward"); }
+    try { await otherMusicHub.UpdatePlayback(new(firstSong.Id, true, 90)); throw new Exception("another listener sought forward"); }
     catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
-    try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 30)); throw new Exception("song contributor rewound"); }
+    try { await realJoin.UpdatePlayback(new(firstSong.Id, true, 30)); throw new Exception("song contributor rewound"); }
     catch (HubException exception) when (exception.Message.Contains("geri sarılamaz")) { }
     foreach (var invalidPosition in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, -1 })
     {
         try { await realJoin.UpdatePlayback(new(firstSong.Id, true, invalidPosition)); throw new Exception("invalid playback position accepted"); }
         catch (HubException exception) when (exception.Message.Contains("konumu geçersiz")) { }
     }
-    Check(musicLive.Playback == beforeBlockedSeek && musicLive.Playback.Position == 60 &&
-          !musicLive.Playback.Playing,
+    Check(musicLive.Playback == beforeBlockedSeek && musicLive.Playback.Playing,
         "only the contributor can seek forward and rejected backwards, unauthorized or invalid seeks leave playback unchanged");
-    var delegatedMusicAdmin = Guid.NewGuid();
-    await database.PatchRootAsync(new Dictionary<string, object?>
-    {
-        [$"moderation/admins/{delegatedMusicAdmin:N}"] = new FirebaseDelegatedAdminRecord(delegatedMusicAdmin, admin, 0, [])
-    });
-    var musicAdminHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
+    var musicAdminHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars,
+        privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
         Context = new TestContext("music-admin"),
         Clients = new TestCallerClients(botHubContext.Proxy),
@@ -2865,6 +2863,15 @@ using (var botServices = new ServiceCollection()
     };
     musicLive.Members["music-admin"] = new LiveMember("music-admin", "Admin", false, false, false, admin);
     botPresence.Track("music-admin", musicSnapshot.RoomId);
+    var beforeAdminPause = musicLive.CurrentPosition();
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, beforeAdminPause + 10));
+    Check(!musicLive.Playback.Playing && Math.Abs(musicLive.Playback.Position - beforeAdminPause) < 0.1,
+        "an administrator can pause music-room playback without seeking");
+    var delegatedMusicAdmin = Guid.NewGuid();
+    await database.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"moderation/admins/{delegatedMusicAdmin:N}"] = new FirebaseDelegatedAdminRecord(delegatedMusicAdmin, admin, 0, [])
+    });
     await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 40));
     musicLive.Members["music-admin"] = musicLive.Members["music-admin"] with { AccountId = delegatedMusicAdmin };
     await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 20));
@@ -2872,16 +2879,19 @@ using (var botServices = new ServiceCollection()
     try { await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 60)); throw new Exception("admin sought forward without adding song"); }
     catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
     await realJoin.UpdatePlayback(new(firstSong.Id, false, 60));
-    botPresence.Untrack("music-admin");
-    musicLive.Members.Remove("music-admin");
     await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 60.75));
     await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 59.25));
     Check(musicLive.Playback.Position == 60,
         "small clock differences are normalized instead of accumulating unauthorized forward or backward seeks");
-    await otherMusicHub.UpdatePlayback(new(firstSong.Id, true, 60));
-    await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, musicLive.CurrentPosition()));
+    await realJoin.UpdatePlayback(new(firstSong.Id, true, 60));
+    try { await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, musicLive.CurrentPosition())); throw new Exception("non-admin listener paused the song"); }
+    catch (HubException exception) when (exception.Message.Contains("yalnızca yönetici durdurabilir")) { }
+    Check(musicLive.Playback.Playing, "non-admin listeners cannot pause a song after resuming it");
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, musicLive.CurrentPosition()));
     Check(!musicLive.Playback.Playing && musicLive.Playback.Position >= 60,
-        "other music listeners can still play and pause without changing the song position");
+        "the administrator can pause playback without changing the song position");
+    botPresence.Untrack("music-admin");
+    musicLive.Members.Remove("music-admin");
     var beforeStaleSeek = musicLive.Playback;
     await otherMusicHub.UpdatePlayback(new(secondSong.Id, true, 120));
     Check(musicLive.Playback == beforeStaleSeek, "stale song playback updates cannot modify the current song");

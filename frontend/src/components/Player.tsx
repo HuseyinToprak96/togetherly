@@ -20,6 +20,7 @@ type Props = {
   canSeekForward?: boolean
   canRewind?: boolean
   canSeek?: boolean
+  canPause?: boolean
   backgrounded?: boolean
 }
 
@@ -35,7 +36,7 @@ function formatSongTime(seconds: number) {
     : `${minutes}:${remaining}`
 }
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, karaokeMode = false, karaokeVolume = 25, canSeekForward = false, canRewind = false, canSeek = true, backgrounded = false }: Props) {
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, karaokeMode = false, karaokeVolume = 25, canSeekForward = false, canRewind = false, canSeek = true, canPause = true, backgrounded = false }: Props) {
   const itemUrl = item?.url
   const itemId = item?.id
   const hostRef = useRef<HTMLDivElement>(null)
@@ -59,7 +60,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const playerErrorRef = useRef<string | null>(null)
   const extensionAvailable = useExtensionAvailable()
   const media = useMemo(() => (itemUrl ? detectMedia(itemUrl) : null), [itemUrl])
-  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, backgrounded })
+  const latest = useRef({ playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, canPause, backgrounded })
   const playerItemId = media?.kind === 'youtube' ? null : itemId
 
   const applyKaraokeVolume = () => {
@@ -68,7 +69,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   }
 
   useEffect(() => {
-    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, backgrounded }
+    latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, canPause, backgrounded }
     playerErrorRef.current = playerError && playerError.itemId === itemId ? playerError.message : null
   })
 
@@ -128,6 +129,10 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     if (maintainBackgroundPlayback()) return
     const playing = !adapter.paused()
     const time = adapter.time()
+    if (latest.current.queueOnly && !playing && !latest.current.canPause) {
+      applyRoomState()
+      return
+    }
     if (playing === latest.current.playback.playing && Math.abs(time - expected()) < SEEK_TOLERANCE) {
       settled.current = true
       return
@@ -374,7 +379,10 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
             <div className="song-mode-controls">
               <button type="button" className="song-mode-skip" aria-label="10 saniye geri sar" title="10 saniye geri sar"
                 disabled={!canRewind || activeSongDuration <= 0} onClick={() => seekSong(activeSongPosition - 10)}>−10</button>
-              <button type="button" className="song-mode-play" aria-label={playback.playing ? 'Duraklat' : 'Oynat'}
+              <button type="button" className="song-mode-play"
+                aria-label={playback.playing ? canPause ? 'Duraklat' : 'Şarkıyı yalnızca yönetici duraklatabilir' : 'Oynat'}
+                title={playback.playing && !canPause ? 'Şarkıyı yalnızca yönetici duraklatabilir' : undefined}
+                disabled={playback.playing && !canPause}
                 onClick={toggleSongPlayback}>{playback.playing ? 'Ⅱ' : '▶'}</button>
               <button type="button" className="song-mode-skip" aria-label="10 saniye ileri sar" title="10 saniye ileri sar"
                 disabled={!canSeekForward || activeSongDuration <= 0} onClick={() => seekSong(activeSongPosition + 10)}>+10</button>

@@ -95,7 +95,7 @@ function harness(t, initial = {}) {
   const props = {
     item: { id: 'song', url: 'video', title: 'Song' },
     playback: { itemId: 'song', playing: true, position: 100, updatedAt: 100000 },
-    serverOffset: 0, queueOnly: true, canSeekForward: false,
+    serverOffset: 0, queueOnly: true, canSeekForward: false, canPause: true,
     onLocalChange: (...args) => changes.push(args), onEnded: (id) => ended.push(id), onCountdown() {},
     ...initial,
   }
@@ -160,6 +160,27 @@ test('public song mode renders its own controls and seeks only in the permitted 
 
   player.render({ songMode: false })
   assert.doesNotMatch(player.tree.props.className, /song-mode/)
+})
+
+test('only an administrator can pause playback in song-listening mode', (t) => {
+  const listener = harness(t, { songMode: true, canPause: false })
+  const control = () => findNodes(listener.tree, (node) => node.props?.className === 'song-mode-play')[0]
+  assert.equal(control().props.disabled, true)
+  assert.match(control().props.title, /yalnızca yönetici duraklatabilir/)
+
+  const plays = listener.adapter.plays
+  listener.adapter.isPaused = true
+  listener.events.pause()
+  assert.equal(listener.adapter.isPaused, false, 'a non-admin player pause must be immediately undone locally')
+  assert.equal(listener.adapter.plays, plays + 1)
+  assert.deepEqual(listener.changes, [], 'an unauthorized pause must not be sent to the room')
+
+  listener.render({ canPause: true })
+  assert.equal(control().props.disabled, false)
+
+  listener.render({ canPause: false, playback: { itemId: 'song', playing: false, position: 100, updatedAt: 100000 } })
+  assert.equal(control().props.disabled, false)
+  assert.equal(control().props['aria-label'], 'Oynat')
 })
 
 test('touch and keyboard seeking do not leave a stale progress preview', (t) => {

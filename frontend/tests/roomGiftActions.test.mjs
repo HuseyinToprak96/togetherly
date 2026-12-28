@@ -23,7 +23,7 @@ const errorCompiled = ts.transpileModule(errorSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const errorModule = `data:text/javascript;base64,${Buffer.from(errorCompiled).toString('base64')}`
-const { listenerAccountId } = await import(memberModule)
+const { listenerAccountId, privateMemberName } = await import(memberModule)
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -64,6 +64,11 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
   .replace("from './Icons'", `from '${iconsModule}'`)
 const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
+
+test('room founder label is kept in room details and omitted from member names', () => {
+  assert.equal(privateMemberName({ displayName: 'Kurucu', isRoomOwner: true, canKick: true }), 'Kurucu')
+  assert.equal(privateMemberName({ displayName: 'Elif', isRoomOwner: false, canKick: true }), 'Elif (Moderatör)')
+})
 
 test('profile gold tip is one gold, reuses an operation on retry, and confirms without hiding the profile', () => {
   assert.match(source, /canSendGoldTip = canSendGifts[\s\S]*members\.some/)

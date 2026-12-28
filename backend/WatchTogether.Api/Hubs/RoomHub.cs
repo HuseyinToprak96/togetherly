@@ -4311,13 +4311,22 @@ public sealed class RoomHub(
             var difference = position - currentPosition;
             if (live.ListenerOnly)
             {
-                if (difference < -PlaybackPositionTolerance && !canRewindMusic)
-                    throw new HubException("Şarkı Dinle odasında geri sarılamaz.");
-                if (difference > PlaybackPositionTolerance &&
-                    (me.AccountId is null || live.CurrentItem?.AddedByAccountId != me.AccountId))
-                    throw new HubException("Şarkıyı yalnızca sıraya ekleyen kişi ileri sarabilir.");
-                // Clock drift and network delay must not turn play/pause updates into small seeks.
-                if (Math.Abs(difference) <= PlaybackPositionTolerance) position = currentPosition;
+                if (live.Playback.Playing && !update.Playing)
+                {
+                    if (!canRewindMusic)
+                        throw new HubException("Şarkı Dinle odasında şarkıyı yalnızca yönetici durdurabilir.");
+                    position = currentPosition;
+                }
+                else
+                {
+                    if (difference < -PlaybackPositionTolerance && !canRewindMusic)
+                        throw new HubException("Şarkı Dinle odasında geri sarılamaz.");
+                    if (difference > PlaybackPositionTolerance &&
+                        (me.AccountId is null || live.CurrentItem?.AddedByAccountId != me.AccountId))
+                        throw new HubException("Şarkıyı yalnızca sıraya ekleyen kişi ileri sarabilir.");
+                    // Clock drift and network delay must not turn play/pause updates into small seeks.
+                    if (Math.Abs(difference) <= PlaybackPositionTolerance) position = currentPosition;
+                }
             }
             else if (!currentMember.IsRoomOwner && !currentMember.CanInvite && !currentMember.CanKick &&
                      !(live.OwnerAccountId is null && currentMember.AccountId is { } id && moderation.IsAdmin(id)))
