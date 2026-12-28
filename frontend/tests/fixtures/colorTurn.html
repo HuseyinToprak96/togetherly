@@ -12,6 +12,7 @@
     import React from 'react'
     import { createRoot } from 'react-dom/client'
     import { ColorTurnDialog, ColorTurnTable } from '/src/components/ColorTurnTable.tsx'
+    import { RoomSeats } from '/src/components/RoomSeats.tsx'
 
     const query = new URLSearchParams(location.search)
     const capacity = Number(query.get('capacity'))
@@ -31,16 +32,22 @@
     }
     const moves = []
     const groupRoom = capacity === 6
+    const publicRoom = query.has('publicRoom')
     const roomMembers = groupRoom ? ['Deniz', 'Ece', 'Ada', 'Efe', 'Can', 'Elif'] : ['Deniz', 'Ece']
+    const voiceMembers = roomMembers.map((name, seatIndex) => ({
+      displayName: name, connectionId: name, seatIndex, mic: true, cam: false, isHost: seatIndex === 0,
+    }))
     const h = React.createElement
     function RoomFixture({ view, me }) {
       const [open, setOpen] = React.useState(false)
-      return h('main', { className: 'app-shell' },
+      return h('main', { className: publicRoom ? 'app-shell public-seat-room' : 'app-shell' },
         h('div', { className: 'room-main-flow' },
           h(ColorTurnDialog, { open, groupRoom, onDismiss: () => setOpen(false),
-            seats: h('section', { className: 'room-people-section private-room-people' },
-              h('div', { className: 'room-people-grid' },
-                ...roomMembers.map((name) => h('div', { className: 'room-person-card', key: name }, name)))) },
+            seats: publicRoom
+              ? h(RoomSeats, { seatCount: roomMembers.length, members: voiceMembers, privateRoom: true })
+              : h('section', { className: 'room-people-section private-room-people' },
+                  h('div', { className: 'room-people-grid' },
+                    ...roomMembers.map((name) => h('div', { className: 'room-person-card', key: name }, name)))) },
             h(ColorTurnTable, { game: view, me, connected: true, canManage: me === 'deniz', showHeading: false,
               onAction: async (move) => { moves.push(move) } })),
           h('button', { onClick: () => setOpen(true) }, 'Renk Sırası masasını aç')))
@@ -57,7 +64,7 @@
     const button = (name) => [...document.querySelectorAll('button')].find((el) =>
       el.getAttribute('aria-label') === name || el.textContent.trim() === name)
     const check = (condition, message) => { if (!condition) throw new Error(message) }
-    const seats = () => [...document.querySelectorAll('.room-person-card')].map((seat) => {
+    const seats = () => [...document.querySelectorAll(publicRoom ? '.room-seat-item' : '.room-person-card')].map((seat) => {
       const { x, y, width, height } = seat.getBoundingClientRect()
       return [x, y, width, height]
     })
@@ -67,7 +74,9 @@
       const frame = document.createElement('iframe')
       Object.assign(frame.style, { display: 'block', border: '0', width: `${query.get('width')}px`, height: `${query.get('height')}px` })
       window.addEventListener('message', (event) => {
-        if (event.origin === location.origin && event.source === frame.contentWindow) document.body.dataset.result = event.data
+        if (event.origin !== location.origin || event.source !== frame.contentWindow) return
+        document.body.dataset.result = event.data.result
+        if (event.data.seatSize) document.body.dataset.seatSize = event.data.seatSize
       })
       frame.src = location.href
       document.body.append(frame)
@@ -88,14 +97,25 @@
           check(popup.height <= innerHeight * 0.8 && popup.bottom < innerHeight && popup.width < innerWidth,
             'İkili oda penceresi ekranı kaplıyor')
         }
-        const row = dialog().querySelector('.room-people-grid')
+        const row = dialog().querySelector(publicRoom ? '.room-seat-grid' : '.room-people-grid')
         const content = dialog().querySelector('.color-turn-dialog-content')
+        const assertTableFits = () => {
+          const bounds = content.getBoundingClientRect()
+          const right = bounds.left + content.clientWidth + 1
+          const board = content.querySelector('.color-turn-board').getBoundingClientRect()
+          const arena = content.querySelector('.color-turn-arena').getBoundingClientRect()
+          const actions = [...content.querySelectorAll('.color-turn-actions button')].map((action) => action.getBoundingClientRect())
+          check(board.left >= bounds.left && board.right <= right &&
+            arena.left >= board.left && arena.right <= board.right + 1 &&
+            actions.every((action) => action.left >= bounds.left && action.right <= right) &&
+            content.scrollWidth <= content.clientWidth + 1, 'Oyun alanı yana taşıyor')
+        }
         check(row?.children.length === roomMembers.length, 'Pencerede oda üyeleri eksik')
         const activeSeats = seats()
         check(activeSeats.every((seat) => seat[1] === activeSeats[0][1]), 'Koltuklar tek sırada değil')
         check(content.getBoundingClientRect().top >= row.getBoundingClientRect().bottom &&
           Math.abs(content.getBoundingClientRect().bottom - popup.bottom) <= 1, 'Oyun kalan alanı kullanmıyor')
-        if (groupRoom && innerWidth === 320) {
+        if (groupRoom && innerWidth <= 390) {
           row.scrollLeft = row.scrollWidth
           check(row.scrollLeft > 0, 'Taşan koltuklar yatay kaydırılamıyor')
         } else if (!groupRoom) {
@@ -107,6 +127,7 @@
         check(document.activeElement === button('Oyun penceresini kapat'), 'Kapat düğmesi odaklanmadı')
         check((await wait(() => button('Oyunu başlat'))).disabled, 'Tek oyuncu ile başlatma açık')
         check(document.querySelector('.color-turn-toolbar').textContent.includes(`1/${capacity} oyuncu`), 'Masa kapasitesi yanlış')
+        assertTableFits()
         render({ ...game, players, version: 1 })
         const start = await wait(() => !button('Oyunu başlat')?.disabled && button('Oyunu başlat'))
         check(document.querySelector('.color-turn-toolbar').textContent.includes(`2/${capacity} oyuncu`), 'İkinci koltuk gösterilmiyor')
@@ -147,6 +168,7 @@
         check(moves.at(-1).action === 'play' && moves.at(-1).cardId === 1 && moves.at(-1).version === 2, 'Joker ve renk birlikte gönderilmedi')
         const width = document.querySelector('.color-turn').getBoundingClientRect().width
         const bounds = dialog().getBoundingClientRect()
+        assertTableFits()
         const arena = dialog().querySelector('.color-turn-arena')
         const arenaBounds = arena.getBoundingClientRect()
         const piles = arena.querySelector('.color-turn-center').getBoundingClientRect()
@@ -182,9 +204,9 @@
         await wait(() => moves.at(-1)?.action === 'challenge')
         dialog().dispatchEvent(new Event('cancel', { cancelable: true }))
         await wait(() => !dialog()?.open)
-        parent.postMessage('ok', location.origin)
+        parent.postMessage({ result: 'ok', seatSize: activeSeats[0].slice(2).join('×') }, location.origin)
       } catch (error) {
-        parent.postMessage(error.message, location.origin)
+        parent.postMessage({ result: error.message }, location.origin)
       }
     }
   </script>

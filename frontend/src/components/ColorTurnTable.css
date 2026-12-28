@@ -74,13 +74,9 @@
 .color-turn-dialog-seats .private-room-people .room-person-copy { inset: auto 2px 2px; height: 25px; padding-inline: 3px 26px; }
 .color-turn-dialog-seats .private-room-people .room-seat-mic-indicator { width: 22px; height: 22px; }
 .color-turn-dialog-seats .private-room-people .room-seat-reactions { bottom: 30px; right: 2px; }
-.color-turn-dialog-content { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 12px 14px; }
+.color-turn-dialog-content { flex: 1 1 0; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 12px 14px; }
 .color-turn-dialog-pair .color-turn-dialog-content { flex-basis: auto; }
 .color-turn-dialog-pair .room-people-section > .room-people-grid { justify-content: safe center; }
-.color-turn-dialog-pair .room-people-grid > .room-person-card {
-  flex-basis: min(136px, calc((100% - 8px) / 2));
-  height: clamp(64px, 13dvh, 92px);
-}
 .color-turn-dialog-pair .color-turn-arena:not(:has(.color-turn-players > li, .color-turn-center)) {
   max-width: 300px;
   min-height: 0;
@@ -93,6 +89,7 @@
 .color-turn-kicker { margin: 0 0 4px; color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .16em; }
 .color-turn-board {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: clamp(10px, 3vw, 20px);
   border: 1px solid #3c7668;
@@ -108,6 +105,7 @@
   display: grid;
   place-items: center;
   width: min(100%, 520px);
+  max-width: 100%;
   min-height: 248px;
   margin: 5px auto;
   aspect-ratio: 1.65;

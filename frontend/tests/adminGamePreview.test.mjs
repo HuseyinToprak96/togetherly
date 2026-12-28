@@ -55,13 +55,22 @@ test('Renk Sırası keeps pair participants visible in a compact popup and group
   const server = await createServer({ logLevel: 'silent', server: { host: '127.0.0.1', port: 0 } })
   try {
     await server.listen()
-    for (const [width, height, theme, capacity] of [[320, 640, 'day', 2], [740, 360, 'night', 2], [1024, 768, 'night', 2], [320, 768, 'day', 6], [1024, 768, 'night', 6]]) {
+    const pairSeatSizes = new Map()
+    for (const [width, height, theme, capacity, publicRoom] of [
+      [320, 640, 'day', 2], [390, 760, 'day', 2], [740, 360, 'night', 2], [1024, 768, 'night', 2],
+      [320, 640, 'day', 6], [390, 760, 'day', 6, true], [1024, 768, 'night', 6],
+    ]) {
       const url = new URL(`tests/fixtures/colorTurn.html?width=${width}&height=${height}&theme=${theme}&capacity=${capacity}`, server.resolvedUrls.local[0])
+      if (publicRoom) url.searchParams.set('publicRoom', '1')
       const { stdout } = await promisify(execFile)(chrome, [
         '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
         `--user-data-dir=${profile}`, `--window-size=${width},844`, '--virtual-time-budget=10000', '--dump-dom', url.href,
       ], { timeout: 15_000 })
       assert.equal(stdout.match(/data-result="([^"]*)"/)?.[1], 'ok', `${width}×${height} ${theme}, capacity ${capacity}`)
+      const seatSize = stdout.match(/data-seat-size="([^"]*)"/)?.[1]
+      assert.ok(seatSize)
+      if (capacity === 2) pairSeatSizes.set(width, seatSize)
+      else assert.equal(seatSize, pairSeatSizes.get(width), `pair and group avatars at ${width}×${height}`)
     }
   } finally {
     await server.close()
