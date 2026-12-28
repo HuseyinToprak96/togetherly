@@ -252,10 +252,11 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
           }
           const cardColors = { red: 0xd8273e, yellow: 0xe4b321, green: 0x16995a, blue: 0x2266ca }
           const symbols = { number: '', skip: '⊘', reverse: '↔', 'draw-two': '+2', wild: '✦', 'wild-four': '+4' }
-          const drawCard = (card: ColorTurnCard | null, x: number, y: number, w: number, h: number, playable = false, muted = false) => {
+          const drawCard = (card: ColorTurnCard | null, x: number, y: number, w: number, h: number, playable = false, muted = false, hand = false) => {
+            const special = card !== null && card.kind !== 'number'
             board.fillStyle(0x100b1b, 0.55)
             board.fillRoundedRect(x + 2, y + 3, w, h, 5)
-            board.fillStyle(playable ? 0xffdc6a : 0xf9f6f1, 1)
+            board.fillStyle(playable || special ? 0xffdc6a : 0xf9f6f1, 1)
             board.fillRoundedRect(x, y, w, h, 5)
             board.fillStyle(card?.color ? cardColors[card.color] : 0x221a31, 1)
             board.fillRoundedRect(x + w * 0.07, y + h * 0.05, w * 0.86, h * 0.9, 4)
@@ -271,18 +272,26 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
             }
             board.lineStyle(2, 0xffffff, 0.8)
             board.strokeEllipse(x + w * 0.5, y + h * 0.5, w * 0.7, h * 0.65)
+            if (special) {
+              board.lineStyle(playable ? 3 * pixelRatio : 2 * pixelRatio, playable ? 0xffed86 : 0xf3cb72, 0.95)
+              board.strokeRoundedRect(x + w * 0.035, y + h * 0.025, w * 0.93, h * 0.95, 6 * pixelRatio)
+            }
             if (muted) {
               board.fillStyle(0x140e20, 0.48)
               board.fillRoundedRect(x + w * 0.07, y + h * 0.05, w * 0.86, h * 0.9, 4)
             }
             const symbol = !card ? '✦' : card.kind === 'number' ? String(card.number) : symbols[card.kind]
             text(x + w * 0.5, y + h * 0.5, symbol, w * 0.48, muted ? '#bcb1c7' : '#ffffff')
+            if (card?.kind !== 'number' && hand && playable && special) {
+              const labels = { skip: 'ATLA', reverse: 'YÖN', 'draw-two': '+2', wild: 'RENK', 'wild-four': '+4' }
+              text(x + w * 0.5, y + h * 0.78, labels[card.kind], w * 0.18, '#fff1a8')
+            }
           }
           if (game.topCard) {
             const w = width * 0.095
             const h = height * 0.18
             drawCard(null, width * 0.37, height * 0.50, w, h)
-            drawCard(game.topCard, width * 0.53, height * 0.50, w, h)
+            drawCard(game.topCard, width * 0.53, height * 0.50, w, h, game.topCard.kind !== 'number')
             text(width * 0.417, height * 0.72, `Deste ${game.stockCount}`, width * 0.022)
             if (game.color) {
               const names = { red: 'Kırmızı', yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi' }
@@ -353,7 +362,7 @@ export function PhaserColorTurnArena({ view, members, me, disabled, serverOffset
             game.hand.forEach((card, index) => {
               const x = first + index * spacing
               const playable = !state.disabled && game.turnAccountId === state.me && game.playableCardIds.includes(card.id)
-              drawCard(card, x, y, w, h, playable, !playable)
+              drawCard(card, x, y, w, h, playable, !playable, true)
             })
           }
           if (parent) {

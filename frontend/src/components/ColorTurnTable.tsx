@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { errorMessage } from '../lib/api'
 import type { ColorTurnCard, ColorTurnColor, ColorTurnMove, ColorTurnView, Member } from '../lib/types'
@@ -11,6 +11,9 @@ const colorKeys = ['red', 'yellow', 'green', 'blue'] as const
 const kinds = {
   skip: ['⊘', 'Sıra atla'], reverse: ['⇄', 'Yön değiştir'], 'draw-two': ['+2', 'İki kart çektir'],
   wild: ['✦', 'Renk seç'], 'wild-four': ['+4', 'Dört kart çektir ve renk seç'],
+} as const
+const specialEffects = {
+  skip: 'SIRA ATLAR', reverse: 'YÖN DEĞİŞİR', 'draw-two': '+2 KART', wild: 'RENK SEÇ', 'wild-four': '+4 · RENK SEÇ',
 } as const
 
 function cardLabel(card: ColorTurnCard) {
@@ -104,7 +107,9 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
   const [sceneReady, setSceneReady] = useState(false)
   const previousView = useRef(game)
   const [draws, setDraws] = useState<{ version: number; accountId: string; count: number; position: ReturnType<typeof tableSeat> }[]>([])
+  const [drawnCard, setDrawnCard] = useState<{ card: ColorTurnCard; version: number } | null>(null)
   const [played, setPlayed] = useState<{ card: ColorTurnCard; version: number; player: string; position: ReturnType<typeof tableSeat> } | null>(null)
+  const autoDrawTurn = useRef<string | null>(null)
   const seat = game.players.find((player) => player.accountId === me)
   const turn = game.players.find((player) => player.accountId === game.turnAccountId)
   const uncalled = game.players.find((player) => player.accountId === game.uncalledAccountId)
@@ -134,6 +139,10 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       return
     }
     if (previous.version >= game.version) return
+    if (game.phase === 'drawn' && game.turnAccountId === me && game.version === previous.version + 1) {
+      const newCard = game.hand.find((card) => !previous.hand.some((previousCard) => previousCard.id === card.id))
+      if (newCard) setDrawnCard({ card: newCard, version: game.version })
+    }
     if (game.topCard && previous.topCard && game.topCard.id !== previous.topCard.id) {
       const index = game.version === previous.version + 1
         ? previous.players.findIndex((player) => player.accountId === previous.turnAccountId) : -1
@@ -161,7 +170,11 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
     return () => window.clearTimeout(timer)
   }, [draws])
 
-  const run = async (action: ColorTurnMove['action'], options: Partial<Pick<ColorTurnMove, 'cardId' | 'color' | 'callLastCard'>> = {}) => {
+  useEffect(() => {
+    setDrawnCard(null)
+  }, [game.id, game.round])
+
+  const run = useCallback(async (action: ColorTurnMove['action'], options: Partial<Pick<ColorTurnMove, 'cardId' | 'color' | 'callLastCard'>> = {}) => {
     if (disabled) return
     setBusy(true)
     setError(null)
@@ -173,7 +186,22 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
     } finally {
       setBusy(false)
     }
-  }
+  }, [disabled, game.id, game.version, onAction])
+
+  useEffect(() => {
+    if (!connected || disabled || !seat || !myTurn || game.phase !== 'turn' || game.playableCardIds.length > 0) return
+    const turn = `${game.id}:${game.round}:${game.turnAccountId}`
+    if (autoDrawTurn.current === turn) return
+    autoDrawTurn.current = turn
+    void run('draw')
+  }, [connected, disabled, game.id, game.phase, game.playableCardIds.length, game.round, game.turnAccountId, myTurn, run, seat])
+
+  useEffect(() => {
+    if (!drawnCard) return
+    const timer = window.setTimeout(() => setDrawnCard(null), 1500)
+    return () => window.clearTimeout(timer)
+  }, [drawnCard])
+
   const play = (card: ColorTurnCard) => {
     if (!card.color) setSelected({ id: card.id, version: game.version })
     else void run('play', { cardId: card.id, callLastCard: called })
@@ -235,9 +263,14 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
           })}
         </div>
         {played && <div key={played.version} className="color-turn-play-feedback" aria-hidden="true"
+          data-special={played.card.kind !== 'number' || undefined}
           style={{ '--play-from-x': played.position.left, '--play-from-y': played.position.top } as CSSProperties}>
           <div className="color-turn-play-card color-turn-card" data-color={played.card.color ?? 'wild'}><CardFace card={played.card} /></div>
-          <strong>{played.player} oynadı</strong>
+          <strong>{played.player} oynadı{played.card.kind !== 'number' && ` · ${specialEffects[played.card.kind]}`}</strong>
+        </div>}
+        {drawnCard && game.phase === 'drawn' && <div key={drawnCard.version} className="color-turn-drawn-feedback" aria-hidden="true">
+          <div className="color-turn-drawn-card color-turn-card" data-color={drawnCard.card.color ?? 'wild'}><CardFace card={drawnCard.card} /></div>
+          <strong>ÇEKİLEN KART</strong>
         </div>}
       </div>
       <div className="color-turn-status" role="status">
@@ -246,7 +279,11 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
             : lobby ? 'En az 2 oyuncu gerekli' : 'Maç sona erdi'}</strong>
         <span>{game.message}</span>
         {game.topCard && <span className="color-turn-current-card">Ortadaki kart: {cardLabel(game.topCard)}{game.color ? ` · ${colors[game.color]} aktif` : ''}</span>}
-        {myTurn && game.playableCardIds.length > 0 && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
+        {myTurn && game.phase === 'turn' && game.playableCardIds.length === 0 && connected &&
+          <span className="color-turn-auto-draw">{busy ? 'Oynanabilir kart yok · Desten kart çekiliyor…' : 'Oynanabilir kart yok · Otomatik kart çekilecek.'}</span>}
+        {myTurn && game.phase === 'drawn' && game.playableCardIds.length > 0 &&
+          <span className="color-turn-drawn-guidance">Çektiğin vurgulu kartı oynayabilir veya sıranı geçebilirsin.</span>}
+        {myTurn && game.playableCardIds.length > 0 && game.phase !== 'drawn' && <span>Altın çerçeveli kartları oynayabilirsin.</span>}
         {played && <span className="color-turn-last-play">{played.player}: {cardLabel(played.card)} oynadı</span>}
       </div>
       {seconds !== null && <div className="color-turn-clock" data-urgent={seconds <= 5} aria-label="Kalan süre">
@@ -290,7 +327,7 @@ export function ColorTurnTable({ game, me, canManage, connected, serverOffset = 
       {myTurn && game.phase === 'turn' && <button type="button" className="primary-button" disabled={disabled}
         onClick={() => void run('draw')}>Kart çek</button>}
       {myTurn && game.phase === 'drawn' && <button type="button" className="secondary-button" disabled={disabled}
-        onClick={() => void run('pass')}>Çektiğim kartı oynama</button>}
+        onClick={() => void run('pass')}>Kartı oynamadan sıranı geçir</button>}
       {myTurn && game.phase === 'challenge' && <>
         <button type="button" className="primary-button" disabled={disabled} onClick={() => void run('accept')}>+4 kabul et</button>
         <button type="button" className="secondary-button" disabled={disabled} onClick={() => void run('challenge')}>+4’e itiraz et</button>

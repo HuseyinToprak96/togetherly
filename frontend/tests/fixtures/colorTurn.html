@@ -71,7 +71,38 @@
       return [x, y, width, height]
     })
     const screen = () => document.querySelector('.color-turn-screen')
-    if (query.has('adminPreview')) {
+    if (query.has('autoDraw')) {
+      try {
+        const view = { ...game, id: 'auto-draw', version: 2, phase: 'turn', round: 1, turnAccountId: 'deniz',
+          deadline: Date.now() + 30000, stockCount: 20, topCard: { id: 19, color: 'blue', kind: 'number', number: 5 },
+          color: 'blue', hand: [{ id: 20, color: 'red', kind: 'number', number: 2 }], playableCardIds: [] }
+        render(view)
+        ;(await wait(() => button('Renk Sırası masasını aç'))).click()
+        await wait(() => moves[0]?.action === 'draw', 'Oynanabilir kart yokken otomatik çekmedi')
+        const drawn = { ...view, version: 3, phase: 'drawn', stockCount: 19,
+          hand: [{ id: 21, color: 'blue', kind: 'draw-two' }], playableCardIds: [21],
+          players: view.players.map((player) => player.accountId === 'deniz' ? { ...player, cardCount: 8 } : player) }
+        render(drawn)
+        await wait(() => button('Mavi İki kart çektir'))
+        await wait(() => document.querySelector('.color-turn-drawn-feedback'))
+        check(!button('Mavi İki kart çektir').disabled &&
+          button('Kartı oynamadan sıranı geçir') &&
+          document.querySelector('.color-turn-drawn-feedback > strong').textContent === 'ÇEKİLEN KART',
+          `Çekilen kart vurgulanmadı veya oynama/pas geç seçenekleri eksik: ${JSON.stringify({
+            hand: document.querySelector('.color-turn-hand')?.innerText,
+            playable: button('Mavi İki kart çektir')?.disabled,
+            pass: Boolean(button('Kartı oynamadan sıranı geçir')),
+            feedback: document.querySelector('.color-turn-drawn-feedback')?.innerText,
+            feedbackTitle: document.querySelector('.color-turn-drawn-feedback > strong')?.textContent,
+            status: document.querySelector('.color-turn-status')?.innerText,
+          })}`)
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        check(moves.length === 1, 'Çekilen kart durumu ikinci bir hamleyi otomatik gönderdi')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    } else if (query.has('adminPreview')) {
       try {
         root.render(h(AdminGamePreview, { game: 'renk-sirasi' }))
         const card = await wait(() => button('Kırmızı 3'))
