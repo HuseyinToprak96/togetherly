@@ -56,7 +56,7 @@ export function TeamPistiTable({ game, members, myAccountId, connected, canStart
     <header className="pisti-heading">
       <div><p className="pisti-eyebrow">{threePlayer ? '3 OYUNCU · BİREYSEL PİŞTİ' :
         twoPlayer ? '2 OYUNCU · İKİLİ PİŞTİ' : '4 OYUNCU · TAKIMLI PİŞTİ'}</p><h2>{threePlayer ? 'Pişti' : 'Eşli Pişti'}</h2>
-        <span>{game.phase === 'finished'
+        <span className="pisti-turn-status">{game.phase === 'finished'
           ? threePlayer && scoreWinners.length === 1
             ? `${nameFor(game.players[scoreWinners[0]].accountId)} kazandı`
             : threePlayer ? 'Oyun berabere bitti' : 'Oyun tamamlandı'

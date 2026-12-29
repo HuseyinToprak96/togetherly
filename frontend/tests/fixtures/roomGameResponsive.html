@@ -15,6 +15,7 @@
     import { Backgammon } from '/src/components/Backgammon.tsx'
     import { GroupTournament } from '/src/components/GroupTournament.tsx'
     import { MemoryMatch } from '/src/components/MemoryMatch.tsx'
+    import { TeamPistiTable } from '/src/components/TeamPistiTable.tsx'
 
     const e = React.createElement
     const players = ['one', 'two']
@@ -32,6 +33,17 @@
       winner: null, mars: false, message: '', legalMoves: [],
     }
     const noop = async () => {}
+    const pistiMembers = ['Çok Uzun Oyuncu Adı Bir', 'Şeker Pancarı', 'Uzun İsimli Oyuncu Üç', 'Dördüncü Oyuncu'].map((displayName, index) => ({
+      accountId: `p${index}`, connectionId: `p${index}`, displayName, avatarId: null,
+    }))
+    const pisti = (count) => ({
+      round: 1, phase: 'playing', players: pistiMembers.slice(0, count).map(({ accountId }) => ({ accountId, cardCount: 4 })),
+      turn: 'p0', teamScores: [0, 0], captured: [0, 0], playerScores: [0, 0, 0],
+      playerCaptured: [0, 0, 0], stockCount: 40, lastCapture: null,
+      pile: [null, null, null, { id: 's8', suit: 'spades', rank: 8 }],
+      hand: [1, 2, 3, 4].map((rank) => ({ id: `c${rank}`, suit: 'clubs', rank })),
+    })
+    let playedCard = null
     let tournamentDismissed = false
     const PairMemoryOverlay = () => {
       const [hidden, setHidden] = React.useState(false)
@@ -55,6 +67,11 @@
       stage('memory-wide', 740, 800, game(MemoryMatch, memory(16))),
       stage('backgammon-small', 288, 560, game(Backgammon, backgammon)),
       stage('backgammon-wide', 740, 800, game(Backgammon, backgammon)),
+      ...[2, 3, 4].map((count) => stage(`pisti-${count}`, innerWidth <= 600 ? 304 : 740, innerWidth <= 600 ? 480 : 700,
+        e('div', { className: 'room-game-active', style: { height: '100%' } },
+          e('div', { className: 'private-team-game-room', style: { height: '100%', margin: 0 } },
+            e(TeamPistiTable, { game: pisti(count), members: pistiMembers, myAccountId: 'p0',
+              connected: true, onPlay: (id) => { playedCard = id }, onNewGame: () => {} }))))),
       e('div', { id: 'group-room', className: 'app-shell room-group-two-player-game' },
         e('div', { className: 'room-main-flow' },
           e('div', { className: 'room-seats' }, e('div', { className: 'room-seat-grid' },
@@ -121,6 +138,25 @@
         stones.push(stone.width)
       }
       check(stones[1] > stones[0], 'stones do not scale with board width')
+      for (const count of [2, 3, 4]) {
+        const stage = document.getElementById(`pisti-${count}`)
+        const table = stage.querySelector('.pisti-game')
+        const heading = rect(stage.querySelector('.pisti-heading'))
+        const score = rect(stage.querySelector('.pisti-score'))
+        const info = rect(stage.querySelector('.game-info'))
+        const arena = rect(stage.querySelector('.pisti-arena'))
+        const deck = rect(stage.querySelector('.pisti-deck'))
+        const pile = rect(stage.querySelector('.pisti-pile'))
+        const hand = rect(stage.querySelector('.pisti-hand-area'))
+        check(table.scrollHeight <= table.clientHeight + 1, `pisti-${count}: unexpected vertical overflow`)
+        check(heading.left >= rect(table).left && info.right <= rect(table).right && score.right <= info.left + 1,
+          `pisti-${count}: heading overlaps or overflows`)
+        check(deck.right <= pile.left + 1 && deck.left >= arena.left && pile.right <= arena.right,
+          `pisti-${count}: cards overlap or exceed arena`)
+        check(hand.top >= arena.bottom - 1 && hand.bottom <= rect(table).bottom + 1, `pisti-${count}: hand is clipped (${hand.top}, ${arena.bottom}, ${hand.bottom}, ${rect(table).bottom})`)
+        stage.querySelector('.pisti-hand-card').click()
+        check(playedCard === 'c1', `pisti-${count}: card is not playable`)
+      }
       const group = document.getElementById('group-room')
       check(getComputedStyle(group.querySelector('.room-seat-grid')).display === 'grid',
         'group backgammon changed the seat layout')

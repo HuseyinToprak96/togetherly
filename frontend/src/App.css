@@ -1705,6 +1705,11 @@ select:focus { outline: 1px solid #6f7450; }
   background: radial-gradient(ellipse at 50% 38%, #22295a 0, #171a37 55%, #111525 100%);
   box-shadow: 0 0 28px #545cff26, inset 0 0 30px #7185ff12;
 }
+.room-game-active .private-team-game-room > .pisti-game {
+  grid-template-rows: auto auto minmax(210px, 1fr) auto;
+  align-content: start;
+}
+.room-game-active .pisti-game > .primary-button { grid-row: 5; }
 .room-game-active .batak-header,
 .room-game-active .pisti-heading { min-width: 0; }
 .room-game-active .batak-header p,
@@ -1772,8 +1777,10 @@ select:focus { outline: 1px solid #6f7450; }
     padding: 10px;
     border-radius: 17px;
   }
+  .room-game-active .private-team-game-room > .pisti-game { grid-template-rows: auto auto minmax(210px, 1fr) auto; }
   .room-game-active .batak-arena,
   .room-game-active .pisti-arena { min-height: clamp(210px, 34dvh, 310px); border-width: 4px; }
+  .room-game-active .pisti-arena { min-height: 210px; }
 }
 .screen-share-panel { margin: 20px 0; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }

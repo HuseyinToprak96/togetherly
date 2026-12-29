@@ -74,6 +74,12 @@ test('hand shows playable cards without the redundant heading, instructions or c
   }
 })
 
+test('only Pişti removes the separate close-game button', async () => {
+  const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  assert.match(room, /canModerate && privateTeamGame !== 'pisti' && <button[^]*?Oyunu kapat/)
+  assert.match(room, /onClose=\{canModerate \? \(\) => void selectGame\(null\) : undefined\}/)
+})
+
 test('public pişti allows a game to start with exactly two or four selected players', () => {
   for (const count of [0, 1, 2, 3, 4]) {
     const tree = nodes(PrivateTeamGameLobby({

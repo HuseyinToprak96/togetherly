@@ -2134,7 +2134,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         {gamesEnabled && privateTeamGame && (Boolean(state.ownerAccountId) ||
           state.isPublic && privateTeamGame === 'pisti' || state.isOneToOne && privateTeamGame === 'pisti') && (
           <div className="private-team-game-room">
-            {canModerate && <button type="button" className="secondary-button private-team-game-close"
+            {canModerate && privateTeamGame !== 'pisti' && <button type="button" className="secondary-button private-team-game-close"
               onClick={() => void selectGame(null)}>Oyunu kapat</button>}
             {!state.teamGame ? (
               <PrivateTeamGameLobby game={privateTeamGame}
