@@ -391,6 +391,12 @@ textarea::placeholder { color: #5f5e66; }
 .public-room.topic-coffee:not([data-admin-background="true"])::before { position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #261309e8, #2613099c), url("/room-themes/bi-kahve.png") center 35% / cover; content: ""; }
 :root .public-room.topic-coffee:not([data-admin-background="true"]) :is(.public-room-info strong, .room-card-counts, .private-room-member span) { color: #fff7ea; text-shadow: 0 1px 3px #1c0c06; }
 :root .public-room.topic-coffee:not([data-admin-background="true"]) .public-room-category { color: #ffcd8a; text-shadow: 0 1px 3px #1c0c06; }
+.public-room.topic-microphone { --room-accent: #e4a4ff; --room-glow: rgba(165,76,227,.2); --room-border: rgba(217,150,255,.48); isolation: isolate; }
+.public-room.topic-microphone:not([data-admin-background="true"])::before { position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #170a2bea, #170a2b77), url("/room-themes/mikrofon-sende.png") center 31% / cover; content: ""; }
+.public-room.topic-listening { --room-accent: #d3aaff; --room-glow: rgba(96,90,241,.2); --room-border: rgba(174,151,255,.48); isolation: isolate; }
+.public-room.topic-listening:not([data-admin-background="true"])::before { position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: linear-gradient(90deg, #170a2bea, #170a2b77), url("/room-themes/birlikte-dinle.png") center 30% / cover; content: ""; }
+:root .public-room:is(.topic-microphone, .topic-listening):not([data-admin-background="true"]) :is(.public-room-info strong, .room-card-counts, .private-room-member span) { color: #fff7ff; text-shadow: 0 1px 3px #130a20; }
+:root .public-room:is(.topic-microphone, .topic-listening):not([data-admin-background="true"]) .public-room-category { color: #eec2ff; text-shadow: 0 1px 3px #130a20; }
 .public-room.topic-gold-party { --room-accent: #f6ca68; --room-glow: rgba(208,139,35,.2); --room-border: rgba(246,202,104,.4); isolation: isolate; background: radial-gradient(ellipse at 10% 0%, rgba(255,213,120,.13), transparent 58%), linear-gradient(135deg, var(--room-glow), #1b1c21 72%); }
 .public-room.topic-gold-party:hover { box-shadow: 0 10px 26px rgba(213,151,43,.24), 0 0 18px rgba(246,202,104,.13); }
 .public-room-gold-theme { position: absolute; z-index: -1; inset: 0; overflow: hidden; border-radius: inherit; background: linear-gradient(90deg, #1a0d26e8, #1a0d26a6), url("/room-themes/gold-party.png") center 23% / cover no-repeat; pointer-events: none; }
@@ -1005,6 +1011,8 @@ button.group-member-profile { cursor: pointer; }
 /* Room shell */
 .app-shell { min-height: 100vh; padding-bottom: calc(110px + env(safe-area-inset-bottom)); color: var(--ink); background: radial-gradient(ellipse at 50% -20%, var(--season-glow), transparent 55%), var(--bg); }
 .app-shell.bi-kahve-room:not(.room-admin-background) { background: linear-gradient(#1b100d80, #1b100d66), url("/room-themes/bi-kahve.png") center / cover no-repeat, var(--bg); }
+.app-shell.mikrofon-sende-room:not(.room-admin-background) { background: linear-gradient(#150a2980, #150a2966), url("/room-themes/mikrofon-sende.png") center / cover no-repeat, var(--bg); }
+.app-shell.birlikte-dinle-room:not(.room-admin-background) { background: linear-gradient(#150a2980, #150a2966), url("/room-themes/birlikte-dinle.png") center / cover no-repeat, var(--bg); }
 .room-stage-minimized { display: none; }
 .minimized-room-bar { position: fixed; z-index: 30; bottom: calc(76px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; width: min(460px, calc(100vw - 24px)); padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background-color: rgba(22,23,28,.97); background-position: center; background-size: cover; box-shadow: 0 16px 44px rgba(0,0,0,.5); backdrop-filter: blur(16px); }
 .minimized-room-drag { flex: none; align-self: stretch; min-width: 24px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: grab; touch-action: none; font-size: 19px; line-height: 1; }
@@ -2772,6 +2780,7 @@ select:focus { outline: 1px solid #6f7450; }
 .public-seat-room .room-seat-empty { display: none; }
 .public-seat-room .room-seat-empty-content > small { max-width: 100%; overflow: hidden; font-size: 10px; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
 :root:not([data-app-theme="day"]) .bi-kahve-room:not(.room-admin-background) .room-seat-empty-content > small { color: #fff3e3; text-shadow: 0 1px 3px #1c0c06; }
+:root:not([data-app-theme="day"]) :is(.mikrofon-sende-room, .birlikte-dinle-room):not(.room-admin-background) .room-seat-empty-content > small { color: #fff3ff; text-shadow: 0 1px 3px #130a20; }
 .public-seat-room .room-seat-empty-content > button { height: clamp(14px, calc(40cqh / var(--seat-rows)), 32px); padding: 0 8px; font-size: 10px; line-height: 1; }
 .public-seat-room .room-seat-empty-content:has(.room-person-expiry) > small:not(.room-person-expiry) { display: none; }
 .public-seat-room .room-seat-details { top: 3px; left: 3px; padding: 2px 4px; }

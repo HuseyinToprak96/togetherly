@@ -55,7 +55,7 @@ import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
 import { canStartPublicRoomSwipe, publicRoomSwipeDirection, nextPublicRoom } from '../lib/publicRoomSwipe'
-import { BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID } from '../lib/publicRoomThemes'
+import { BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 
 type Props = {
   code: string
@@ -1331,9 +1331,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     />
   )
 
+  const roomThemeClass = state.isPublic ? publicRoomTheme(state.category, state.roomId, state.name)?.className : undefined
+  const isMikrofonRoom = roomThemeClass === 'topic-microphone'
+  const isListeningRoom = roomThemeClass === 'topic-listening'
+
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID ? ' gold-party-room' : ''}${state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID ? ' bi-kahve-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
-      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle || state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID ? '' : undefined}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID ? ' gold-party-room' : ''}${state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID ? ' bi-kahve-room' : ''}${isMikrofonRoom ? ' mikrofon-sende-room' : ''}${isListeningRoom ? ' birlikte-dinle-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
+      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle || state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID || isMikrofonRoom || isListeningRoom ? '' : undefined}
       onTouchStart={(event) => {
         if (event.touches.length !== 1) { swipeStart.current = null; return }
         startSwipe(event.target, event.currentTarget, event.touches[0].clientX, event.touches[0].clientY)

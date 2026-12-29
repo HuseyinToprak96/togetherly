@@ -1993,7 +1993,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </article>
                 )}
                 {sortRooms(publicRooms).map((room) => (
-                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
+                  <article className={`public-room ${publicRoomTheme(room.category, room.id, room.name)?.className ?? 'topic-default'}`}
                     data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
                     {room.id.toLowerCase() === GOLD_PARTY_ROOM_ID && !room.adminBackgroundEnabled &&
                       <span className="public-room-gold-theme" aria-hidden="true"><span /></span>}
@@ -2013,7 +2013,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                           <span className="public-room-gold-wheel-pointer" />
                           <span className="public-room-gold-wheel-hub" />
                         </span>
-                      ) : publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
+                      ) : publicRoomTheme(room.category, room.id, room.name)?.icon ?? '☻'}
                     </div>
                     <div className="public-room-info">
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>

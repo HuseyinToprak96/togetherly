@@ -25,7 +25,7 @@ test('Gold Party has a shared room id, gold theme and animated wheel preview', (
   assert.equal(publicRoomTheme('Oyun', GOLD_PARTY_ROOM_ID).className, 'topic-gold-party')
   assert.equal(publicRoomTheme('Oyun', GOLD_PARTY_ROOM_ID.toUpperCase()).className, 'topic-gold-party')
   assert.equal(publicRoomTheme('Oyun', GOLD_PARTY_ROOM_ID).icon, '🎡')
-  assert.match(room, /import \{ BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID \} from '\.\.\/lib\/publicRoomThemes'/)
+  assert.match(room, /import \{ BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID, publicRoomTheme \} from '\.\.\/lib\/publicRoomThemes'/)
   assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID/)
   assert.match(lobby, /public-room-gold-wheel-disc/)
   assert.match(css, /\.public-room-gold-wheel-disc \{[^}]*animation: public-room-gold-wheel-spin/)
@@ -43,6 +43,34 @@ test('Bi Kahve uses the supplied artwork inside and on its card, without overrid
   assert.match(css, /\.public-room\.topic-coffee:not\(\[data-admin-background="true"\]\)::before \{[^}]*bi-kahve\.png/)
   assert.match(css, /\.app-shell\.bi-kahve-room:not\(\.room-admin-background\) \{[^}]*bi-kahve\.png/)
   assert.ok((await readFile(new URL('../public/room-themes/bi-kahve.png', import.meta.url))).length > 0)
+})
+
+test('Mikrofon Sende has its own artwork in the room and on its card', async () => {
+  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Mikrofon Sende').className, 'topic-microphone')
+  assert.equal(publicRoomTheme('Müzik', 'other-id', ' MİKROFON SENDE ').icon, '🎙️')
+  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Şarkı Söyle').className, 'topic-music')
+  assert.equal(publicRoomTheme('Sohbet', BI_KAHVE_ROOM_ID, 'Mikrofon Sende').className, 'topic-coffee')
+  assert.match(lobby, /publicRoomTheme\(room\.category, room\.id, room\.name\)/)
+  assert.match(room, /state\.isPublic \? publicRoomTheme\(state\.category, state\.roomId, state\.name\)\?\.className : undefined/)
+  assert.match(room, /roomThemeClass === 'topic-microphone'/)
+  assert.match(room, /isMikrofonRoom \? ' mikrofon-sende-room'/)
+  assert.match(room, /data-room-themed=\{[^}]*isMikrofonRoom/)
+  assert.match(css, /\.public-room\.topic-microphone:not\(\[data-admin-background="true"\]\)::before \{[^}]*mikrofon-sende\.png/)
+  assert.match(css, /\.app-shell\.mikrofon-sende-room:not\(\.room-admin-background\) \{[^}]*mikrofon-sende\.png/)
+  assert.ok((await readFile(new URL('../public/room-themes/mikrofon-sende.png', import.meta.url))).length > 0)
+})
+
+test('Birlikte Dinle has its own artwork in the room and on its card', async () => {
+  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Birlikte Dinle').className, 'topic-listening')
+  assert.equal(publicRoomTheme('Müzik', 'other-id', ' BİRLİKTE DİNLE ').icon, '🎧')
+  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Şarkı Dinle').className, 'topic-music')
+  assert.equal(publicRoomTheme('Sohbet', BI_KAHVE_ROOM_ID, 'Birlikte Dinle').className, 'topic-coffee')
+  assert.match(room, /roomThemeClass === 'topic-listening'/)
+  assert.match(room, /isListeningRoom \? ' birlikte-dinle-room'/)
+  assert.match(room, /data-room-themed=\{[^}]*isListeningRoom/)
+  assert.match(css, /\.public-room\.topic-listening:not\(\[data-admin-background="true"\]\)::before \{[^}]*birlikte-dinle\.png/)
+  assert.match(css, /\.app-shell\.birlikte-dinle-room:not\(\.room-admin-background\) \{[^}]*birlikte-dinle\.png/)
+  assert.ok((await readFile(new URL('../public/room-themes/birlikte-dinle.png', import.meta.url))).length > 0)
 })
 
 test('Gold Party background uses its bundled artwork without replacing the admin background', async () => {
