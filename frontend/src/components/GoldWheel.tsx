@@ -1,8 +1,9 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { Avatar } from '../lib/Avatar'
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { goldWheelScheduledRotation, goldWheelSpinDurationMs } from '../lib/goldWheel'
+import { goldWheelSoundTick, playGoldWheelTick } from './goldWheelSound'
 import type { GoldWheelRecentResult, GoldWheelSettings } from '../lib/types'
 import './GoldWheel.css'
 
@@ -49,6 +50,10 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const [leaderError, setLeaderError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [soundReady, setSoundReady] = useState(false)
+  const [soundError, setSoundError] = useState(false)
+  const audioContext = useRef<AudioContext | null>(null)
   const pendingOperations = useRef(new Map<string, string>())
   const rotorRef = useRef<SVGGElement>(null)
   const total = Object.values(bets).reduce((sum, amount) => sum + (amount ?? 0), 0)
@@ -60,6 +65,49 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const targetRotation = spinSchedule?.targetRotation
   const spinStart = spinSchedule?.startAt
   const serverOffset = spinSchedule?.serverOffset
+  const unlockSound = useCallback(() => {
+    try {
+      if (!audioContext.current) audioContext.current = new AudioContext()
+      if (audioContext.current.state === 'suspended')
+        void audioContext.current.resume().then(() => { setSoundReady(true); setSoundError(false) }, () => setSoundError(true))
+      else if (audioContext.current.state === 'running') { setSoundReady(true); setSoundError(false) }
+    } catch { setSoundError(true) }
+  }, [])
+  useEffect(() => {
+    if (!soundEnabled) return
+    document.addEventListener('pointerdown', unlockSound, true)
+    document.addEventListener('keydown', unlockSound, true)
+    return () => {
+      document.removeEventListener('pointerdown', unlockSound, true)
+      document.removeEventListener('keydown', unlockSound, true)
+    }
+  }, [soundEnabled, unlockSound])
+  useEffect(() => () => {
+    const context = audioContext.current
+    audioContext.current = null
+    if (context && context.state !== 'closed') void context.close().catch((exception: unknown) => console.warn('Çark sesi kapatılamadı:', exception))
+  }, [])
+  useEffect(() => {
+    if (!soundEnabled || !soundReady || phase !== 'spinning' || baseRotation === undefined ||
+        targetRotation === undefined || spinStart === undefined || serverOffset === undefined) return
+    let frame = 0
+    let previousElapsed = Math.max(0, Date.now() + serverOffset - spinStart)
+    let previousRotation = goldWheelScheduledRotation(baseRotation, targetRotation, previousElapsed)
+    const tick = () => {
+      const elapsed = Math.max(0, Date.now() + serverOffset - spinStart)
+      const rotation = goldWheelScheduledRotation(baseRotation, targetRotation, elapsed)
+      const speed = elapsed > previousElapsed ? (rotation - previousRotation) * 1000 / (elapsed - previousElapsed) : 0
+      if (elapsed <= goldWheelSpinDurationMs && goldWheelSoundTick(previousRotation, rotation) &&
+          speed > 0 && audioContext.current?.state === 'running') {
+        try { playGoldWheelTick(audioContext.current, speed) } catch { setSoundError(true) }
+      }
+      previousElapsed = elapsed
+      previousRotation = rotation
+      if (elapsed < goldWheelSpinDurationMs) frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [soundEnabled, soundReady, phase, baseRotation, targetRotation, spinStart, serverOffset])
   const loadLeaderAvatars = async () => {
     if (!onLoadLeaderboardAvatars) return
     try {
@@ -134,7 +182,17 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
           if (!showLeaders) void loadLeaderAvatars()
           setShowLeaders(!showLeaders)
         }}>🏆</button>
+      <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled}
+        aria-label={soundEnabled ? 'Çark sesini kapat' : 'Çark sesini aç'}
+        onClick={() => {
+          if (!soundEnabled) unlockSound()
+          setSoundEnabled(!soundEnabled)
+          setSoundError(false)
+        }}>{soundEnabled ? '🔊' : '🔇'}</button>
     </header>
+    {soundError && <div className="gold-wheel-error-notice"><TransientError message="Çark sesi açılamadı." onDismiss={() => setSoundError(false)}>
+      <p className="gold-wheel-error" role="alert">Çark sesi açılamadı.</p>
+    </TransientError></div>}
     {showLeaders && <section className="gold-wheel-leaders" aria-label="Günlük ilk 10 kazanan">
       <div className="gold-wheel-leaders-heading">
         <div>

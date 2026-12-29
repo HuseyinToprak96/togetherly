@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Altın Partisi - örnek önizleme</title>
   <style>
-    :root { --ink: #f9f1df; --panel: #29273e; --line: #56506a; font-family: system-ui, sans-serif; color: var(--ink); background: #100f1c; }
+    :root { --ink: #f9f1df; --panel: #29273e; --line: #56506a; --bg: #171526; font-family: system-ui, sans-serif; color: var(--ink); background: #100f1c; }
     * { box-sizing: border-box; }
     body { margin: 0; }
     main { width: min(100%, 440px); min-height: 100vh; margin: auto; padding: 18px 4px; background: linear-gradient(#24203a, #171526); }
@@ -89,7 +89,7 @@
       const timer = setInterval(tick, 100)
       return () => clearInterval(timer)
     }, [])
-    return h('main', null,
+    return h('main', { className: 'app-shell gold-party-room' },
       h('p', { className: 'preview' }, 'ÖNİZLEME · Örnek veriler · Canlı oyun değil'),
       h('div', { className: 'seats', 'aria-label': 'Örnek koltuklar' },
         ...['Deniz', 'Ece', 'Can', 'Boş koltuk'].map((name, i) =>
@@ -119,13 +119,19 @@
       const status = () => document.querySelector('.gold-wheel-status')?.textContent ?? ''
       const assigned = () => document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length
       const rotorAngle = () => Number(document.querySelector('.gold-wheel-rotor')?.style.transform.match(/rotate\(([-\d.]+)deg\)/)?.[1])
+      const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+      checkAt(100, () => {
+        const theme = getComputedStyle(document.querySelector('.gold-party-room'), '::before')
+        return theme.pointerEvents === 'none' && (reducedMotion()
+          ? theme.animationName === 'none' : theme.animationName === 'gold-party-theme-spin')
+      }, 'Oda teması veya hareket tercihi uygulanmadı')
       checkAt(29000, () => status().includes('Bahis') && assigned() === 0, '30 saniyelik bahis süresi hatalı')
       checkAt(29000, () => document.querySelectorAll('.gold-wheel-recent-color').length === 6, 'Önceki renkler görünmüyor')
       checkAt(31000, () => status().includes('yerleşiyor') && assigned() === 1, 'İlk çarpan sırası hatalı')
       checkAt(31500, () => assigned() === 2, 'Çarpanlar tek tek dağıtılmıyor')
       checkAt(39500, () => status().includes('yerleşiyor') && assigned() === 8, '10 saniyelik çarpan süresi hatalı')
-      checkAt(40500, () => status().includes('dönüyor') && rotorAngle() > 0, 'Çark dönüşü başlamadı')
-      checkAt(49500, () => status().includes('dönüyor') && rotorAngle() > 7000, 'Çark dönüşü hatalı')
+      checkAt(40500, () => status().includes('dönüyor') && (reducedMotion() || rotorAngle() > 0), 'Çark dönüşü başlamadı')
+      checkAt(49500, () => status().includes('dönüyor') && (reducedMotion() || rotorAngle() > 7000), 'Çark dönüşü hatalı')
       checkAt(50500, () => status().includes('tamamlandı') && document.querySelector('.gold-wheel-results-scroll'), 'Kazananlar gösterilmiyor')
       checkAt(52400, () => status().includes('tamamlandı') && assigned() === 8, 'Sonuçlar 3 saniyeden önce kayboldu')
       checkAt(53500, () => status().includes('Bahis') && assigned() === 0 && !document.querySelector('.gold-wheel-results'), 'Yeni tur başlamadı')

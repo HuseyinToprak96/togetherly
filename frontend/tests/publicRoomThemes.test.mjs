@@ -28,7 +28,8 @@ test('Gold Party has a shared room id, gold theme and animated wheel preview', (
   assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID/)
   assert.match(lobby, /public-room-gold-wheel-disc/)
   assert.match(css, /\.public-room-gold-wheel-disc \{[^}]*animation: public-room-gold-wheel-spin/)
-  assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*?\.public-room-gold-wheel-disc \{ animation: none;/)
+  assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID && !room\.adminBackgroundEnabled/)
+  assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*?\.public-room-gold-wheel-disc, \.public-room-gold-theme > span \{ animation: none;/)
 })
 
 test('admin presence keeps occupied seat avatars opaque and adds an arrival cue', () => {

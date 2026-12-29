@@ -149,14 +149,34 @@ Yerel frontend geliştirme sunucusunda temalar `?theme=winter`, `?theme=autumn`,
 
 Mobil uygulamalar mevcut React arayüzünü Capacitor ile kullanır. Node.js 24 veya üzeri gerekir. Mobil derlemede `frontend/.env.mobile` içindeki `VITE_API_URL` kullanılır; API adresi değişirse bu dosyayı güncelle.
 
-```powershell
+Android Studio olmadan derlemek için JDK 21 veya üzerini, Android SDK Command-line Tools'u ve SDK Platform 37'yi kur. `JAVA_HOME` JDK'yı, `ANDROID_HOME` SDK dizinini göstermeli; SDK lisanslarını `sdkmanager --licenses` ile kabul et. Gerekli platformu `sdkmanager "platforms;android-37" "platform-tools"` ile kur. Gradle wrapper ve Android build tools gerektiğinde indirilir.
+
+Linux/macOS üzerinde debug APK:
+
+```sh
 cd frontend
-npm install
-npm run cap:sync
-npx cap open android
+npm ci
+npm run android:sync
+cd android
+./gradlew :app:assembleDebug
 ```
 
-Android projesi Android Studio'da açılır; buradan emülatörde çalıştırabilir veya imzalı paket oluşturabilirsin. iOS projesi için macOS ve Xcode gerekir:
+APK `frontend/android/app/build/outputs/apk/debug/app-debug.apk` konumuna üretilir. Bağlı bir Android cihazda `adb install -r app/build/outputs/apk/debug/app-debug.apk` ile kurabilirsin. Windows'ta `./gradlew` yerine `gradlew.bat` kullan.
+
+Google Play için yayın anahtarını güvenli bir yerde oluştur ve sakla; mevcut uygulamayı güncelliyorsan aynı yayın anahtarını veya Play App Signing için kayıtlı yükleme anahtarını kullan. Parolaları ve anahtar dosyasını depoya ekleme. Ortam değişkenlerini güvenli biçimde ayarladıktan sonra:
+
+```sh
+# ANDROID_KEYSTORE_PATH: anahtar deposunun mutlak yolu
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD: imzalama bilgileri
+cd frontend
+npm run android:sync
+cd android
+./gradlew :app:bundleRelease
+```
+
+İmzalı paket `frontend/android/app/build/outputs/bundle/release/app-release.aab` konumuna üretilir. Dört imzalama değişkeninin tümü gereklidir; hiçbiri verilmezse Gradle imzasız yayın paketi üretir ve bu paket mağazaya yüklenemez. İmzalama anahtarını kaybetmek uygulama güncellemelerini engelleyebilir.
+
+iOS projesi için macOS ve Xcode gerekir:
 
 ```powershell
 npx cap open ios

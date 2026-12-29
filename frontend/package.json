@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "build:mobile": "tsc -b && vite build --mode mobile",
     "cap:sync": "npm run build:mobile && cap sync",
+    "android:sync": "npm run build:mobile && cap sync android",
     "assets:generate": "npx --yes @capacitor/assets@4.0.0 generate --android --ios --assetPath assets --iconBackgroundColor #101114 --iconBackgroundColorDark #101114 --splashBackgroundColor #101114 --splashBackgroundColorDark #101114",
     "lint": "oxlint src vite.config.ts capacitor.config.ts",
     "preview": "vite preview"

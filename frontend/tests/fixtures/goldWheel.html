@@ -6,6 +6,7 @@
 <script type="module">
   import React from 'react'
   import { createRoot } from 'react-dom/client'
+  import '/src/App.css'
   import { GoldWheel } from '/src/components/GoldWheel.tsx'
   const h = React.createElement
   function Fixture() {
@@ -13,6 +14,10 @@
     const [phase, setPhase] = React.useState('betting')
     const [multipliers, setMultipliers] = React.useState({})
     return h(React.Fragment, null,
+      h('section', { className: 'room-seats public-room-seats' },
+        h('div', { className: 'room-seat-grid' },
+          ...Array.from({ length: 4 }, (_, i) => h('div', { className: 'room-seat-item', key: i },
+            h('div', { className: 'room-seat' }, `Koltuk ${i + 1}`))))),
       h(GoldWheel, { bets, enabled: true, phase, secondsRemaining: 30, rotation: 0, multipliers,
         winners: [{ accountId: '1', name: 'Kahra', amount: 10000 }, { accountId: '2', name: 'Ahmet', amount: 500 }],
         recentResults: ['red', 'blue', 'red', 'green', 'purple', 'orange', 'yellow', 'pink', 'cyan']
@@ -41,6 +46,14 @@
   const check = (condition, message) => { if (!condition) throw new Error(message) }
   try {
     await wait(() => chip(100))
+    const seats = [...document.querySelectorAll('.room-seat')]
+    check(seats.length === 4 && seats.every((seat) => seat.getBoundingClientRect().height >= (innerHeight <= 500 ? 56 : 84)),
+      'Koltuklar yeterince büyük değil')
+    const sound = document.querySelector('.gold-wheel-sound')
+    sound.click()
+    await wait(() => sound.getAttribute('aria-pressed') === 'false')
+    sound.click()
+    await wait(() => sound.getAttribute('aria-pressed') === 'true')
     check([...document.querySelectorAll('.gold-wheel-recent-color')].map((item) => item.getAttribute('aria-label')).join(',') ===
       'Turuncu, 5 kat,Mor, 6 kat,Yeşil, 7 kat,Kırmızı, 8 kat,Mavi, 9 kat,Kırmızı, 15 kat', 'Son altı sonuç en yeni sağda gösterilmiyor')
     chip(100).click()

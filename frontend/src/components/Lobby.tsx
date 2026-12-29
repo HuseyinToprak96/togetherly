@@ -1995,6 +1995,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 {sortRooms(publicRooms).map((room) => (
                   <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
                     data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
+                    {room.id.toLowerCase() === GOLD_PARTY_ROOM_ID && !room.adminBackgroundEnabled &&
+                      <span className="public-room-gold-theme" aria-hidden="true"><span /></span>}
                     {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
                       aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
                     <button

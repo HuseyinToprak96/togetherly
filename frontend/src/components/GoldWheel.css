@@ -1,3 +1,13 @@
+.app-shell.gold-party-room:not(.room-admin-background) { position: relative; isolation: isolate; background: radial-gradient(ellipse at 50% 25%, color-mix(in srgb, #d89c33 16%, var(--bg)), var(--bg) 72%); }
+.app-shell.gold-party-room:not(.room-admin-background)::before,
+.app-shell.gold-party-room:not(.room-admin-background)::after { content: ''; position: fixed; z-index: -1; width: clamp(190px, 42vw, 430px); aspect-ratio: 1; border: 8px double #dcae5759; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, #f8cc713d 0 5%, transparent 6% 57%, #f5ca6b38 58% 60%, transparent 61%), repeating-conic-gradient(from 0deg, #e0a6372e 0deg 22.5deg, #8e632318 22.5deg 45deg); box-shadow: 0 0 35px #dca44b26, inset 0 0 25px #dca44b24; animation: gold-party-theme-spin 32s linear infinite; }
+.app-shell.gold-party-room:not(.room-admin-background)::before { top: 8%; left: -18%; }
+.app-shell.gold-party-room:not(.room-admin-background)::after { right: -18%; bottom: 8%; animation-direction: reverse; animation-duration: 40s; }
+@keyframes gold-party-theme-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.gold-party-room:not(.room-admin-background)::before,
+  .app-shell.gold-party-room:not(.room-admin-background)::after { animation: none; }
+}
 .gold-wheel { position: relative; width: min(100%, 440px); min-width: 0; margin: 0 auto; color: var(--ink); text-align: center; }
 .gold-wheel-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; }
 .gold-wheel-unassigned { display: flex; align-items: center; gap: 2px; }
@@ -7,6 +17,7 @@
 .gold-wheel-recent div { display: flex; gap: 3px; margin-top: 4px; }
 .gold-wheel-recent-color { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid #fff4d8; border-radius: 50%; color: #fff; font-size: 8px; font-weight: 800; line-height: 1; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .gold-wheel-trophy { min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: var(--panel); font-size: 24px; cursor: pointer; }
+.gold-wheel-sound { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font-size: 17px; cursor: pointer; }
 .gold-wheel-status { display: inline-block; min-width: 180px; padding: 6px 16px; border: 1px solid #9c7139; border-radius: 999px; background: #30243a; color: #ffe8ad; font-weight: 700; font-size: 14px; }
 .gold-wheel-leaders { margin-block: 8px; padding: 14px; border: 1px solid color-mix(in srgb, #d9aa4d 55%, var(--line)); border-radius: 18px; background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, #d9aa4d 18%, var(--panel)), var(--panel) 55%); text-align: left; box-shadow: 0 12px 32px #0005; }
 .gold-wheel-leaders h3 { margin: 2px 0 5px; color: var(--ink); font-size: 17px; }
@@ -50,7 +61,7 @@
 .gold-wheel-error-notice { position: absolute; z-index: 12; inset: auto 0 52px; }
 .gold-wheel-error { margin: 0; padding: 8px 32px 8px 12px; border-radius: 8px; color: var(--danger, #ffaaaa); background: var(--panel); font-size: 13px; }
 .public-seat-room.gold-party-room .room-main-flow { flex: 1; min-height: 0; overflow: hidden; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
-.public-seat-room.gold-party-room .room-main-flow > .room-seats { width: min(100%, 640px); height: clamp(60px, 11svh, 92px); flex: 0 0 clamp(60px, 11svh, 92px); margin: 6px auto 0; padding: 0; container-type: size; }
+.public-seat-room.gold-party-room .room-main-flow > .room-seats { width: min(100%, 640px); height: clamp(84px, 16svh, 128px); flex: 0 0 clamp(84px, 16svh, 128px); margin: 6px auto 0; padding: 0; container-type: size; }
 .public-seat-room.gold-party-room .room-seat-grid { width: 100%; height: 100%; margin: 0 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); gap: 6px; }
 .public-seat-room.gold-party-room .room-seat-item { min-height: 0; }
 .public-seat-room.gold-party-room .room-seats .room-seat { min-height: 0; aspect-ratio: auto; border-radius: 12px; }
@@ -100,7 +111,7 @@
   .gold-party-room .gold-wheel-leader-row strong small { font-size: 8px; }
 }
 @media (max-height: 500px) {
-  .public-seat-room.gold-party-room .room-main-flow > .room-seats { height: clamp(48px, 12svh, 62px); flex-basis: clamp(48px, 12svh, 62px); }
+  .public-seat-room.gold-party-room .room-main-flow > .room-seats { height: clamp(56px, 15svh, 70px); flex-basis: clamp(56px, 15svh, 70px); }
   .gold-party-room .gold-wheel { gap: 2px; }
   .gold-party-room .gold-wheel-header { min-height: 32px; }
   .gold-party-room .gold-wheel-trophy { min-width: 32px; min-height: 32px; }

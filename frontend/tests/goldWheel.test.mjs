@@ -19,10 +19,12 @@ test('wheel renders betting and result states with bounded recent history', asyn
         goldWheelBrakingDurationMs, goldWheelBrakingRotation, goldWheelBrakingTarget, goldWheelScheduledRotation,
       },
       { displayErrorMessage },
+      { goldWheelSoundTick, playGoldWheelTick },
     ] = await Promise.all([
       server.ssrLoadModule('/src/components/GoldWheel.tsx'),
       server.ssrLoadModule('/src/lib/goldWheel.ts'),
       server.ssrLoadModule('/src/lib/errorPresentation.ts'),
+      server.ssrLoadModule('/src/components/goldWheelSound.ts'),
     ])
     for (const previous of [0, 1530]) for (let color = 0; color < 8; color++) {
       const target = goldWheelTargetRotation(previous, color)
@@ -52,6 +54,28 @@ test('wheel renders betting and result states with bounded recent history', asyn
       assert.ok(Math.abs(((finish - target) % 360 + 360) % 360) < 0.001)
       assert.equal(goldWheelScheduledRotation(0, target, 11000), finish)
     }
+    const ticks = []
+    let previous = goldWheelScheduledRotation(0, 0, 0)
+    for (let elapsed = 10; elapsed <= 10000; elapsed += 10) {
+      const current = goldWheelScheduledRotation(0, 0, elapsed)
+      if (goldWheelSoundTick(previous, current)) ticks.push(elapsed)
+      previous = current
+    }
+    const during = ticks.filter((time) => time >= 7500 && time < 8000).length
+    const braking = ticks.filter((time) => time >= 9500).length
+    assert.ok(braking < during, 'ticks slow down with the wheel')
+    assert.equal(goldWheelSoundTick(previous, goldWheelScheduledRotation(0, 0, 11000)), false)
+    const frequencies = []
+    const param = { setValueAtTime: (value) => frequencies.push(value), exponentialRampToValueAtTime: () => {} }
+    const gain = { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }
+    const context = {
+      currentTime: 0, destination: {},
+      createOscillator: () => ({ frequency: param, connect: () => gain, start() {}, stop() {} }),
+      createGain: () => gain,
+    }
+    playGoldWheelTick(context, 100)
+    playGoldWheelTick(context, 1000)
+    assert.ok(frequencies[0] < frequencies[1], 'tick pitch follows wheel speed')
     assert.equal(displayErrorMessage("An unexpected error occurred invoking 'PlaceGoldWheelBet' on the server."),
       'Bir hata oluştu.')
     const props = {
