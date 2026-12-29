@@ -2032,7 +2032,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <span className="public-game-card-art" aria-hidden="true">
                         {room.id.toLowerCase() === GOLD_PARTY_ROOM_ID ? (
                           <>
-                            <span className="public-game-wheel">⚙</span>
+                            <span className="public-game-wheel">
+                              <span className="public-game-wheel-disc" />
+                              <span className="public-game-result public-game-result-15">15x</span>
+                              <span className="public-game-result public-game-result-8">8x</span>
+                              <span className="public-game-result public-game-result-3">3x</span>
+                            </span>
                             <span className="public-game-stars">✦ ✦ ✦</span>
                           </>
                         ) : <span>🎮</span>}
