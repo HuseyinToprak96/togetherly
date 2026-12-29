@@ -509,7 +509,7 @@ public sealed class AdminPublicRoomsController(
             var live = presence.ForRoom(roomId);
             if (request.Closed.Value)
             {
-                var room = await rooms.GetAsync(roomId);
+                var room = await rooms.GetAsync(roomId, Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!));
                 if (room is null) return Conflict(new { detail = "Oda artık açık değil." });
                 live ??= presence.GetOrCreate(roomId, true, room.CanUseYouTube, room.OwnerAccountId, false, room.MicrophoneSeats, room.SeatsRequired);
             }

@@ -34,6 +34,8 @@ import { Queue } from './Queue'
 import { RoomThemePicker } from './RoomThemePicker'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { RoomSeats } from './RoomSeats'
+import { GoldWheel } from './GoldWheel'
+import { GoldWheelSettingsForm } from './GoldWheelSettingsForm'
 import { CinemaSeats } from './CinemaSeats'
 import { RoomLockIcon } from './RoomLockIcon'
 import { ScreenShareControl, ScreenSharePanel } from './ScreenShare'
@@ -72,6 +74,7 @@ type Props = {
 }
 
 const MEETING_POINT_ROOM_ID = 'c0000000-0000-0000-0000-000000000007'
+const GOLD_PARTY_ROOM_ID = 'c0000000-0000-0000-0000-000000000008'
 const MeetingPointRoom = lazy(() => import('./MeetingPointRoom').then((module) => ({ default: module.MeetingPointRoom })))
 const meetingPointTableForSeat = (seat: number | null | undefined) =>
   seat == null || seat < 0 || seat > 9 ? -1 : seat < 2 ? 0 : seat < 4 ? 1 : seat < 6 ? 2 : 3
@@ -1329,7 +1332,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   )
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID ? ' gold-party-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
       ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle ? '' : undefined}
       onTouchStart={(event) => {
         if (event.touches.length !== 1) { swipeStart.current = null; return }
@@ -1553,6 +1556,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           {me?.accountId && adminAccessError && <div><TransientError message={adminAccessError}><p className="form-error" role="alert">
             {adminAccessError}
           </p></TransientError><button type="button" className="secondary-button" onClick={() => setAdminAccessReload((value) => value + 1)}>Tekrar dene</button></div>}
+          {state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID && canAccessAdminSection(adminAccess, 'public-rooms') &&
+            <GoldWheelSettingsForm />}
           {canAdminSeats && state.seatsRequired && !state.listenerOnly && (
             <form className="room-settings-name-form" onSubmit={(event) => void savePublicSeats(event)}>
               <label htmlFor="public-room-seat-count">Koltuk sayısı</label>
@@ -2055,6 +2060,21 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onRemoveMember={room.removeMeetingPointMemberFromTable}
       /></Suspense>}
       {!colorTurnOpen && voiceSeats}
+      {state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID && state.goldWheel && (
+        <GoldWheel bets={state.goldWheel.bets} leaderboard={state.goldWheel.leaderboard}
+          enabled={status === 'online'} phase={state.goldWheel.phase} secondsRemaining={Math.max(0,
+            Math.ceil((state.goldWheel.settings.bettingSeconds * 1000 - (Date.now() + state.serverOffset - state.goldWheel.startedAt)) / 1000))}
+          rotation={state.goldWheel.rotation} multipliers={state.goldWheel.multipliers}
+          winners={state.goldWheel.winners} recentResults={state.goldWheel.recentResults}
+          settings={state.goldWheel.settings}
+          spinSchedule={state.goldWheel.targetRotation === null ? undefined : {
+            baseRotation: state.goldWheel.baseRotation, targetRotation: state.goldWheel.targetRotation,
+            startAt: state.goldWheel.startedAt +
+              (state.goldWheel.settings.bettingSeconds + state.goldWheel.settings.revealSeconds) * 1000,
+            serverOffset: state.serverOffset,
+          }}
+          onBet={async (operationId, color, amount) => room.placeGoldWheelBet(state.goldWheel!.roundId, operationId, color, amount)} />
+      )}
 
       <div className="room-content">
         <CallPanel call={call} members={cameraMembers} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}

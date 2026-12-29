@@ -35,6 +35,8 @@ const likesSource = await readFile(new URL('../src/lib/roomLikes.ts', import.met
 const likes = moduleUrl(ts.transpileModule(likesSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
 const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
 const gifts = moduleUrl(ts.transpileModule(giftsSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
+const wheelSource = await readFile(new URL('../src/lib/goldWheel.ts', import.meta.url), 'utf8')
+const wheel = moduleUrl(ts.transpileModule(wheelSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText)
 const source = await readFile(new URL('../src/lib/useRoom.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -46,6 +48,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './useTyping'", `from '${typing}'`)
   .replace("from './roomChatUnread'", `from '${unread}'`)
   .replace("from './meetingPoint'", "from 'data:text/javascript,export const MEETING_POINT_OWNER_PRICE=20'")
+  .replace("from './goldWheel'", `from '${wheel}'`)
   .replace("from './roomLikes'", `from '${likes}'`)
   .replace("from './roomGifts'", `from '${gifts}'`)
 const { useRoom } = await import(moduleUrl(compiled))

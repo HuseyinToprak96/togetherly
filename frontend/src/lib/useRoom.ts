@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getPrivateGamesRoomVisibility, getMyLikeCount, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateGamesRoomVisibility, type PrivateTeamGameId } from './games'
-import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState, TruthOrDareBottleView } from './types'
+import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, GoldWheelColor, GoldWheelState, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState, TruthOrDareBottleView } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
 import { MEETING_POINT_OWNER_PRICE } from './meetingPoint'
+import { goldWheelNextRefreshDelay } from './goldWheel'
 import { useTypingState } from './useTyping'
 import { applyMemberLikeState, getCachedProfileLikes, getWatchedMemberLikes, hasMemberLikesTransport, loadProfileLikes,
   sendLikeOnce, subscribeProfileLikes, updateProfileLikes, updateWatchedMemberLikes, type MemberLikeState, type WatchedLikes } from './roomLikes'
@@ -90,6 +91,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let restarting = false
     let restartTimer: number | undefined
     let meetingPointTimer: number | undefined
+    let goldWheelTimer: number | undefined
+    let goldWheelGeneration = 0
     const sessionToken = localStorage.getItem(AUTH_TOKEN_KEY)
     const canReconnect = () => !cancelled && !terminal && !leavingRef.current &&
       localStorage.getItem(AUTH_TOKEN_KEY) === sessionToken
@@ -443,6 +446,12 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       update((r) => ({ ...r, seatsRequired, members })))
     connection.on('meetingPointChanged', (meetingPoint: MeetingPointView) =>
       update((r) => ({ ...r, meetingPoint })))
+    connection.on('goldWheelUpdated', () => {
+      if (connection.state === HubConnectionState.Connected)
+        void connection.invoke<GoldWheelState>('GetGoldWheelState')
+          .then((goldWheel) => update((r) => r.goldWheel && r.goldWheel.serverTime > goldWheel.serverTime ? r : { ...r, goldWheel }))
+          .catch((e: unknown) => { if (canReconnect()) setError(errorMessage(e)) })
+    })
 
     const join = async () => {
       if (!canReconnect()) {
@@ -467,6 +476,35 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setRoomPoll(null)
       const snapshot = await connection.invoke<RoomSnapshot>('JoinRoom', code, displayName, null, forceVisibleAdmin)
       if (!canReconnect()) return
+      window.clearTimeout(goldWheelTimer)
+      const wheelGeneration = ++goldWheelGeneration
+      if (snapshot.roomId === 'c0000000-0000-0000-0000-000000000008') {
+        snapshot.goldWheel = await connection.invoke<GoldWheelState>('GetGoldWheelState')
+        const scheduleGoldWheel = (goldWheel: GoldWheelState) => {
+          if (!canReconnect() || wheelGeneration !== goldWheelGeneration) return
+          goldWheelTimer = window.setTimeout(() => void refreshGoldWheel(),
+            goldWheelNextRefreshDelay(goldWheel, goldWheel.serverTime))
+        }
+        const refreshGoldWheel = async () => {
+          if (!canReconnect() || wheelGeneration !== goldWheelGeneration) return
+          if (connection.state !== HubConnectionState.Connected) {
+            goldWheelTimer = window.setTimeout(() => void refreshGoldWheel(), 1000)
+            return
+          }
+          try {
+            const goldWheel = await connection.invoke<GoldWheelState>('GetGoldWheelState')
+            if (!canReconnect() || wheelGeneration !== goldWheelGeneration) return
+            update((r) => r.goldWheel && r.goldWheel.serverTime > goldWheel.serverTime ? r : { ...r, goldWheel })
+            scheduleGoldWheel(goldWheel)
+          } catch (e: unknown) {
+            if (canReconnect() && wheelGeneration === goldWheelGeneration) {
+              setError(errorMessage(e))
+              goldWheelTimer = window.setTimeout(() => void refreshGoldWheel(), 1000)
+            }
+          }
+        }
+        scheduleGoldWheel(snapshot.goldWheel)
+      }
       if (snapshot.roomId === 'c0000000-0000-0000-0000-000000000007') {
         window.clearTimeout(meetingPointTimer)
         snapshot.meetingPoint = await connection.invoke<MeetingPointView>('GetMeetingPointState')
@@ -620,8 +658,10 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
 
     return () => {
       cancelled = true
+      goldWheelGeneration++
       window.clearTimeout(restartTimer)
       window.clearTimeout(meetingPointTimer)
+      window.clearTimeout(goldWheelTimer)
       document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('pageshow', resume)
       window.removeEventListener('online', restart)
@@ -733,7 +773,20 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         const price = needsVoice ? await confirmVoicePrice() : null
         await invoke('SetMedia', mic, cam, price)
       },
-      takeSeat: async (index: number) => invoke('TakeSeat', index, roomRef.current?.cardKind === 0 ? null : await confirmVoicePrice()),
+      takeSeat: async (index: number) => {
+        const current = roomRef.current
+        if (current?.roomId.toLowerCase() === 'c0000000-0000-0000-0000-000000000008') {
+          if (!window.confirm('Altın Partisi koltuğuna oturmak 2 altın. Devam edilsin mi?'))
+            throw new Error('Koltuk ücreti iptal edildi.')
+          return invoke('TakeSeat', index, 2, crypto.randomUUID())
+        }
+        return invoke('TakeSeat', index, current?.cardKind === 0 ? null : await confirmVoicePrice())
+      },
+      placeGoldWheelBet: async (roundId: string, operationId: string, color: GoldWheelColor, amount: number) => {
+        const result = await invoke<GoldWheelState>('PlaceGoldWheelBet', roundId, operationId, color, amount)
+        setRoom((current) => current && result && (!current.goldWheel || current.goldWheel.serverTime <= result.serverTime)
+          ? { ...current, goldWheel: result } : current)
+      },
       getMeetingPointState: () => invoke<MeetingPointView>('GetMeetingPointState'),
       answerMeetingPointOwnership: (accept: boolean) => invoke<MeetingPointView>('AnswerMeetingPointOwnership', accept, accept ? MEETING_POINT_OWNER_PRICE : null),
       orderMeetingPointCoffee: (recipientAccountId: string, coffeeId: string, operationId: string) =>

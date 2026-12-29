@@ -113,7 +113,8 @@ public sealed partial class RoomHub(
     DailyOwnerReturnScheduler? dailyOwnerScheduler = null,
     GameAnalyticsService? gameAnalytics = null,
     MeetingPointRoomService? meetingPointService = null,
-    PairRoomTimeExtensions? pairRoomTimeExtensions = null) : Hub
+    PairRoomTimeExtensions? pairRoomTimeExtensions = null,
+    GoldWheelService? goldWheel = null) : Hub
 {
     private const long TimeExtensionMilliseconds = 500_000L;
     private const double PlaybackPositionTolerance = 1.5;
@@ -5069,14 +5070,35 @@ public sealed partial class RoomHub(
         finally { live.ActivityChange.Release(); }
     }
 
-    public async Task TakeSeat(int seatIndex, int? expectedVoicePrice = null)
+    public async Task TakeSeat(int seatIndex, int? expectedVoicePrice = null, Guid? operationId = null)
     {
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
-        try { await TakeSeatCore(seatIndex, expectedVoicePrice); }
+        try { await TakeSeatCore(seatIndex, expectedVoicePrice, operationId); }
         finally { socialFeatures.ChangeGate.Release(); }
     }
 
-    private async Task TakeSeatCore(int seatIndex, int? expectedVoicePrice)
+    public async Task<GoldWheelStateView> GetGoldWheelState()
+    {
+        var (live, me) = Current();
+        if (live.Id != GoldParty.RoomId || goldWheel is null || me.AccountId is not { } accountId)
+            throw new HubException("Çark durumu yalnızca Altın Partisi üyelerine açıktır.");
+        return await goldWheel.GetAsync(accountId, Context.ConnectionAborted);
+    }
+
+    public async Task<GoldWheelStateView> PlaceGoldWheelBet(Guid roundId, Guid operationId, string color, int amount)
+    {
+        var (live, me) = Current();
+        if (live.Id != GoldParty.RoomId || goldWheel is null || me.AccountId is not { } accountId)
+            throw new HubException("Bahis yalnızca Altın Partisi üyelerine açıktır.");
+        var name = me.DisplayName;
+        var state = await goldWheel.BetAsync(accountId, name, roundId, operationId, color, amount,
+            Context.ConnectionAborted);
+        await Clients.Group(Group(live.Id)).SendAsync("goldWheelUpdated");
+        await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(accountId));
+        return state;
+    }
+
+    private async Task TakeSeatCore(int seatIndex, int? expectedVoicePrice, Guid? operationId)
     {
         var (live, me) = Current();
         if (live.ListenerOnly) throw new HubException("Bu odada koltuk bulunmuyor.");
@@ -5123,8 +5145,22 @@ public sealed partial class RoomHub(
             }
             if (live.IsDailyCardRoom && live.OwnerAccountId is null)
                 await SetDailyOwnerAsync(live, null, me.AccountId);
-            try { if (!live.IsDailyCardRoom) await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
-            catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
+            if (live.Id == GoldParty.RoomId)
+            {
+                if (expectedVoicePrice != GoldParty.SeatPrice || operationId is not { } seatOperation || seatOperation == Guid.Empty)
+                    throw new HubException("Altın Partisi koltuğu için 2 altınlık işlemi onayla.");
+                try
+                {
+                    await wallet.DebitAsync(me.AccountId!.Value, GoldParty.SeatPrice,
+                        $"gold-party-seat:{seatOperation:N}", "Altın Partisi koltuğa çıkış");
+                }
+                catch (GoldWalletInsufficientFundsException exception) { throw new HubException(exception.Message); }
+            }
+            else
+            {
+                try { if (!live.IsDailyCardRoom) await usage.RecordVoiceJoinAsync(me.AccountId!.Value, expectedVoicePrice); }
+                catch (RoomUsageLimitException exception) { throw new HubException(exception.Message); }
+            }
             lock (live.Sync)
             {
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))

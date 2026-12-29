@@ -163,6 +163,8 @@ builder.Services.AddHostedService<RoomTournamentService>();
 builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
+builder.Services.AddScoped<GoldWheelService>();
+builder.Services.AddHostedService<GoldWheelRoundService>();
 builder.Services.AddScoped<MeetingPointRoomService>();
 builder.Services.AddScoped<DailyTaskService>();
 builder.Services.AddHostedService<DailyTaskActivityService>();

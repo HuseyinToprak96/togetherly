@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using WatchTogether.Application.Contracts;
 using WatchTogether.Application.Providers;
 using WatchTogether.Domain.Entities;
@@ -7,7 +8,7 @@ using WatchTogether.Infrastructure.Providers;
 
 namespace WatchTogether.Infrastructure;
 
-public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers) : IRoomService
+public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaProvider> providers, IConfiguration? configuration = null) : IRoomService
 {
     public async Task<RoomArrivalNotification> RecordRoomArrivalAsync(Guid accountId, RoomArrivalNotification notification)
     {
@@ -62,6 +63,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         (Guid.Parse("c0000000-0000-0000-0000-000000000004"), "PUB004", "Şarkı Söyle", "Müzik"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000005"), "PUB005", "Bi Kahve", "Sohbet"),
         (Guid.Parse("c0000000-0000-0000-0000-000000000006"), "PUB006", "Bi Mola", "Sohbet"),
+        (GoldParty.RoomId, GoldParty.JoinCode, "Altın Partisi", "Oyun"),
         (MeetingPoint.RoomId, MeetingPoint.JoinCode, "Buluşma Noktası", "Sohbet")
     ];
 
@@ -70,6 +72,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         var room = await db.GetAsync<FirebaseRoomRecord>(RoomPath(id));
         return room is null || room.IsAdminControlRoom || room.IsClosed || CardRoomExpired(room) || PairRoomExpired(room) ||
             !CanAccess(room, accountId) ||
+            room.Id == GoldParty.RoomId && !await HasGoldPartyAccessAsync(accountId) ||
             room.Id == MeetingPoint.RoomId && !await HasMeetingPointAccessAsync(accountId)
             ? null : ToDto(room, accountId);
     }
@@ -104,6 +107,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             room.IsClosed ||
             accountId is { } memberId && !allowPrimaryAdminAccess && room.KickedAccountIds.Contains(memberId) ||
             room.IsOneToOne && !allowPrimaryAdminAccess && !CanAccess(room, accountId) ||
+            room.Id == GoldParty.RoomId && !await HasGoldPartyAccessAsync(accountId) ||
             room.Id == MeetingPoint.RoomId && !await HasMeetingPointAccessAsync(accountId))
             return null;
         return ToDto(room, accountId);
@@ -113,6 +117,17 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
         accountId is { } id &&
         (await db.GetAsync<bool>(MeetingPoint.AllUsersAccessPath) ||
          await db.GetAsync<bool>(MeetingPoint.AccessPath(id)));
+
+    private async Task<bool> HasGoldPartyAccessAsync(Guid? accountId)
+    {
+        if (await db.GetAsync<bool>(GoldParty.PublicAccessPath)) return true;
+        if (accountId is not { } id || id == Guid.Empty) return false;
+        var primaryAdmins = configuration?.GetSection("Moderation:AdminAccountIds").GetChildren()
+            ?? Enumerable.Empty<IConfigurationSection>();
+        return primaryAdmins.Any(section => Guid.TryParse(section.Value, out var admin) && admin == id) ||
+            (await db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{id:N}"))
+                ?.Menus?.Contains("public-rooms", StringComparer.Ordinal) == true;
+    }
 
     public async Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId)
     {
@@ -1311,7 +1326,9 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             Name = definition.Name,
             IsPublic = true,
             Category = definition.Category,
-            PrivateAccessOnly = false
+            PrivateAccessOnly = false,
+            MicrophoneSeats = definition.Id == GoldParty.RoomId ? 4 : 10,
+            SeatsRequired = true
         };
         var roomId = room.Id.ToString("N");
         if (!await db.TryCreateAsync($"joinCodes/{room.JoinCode}", roomId) &&

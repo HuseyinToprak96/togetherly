@@ -1,0 +1,192 @@
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import type { GoldWheelSettings } from '../lib/types'
+import './GoldWheel.css'
+
+const colors = [
+  { id: 'red', name: 'Kırmızı', color: '#df1742', light: '#ff6274', dark: '#a50c2c' },
+  { id: 'orange', name: 'Turuncu', color: '#f17400', light: '#ffb347', dark: '#bc4e00' },
+  { id: 'yellow', name: 'Sarı', color: '#e5c000', light: '#fff25c', dark: '#b18b00' },
+  { id: 'green', name: 'Yeşil', color: '#00a55b', light: '#54ed98', dark: '#007544' },
+  { id: 'blue', name: 'Mavi', color: '#116ee0', light: '#76c0ff', dark: '#064ca7' },
+  { id: 'purple', name: 'Mor', color: '#8635cb', light: '#d28cff', dark: '#5f1c99' },
+] as const
+
+type WheelColor = typeof colors[number]['id']
+type Multiplier = 3 | 5 | 6 | 7 | 8 | 10
+type WheelPhase = 'betting' | 'revealing' | 'spinning' | 'result' | 'finished'
+type Leader = { accountId: string; name: string; winnings: number }
+type Winner = { accountId: string; name: string; amount: number }
+type Props = {
+  bets: Partial<Record<WheelColor, number>>
+  leaderboard: Leader[]
+  enabled: boolean
+  phase: WheelPhase
+  secondsRemaining: number
+  rotation: number
+  multipliers: Partial<Record<WheelColor, Multiplier>>
+  winners: Winner[]
+  recentResults: WheelColor[]
+  onBet: (operationId: string, color: WheelColor, amount: number) => Promise<void>
+  settings?: GoldWheelSettings
+  spinSchedule?: { baseRotation: number; targetRotation: number; startAt: number; serverOffset: number }
+}
+
+const chips = [1, 5, 10, 50, 100] as const
+const multiplierValues: readonly Multiplier[] = [3, 5, 6, 7, 8, 10]
+
+export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining, rotation, multipliers, winners, recentResults, onBet, settings, spinSchedule }: Props) {
+  const gradientId = `gold-wheel-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const [chip, setChip] = useState<number>(1)
+  const [showLeaders, setShowLeaders] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const pendingOperations = useRef(new Map<string, string>())
+  const rotorRef = useRef<SVGGElement>(null)
+  const total = Object.values(bets).reduce((sum, amount) => sum + (amount ?? 0), 0)
+  const selectedColors = colors.filter(({ id }) => (bets[id] ?? 0) > 0).length
+  const leaders = [...leaderboard].sort((a, b) => b.winnings - a.winnings).slice(0, 10)
+  const maximumBet = settings?.maximumBet ?? 1000
+  const maximumColors = settings?.maximumColors ?? 3
+  const baseRotation = spinSchedule?.baseRotation
+  const targetRotation = spinSchedule?.targetRotation
+  const spinStart = spinSchedule?.startAt
+  const serverOffset = spinSchedule?.serverOffset
+  const spinSeconds = settings?.spinSeconds ?? 15
+
+  useLayoutEffect(() => {
+    const rotor = rotorRef.current
+    const timelineTime = document.timeline.currentTime
+    if (!rotor || baseRotation === undefined || targetRotation === undefined ||
+        spinStart === undefined || serverOffset === undefined || typeof timelineTime !== 'number' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const animation = rotor.animate(
+      [{ transform: `rotate(${baseRotation}deg)` }, { transform: `rotate(${targetRotation}deg)` }],
+      { duration: spinSeconds * 1000, easing: 'cubic-bezier(.15, .65, .2, 1)', fill: 'both' },
+    )
+    animation.startTime = timelineTime + spinStart - (Date.now() + serverOffset)
+    return () => animation.cancel()
+  }, [baseRotation, targetRotation, spinStart, serverOffset, spinSeconds])
+
+  const placeBet = async (id: WheelColor) => {
+    if (!enabled || phase !== 'betting' || busy || total + chip > maximumBet) return
+    if (!(bets[id] ?? 0) && selectedColors >= maximumColors) {
+      setError(`En fazla ${maximumColors} renk seçebilirsin.`)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    const operationKey = `${id}:${chip}`
+    const operationId = pendingOperations.current.get(operationKey) ?? crypto.randomUUID()
+    pendingOperations.current.set(operationKey, operationId)
+    try {
+      await onBet(operationId, id, chip)
+      pendingOperations.current.delete(operationKey)
+    }
+    catch (exception) { setError(exception instanceof Error ? exception.message : 'Altın bırakılamadı.') }
+    finally { setBusy(false) }
+  }
+
+  return <section className="gold-wheel" aria-label="Altın Partisi çarkı">
+    <header className="gold-wheel-header">
+      <div className="gold-wheel-unassigned" aria-label="Dağıtılmayı bekleyen çarpanlar">
+        {multiplierValues.map((value) => <span key={value}
+          className="gold-wheel-unassigned-value"
+          style={{ visibility: Object.values(multipliers).includes(value) ? 'hidden' : 'visible' }}>
+          {value}x
+        </span>)}
+      </div>
+      <div className="gold-wheel-recent" aria-label="Son çıkan renkler, en yeni önce">
+        <small>Son renkler</small>
+        <div>{recentResults.slice(0, 6).map((id, index) => {
+          const color = colors.find((item) => item.id === id)
+          return color && <span key={index} className="gold-wheel-recent-color"
+            style={{ backgroundColor: color.color }} aria-label={color.name} role="img" />
+        })}</div>
+      </div>
+      <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
+        aria-expanded={showLeaders} onClick={() => setShowLeaders((open) => !open)}>🏆</button>
+    </header>
+    {showLeaders && <section className="gold-wheel-leaders" aria-label="Günlük ilk 10 kazanan">
+      <h3>Günlük ilk 10 kazanan</h3>
+      <p>Her gün Türkiye saatiyle 12.00'de sıfırlanır. İlk üçe çarktan kazandığı altının sırasıyla %10, %5 ve %3'ü ödül verilir.</p>
+      {leaders.length ? <ol>{leaders.map((leader) =>
+        <li key={leader.accountId}><span>{leader.name}</span><strong>{leader.winnings} altın</strong></li>)}</ol>
+        : <p>Henüz kazanan yok.</p>}
+    </section>}
+    <p className="gold-wheel-status" role="status">{phase === 'betting'
+      ? `Bahis için ${secondsRemaining} saniye`
+      : phase === 'revealing' ? 'Çarpanlar yerleşiyor' : phase === 'spinning' ? 'Çark dönüyor'
+        : phase === 'result' ? 'Tur tamamlandı' : 'Yeni tur hazırlanıyor'}</p>
+    <svg className="gold-wheel-dial" viewBox="0 0 200 200" aria-label="Altı renkli çark ve çarpanlar">
+      <defs>
+        <linearGradient id={`${gradientId}-gold`} x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stopColor="#fff3ba" />
+          <stop offset=".48" stopColor="#d99d3b" />
+          <stop offset="1" stopColor="#8e591b" />
+        </linearGradient>
+        {colors.map(({ id, color, light, dark }) => <radialGradient key={id} id={`${gradientId}-${id}`} cx=".3" cy=".2" r=".95">
+          <stop offset="0" stopColor={light} />
+          <stop offset=".55" stopColor={color} />
+          <stop offset="1" stopColor={dark} />
+        </radialGradient>)}
+      </defs>
+      <g ref={rotorRef} className={`gold-wheel-rotor${phase === 'spinning' && !spinSchedule ? ' gold-wheel-rotor-spinning' : ''}`}
+        style={{ transform: `rotate(${rotation}deg)`, '--gold-wheel-spin-duration': `${settings?.spinSeconds ?? 15}s` } as CSSProperties}>
+      <circle cx="100" cy="100" r="99" fill={`url(#${gradientId}-gold)`} />
+      <circle cx="100" cy="100" r="95" fill="#6d451e" />
+      {colors.map(({ id, name }, index) => {
+        const start = (index * 60 - 90) * Math.PI / 180
+        const end = ((index + 1) * 60 - 90) * Math.PI / 180
+        const middle = (start + end) / 2
+        const blocked = !enabled || phase !== 'betting' || busy || total + chip > maximumBet
+        return <g key={id} role="button" tabIndex={blocked ? -1 : 0} aria-disabled={blocked}
+          aria-label={`${name}, ${bets[id] ?? 0} altın${multipliers[id] ? `, ${multipliers[id]} kat` : ''}`}
+          onClick={() => void placeBet(id)} onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              void placeBet(id)
+            }
+          }}>
+          <path d={`M 100 100 L ${100 + 91 * Math.cos(start)} ${100 + 91 * Math.sin(start)} A 91 91 0 0 1 ${100 + 91 * Math.cos(end)} ${100 + 91 * Math.sin(end)} Z`}
+            fill={`url(#${gradientId}-${id})`} stroke="#ffe2a0" strokeWidth="1.1" />
+          {(bets[id] ?? 0) > 0 && <text x={100 + 38 * Math.cos(middle)} y={100 + 38 * Math.sin(middle)}
+            textAnchor="middle" dominantBaseline="middle">{bets[id]}</text>}
+        </g>
+      })}
+      <circle cx="100" cy="100" r="92.5" fill="none" stroke="#fff0b7" strokeWidth="1.5" pointerEvents="none" />
+      {Array.from({ length: 18 }, (_, index) => {
+        const angle = index * Math.PI / 9
+        return <circle key={index} cx={100 + 96 * Math.cos(angle)} cy={100 + 96 * Math.sin(angle)}
+          r="1.15" fill="#fff2c1" pointerEvents="none" />
+      })}
+      <circle cx="100" cy="100" r="10" fill={`url(#${gradientId}-gold)`} stroke="#fff1ba" strokeWidth="1" pointerEvents="none" />
+      <circle cx="100" cy="100" r="5.5" fill="#8d561d" stroke="#f8d77f" strokeWidth=".7" pointerEvents="none" />
+      {multiplierValues.map((value) => {
+        const colorIndex = colors.findIndex(({ id }) => multipliers[id] === value)
+        if (colorIndex < 0) return null
+        const angle = (colorIndex * 60 - 60) * Math.PI / 180
+        const x = 100 + 65 * Math.cos(angle)
+        const y = 100 + 65 * Math.sin(angle)
+        return <g key={value} className={`gold-wheel-multiplier${phase === 'revealing' ? ' gold-wheel-multiplier-revealing' : ''}`}
+          data-multiplier={value} data-assigned={colorIndex >= 0}
+          style={{ transform: `translate(${x}px, ${y}px)` }} pointerEvents="none">
+          <circle r="10.5" fill={`url(#${gradientId}-gold)`} />
+          <circle r="9" fill="#382541" stroke="#fff2c6" strokeWidth=".6" />
+          <text textAnchor="middle" dominantBaseline="middle">{value}x</text>
+        </g>
+      })}
+      </g>
+      <path d="M 91 0 L 109 0 L 100 15 Z" fill={`url(#${gradientId}-gold)`} stroke="#fff1be" strokeWidth="1" pointerEvents="none" />
+    </svg>
+    <div className="gold-wheel-chips" aria-label="Altın miktarı">
+      {chips.map((amount) => <button key={amount} type="button" aria-pressed={chip === amount}
+        onClick={() => setChip(amount)}>{amount}</button>)}
+    </div>
+    {phase === 'result' && <div className="gold-wheel-results" role="status" aria-label="Tur kazananları">
+      <div className="gold-wheel-results-scroll">{winners.length
+        ? winners.map((winner) => <span key={winner.accountId}>{winner.name}: {winner.amount} altın</span>)
+        : <span>Bu tur kazanan yok.</span>}</div>
+    </div>}
+    {error && <p className="gold-wheel-error" role="alert">{error}</p>}
+  </section>
+}

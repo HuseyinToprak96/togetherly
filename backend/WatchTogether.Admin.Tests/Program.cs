@@ -33,6 +33,8 @@ using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
+GoldWheelRulesTests.Run();
+
 foreach (var playerCount in Enumerable.Range(3, 14))
 {
     var tournament = new RoomTournament("backgammon", "league", 90);
@@ -309,6 +311,7 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
     ["Moderation:AdminAccountIds:0"] = admin.ToString(),
     ["YouTube:ApiKey"] = "test-key",
 }).Build();
+await GoldWheelServiceTests.Run(config);
 var durationPolicy = new YouTubeDurationPolicy(new TestYouTubeClients(), config, NullLogger<YouTubeDurationPolicy>.Instance);
 await CheckDurationPolicy();
 
@@ -640,7 +643,113 @@ await balanceReadDatabase.TryCreateAsync($"wallets/{balanceReadAccount:N}", new
 Check(await new GoldWalletService(balanceReadDatabase, new SocialFeatureSettings(balanceReadDatabase))
           .GetBalanceAsync(balanceReadAccount) == 19,
     "wallet balance reads do not deserialize unrelated daily task records");
+await CheckGoldPartyAccess();
 await CheckMeetingPoint();
+
+async Task CheckGoldPartyAccess()
+{
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+        GoogleCredential.FromAccessToken("test"), config);
+    var goldRooms = new RoomService(isolatedDatabase, Array.Empty<IMediaProvider>(), config);
+    var roomsAdmin = Guid.NewGuid();
+    var otherAdmin = Guid.NewGuid();
+    await isolatedDatabase.TryCreateAsync($"moderation/admins/{roomsAdmin:N}",
+        new FirebaseDelegatedAdminRecord(roomsAdmin, admin, 0, ["public-rooms"]));
+    await isolatedDatabase.TryCreateAsync($"moderation/admins/{otherAdmin:N}",
+        new FirebaseDelegatedAdminRecord(otherAdmin, admin, 0, ["reports"]));
+    Check((await goldRooms.GetPublicRoomsAsync()).Any(room => room.Id == GoldParty.RoomId),
+        "Altın Partisi is seeded as a public room");
+    foreach (var account in new[] { admin, roomsAdmin })
+        Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is not null &&
+              await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is not null,
+            "primary and public-room admins can enter Altın Partisi");
+    foreach (var account in new Guid?[] { null, other, otherAdmin })
+        Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is null &&
+              await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is null,
+            "accounts without public-room administration cannot enter Altın Partisi");
+    var controller = new RoomsController(goldRooms, new RoomPresence(), null!, null!,
+        new ModerationService(isolatedDatabase, config), null!, isolatedDatabase, null!)
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+    };
+    foreach (var (account, expected) in new[] { (admin, true), (roomsAdmin, true), (otherAdmin, false), (other, false) })
+    {
+        controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, account.ToString())], "test"));
+        var result = await controller.Public();
+        Check(result.Result is OkObjectResult { Value: IReadOnlyList<RoomSummaryDto> visible } &&
+              visible.Any(room => room.Id == GoldParty.RoomId) == expected,
+            "Altın Partisi listing follows the same access rule as room entry");
+    }
+    var adminController = new AdminPublicRoomsController(goldRooms, isolatedDatabase,
+        new ModerationService(isolatedDatabase, config), new RoomPresence(), new TestHubContext(), null!)
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, roomsAdmin.ToString())], "test"))
+        } }
+    };
+    Check(await adminController.SetClosed(GoldParty.RoomId, new(true), default) is NoContentResult &&
+          await goldRooms.GetByCodeAsync(GoldParty.JoinCode, roomsAdmin) is null,
+        "public-room admins can close Altın Partisi");
+    Check(await adminController.SetClosed(GoldParty.RoomId, new(false), default) is NoContentResult &&
+          await goldRooms.GetByCodeAsync(GoldParty.JoinCode, roomsAdmin) is not null,
+        "public-room admins can reopen Altın Partisi");
+    var settingsController = new AdminGoldWheelController(
+        new GoldWheelService(isolatedDatabase, new GoldWalletService(isolatedDatabase, new SocialFeatureSettings(isolatedDatabase))),
+        new ModerationService(isolatedDatabase, config))
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, otherAdmin.ToString())], "test"))
+        } }
+    };
+    Check(await settingsController.Get(default) is ForbidResult &&
+          await settingsController.Set(new GoldWheelSettings(), default) is ForbidResult,
+        "admins without public-room permission cannot read or change wheel settings");
+    settingsController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, roomsAdmin.ToString())], "test"));
+    var wheelSettings = new GoldWheelSettings(20, 5, 8, 2, 500, 2);
+    Check(await settingsController.Set(wheelSettings, default) is OkObjectResult &&
+          await settingsController.Get(default) is OkObjectResult { Value: GoldWheelSettings saved } && saved == wheelSettings,
+        "authorized admins can save wheel settings");
+    Check(await settingsController.Set(wheelSettings with { MaximumColors = 0 }, default) is BadRequestObjectResult,
+        "wheel settings reject invalid limits");
+    var partyPresence = new RoomPresence();
+    var partyAccessController = new AdminGoldPartyController(isolatedDatabase,
+        new ModerationService(isolatedDatabase, config), partyPresence, new TestHubContext())
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, otherAdmin.ToString())], "test"))
+        } }
+    };
+    Check(await partyAccessController.SetPublicAccess(new(true), default) is ForbidResult,
+        "admins without public-room permission cannot make Altın Partisi public");
+    partyAccessController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, roomsAdmin.ToString())], "test"));
+    Check(await partyAccessController.SetPublicAccess(new(true), default) is OkObjectResult &&
+          await goldRooms.GetAsync(GoldParty.RoomId) is not null &&
+          await goldRooms.GetByCodeAsync(GoldParty.JoinCode) is not null,
+        "authorized admins can expose Altın Partisi to all accounts");
+    controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
+    Check(await controller.Public() is { Result: OkObjectResult { Value: IReadOnlyList<RoomSummaryDto> publicPartyRooms } } &&
+          publicPartyRooms.Any(room => room.Id == GoldParty.RoomId),
+        "public access setting makes Altın Partisi visible in the anonymous public-room listing");
+    var partyLive = partyPresence.GetOrCreate(GoldParty.RoomId, true, false, null, false, 4);
+    partyLive.Members["party-admin"] = new LiveMember("party-admin", "Admin", false, false, true, roomsAdmin);
+    partyLive.Members["party-member"] = new LiveMember("party-member", "Oyuncu", false, false, false, other);
+    partyPresence.Track("party-admin", GoldParty.RoomId);
+    partyPresence.Track("party-member", GoldParty.RoomId);
+    Check(await partyAccessController.SetPublicAccess(new(false), default) is OkObjectResult &&
+          await goldRooms.GetAsync(GoldParty.RoomId) is null &&
+          await goldRooms.GetByCodeAsync(GoldParty.JoinCode) is null &&
+          partyLive.Members.ContainsKey("party-admin") && !partyLive.Members.ContainsKey("party-member"),
+        "turning off public access restores admin-only visibility and entry");
+}
 
 async Task CheckMeetingPoint()
 {
@@ -668,7 +777,7 @@ async Task CheckMeetingPoint()
     Check(await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, firstAccount) is not null &&
           await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, thirdAccount) is null,
         "the Buluşma Noktası allowlist grants only the selected account");
-    var publicRoomController = new RoomsController(publicRooms, new RoomPresence(), null!, null!, null!, null!,
+    var publicRoomController = new RoomsController(publicRooms, new RoomPresence(), null!, null!, moderation, null!,
         isolatedDatabase, null!)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext

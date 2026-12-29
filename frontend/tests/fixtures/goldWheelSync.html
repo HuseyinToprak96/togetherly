@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body>
+<div id="root"></div>
+<script type="module">
+  import React from 'react'
+  import { createRoot } from 'react-dom/client'
+  import { GoldWheel } from '/src/components/GoldWheel.tsx'
+
+  const h = React.createElement
+  const now = Date.now()
+  const props = {
+    bets: {}, enabled: true, phase: 'revealing', secondsRemaining: 0, rotation: 0, multipliers: {},
+    winners: [], leaderboard: [], recentResults: [], onBet: async () => {},
+    settings: { bettingSeconds: 1, revealSeconds: 1, spinSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 3 },
+  }
+  const schedule = (startAt) => ({ baseRotation: 0, targetRotation: 1170, startAt, serverOffset: 0 })
+  createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(GoldWheel, { ...props, spinSchedule: schedule(now + 200) }),
+    h(GoldWheel, { ...props, phase: 'spinning', rotation: 1170, spinSchedule: schedule(now - 500) })))
+
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    const rotors = document.querySelectorAll('.gold-wheel-rotor')
+    const first = rotors[0].getAnimations()[0]
+    const late = rotors[1].getAnimations()[0]
+    if (!first || !late || first.currentTime < 50 || first.currentTime > 500 ||
+        late.currentTime < 650 || late.currentTime > 1100)
+      throw new Error('Dönüş sunucu zamanına göre başlamadı')
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, now + 1400 - Date.now())))
+    if (first.effect.getComputedTiming().progress !== 1 || late.effect.getComputedTiming().progress !== 1)
+      throw new Error('Çark sonuç zamanında durmadı')
+    document.body.dataset.result = 'ok'
+  } catch (error) {
+    document.body.dataset.result = error.message
+  }
+</script>
+</body>
+</html>

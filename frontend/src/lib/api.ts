@@ -1,6 +1,6 @@
 ﻿import type { GameId, GameVisibility, PrivateGameRoomVisibility, PrivateGamesRoomVisibility, PrivateRoomGameId, PrivateTeamGameTariffs } from './games'
 import type { RoomIconId } from './roomIcons'
-import type { ActivePairGame } from './types'
+import type { ActivePairGame, GoldWheelSettings } from './types'
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
@@ -1097,6 +1097,14 @@ export const setMeetingPointAllUsersAccess = (enabled: boolean) =>
   request<MeetingPointAccessSettings>('/api/admin/meeting-point/access', {
     method: 'PUT', body: JSON.stringify({ enabled }),
   })
+export const getGoldPartyPublicAccess = () =>
+  request<{ enabled: boolean }>('/api/admin/gold-party/public-access', { cache: 'no-store' })
+export const setGoldPartyPublicAccess = (enabled: boolean) =>
+  request<{ enabled: boolean }>('/api/admin/gold-party/public-access', { method: 'PUT', body: JSON.stringify({ enabled }) })
+export const getGoldWheelSettings = () =>
+  request<GoldWheelSettings>('/api/admin/gold-wheel/settings', { cache: 'no-store' })
+export const setGoldWheelSettings = (settings: GoldWheelSettings) =>
+  request<GoldWheelSettings>('/api/admin/gold-wheel/settings', { method: 'PUT', body: JSON.stringify(settings) })
 export const setAdminPublicRoomActiveGame = (id: string, activeGame: string | null) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/active-game`, { method: 'PUT', body: JSON.stringify({ activeGame }) })
 export const setAdminPrivateRoomTestGames = (id: string, gameIds: GameId[]) =>

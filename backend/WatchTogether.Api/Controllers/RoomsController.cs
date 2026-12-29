@@ -6,6 +6,7 @@ using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -162,8 +163,12 @@ public sealed class RoomsController(
         var allowed = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
             (await database.GetAsync<bool>(MeetingPoint.AllUsersAccessPath, HttpContext.RequestAborted) ||
              await database.GetAsync<bool>(MeetingPoint.AccessPath(accountId), HttpContext.RequestAborted));
+        var admin = accountId != Guid.Empty &&
+            await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted);
+        var goldPartyPublic = await database.GetAsync<bool>(GoldParty.PublicAccessPath, HttpContext.RequestAborted);
         Response.Headers.CacheControl = "no-store";
-        return Ok(publicRooms.Where(room => room.Id != MeetingPoint.RoomId || allowed)
+        return Ok(publicRooms.Where(room => (room.Id != MeetingPoint.RoomId || allowed) &&
+                (room.Id != GoldParty.RoomId || admin || goldPartyPublic))
             .Select(room => WithVoicePreview(room)).ToArray());
     }
 

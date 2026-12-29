@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getGoldPartyPublicAccess, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setGoldPartyPublicAccess, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
@@ -214,6 +214,51 @@ function MeetingPointAccessManager() {
   </section>
 }
 
+function GoldPartyPublicAccessManager() {
+  const [enabled, setEnabled] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void getGoldPartyPublicAccess().then((settings) => {
+      if (active) { setEnabled(settings.enabled); setLoaded(true) }
+    }).catch((exception: unknown) => {
+      if (active) setError(exception instanceof Error ? exception.message : 'Altın Partisi görünürlük ayarı alınamadı.')
+    })
+    return () => { active = false }
+  }, [])
+
+  const toggle = async () => {
+    const next = !enabled
+    if (!window.confirm(next
+      ? 'Altın Partisi tüm üyelere ve ziyaretçilere görünür olacak. Devam edilsin mi?'
+      : 'Altın Partisi herkese kapatılacak; yönetici olmayan mevcut oyuncular odadan çıkarılacak. Devam edilsin mi?')) return
+    setBusy(true)
+    setError(null)
+    try { setEnabled((await setGoldPartyPublicAccess(next)).enabled) }
+    catch (exception) { setError(exception instanceof Error ? exception.message : 'Altın Partisi görünürlüğü değiştirilemedi.') }
+    finally { setBusy(false) }
+  }
+
+  return <section className="admin-bot-settings" aria-labelledby="gold-party-visibility-title">
+    <h3 id="gold-party-visibility-title">Altın Partisi görünürlüğü</h3>
+    <p className="account-empty">{enabled
+      ? 'Herkes public oda listesinde görebilir ve katılabilir.'
+      : 'Yalnızca ana yöneticiler ve Public Odalar yetkili yöneticiler görebilir.'}</p>
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+    <button type="button" className={enabled ? 'ghost-button' : 'secondary-button'}
+      disabled={!loaded || busy} onClick={() => void toggle()}>
+      {busy ? 'Kaydediliyor…' : enabled ? 'Herkese görünürlüğü kapat' : 'Herkese görünür yap'}
+    </button>
+    {!loaded && <button type="button" className="ghost-button" disabled={busy}
+      onClick={() => { setError(null); void getGoldPartyPublicAccess().then((settings) => { setEnabled(settings.enabled); setLoaded(true) }).catch((exception: unknown) => setError(exception instanceof Error ? exception.message : 'Altın Partisi görünürlük ayarı alınamadı.')) }}>
+      Ayarı tekrar yükle
+    </button>}
+  </section>
+}
+
 type Props = {
   isPrimaryAdmin: boolean
   canViewReports: boolean
@@ -368,6 +413,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
       <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} canViewReports={canViewReports} onEnterRoom={onEnterRoom} />
       <h2>Public odalar</h2>
       <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
+      <GoldPartyPublicAccessManager />
       <MeetingPointAccessManager />
       {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}
       <div className="admin-public-room-create">

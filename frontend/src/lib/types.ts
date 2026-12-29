@@ -278,6 +278,31 @@ export type MeetingPointView = {
   serverTime: number
 }
 
+export type GoldWheelColor = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple'
+export type GoldWheelSettings = {
+  bettingSeconds: number
+  revealSeconds: number
+  spinSeconds: number
+  resultSeconds: number
+  maximumBet: number
+  maximumColors: number
+}
+export type GoldWheelState = {
+  roundId: string
+  startedAt: number
+  phase: 'betting' | 'revealing' | 'spinning' | 'result' | 'finished'
+  serverTime: number
+  rotation: number
+  baseRotation: number
+  targetRotation: number | null
+  multipliers: Partial<Record<GoldWheelColor, 3 | 5 | 6 | 7 | 8 | 10>>
+  bets: Partial<Record<GoldWheelColor, number>>
+  recentResults: GoldWheelColor[]
+  leaderboard: { accountId: string; name: string; winnings: number }[]
+  winners: { accountId: string; name: string; amount: number }[]
+  settings: GoldWheelSettings
+}
+
 export type RoomSnapshot = {
   roomId: string
   isAdminControlRoom: boolean
@@ -307,6 +332,7 @@ export type RoomSnapshot = {
   groupTwoPlayerMode: GroupTwoPlayerMode | null
   tournament: TournamentView | null
   meetingPoint?: MeetingPointView | null
+  goldWheel?: GoldWheelState | null
   truthOrDareBottle?: TruthOrDareBottleView | null
   truthOrDareGameOpen?: boolean
   canInvite: boolean
