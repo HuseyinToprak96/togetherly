@@ -15,11 +15,11 @@
     return h(React.Fragment, null,
       h(GoldWheel, { bets, enabled: true, phase, secondsRemaining: 30, rotation: 0, multipliers,
         winners: [{ accountId: '1', name: 'Kahra', amount: 10000 }, { accountId: '2', name: 'Ahmet', amount: 500 }],
-        recentResults: ['red', 'blue', 'red', 'green', 'purple', 'orange', 'yellow'],
+        recentResults: ['red', 'blue', 'red', 'green', 'purple', 'orange', 'yellow', 'pink', 'cyan'],
         leaderboard: Array.from({ length: 12 }, (_, i) => ({ accountId: `${i}`, name: `Oyuncu ${i}`, winnings: i * 10 })),
         onBet: async (_operationId, color, amount) => setBets((current) => ({ ...current, [color]: (current[color] ?? 0) + amount })) }),
       h('button', { id: 'limit', onClick: () => setBets({ red: 950 }) }, 'Sınır'),
-      h('button', { id: 'spin', onClick: () => { setPhase('spinning'); setMultipliers({ blue: 3, red: 5, orange: 6, yellow: 7, green: 8, purple: 10 }) } }, 'Döndür'),
+      h('button', { id: 'spin', onClick: () => { setPhase('spinning'); setMultipliers({ blue: 3, red: 5, orange: 6, yellow: 7, green: 8, purple: 9, pink: 10, cyan: 15 }) } }, 'Döndür'),
       h('button', { id: 'reveal', onClick: () => { setPhase('revealing'); setMultipliers({ blue: 3 }) } }, 'Çarpan'),
       h('button', { id: 'result', onClick: () => setPhase('result') }, 'Sonuç'),
       h('button', { id: 'new-round', onClick: () => { setPhase('betting'); setBets({}); setMultipliers({}) } }, 'Yeni tur'))
@@ -43,14 +43,14 @@
       'Kırmızı,Mavi,Kırmızı,Yeşil,Mor,Turuncu', 'Son altı sonuç en yeniden gösterilmiyor')
     chip(100).click()
     await wait(() => chip(100).getAttribute('aria-pressed') === 'true')
-    for (const [name, expected] of [['Kırmızı', 100], ['Yeşil', 200], ['Mavi', 300]]) {
+    for (const [name, expected] of [['Kırmızı', 100], ['Yeşil', 200], ['Mavi', 300], ['Pembe', 400]]) {
       await wait(() => color(name).getAttribute('aria-disabled') === 'false')
       color(name).dispatchEvent(new MouseEvent('click', { bubbles: true }))
       await wait(() => total() === expected)
     }
-    color('Sarı').dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await wait(() => document.querySelector('.gold-wheel-error')?.textContent.includes('En fazla 3 renk'))
-    check(total() === 300, 'Dördüncü renge bahis eklendi')
+    color('Turkuaz').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wait(() => document.querySelector('.gold-wheel-error')?.textContent.includes('En fazla 4 renk'))
+    check(total() === 400, 'Beşinci renge bahis eklendi')
     document.querySelector('.gold-wheel-trophy').click()
     await wait(() => document.querySelectorAll('.gold-wheel-leaders li').length === 10)
     const leaders = [...document.querySelectorAll('.gold-wheel-leaders li')].map((item) => item.textContent)
@@ -77,7 +77,7 @@
     check(color('Kırmızı').getAttribute('aria-disabled') === 'true', 'Çarpanlar dağıtılırken bahis açık')
     document.getElementById('spin').click()
     await wait(() => document.querySelector('.gold-wheel-status').textContent.includes('dönüyor'))
-    check(document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length === 6, 'Çark dönmeden önce çarpanlar tamamlanmadı')
+    check(document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length === 8, 'Çark dönmeden önce çarpanlar tamamlanmadı')
     document.getElementById('result').click()
     await wait(() => document.querySelector('.gold-wheel-results'))
     check(document.querySelector('.gold-wheel-results').textContent.includes('Kahra: 10000 altın') &&
@@ -85,6 +85,10 @@
     document.getElementById('new-round').click()
     await wait(() => document.querySelector('.gold-wheel-status').textContent.includes('Bahis için'))
     check(document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length === 0, 'Yeni turda çarpanlar temizlenmedi')
+    chip(1000).click()
+    await wait(() => chip(1000).getAttribute('aria-pressed') === 'true')
+    color('Turkuaz').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wait(() => total() === 1000)
     document.body.dataset.result = 'ok'
   } catch (error) { document.body.dataset.result = error.message }
 </script>

@@ -26,17 +26,20 @@
   const h = React.createElement
   function Preview() {
     const [bets, setBets] = React.useState({ red: 100, green: 50 })
-    const [recentResults, setRecentResults] = React.useState(['purple', 'red', 'green', 'blue', 'yellow', 'orange'])
-    const [round, setRound] = React.useState({ phase: 'betting', secondsRemaining: 30, rotation: 0, multipliers: {}, winners: [] })
+    const [recentResults, setRecentResults] = React.useState(['purple', 'red', 'green', 'blue', 'yellow', 'orange', 'pink', 'cyan'])
+    const [round, setRound] = React.useState({
+      phase: 'betting', secondsRemaining: 30, rotation: 0, multipliers: {}, winners: [], spinSchedule: undefined,
+    })
     React.useEffect(() => {
-      const colors = ['red', 'orange', 'yellow', 'green', 'blue', 'purple']
-      const values = [3, 5, 6, 7, 8, 10]
+      const colors = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'cyan']
+      const values = [3, 5, 6, 7, 8, 9, 10, 15]
       let startedAt = Date.now()
       let rotation = 0
       let assignment = null
       let spinStarted = false
       let winningColor = null
       let resultAdded = false
+      let spinSchedule
       const tick = () => {
         let elapsed = Date.now() - startedAt
         if (elapsed >= 58000) {
@@ -46,6 +49,7 @@
           spinStarted = false
           winningColor = null
           resultAdded = false
+          spinSchedule = undefined
           setBets({})
         }
         if (elapsed >= 30000 && assignment === null) {
@@ -60,18 +64,23 @@
           spinStarted = true
           const winner = Math.floor(Math.random() * colors.length)
           winningColor = colors[winner]
+          const baseRotation = rotation
           rotation = goldWheelTargetRotation(rotation, winner)
+          spinSchedule = { baseRotation, targetRotation: rotation, startAt: startedAt + 40000, serverOffset: 0 }
         }
-        if (elapsed >= 45000 && !resultAdded) {
+        if (elapsed >= 55000 && !resultAdded) {
           resultAdded = true
           setRecentResults((previous) => [winningColor, ...previous].slice(0, 6))
         }
-        const phase = elapsed < 30000 ? 'betting' : elapsed < 40000 ? 'revealing' : elapsed < 45000 ? 'spinning' : 'result'
-        const count = phase === 'betting' ? 0 : phase === 'revealing' ? Math.min(6, Math.floor((elapsed - 30000) / (10000 / 6)) + 1) : 6
+        const phase = elapsed < 30000 ? 'betting' : elapsed < 40000 ? 'revealing' : elapsed < 55000 ? 'spinning' : 'result'
+        const count = phase === 'betting' ? 0 : phase === 'revealing' ? Math.min(8, Math.floor((elapsed - 30000) / (10000 / 8)) + 1) : 8
         const multipliers = {}
         for (let i = 0; i < count; i++) multipliers[assignment[i]] = values[i]
         const winners = [{ accountId: '1', name: 'Deniz', amount: 1000 }, { accountId: '2', name: 'Ece', amount: 500 }]
-        setRound({ phase, secondsRemaining: Math.max(0, Math.ceil((30000 - elapsed) / 1000)), rotation, multipliers, winners })
+        setRound({
+          phase, secondsRemaining: Math.max(0, Math.ceil((30000 - elapsed) / 1000)),
+          rotation, multipliers, winners, spinSchedule,
+        })
       }
       const timer = setInterval(tick, 100)
       return () => clearInterval(timer)
@@ -105,17 +114,18 @@
       }, time)
       const status = () => document.querySelector('.gold-wheel-status')?.textContent ?? ''
       const assigned = () => document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length
+      const rotorAngle = () => Number(document.querySelector('.gold-wheel-rotor')?.style.transform.match(/rotate\(([-\d.]+)deg\)/)?.[1])
       checkAt(29000, () => status().includes('Bahis') && assigned() === 0, '30 saniyelik bahis süresi hatalı')
       checkAt(29000, () => document.querySelectorAll('.gold-wheel-recent-color').length === 6, 'Önceki renkler görünmüyor')
       checkAt(31000, () => status().includes('yerleşiyor') && assigned() === 1, 'İlk çarpan sırası hatalı')
-      checkAt(32500, () => assigned() === 2, 'Çarpanlar tek tek dağıtılmıyor')
-      checkAt(39500, () => status().includes('yerleşiyor') && assigned() === 6, '10 saniyelik çarpan süresi hatalı')
-      checkAt(40500, () => status().includes('dönüyor') && getComputedStyle(document.querySelector('.gold-wheel-rotor')).transitionDuration === '5s', 'Çark dönüşü hatalı')
-      checkAt(44500, () => status().includes('dönüyor'), 'Çark 5 saniyeden önce durdu')
-      checkAt(45500, () => status().includes('tamamlandı') && document.querySelector('.gold-wheel-results-scroll'), 'Kazananlar gösterilmiyor')
-      checkAt(47400, () => status().includes('tamamlandı') && assigned() === 6, 'Sonuçlar 3 saniyeden önce kayboldu')
-      checkAt(48500, () => status().includes('Bahis') && assigned() === 0 && !document.querySelector('.gold-wheel-results'), 'Yeni tur başlamadı')
-      setTimeout(() => { document.body.dataset.result = failure || 'ok' }, 49000)
+      checkAt(31500, () => assigned() === 2, 'Çarpanlar tek tek dağıtılmıyor')
+      checkAt(39500, () => status().includes('yerleşiyor') && assigned() === 8, '10 saniyelik çarpan süresi hatalı')
+      checkAt(40500, () => status().includes('dönüyor') && rotorAngle() > 0, 'Çark dönüşü başlamadı')
+      checkAt(54500, () => status().includes('dönüyor') && rotorAngle() > 22000, 'Çark yüksek hızda dönmüyor')
+      checkAt(55500, () => status().includes('tamamlandı') && document.querySelector('.gold-wheel-results-scroll'), 'Kazananlar gösterilmiyor')
+      checkAt(57400, () => status().includes('tamamlandı') && assigned() === 8, 'Sonuçlar 3 saniyeden önce kayboldu')
+      checkAt(58500, () => status().includes('Bahis') && assigned() === 0 && !document.querySelector('.gold-wheel-results'), 'Yeni tur başlamadı')
+      setTimeout(() => { document.body.dataset.result = failure || 'ok' }, 59000)
     }, 10)
   }
 </script>

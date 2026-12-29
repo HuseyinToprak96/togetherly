@@ -44,7 +44,7 @@ internal static class GoldWheelServiceTests
             state.WinningColor = "red";
             return state;
         });
-        clock.Now = clock.Now.AddSeconds(15);
+        clock.Now = clock.Now.AddSeconds(25);
         handler.FailNextPutPath = $"wallets/{account:N}";
         try
         {

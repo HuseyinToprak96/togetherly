@@ -36,13 +36,14 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
     private const string Path = "goldWheel/current";
     private const string SettingsPath = "goldWheel/settings";
     private static readonly SemaphoreSlim Gate = new(1, 1);
-    private static readonly string[] Colors = ["red", "orange", "yellow", "green", "blue", "purple"];
+    private static readonly string[] Colors = ["red", "orange", "yellow", "green", "blue", "purple", "pink", "cyan"];
 
     private long Now() => (timeProvider ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
 
     public async Task<GoldWheelSettings> GetSettingsAsync(CancellationToken cancellationToken = default)
     {
         var settings = await database.GetAsync<GoldWheelSettings>(SettingsPath, cancellationToken) ?? new();
+        settings = NormalizeSettings(settings);
         settings.Validate();
         return settings;
     }
@@ -123,6 +124,13 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
             else state = await database.GetAsync<GoldWheelDocument>(Path, cancellationToken)
                 ?? throw new InvalidOperationException("Çark durumu oluşturulamadı.");
         }
+        var normalizedSettings = NormalizeSettings(state.Settings);
+        if (state.Settings != normalizedSettings)
+            state = await database.UpdateAsync<GoldWheelDocument>(Path, current =>
+            {
+                current.Settings = normalizedSettings;
+                return current;
+            }, cancellationToken);
         foreach (var key in state.Bets.Where(item => item.Value.Status == "pending").Select(item => item.Key).ToArray())
             state = await ResolveBetAsync(state, key, cancellationToken);
 
@@ -136,9 +144,19 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
                 if (current.ColorOrder is not null) return current;
                 current.ColorOrder = order;
                 current.WinningColor = Colors[winnerIndex];
-                current.TargetRotation = GoldWheelRules.TargetRotation(current.Rotation, current.WinningColor);
+                current.TargetRotation = GoldWheelRules.TargetRotation(current.Rotation, current.WinningColor, Colors);
                 return current;
             }, cancellationToken);
+        }
+        else if (phase != "betting" && state.WinningColor is { } winningColor)
+        {
+            var target = GoldWheelRules.TargetRotation(state.Rotation, winningColor, Colors);
+            if (state.TargetRotation != target)
+                state = await database.UpdateAsync<GoldWheelDocument>(Path, current =>
+                {
+                    current.TargetRotation = target;
+                    return current;
+                }, cancellationToken);
         }
         if (phase is "result" or "finished" && !state.ResultRecorded)
         {
@@ -246,6 +264,10 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
 
     private static string Period(long now) => DailyTaskRules.PeriodKey(DateTimeOffset.FromUnixTimeMilliseconds(now));
     private static string BetKey(Guid accountId, Guid operationId) => $"{accountId:N}:{operationId:N}";
+    private static GoldWheelSettings NormalizeSettings(GoldWheelSettings settings) =>
+        settings.MaximumColors > GoldWheelRules.MaximumSelectableColors
+            ? settings with { MaximumColors = GoldWheelRules.MaximumSelectableColors }
+            : settings;
 
     private static void RollPeriod(GoldWheelDocument state, string next)
     {

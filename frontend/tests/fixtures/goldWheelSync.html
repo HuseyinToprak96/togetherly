@@ -10,27 +10,36 @@
 
   const h = React.createElement
   const now = Date.now()
+  const spinDuration = 15000
   const props = {
     bets: {}, enabled: true, phase: 'revealing', secondsRemaining: 0, rotation: 0, multipliers: {},
     winners: [], leaderboard: [], recentResults: [], onBet: async () => {},
-    settings: { bettingSeconds: 1, revealSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 3 },
+    settings: { bettingSeconds: 1, revealSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 4 },
   }
   const schedule = (startAt) => ({ baseRotation: 0, targetRotation: 1170, startAt, serverOffset: 0 })
   createRoot(document.getElementById('root')).render(h(React.Fragment, null,
-    h(GoldWheel, { ...props, spinSchedule: schedule(now + 200) }),
-    h(GoldWheel, { ...props, phase: 'spinning', rotation: 1170, spinSchedule: schedule(now - 500) })))
+    h(GoldWheel, { ...props, phase: 'spinning', spinSchedule: schedule(now - 5000) }),
+    h(GoldWheel, { ...props, phase: 'spinning', rotation: 1170, spinSchedule: schedule(now - spinDuration + 1800) }),
+    h(GoldWheel, { ...props, phase: 'result', rotation: 1170, spinSchedule: schedule(now - spinDuration - 500) })))
+
+  const angle = (rotor) => Number(rotor.style.transform.match(/rotate\(([-\d.]+)deg\)/)?.[1] ?? NaN)
+  const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
 
   try {
-    await new Promise((resolve) => setTimeout(resolve, 350))
+    await wait(350)
     const rotors = document.querySelectorAll('.gold-wheel-rotor')
-    const first = rotors[0].getAnimations()[0]
-    const late = rotors[1].getAnimations()[0]
-    if (!first || !late || first.currentTime < 50 || first.currentTime > 500 ||
-        late.currentTime < 650 || late.currentTime > 1100)
-      throw new Error('Dönüş sunucu zamanına göre başlamadı')
-    await new Promise((resolve) => setTimeout(resolve, Math.max(0, now + 5400 - Date.now())))
-    if (first.effect.getComputedTiming().progress !== 1 || late.effect.getComputedTiming().progress !== 1)
-      throw new Error('Çark sonuç zamanında durmadı')
+    const spinStart = angle(rotors[0])
+    const brakingStart = angle(rotors[1])
+    await wait(350)
+    const spinAdvance = angle(rotors[0]) - spinStart
+    const brakingAdvance = angle(rotors[1]) - brakingStart
+    if (spinAdvance < 500 || brakingAdvance >= spinAdvance)
+      throw new Error('Çark hızlanmalı, ardından kademeli yavaşlamalı')
+    await wait(2600)
+    const finalAngle = angle(rotors[1])
+    const targetDistance = Math.abs(((finalAngle - 1170 + 180) % 360 + 360) % 360 - 180)
+    if (targetDistance > 0.1 || angle(rotors[2]) !== 1170)
+      throw new Error('Çark sonuç rengine hizalanarak durmadı')
     document.body.dataset.result = 'ok'
   } catch (error) {
     document.body.dataset.result = error.message

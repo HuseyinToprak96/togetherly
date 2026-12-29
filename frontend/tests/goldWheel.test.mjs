@@ -12,41 +12,80 @@ import { createServer } from 'vite'
 test('wheel renders betting and result states with bounded recent history', async () => {
   const server = await createServer({ configFile: false, server: { middlewareMode: true }, appType: 'custom' })
   try {
-    const [{ GoldWheel }, { goldWheelTargetRotation, goldWheelNextRefreshDelay }] = await Promise.all([
+    const [
+      { GoldWheel },
+      {
+        goldWheelTargetRotation, goldWheelNextRefreshDelay, goldWheelSpinRotation, goldWheelSpinSpeed,
+        goldWheelBrakingDurationMs, goldWheelBrakingRotation, goldWheelBrakingTarget, goldWheelScheduledRotation,
+      },
+      { displayErrorMessage },
+    ] = await Promise.all([
       server.ssrLoadModule('/src/components/GoldWheel.tsx'),
       server.ssrLoadModule('/src/lib/goldWheel.ts'),
+      server.ssrLoadModule('/src/lib/errorPresentation.ts'),
     ])
-    for (const previous of [0, 1530]) for (let color = 0; color < 6; color++) {
+    for (const previous of [0, 1530]) for (let color = 0; color < 8; color++) {
       const target = goldWheelTargetRotation(previous, color)
-      assert.equal(((color * 60 - 60 + target) % 360 + 360) % 360, 270)
+      const pointerAngle = ((color * 45 - 67.5 + target) % 360 + 360) % 360
+      assert.ok(Math.abs(pointerAngle - 270) <= 0.5)
       assert.ok(target - previous >= 2880)
     }
+    assert.equal(goldWheelSpinRotation(0, 0), 0)
+    assert.equal(goldWheelSpinSpeed(0), 0)
+    assert.ok(goldWheelSpinSpeed(100) < goldWheelSpinSpeed(600))
+    assert.ok(goldWheelSpinRotation(0, 15000) > 25000)
+    const brakingStart = goldWheelSpinRotation(0, 15000)
+    const brakingSpeed = goldWheelSpinSpeed(15000)
+    const brakingEnd = goldWheelBrakingTarget(brakingStart, 1170, brakingSpeed)
+    assert.equal(brakingEnd % 360, 1170 % 360)
+    const brakingDuration = goldWheelBrakingDurationMs(brakingStart, brakingEnd, brakingSpeed)
+    assert.ok(brakingDuration >= 2100 && brakingDuration <= 2700)
+    assert.ok(goldWheelBrakingRotation(brakingStart, brakingEnd, 0.5) > brakingStart)
+    assert.equal(goldWheelBrakingRotation(brakingStart, brakingEnd, 1), brakingEnd)
+    for (let target = 0; target < 360; target += 45) {
+      const start = goldWheelScheduledRotation(0, target, 12300)
+      const next = goldWheelScheduledRotation(0, target, 12301)
+      assert.ok(Math.abs((next - start) * 1000 - 1800) < 3)
+      const middle = goldWheelScheduledRotation(0, target, 14000)
+      const finish = goldWheelScheduledRotation(0, target, 15000)
+      assert.ok(middle > start && finish >= middle)
+      assert.ok(Math.abs(((finish - target) % 360 + 360) % 360) < 0.001)
+      assert.equal(goldWheelScheduledRotation(0, target, 16000), finish)
+    }
+    assert.equal(displayErrorMessage("An unexpected error occurred invoking 'PlaceGoldWheelBet' on the server."),
+      'Bir hata oluştu.')
     const props = {
       bets: { red: 100 }, enabled: true, secondsRemaining: 17, rotation: 0,
       leaderboard: [], winners: [{ accountId: '1', name: 'Deniz', amount: 500 }],
       recentResults: ['red', 'blue', 'green', 'purple', 'yellow', 'orange', 'red'],
       onBet: async () => {},
     }
-    const settings = { bettingSeconds: 1, revealSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 3 }
+    const settings = { bettingSeconds: 1, revealSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 4 }
     assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'revealing', settings }, 2900), 125)
-    assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'spinning', settings }, 7990), 50)
+    assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'spinning', settings }, 7990), 1000)
     const betting = renderToStaticMarkup(React.createElement(GoldWheel, { ...props, phase: 'betting', multipliers: {} }))
     assert.match(betting, /Bahis için 17 saniye/)
     assert.equal((betting.match(/class="gold-wheel-recent-color"/g) ?? []).length, 6)
-    assert.equal((betting.match(/class="gold-wheel-unassigned-value"/g) ?? []).length, 6)
+    assert.equal((betting.match(/class="gold-wheel-unassigned-value"/g) ?? []).length, 8)
+    assert.equal((betting.match(/role="button" tabindex="0"/g) ?? []).length, 8)
+    assert.equal((betting.match(/>1000<\/button>/g) ?? []).length, 1)
     assert.ok(betting.indexOf('gold-wheel-unassigned') < betting.indexOf('gold-wheel-recent'))
     assert.equal((betting.match(/data-assigned="true"/g) ?? []).length, 0)
-    const result = renderToStaticMarkup(React.createElement(GoldWheel, { ...props, phase: 'result', multipliers: { blue: 3 } }))
+    const result = renderToStaticMarkup(React.createElement(GoldWheel, {
+      ...props, phase: 'result', multipliers: { blue: 3, pink: 9, cyan: 15 },
+    }))
     assert.match(result, /Deniz: 500 altın/)
     assert.match(result, /data-multiplier="3" data-assigned="true"/)
     assert.match(result, /class="gold-wheel-unassigned-value" style="visibility:hidden">3x/)
+    assert.match(result, /data-multiplier="9" data-assigned="true"/)
+    assert.match(result, /data-multiplier="15" data-assigned="true"/)
     assert.match(result, /aria-disabled="true"/)
     const limited = renderToStaticMarkup(React.createElement(GoldWheel, {
       ...props, phase: 'betting', multipliers: {},
       settings: { bettingSeconds: 20, revealSeconds: 5, resultSeconds: 2, maximumBet: 100, maximumColors: 2 },
     }))
     assert.doesNotMatch(limited, /spinSeconds|gold-wheel-spin-duration/)
-    assert.equal((limited.match(/aria-disabled="true"/g) ?? []).length, 6)
+    assert.equal((limited.match(/aria-disabled="true"/g) ?? []).length, 8)
   } finally { await server.close() }
 })
 

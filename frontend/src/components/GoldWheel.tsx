@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { goldWheelSpinDurationMs } from '../lib/goldWheel'
+import { displayErrorMessage } from '../lib/errorPresentation'
+import { goldWheelScheduledRotation, goldWheelSpinDurationMs } from '../lib/goldWheel'
 import type { GoldWheelSettings } from '../lib/types'
 import './GoldWheel.css'
 
@@ -10,10 +11,12 @@ const colors = [
   { id: 'green', name: 'Yeşil', color: '#00a55b', light: '#54ed98', dark: '#007544' },
   { id: 'blue', name: 'Mavi', color: '#116ee0', light: '#76c0ff', dark: '#064ca7' },
   { id: 'purple', name: 'Mor', color: '#8635cb', light: '#d28cff', dark: '#5f1c99' },
+  { id: 'pink', name: 'Pembe', color: '#d92d8b', light: '#ff8ac5', dark: '#9e145d' },
+  { id: 'cyan', name: 'Turkuaz', color: '#0096a6', light: '#63e5e8', dark: '#006270' },
 ] as const
 
 type WheelColor = typeof colors[number]['id']
-type Multiplier = 3 | 5 | 6 | 7 | 8 | 10
+type Multiplier = 3 | 5 | 6 | 7 | 8 | 9 | 10 | 15
 type WheelPhase = 'betting' | 'revealing' | 'spinning' | 'result' | 'finished'
 type Leader = { accountId: string; name: string; winnings: number }
 type Winner = { accountId: string; name: string; amount: number }
@@ -32,8 +35,8 @@ type Props = {
   spinSchedule?: { baseRotation: number; targetRotation: number; startAt: number; serverOffset: number }
 }
 
-const chips = [1, 5, 10, 50, 100] as const
-const multiplierValues: readonly Multiplier[] = [3, 5, 6, 7, 8, 10]
+const chips = [1, 5, 10, 50, 100, 1000] as const
+const multiplierValues: readonly Multiplier[] = [3, 5, 6, 7, 8, 9, 10, 15]
 
 export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining, rotation, multipliers, winners, recentResults, onBet, settings, spinSchedule }: Props) {
   const gradientId = `gold-wheel-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
@@ -47,24 +50,29 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const selectedColors = colors.filter(({ id }) => (bets[id] ?? 0) > 0).length
   const leaders = [...leaderboard].sort((a, b) => b.winnings - a.winnings).slice(0, 10)
   const maximumBet = settings?.maximumBet ?? 1000
-  const maximumColors = settings?.maximumColors ?? 3
+  const maximumColors = settings?.maximumColors ?? 4
   const baseRotation = spinSchedule?.baseRotation
   const targetRotation = spinSchedule?.targetRotation
   const spinStart = spinSchedule?.startAt
   const serverOffset = spinSchedule?.serverOffset
   useLayoutEffect(() => {
     const rotor = rotorRef.current
-    const timelineTime = document.timeline.currentTime
     if (!rotor || baseRotation === undefined || targetRotation === undefined ||
-        spinStart === undefined || serverOffset === undefined || typeof timelineTime !== 'number' ||
+        spinStart === undefined || serverOffset === undefined ||
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const animation = rotor.animate(
-      [{ transform: `rotate(${baseRotation}deg)` }, { transform: `rotate(${targetRotation}deg)` }],
-      { duration: goldWheelSpinDurationMs, easing: 'cubic-bezier(.12, .78, .18, 1)', fill: 'both' },
-    )
-    animation.startTime = timelineTime + spinStart - (Date.now() + serverOffset)
-    return () => animation.cancel()
-  }, [baseRotation, targetRotation, spinStart, serverOffset])
+    let frame = 0
+    if (phase === 'spinning') {
+      const animate = () => {
+        const elapsed = Date.now() + serverOffset - spinStart
+        rotor.style.transform = `rotate(${goldWheelScheduledRotation(baseRotation, targetRotation, elapsed)}deg)`
+        if (elapsed < goldWheelSpinDurationMs) frame = window.requestAnimationFrame(animate)
+      }
+      animate()
+    } else if (phase === 'result' || phase === 'finished') {
+      rotor.style.transform = `rotate(${targetRotation}deg)`
+    }
+    return () => window.cancelAnimationFrame(frame)
+  }, [baseRotation, targetRotation, spinStart, serverOffset, phase])
 
   const placeBet = async (id: WheelColor) => {
     if (!enabled || phase !== 'betting' || busy || total + chip > maximumBet) return
@@ -81,7 +89,9 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
       await onBet(operationId, id, chip)
       pendingOperations.current.delete(operationKey)
     }
-    catch (exception) { setError(exception instanceof Error ? exception.message : 'Altın bırakılamadı.') }
+    catch (exception) {
+      setError(exception instanceof Error ? displayErrorMessage(exception.message) : 'Altın bırakılamadı.')
+    }
     finally { setBusy(false) }
   }
 
@@ -138,13 +148,13 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
           <stop offset="1" stopColor={dark} />
         </radialGradient>)}
       </defs>
-      <g ref={rotorRef} className={`gold-wheel-rotor${phase === 'spinning' && !spinSchedule ? ' gold-wheel-rotor-spinning' : ''}`}
+      <g ref={rotorRef} className="gold-wheel-rotor"
         style={{ transform: `rotate(${rotation}deg)` }}>
       <circle cx="100" cy="100" r="99" fill={`url(#${gradientId}-gold)`} />
       <circle cx="100" cy="100" r="95" fill="#6d451e" />
       {colors.map(({ id, name }, index) => {
-        const start = (index * 60 - 90) * Math.PI / 180
-        const end = ((index + 1) * 60 - 90) * Math.PI / 180
+        const start = (index * 45 - 90) * Math.PI / 180
+        const end = ((index + 1) * 45 - 90) * Math.PI / 180
         const middle = (start + end) / 2
         const blocked = !enabled || phase !== 'betting' || busy || total + chip > maximumBet
         return <g key={id} role="button" tabIndex={blocked ? -1 : 0} aria-disabled={blocked}
@@ -172,7 +182,7 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
       {multiplierValues.map((value) => {
         const colorIndex = colors.findIndex(({ id }) => multipliers[id] === value)
         if (colorIndex < 0) return null
-        const angle = (colorIndex * 60 - 60) * Math.PI / 180
+        const angle = (colorIndex * 45 - 67.5) * Math.PI / 180
         const x = 100 + 65 * Math.cos(angle)
         const y = 100 + 65 * Math.sin(angle)
         return <g key={value} className={`gold-wheel-multiplier${phase === 'revealing' ? ' gold-wheel-multiplier-revealing' : ''}`}

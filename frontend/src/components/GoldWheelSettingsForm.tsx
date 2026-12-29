@@ -7,7 +7,7 @@ const fields: { key: keyof GoldWheelSettings; label: string; max: number }[] = [
   { key: 'revealSeconds', label: 'Çarpan dağıtım süresi (saniye)', max: 600 },
   { key: 'resultSeconds', label: 'Sonuç gösterim süresi (saniye)', max: 600 },
   { key: 'maximumBet', label: 'Tur başına en fazla altın', max: 1000000 },
-  { key: 'maximumColors', label: 'En fazla renk sayısı', max: 6 },
+  { key: 'maximumColors', label: 'En fazla renk sayısı', max: 4 },
 ]
 
 export function GoldWheelSettingsForm() {
