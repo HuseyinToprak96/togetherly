@@ -16,6 +16,36 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const { BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID, publicRoomTheme } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const roomSortingSource = await readFile(new URL('../src/lib/roomSorting.ts', import.meta.url), 'utf8')
+const roomSortingCompiled = ts.transpileModule(roomSortingSource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText.replace("from './publicRoomThemes'", `from 'data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}'`)
+const { publicRoomLayout } = await import(`data:text/javascript;base64,${Buffer.from(roomSortingCompiled).toString('base64')}`)
+
+test('public lobby layout separates featured rooms, games and remaining rooms', () => {
+  const room = (id, category, voiceCount, listenerCount) => ({
+    id, name: id, joinCode: id, category, voiceCount, listenerCount, voiceMembers: [],
+  })
+  const layout = publicRoomLayout([
+    room('c0000000-0000-0000-0000-000000000001', 'Dertleşme', 8, 20),
+    room('c0000000-0000-0000-0000-000000000002', 'İlişkiler', 12, 30),
+    room('c0000000-0000-0000-0000-000000000003', 'Müzik', 5, 10),
+    room(GOLD_PARTY_ROOM_ID, 'Oyun', 20, 5),
+  ])
+  assert.deepEqual(layout.featured.map((item) => item.id), [
+    'c0000000-0000-0000-0000-000000000002',
+    'c0000000-0000-0000-0000-000000000001',
+  ])
+  assert.deepEqual(layout.games.map((item) => item.id), [GOLD_PARTY_ROOM_ID])
+  assert.deepEqual(layout.remaining.map((item) => item.id), [
+    'c0000000-0000-0000-0000-000000000003',
+  ])
+  assert.match(lobby, /publicRoomLayoutResult\.featured\.map/)
+  assert.match(lobby, /public-game-strip/)
+  assert.match(lobby, /publicRoomLayoutResult\.remaining\.map/)
+  assert.match(css, /\.public-game-strip-list \{[^}]*repeat\(3/)
+  assert.match(css, /public-room\.public-room-featured/)
+})
 
 test('other rooms retain their category theme', () => {
   assert.equal(publicRoomTheme('Müzik', 'another-room').icon, '♫')
@@ -31,7 +61,7 @@ test('Gold Party has a shared room id, gold theme and animated wheel preview', (
   assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID/)
   assert.match(lobby, /public-room-gold-wheel-disc/)
   assert.match(css, /\.public-room-gold-wheel-disc \{[^}]*animation: public-room-gold-wheel-spin/)
-  assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID && !room\.adminBackgroundEnabled/)
+  assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID \?/)
   assert.match(css, /\.public-room-gold-theme \{[^}]*url\("\/room-themes\/gold-party\.png"\)/)
   assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*?\.public-room-gold-wheel-disc, \.public-room-gold-theme > span \{ animation: none;/)
 })

@@ -31,7 +31,7 @@ const { roomPresenceCounts, isVoiceMember } = await import(`data:text/javascript
 const sortingSource = await readFile(new URL('../src/lib/roomSorting.ts', import.meta.url), 'utf8')
 const sortingCompiled = ts.transpileModule(sortingSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText
+}).outputText.replace("from './publicRoomThemes'", `from 'data:text/javascript,export const GOLD_PARTY_ROOM_ID="c0000000-0000-0000-0000-000000000008"'`)
 const { sortRooms } = await import(`data:text/javascript;base64,${Buffer.from(sortingCompiled).toString('base64')}`)
 const barSource = await readFile(new URL('../src/components/MinimizedRoomBar.tsx', import.meta.url), 'utf8')
 const positionSource = await readFile(new URL('../src/lib/minimizedRoomPosition.ts', import.meta.url), 'utf8')

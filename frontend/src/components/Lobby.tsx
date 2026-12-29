@@ -80,7 +80,7 @@ import { RoomActivityBadge, RoomCardCounts, RoomVoiceCount } from './RoomVoiceCo
 import { RoomMembersCarousel } from './RoomMembersCarousel'
 import { RoomCardSelection } from './RoomCardSelection'
 import { DailyGames } from './DailyGames'
-import { sortRooms } from '../lib/roomSorting'
+import { publicRoomLayout, sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
@@ -680,6 +680,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
+  const publicRoomLayoutResult = publicRoomLayout(publicRooms)
   const unreadMessageCount = unreadMessageSenders.length + unreadGroupMessageCount
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
   const messageAccessEntries = messageAccesses && messageAccesses.accountId === accountId ? messageAccesses.entries : {}
@@ -1973,30 +1974,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         <>
           <section className="public-rooms-card">
             <div className="public-room-list">
-                {adminControlRoom && (
-                  <article className="public-room admin-control-room-card">
-                    <button type="button" className="public-room-entry" disabled={busy || accountLoading || !account}
-                      aria-label="Yönetim odasına gir" onClick={() => {
-                        if (!account) return
-                        setBusy(true)
-                        setError(null)
-                        void onEnter(adminControlRoom.joinCode, adminControlRoom.name, undefined, undefined, undefined, true)
-                          .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Yönetim odasına katılınamadı.'))
-                          .finally(() => setBusy(false))
-                      }} />
-                    <div className="public-room-icon" aria-hidden="true"><ActionIcon name="admin" /></div>
-                    <div className="public-room-info">
-                      <small className="public-room-category">Yalnızca yetkili adminler</small>
-                      <strong>Yönetim odası</strong>
-                      <small>{adminControlRoom.memberCount} admin · Ortak sohbet ve oda yönetimi</small>
-                    </div>
-                  </article>
-                )}
-                {sortRooms(publicRooms).map((room) => (
-                  <article className={`public-room ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
+                {publicRoomLayoutResult.featured.map((room) => (
+                  <article className={`public-room public-room-featured ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
                     data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
-                    {room.id.toLowerCase() === GOLD_PARTY_ROOM_ID && !room.adminBackgroundEnabled &&
-                      <span className="public-room-gold-theme" aria-hidden="true"><span /></span>}
                     {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
                       aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
                     <button
@@ -2023,6 +2003,105 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </article>
                 ))}
             </div>
+            {publicRoomLayoutResult.games.length > 0 && (
+              <section className="public-game-strip" aria-labelledby="public-game-strip-title">
+                <div className="public-game-strip-heading">
+                  <div className="public-game-strip-title">
+                    <span aria-hidden="true">🎮</span>
+                    <strong id="public-game-strip-title">Oyun Odaları</strong>
+                  </div>
+                  <button type="button" onClick={() => setRoomSection('vs')}>
+                    Eğlenmeye hazır mı?
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+                <div className="public-game-strip-list">
+                  {publicRoomLayoutResult.games.length === 1 && (
+                    <>
+                      <article className="public-game-card public-game-card-wheel">
+                        <button type="button" className="public-game-card-entry" aria-label="Çarkıfelek oyununu aç"
+                          disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
+                          onClick={() => requestRoomJoin(publicRoomLayoutResult.games[0])} />
+                        <span className="public-game-card-art" aria-hidden="true"><span className="public-game-wheel">⚙</span></span>
+                        <strong>Çarkıfelek</strong>
+                      </article>
+                      <article className="public-game-card public-game-card-vs">
+                        <button type="button" className="public-game-card-entry" aria-label="Oyun Keyfi maçlarına gir"
+                          onClick={() => setRoomSection('vs')} />
+                        <span className="public-game-card-art" aria-hidden="true"><span>🎮</span></span>
+                        <strong>Oyun Keyfi</strong>
+                      </article>
+                    </>
+                  )}
+                  {publicRoomLayoutResult.games.map((room) => (
+                    <article
+                      className={`public-game-card ${room.id.toLowerCase() === GOLD_PARTY_ROOM_ID ? 'public-game-card-gold' : ''}`}
+                      key={room.id}
+                    >
+                      <button
+                        type="button"
+                        className="public-game-card-entry"
+                        aria-label={`${room.name} odasına gir`}
+                        disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
+                        onClick={() => requestRoomJoin(room)}
+                      />
+                      <span className="public-game-card-art" aria-hidden="true">
+                        {room.id.toLowerCase() === GOLD_PARTY_ROOM_ID ? (
+                          <>
+                            <span className="public-game-wheel">⚙</span>
+                            <span className="public-game-stars">✦ ✦ ✦</span>
+                          </>
+                        ) : <span>🎮</span>}
+                      </span>
+                      <strong>{room.name}</strong>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+            {publicRoomLayoutResult.remaining.length > 0 && (
+              <div className="public-room-list public-room-list-remaining">
+                {publicRoomLayoutResult.remaining.map((room) => (
+                  <article className={`public-room public-room-compact ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
+                    data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
+                    {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
+                      aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
+                    <button type="button" className="public-room-entry" aria-label={`${room.name} odasına gir`}
+                      disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
+                      onClick={() => requestRoomJoin(room)} />
+                    <div className="public-room-icon" aria-hidden="true">
+                      {publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
+                    </div>
+                    <div className="public-room-info">
+                      <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
+                      <strong>{room.name}</strong>
+                      <VoicePreview preview={room} compactCounts onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            {adminControlRoom && (
+              <div className="public-room-list public-room-list-remaining">
+                <article className="public-room public-room-compact admin-control-room-card">
+                  <button type="button" className="public-room-entry" disabled={busy || accountLoading || !account}
+                    aria-label="Yönetim odasına gir" onClick={() => {
+                      if (!account) return
+                      setBusy(true)
+                      setError(null)
+                      void onEnter(adminControlRoom.joinCode, adminControlRoom.name, undefined, undefined, undefined, true)
+                        .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'Yönetim odasına katılınamadı.'))
+                        .finally(() => setBusy(false))
+                    }} />
+                  <div className="public-room-icon" aria-hidden="true"><ActionIcon name="admin" /></div>
+                  <div className="public-room-info">
+                    <small className="public-room-category">Yalnızca yetkili adminler</small>
+                    <strong>Yönetim odası</strong>
+                    <small>{adminControlRoom.memberCount} admin · Ortak sohbet ve oda yönetimi</small>
+                  </div>
+                </article>
+              </div>
+            )}
             {publicRooms.length === 0 && <p className="account-empty">Public odalar yükleniyor…</p>}
           </section>
           {!showCreateForm && error && <TransientError message={error} onDismiss={() => setError(null)}><p className="form-error" role="alert">{error}</p></TransientError>}
