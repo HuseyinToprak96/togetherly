@@ -3,8 +3,7 @@ import type { GoldWheelState } from './types'
 export const goldWheelSpinDurationMs = 10_000
 const spinAcceleration = 2160
 const maximumSpinSpeed = 1080
-const minimumBrakingDurationMs = 1600
-const brakingWindowMs = 2700
+const brakingWindowMs = 4000
 
 export function goldWheelSpinRotation(baseRotation: number, elapsedMs: number) {
   const elapsed = Math.max(0, elapsedMs) / 1000
@@ -17,18 +16,18 @@ export function goldWheelSpinSpeed(elapsedMs: number) {
   return Math.min(maximumSpinSpeed, spinAcceleration * Math.max(0, elapsedMs) / 1000)
 }
 
-export function goldWheelBrakingDurationMs(startRotation: number, targetRotation: number, speed: number) {
-  return speed > 0 ? 3 * (targetRotation - startRotation) / speed * 1000 : 0
-}
-
 export function goldWheelBrakingTarget(rotation: number, targetRotation: number, speed: number) {
-  const stoppingDistance = speed * minimumBrakingDurationMs / 3000
+  const stoppingDistance = speed * brakingWindowMs / 3000
   return targetRotation + Math.ceil((rotation + stoppingDistance - targetRotation) / 360) * 360
 }
 
-export function goldWheelBrakingRotation(startRotation: number, targetRotation: number, progress: number) {
+export function goldWheelBrakingRotation(startRotation: number, targetRotation: number, speed: number, progress: number) {
   const boundedProgress = Math.max(0, Math.min(1, progress))
-  return startRotation + (targetRotation - startRotation) * (1 - (1 - boundedProgress) ** 3)
+  const distance = targetRotation - startRotation
+  const initialVelocity = speed * brakingWindowMs / 1000
+  return startRotation + initialVelocity * boundedProgress +
+    (3 * distance - 2 * initialVelocity) * boundedProgress ** 2 +
+    (initialVelocity - 2 * distance) * boundedProgress ** 3
 }
 
 export function goldWheelScheduledRotation(baseRotation: number, targetRotation: number, elapsedMs: number) {
@@ -37,8 +36,7 @@ export function goldWheelScheduledRotation(baseRotation: number, targetRotation:
   const brakingStart = goldWheelSpinRotation(baseRotation, brakingAt)
   const speed = goldWheelSpinSpeed(brakingAt)
   const brakingEnd = goldWheelBrakingTarget(brakingStart, targetRotation, speed)
-  const duration = goldWheelBrakingDurationMs(brakingStart, brakingEnd, speed)
-  return goldWheelBrakingRotation(brakingStart, brakingEnd, (elapsedMs - brakingAt) / duration)
+  return goldWheelBrakingRotation(brakingStart, brakingEnd, speed, (elapsedMs - brakingAt) / brakingWindowMs)
 }
 
 export function goldWheelNextRefreshDelay(state: GoldWheelState, serverNow: number) {

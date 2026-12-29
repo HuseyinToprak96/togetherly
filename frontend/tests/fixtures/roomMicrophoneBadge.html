@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <link rel="stylesheet" href="/src/index.css">
   <link rel="stylesheet" href="/src/App.css">
+  <link rel="stylesheet" href="/src/components/GoldWheel.css">
   <link rel="stylesheet" href="/src/themeText.css">
   <style>
     .fixture { width: 220px; height: 300px; }
@@ -25,6 +26,8 @@
     const noop = () => {}
     flushSync(() => createRoot(document.getElementById('root')).render(e(React.Fragment, null,
       e('div', { id: 'public', className: 'fixture public-seat-room' }, e(RoomSeats, { seatCount: 1, members: [member], me: 'one' })),
+      e('div', { id: 'gold', className: 'fixture public-seat-room gold-party-room' },
+        e('div', { className: 'room-main-flow' }, e(RoomSeats, { seatCount: 4, members: [member], me: 'one' }))),
       e('div', { id: 'group', className: 'fixture' }, e(RoomSeats, { seatCount: 1, members: [member], me: 'one', privateRoom: true })),
       e('div', { id: 'pair', className: 'fixture' }, e(RoomPeopleGrid, {
         members: [member], me: 'one', videoStreams: {}, selectedMemberId: null, onSelectMember: noop,
@@ -57,6 +60,17 @@
             const name = badge.querySelector('strong, span:first-child').getBoundingClientRect()
             if (name.right > b.left + 1) throw new Error(`${id} ${width}px: name overlaps microphone`)
           }
+        }
+        const fixture = document.getElementById('gold')
+        for (const width of [320, 390]) {
+          fixture.style.width = `${width}px`
+          const badge = fixture.querySelector('.room-seat-name').getBoundingClientRect()
+          const name = fixture.querySelector('.room-seat-name strong').getBoundingClientRect()
+          const mic = fixture.querySelector('.room-seat-mic-indicator').getBoundingClientRect()
+          const svg = fixture.querySelector('.room-seat-mic-indicator svg').getBoundingClientRect()
+          if (mic.width < 24 || svg.width < 18 || mic.right > badge.right + 1 ||
+              mic.left < badge.left || name.right > mic.left + 1)
+            throw new Error(`${theme} gold ${width}px: name ${JSON.stringify(name)} mic ${JSON.stringify(mic)}`)
         }
       }
       document.body.dataset.result = 'ok'

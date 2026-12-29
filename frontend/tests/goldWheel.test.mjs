@@ -16,7 +16,7 @@ test('wheel renders betting and result states with bounded recent history', asyn
       { GoldWheel },
       {
         goldWheelTargetRotation, goldWheelNextRefreshDelay, goldWheelSpinRotation, goldWheelSpinSpeed,
-        goldWheelBrakingDurationMs, goldWheelBrakingRotation, goldWheelBrakingTarget, goldWheelScheduledRotation,
+        goldWheelScheduledRotation,
       },
       { displayErrorMessage },
       { goldWheelSoundTick, playGoldWheelTick },
@@ -36,23 +36,18 @@ test('wheel renders betting and result states with bounded recent history', asyn
     assert.equal(goldWheelSpinSpeed(0), 0)
     assert.ok(goldWheelSpinSpeed(100) < goldWheelSpinSpeed(600))
     assert.ok(goldWheelSpinRotation(0, 10000) < 12000)
-    const brakingStart = goldWheelSpinRotation(0, 10000)
-    const brakingSpeed = goldWheelSpinSpeed(10000)
-    const brakingEnd = goldWheelBrakingTarget(brakingStart, 1170, brakingSpeed)
-    assert.equal(brakingEnd % 360, 1170 % 360)
-    const brakingDuration = goldWheelBrakingDurationMs(brakingStart, brakingEnd, brakingSpeed)
-    assert.ok(brakingDuration >= 1600 && brakingDuration <= 2600)
-    assert.ok(goldWheelBrakingRotation(brakingStart, brakingEnd, 0.5) > brakingStart)
-    assert.equal(goldWheelBrakingRotation(brakingStart, brakingEnd, 1), brakingEnd)
-    for (let target = 0; target < 360; target += 45) {
-      const start = goldWheelScheduledRotation(0, target, 7300)
-      const next = goldWheelScheduledRotation(0, target, 7301)
+    for (const base of [0, 1530]) for (let target = 0; target < 360; target += 45) {
+      const start = goldWheelScheduledRotation(base, target, 6000)
+      const next = goldWheelScheduledRotation(base, target, 6001)
       assert.ok(Math.abs((next - start) * 1000 - 1080) < 3)
-      const middle = goldWheelScheduledRotation(0, target, 9000)
-      const finish = goldWheelScheduledRotation(0, target, 10000)
-      assert.ok(middle > start && finish >= middle)
+      const middle = goldWheelScheduledRotation(base, target, 9000)
+      const finish = goldWheelScheduledRotation(base, target, 10000)
+      assert.ok(middle > start && finish > goldWheelScheduledRotation(base, target, 9900), 'wheel keeps moving until the end')
       assert.ok(Math.abs(((finish - target) % 360 + 360) % 360) < 0.001)
-      assert.equal(goldWheelScheduledRotation(0, target, 11000), finish)
+      assert.equal(goldWheelScheduledRotation(base, target, 11000), finish)
+      const speeds = [6000, 7000, 8000, 9000, 9900].map((time) =>
+        goldWheelScheduledRotation(base, target, time + 1) - goldWheelScheduledRotation(base, target, time))
+      assert.ok(speeds.every((speed, index) => speed > 0 && (index === 0 || speed < speeds[index - 1])))
     }
     const ticks = []
     let previous = goldWheelScheduledRotation(0, 0, 0)
@@ -69,8 +64,10 @@ test('wheel renders betting and result states with bounded recent history', asyn
     const param = { setValueAtTime: (value) => frequencies.push(value), exponentialRampToValueAtTime: () => {} }
     const gain = { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }
     const context = {
-      currentTime: 0, destination: {},
-      createOscillator: () => ({ frequency: param, connect: () => gain, start() {}, stop() {} }),
+      currentTime: 0, sampleRate: 44100, destination: {},
+      createBuffer: (_channels, length) => ({ getChannelData: () => new Float32Array(length) }),
+      createBufferSource: () => ({ connect() {}, start() {}, stop() {} }),
+      createBiquadFilter: () => ({ frequency: param, Q: {}, connect() {} }),
       createGain: () => gain,
     }
     playGoldWheelTick(context, 100)

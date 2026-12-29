@@ -14,6 +14,7 @@
     static failNext = false
     state = 'suspended'
     currentTime = 0
+    sampleRate = 44100
     destination = {}
     constructor() { TestAudioContext.current = this }
     resume() {
@@ -22,10 +23,9 @@
       return Promise.resolve()
     }
     close() { this.state = 'closed'; return Promise.resolve() }
-    createOscillator() {
-      return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
-        connect: (gain) => gain, start: () => audioEvents.push('tick'), stop() {} }
-    }
+    createBuffer(_channels, length) { return { getChannelData: () => new Float32Array(length) } }
+    createBufferSource() { return { connect() {}, start: () => audioEvents.push('tick'), stop() {} } }
+    createBiquadFilter() { return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, Q: {}, connect() {} } }
     createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} } }
   }
   window.AudioContext = TestAudioContext
@@ -82,9 +82,12 @@
       'Son renkler yeterince büyük değil')
     check(recent.every((item) => item.getBoundingClientRect().top === recent[0].getBoundingClientRect().top) &&
       recent.at(-1).getBoundingClientRect().right <= wheel.right, 'Son renkler taşmadan yan yana gösterilmiyor')
-    check(new DOMMatrixReadOnly(getComputedStyle(document.querySelector('.gold-wheel-status')).transform).m42 === -3,
-      'Geri sayım yukarı alınmadı')
     const sound = document.querySelector('.gold-wheel-sound')
+    const status = document.querySelector('.gold-wheel-status').getBoundingClientRect()
+    const trophy = document.querySelector('.gold-wheel-trophy').getBoundingClientRect()
+    const soundBounds = sound.getBoundingClientRect()
+    check(trophy.right <= status.left && status.right <= soundBounds.left &&
+      status.top < soundBounds.bottom && status.bottom > trophy.top, 'Geri sayım kupa ile ses arasında değil')
     check(sound.getAttribute('aria-pressed') === 'false', 'Ses henüz etkinleştirilmedi')
     sound.click()
     await wait(() => sound.getAttribute('aria-pressed') === 'true')

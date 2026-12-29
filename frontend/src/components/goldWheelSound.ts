@@ -2,18 +2,33 @@ export function goldWheelSoundTick(previousRotation: number, rotation: number) {
   return Math.floor(rotation / 45) > Math.floor(previousRotation / 45)
 }
 
+const noiseBuffers = new WeakMap<AudioContext, AudioBuffer>()
+
 export function playGoldWheelTick(context: AudioContext, speed: number) {
   const intensity = Math.min(1, Math.max(0, speed / 1080))
   const start = context.currentTime
-  const oscillator = context.createOscillator()
+  let buffer = noiseBuffers.get(context)
+  if (!buffer) {
+    buffer = context.createBuffer(1, Math.ceil(context.sampleRate * .045), context.sampleRate)
+    const samples = buffer.getChannelData(0)
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
+    noiseBuffers.set(context, buffer)
+  }
+  const source = context.createBufferSource()
+  const filter = context.createBiquadFilter()
   const gain = context.createGain()
-  oscillator.type = 'triangle'
-  oscillator.frequency.setValueAtTime(480 + 360 * intensity, start)
-  oscillator.frequency.exponentialRampToValueAtTime(210 + 180 * intensity, start + 0.035)
+  source.buffer = buffer
+  filter.type = 'bandpass'
+  filter.Q.value = 1.4
+  filter.frequency.setValueAtTime(1100 + 500 * intensity, start)
+  filter.frequency.exponentialRampToValueAtTime(550 + 250 * intensity, start + .035)
   gain.gain.setValueAtTime(0.001, start)
-  gain.gain.exponentialRampToValueAtTime(0.12 + 0.08 * intensity, start + 0.003)
-  gain.gain.exponentialRampToValueAtTime(0.001, start + 0.06)
-  oscillator.connect(gain).connect(context.destination)
-  oscillator.start(start)
-  oscillator.stop(start + 0.065)
+  gain.gain.exponentialRampToValueAtTime(0.24 + 0.12 * intensity, start + .002)
+  gain.gain.exponentialRampToValueAtTime(0.001, start + .04)
+  source.connect(filter)
+  filter.connect(gain)
+  gain.connect(context.destination)
+  source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect() }
+  source.start(start)
+  source.stop(start + .045)
 }

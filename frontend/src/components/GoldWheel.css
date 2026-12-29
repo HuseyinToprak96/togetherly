@@ -18,6 +18,8 @@
 .gold-wheel-recent-color { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid #fff4d8; border-radius: 50%; color: #fff; font-size: 8px; font-weight: 800; line-height: 1; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .gold-wheel-trophy { min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: var(--panel); font-size: 24px; cursor: pointer; }
 .gold-wheel-sound { width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font-size: 17px; cursor: pointer; }
+.gold-wheel-controls { display: flex; flex: 0 0 100%; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+.gold-wheel-controls .gold-wheel-trophy, .gold-wheel-controls .gold-wheel-sound { flex: 0 0 auto; }
 .gold-wheel-status { display: inline-block; min-width: 180px; padding: 6px 16px; border: 1px solid #9c7139; border-radius: 999px; background: #30243a; color: #ffe8ad; font-weight: 700; font-size: 14px; }
 .gold-wheel-leaders { margin-block: 8px; padding: 14px; border: 1px solid color-mix(in srgb, #d9aa4d 55%, var(--line)); border-radius: 18px; background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, #d9aa4d 18%, var(--panel)), var(--panel) 55%); text-align: left; box-shadow: 0 12px 32px #0005; }
 .gold-wheel-leaders h3 { margin: 2px 0 5px; color: var(--ink); font-size: 17px; }
@@ -65,8 +67,11 @@
 .public-seat-room.gold-party-room .room-seat-grid { width: 100%; height: 100%; margin: 0 auto; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); gap: 6px; }
 .public-seat-room.gold-party-room .room-seat-item { min-height: 0; }
 .public-seat-room.gold-party-room .room-seats .room-seat { min-height: 0; aspect-ratio: auto; border-radius: 12px; }
+.public-seat-room.gold-party-room .room-seats .room-seat.occupied { --seat-name-height: max(28px, calc(var(--seat-name-font) * 1.2 + var(--seat-name-padding) * 2)); }
+.public-seat-room.gold-party-room .room-seat-name .room-seat-mic-indicator { width: 24px; height: 24px; }
+.public-seat-room.gold-party-room .room-seat-name .room-seat-mic-indicator svg { width: 18px; height: 18px; }
 .gold-party-room .room-main-flow > .room-content { width: 100%; height: 0; flex: 0 0 0; margin: 0; padding: 0; overflow: visible; }
-.public-seat-room.gold-party-room .room-main-flow > .gold-wheel { position: relative; z-index: 2; display: grid; width: min(100%, 560px); height: 100%; min-height: 0; flex: 1 1 auto; grid-template-rows: auto auto minmax(0, 1fr) auto auto auto; align-content: stretch; gap: clamp(2px, .6svh, 7px); margin: 0 auto; overflow: hidden; }
+.public-seat-room.gold-party-room .room-main-flow > .gold-wheel { position: relative; z-index: 2; display: grid; width: min(100%, 560px); height: 100%; min-height: 0; flex: 1 1 auto; grid-template-rows: auto minmax(0, 1fr) auto auto auto; align-content: stretch; gap: clamp(2px, .6svh, 7px); margin: 0 auto; overflow: hidden; }
 .gold-party-room .gold-wheel-header { min-height: 40px; gap: 6px; }
 .gold-party-room .gold-wheel-unassigned { gap: 2px; }
 .gold-party-room .gold-wheel-unassigned-value { width: clamp(16px, 5vw, 28px); border-width: 1.5px; font-size: 10px; }
@@ -74,7 +79,7 @@
 .gold-party-room .gold-wheel-recent div { gap: 3px; }
 .gold-party-room .gold-wheel-recent-color { width: 23px; height: 23px; font-size: 9px; }
 .gold-party-room .gold-wheel-trophy { min-width: 40px; min-height: 40px; font-size: 22px; }
-.gold-party-room .gold-wheel-status { max-width: 100%; margin: 0 auto; padding: 5px 14px; transform: translateY(-3px); }
+.gold-party-room .gold-wheel-status { min-width: 0; max-width: 100%; margin: 0 auto; padding: 5px 14px; }
 .gold-party-room:not(.room-admin-background) .gold-wheel-status { border-color: #e7b958; box-shadow: 0 0 16px #dfa83d55, inset 0 0 12px #e5ac3c24; }
 .gold-party-room:not(.room-admin-background) .gold-wheel-dial { filter: drop-shadow(0 0 15px #e8ad3d55); }
 .gold-party-room:not(.room-admin-background) .gold-wheel-recent small,

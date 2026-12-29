@@ -191,22 +191,28 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
           </span>
         })}</div>
       </div>
-      <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
-        aria-expanded={showLeaders} onClick={() => {
-          if (!showLeaders) void loadLeaderAvatars()
-          setShowLeaders(!showLeaders)
-        }}>🏆</button>
-      <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled && soundReady}
-        aria-label={soundEnabled && soundReady ? 'Çark sesini kapat' : 'Çark sesini aç'}
-        onClick={() => {
-          if (!soundEnabled || !audioContext.current || audioContext.current.state !== 'running') {
-            setSoundEnabled(true)
-            unlockSound(true)
-          } else {
-            setSoundEnabled(false)
-            setSoundError(false)
-          }
-        }}>{soundEnabled && soundReady ? '🔊' : '🔇'}</button>
+      <div className="gold-wheel-controls">
+        <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
+          aria-expanded={showLeaders} onClick={() => {
+            if (!showLeaders) void loadLeaderAvatars()
+            setShowLeaders(!showLeaders)
+          }}>🏆</button>
+        <p className="gold-wheel-status" role="status">{phase === 'betting'
+          ? `Bahis için ${secondsRemaining} saniye`
+          : phase === 'revealing' ? 'Çarpanlar yerleşiyor' : phase === 'spinning' ? 'Çark dönüyor'
+            : phase === 'result' ? 'Tur tamamlandı' : 'Yeni tur hazırlanıyor'}</p>
+        <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled && soundReady}
+          aria-label={soundEnabled && soundReady ? 'Çark sesini kapat' : 'Çark sesini aç'}
+          onClick={() => {
+            if (!soundEnabled || !audioContext.current || audioContext.current.state !== 'running') {
+              setSoundEnabled(true)
+              unlockSound(true)
+            } else {
+              setSoundEnabled(false)
+              setSoundError(false)
+            }
+          }}>{soundEnabled && soundReady ? '🔊' : '🔇'}</button>
+      </div>
     </header>
     {soundError && <div className="gold-wheel-error-notice"><TransientError message="Çark sesi açılamadı." onDismiss={() => setSoundError(false)}>
       <p className="gold-wheel-error" role="alert">Çark sesi açılamadı.</p>
@@ -234,10 +240,6 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
         </li>)}</ol>
         : <p>Henüz kazanan yok.</p>}
     </section>}
-    <p className="gold-wheel-status" role="status">{phase === 'betting'
-      ? `Bahis için ${secondsRemaining} saniye`
-      : phase === 'revealing' ? 'Çarpanlar yerleşiyor' : phase === 'spinning' ? 'Çark dönüyor'
-        : phase === 'result' ? 'Tur tamamlandı' : 'Yeni tur hazırlanıyor'}</p>
     <svg className="gold-wheel-dial" viewBox="0 0 200 200" aria-label="Sekiz renkli çark ve çarpanlar">
       <defs>
         <linearGradient id={`${gradientId}-gold`} x1="0" x2="1" y1="0" y2="1">
