@@ -33,6 +33,7 @@ Yönetim panelindeki **Oda özellikleri** bölümünden oda ayarlarındaki kilit
 Şarkı Dinle odasında şarkı içinde yalnızca o şarkıyı sıraya ekleyen hesap ileri sarabilir; ekleyen kişi dahil hiç kimse geri saramaz. Hesap bilgisi bulunmayan eski şarkılarda ileri sarma kapalıdır. Oynat/durdur ve doğal bitişte otomatik geçiş korunur. Bu kural sunucuda da doğrulanır; küçük saat/ağ farkları parça konumunu değiştirmez. Diğer odaların ileri/geri sarma davranışı değişmez.
 
 Şarkı Dinle ve Mikrofon Sende (varsayılan adıyla Şarkı Söyle) odalarının kendilerine ait arka planları oda kartında ve oda içinde gösterilir; oda adı değişse de korunur. Görünür Asıl Admin odadayken mevcut admin arka planı önceliklidir.
+Biraz Dertleşelim (varsayılan adıyla Derdini Anlat) ve Gönül İşleri (varsayılan adıyla İlişkiler) odalarının arka planları da oda kartlarında ve oda içinde gösterilir; oda adları değişse bile korunur.
 
 Özel oda sahibi veya moderatör Oda ayarları → Oda teması bölümünde on altı hazır tasarımı önizleyip uygulayabilir; tema oda içinde ve oda kartında görünür. Yönetici, Yönetim paneli → Oda temaları bölümünden temaları kaldırabilir, yeni PNG/JPEG/WebP görseli yükleyebilir (en fazla 256 KB ve 1024×1024 piksel), her temanın fiyatını ve görünüm sırasını belirleyebilir veya tema seçimini kapatabilir. Fiyatlar varsayılan olarak sıfırdır; ücretli tema oda için bir kez satın alınır ve altın kapalıyken seçim ücretsizdir. Seçim kapatılınca mevcut temalar korunur; kaldırılan temayı kullanan odalar varsayılan görünüme döner.
 

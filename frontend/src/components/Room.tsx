@@ -1334,10 +1334,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const roomThemeClass = state.isPublic ? publicRoomTheme(state.category, state.roomId)?.className : undefined
   const isMikrofonRoom = roomThemeClass === 'topic-microphone'
   const isListeningRoom = roomThemeClass === 'topic-listening'
+  const isSupportRoom = roomThemeClass === 'topic-support-room'
+  const isRelationshipsRoom = roomThemeClass === 'topic-relationships-room'
 
   return (
-    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID ? ' gold-party-room' : ''}${state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID ? ' bi-kahve-room' : ''}${isMikrofonRoom ? ' mikrofon-sende-room' : ''}${isListeningRoom ? ' birlikte-dinle-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
-      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle || state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID || isMikrofonRoom || isListeningRoom ? '' : undefined}
+    <main className={`app-shell${fitPublicSeats ? ' public-seat-room' : ''}${state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID ? ' gold-party-room' : ''}${state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID ? ' bi-kahve-room' : ''}${isMikrofonRoom ? ' mikrofon-sende-room' : ''}${isListeningRoom ? ' birlikte-dinle-room' : ''}${isSupportRoom ? ' biraz-dertleselim-room' : ''}${isRelationshipsRoom ? ' gonul-isleri-room' : ''}${roomGameActive ? ' room-game-active' : ''}${groupTwoPlayerGameActive ? ' room-group-two-player-game' : ''}${drawGuessActive ? ' room-drawguess-active' : ''}${hasAdminRoomBackground ? ' room-admin-background' : ''}${state.isPublic && hasAdminRoomBackground ? ' public-room-themed' : ''}`}
+      ref={setRoomElement} style={adminRoomBackgroundStyle ?? activeThemeStyle} data-room-themed={activeThemeStyle || state.roomId.toLowerCase() === BI_KAHVE_ROOM_ID || isMikrofonRoom || isListeningRoom || isSupportRoom || isRelationshipsRoom ? '' : undefined}
       onTouchStart={(event) => {
         if (event.touches.length !== 1) { swipeStart.current = null; return }
         startSwipe(event.target, event.currentTarget, event.touches[0].clientX, event.touches[0].clientY)

@@ -75,7 +75,29 @@ test('Şarkı Dinle has its own artwork in the room and on its card', async () =
   assert.ok((await readFile(new URL('../public/room-themes/birlikte-dinle.png', import.meta.url))).length > 0)
 })
 
-test('music room artwork reaches card and room styles while admin background takes precedence', async (t) => {
+test('Biraz Dertleşelim artwork is limited to its public room', async () => {
+  const supportRoom = 'c0000000-0000-0000-0000-000000000001'
+  assert.equal(publicRoomTheme('Dertleşme', supportRoom).className, 'topic-support-room')
+  assert.equal(publicRoomTheme('Sohbet', supportRoom.toUpperCase()).className, 'topic-support-room')
+  assert.equal(publicRoomTheme('Dertleşme', 'other-id').className, 'topic-support')
+  assert.match(room, /roomThemeClass === 'topic-support-room'/)
+  assert.match(room, /isSupportRoom \? ' biraz-dertleselim-room'/)
+  assert.match(room, /data-room-themed=\{[^}]*isSupportRoom/)
+  assert.ok((await readFile(new URL('../public/room-themes/biraz-dertleselim.png', import.meta.url))).length > 0)
+})
+
+test('Gönül İşleri artwork is limited to its public room', async () => {
+  const relationshipsRoom = 'c0000000-0000-0000-0000-000000000002'
+  assert.equal(publicRoomTheme('İlişkiler', relationshipsRoom).className, 'topic-relationships-room')
+  assert.equal(publicRoomTheme('Sohbet', relationshipsRoom.toUpperCase()).className, 'topic-relationships-room')
+  assert.equal(publicRoomTheme('İlişkiler', 'other-id').className, 'topic-relationships')
+  assert.match(room, /roomThemeClass === 'topic-relationships-room'/)
+  assert.match(room, /isRelationshipsRoom \? ' gonul-isleri-room'/)
+  assert.match(room, /data-room-themed=\{[^}]*isRelationshipsRoom/)
+  assert.ok((await readFile(new URL('../public/room-themes/gonul-isleri.png', import.meta.url))).length > 0)
+})
+
+test('public room artwork reaches card and room styles while admin background takes precedence', async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
@@ -86,6 +108,8 @@ test('music room artwork reaches card and room styles while admin background tak
     const themes = [
       [publicRoomTheme('Müzik', 'c0000000-0000-0000-0000-000000000003').className, 'birlikte-dinle-room', 'birlikte-dinle.png'],
       [publicRoomTheme('Müzik', 'c0000000-0000-0000-0000-000000000004').className, 'mikrofon-sende-room', 'mikrofon-sende.png'],
+      [publicRoomTheme('Dertleşme', 'c0000000-0000-0000-0000-000000000001').className, 'biraz-dertleselim-room', 'biraz-dertleselim.png'],
+      [publicRoomTheme('İlişkiler', 'c0000000-0000-0000-0000-000000000002').className, 'gonul-isleri-room', 'gonul-isleri.png'],
     ]
     const markup = themes.map(([card, shell]) => `
       <article class="public-room ${card}"></article>
