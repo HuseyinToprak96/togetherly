@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -42,6 +46,55 @@ test('room seat previews have no edge shadows and room counts stay at the card t
   assert.doesNotMatch(styles, /\.private-room-members-wrap\.is-auto-scrolling::(?:before|after)/)
   assert.match(styles, /\.public-room-counts\s*\{[^}]*position:\s*absolute;[^}]*top:\s*14px;[^}]*right:\s*14px;/)
   assert.match(lobbySource, /className="public-room-counts"><RoomCardCounts/)
+})
+
+test('uploaded avatars use the wider framing in seats and participant lists', async (t) => {
+  let chrome
+  for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
+    try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
+  }
+  if (!chrome) return t.skip('Chrome is not installed')
+  const dir = await mkdtemp(join(tmpdir(), 'togetherly-avatar-frame-'))
+  try {
+    const file = join(dir, 'frame.html')
+    const image = '<img class="avatar-custom-image" src="data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'100\' height=\'150\'%3E%3C/svg%3E">'
+    await writeFile(file, `<!doctype html><link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
+      <span class="avatar-art" style="width:100px;height:100px">${image}</span>
+      <div class="private-room-people"><div class="room-guests-dialog"><div class="public-listener-grid">
+        <span class="avatar-art room-person-avatar" style="width:100px;height:100px">${image}</span>
+      </div></div></div>
+      <div class="room-seats" style="position:relative;width:100px;height:150px">
+        <span class="avatar-art room-seat-avatar" style="width:100px;height:150px">${image}</span>
+      </div>
+      <div class="private-room-portrait" style="width:100px;height:150px">
+        <span class="avatar-art" style="width:100px;height:150px">${image}</span>
+      </div>
+      <pre id="result"></pre><script>
+        document.querySelector('#result').textContent = btoa(JSON.stringify(
+          [...document.querySelectorAll('.avatar-custom-image')].map(img => {
+            const frame = img.parentElement.getBoundingClientRect(), box = img.getBoundingClientRect(), style = getComputedStyle(img);
+            return { parent: img.parentElement.className, width: box.width / frame.width, height: box.height / frame.height, fit: style.objectFit, radius: style.borderRadius };
+          })
+        ));
+      </script>`)
+    for (const width of [390, 1280]) {
+      const result = spawnSync(chrome, ['--headless', '--disable-gpu', '--disable-dev-shm-usage',
+        ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--user-data-dir=${join(dir, `profile-${width}`)}`,
+        `--window-size=${width},844`, '--dump-dom', pathToFileURL(file).href], { encoding: 'utf8', timeout: 30000 })
+      assert.equal(result.status, 0, result.stderr)
+      const encoded = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1]
+      assert.ok(encoded, 'browser did not return measurements')
+      const checks = JSON.parse(Buffer.from(encoded, 'base64').toString())
+      assert.equal(checks.length, 4)
+      for (const check of checks) {
+        assert.ok(Math.abs(check.width - 0.9) < 0.01 && Math.abs(check.height - 0.9) < 0.01, JSON.stringify(check))
+        assert.equal(check.fit, 'contain')
+        assert.equal(check.radius, '0px')
+      }
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('overflowing seat carousel moves in both directions and respects reduced motion', () => {
