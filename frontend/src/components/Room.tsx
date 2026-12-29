@@ -1331,7 +1331,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     />
   )
 
-  const roomThemeClass = state.isPublic ? publicRoomTheme(state.category, state.roomId, state.name)?.className : undefined
+  const roomThemeClass = state.isPublic ? publicRoomTheme(state.category, state.roomId)?.className : undefined
   const isMikrofonRoom = roomThemeClass === 'topic-microphone'
   const isListeningRoom = roomThemeClass === 'topic-listening'
 

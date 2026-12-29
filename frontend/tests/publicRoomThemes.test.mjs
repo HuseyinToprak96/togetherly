@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import ts from 'typescript'
 
@@ -13,12 +17,10 @@ const compiled = ts.transpileModule(source, {
 }).outputText
 const { BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID, publicRoomTheme } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
-test('listening room has headphones without changing other music rooms or category selection', () => {
-  const listeningRoom = 'c0000000-0000-0000-0000-000000000003'
-  assert.equal(publicRoomTheme('Müzik', listeningRoom).icon, '🎧')
-  assert.equal(publicRoomTheme('Müzik', 'c0000000-0000-0000-0000-000000000004').icon, '♫')
+test('other rooms retain their category theme', () => {
+  assert.equal(publicRoomTheme('Müzik', 'another-room').icon, '♫')
   assert.equal(publicRoomTheme('Dinleme', 'another-room').icon, '🎧')
-  assert.equal(publicRoomTheme('İlişkiler', listeningRoom).icon, '♡')
+  assert.equal(publicRoomTheme('İlişkiler', 'another-room').icon, '♡')
 })
 
 test('Gold Party has a shared room id, gold theme and animated wheel preview', () => {
@@ -46,12 +48,12 @@ test('Bi Kahve uses the supplied artwork inside and on its card, without overrid
 })
 
 test('Mikrofon Sende has its own artwork in the room and on its card', async () => {
-  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Mikrofon Sende').className, 'topic-microphone')
-  assert.equal(publicRoomTheme('Müzik', 'other-id', ' MİKROFON SENDE ').icon, '🎙️')
-  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Şarkı Söyle').className, 'topic-music')
-  assert.equal(publicRoomTheme('Sohbet', BI_KAHVE_ROOM_ID, 'Mikrofon Sende').className, 'topic-coffee')
-  assert.match(lobby, /publicRoomTheme\(room\.category, room\.id, room\.name\)/)
-  assert.match(room, /state\.isPublic \? publicRoomTheme\(state\.category, state\.roomId, state\.name\)\?\.className : undefined/)
+  const microphoneRoom = 'c0000000-0000-0000-0000-000000000004'
+  assert.equal(publicRoomTheme('Müzik', microphoneRoom, 'Şarkı Söyle').className, 'topic-microphone')
+  assert.equal(publicRoomTheme('Müzik', microphoneRoom.toUpperCase(), 'Yeniden adlandırıldı').icon, '🎙️')
+  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Mikrofon Sende').className, 'topic-music')
+  assert.match(lobby, /publicRoomTheme\(room\.category, room\.id\)/)
+  assert.match(room, /state\.isPublic \? publicRoomTheme\(state\.category, state\.roomId\)\?\.className : undefined/)
   assert.match(room, /roomThemeClass === 'topic-microphone'/)
   assert.match(room, /isMikrofonRoom \? ' mikrofon-sende-room'/)
   assert.match(room, /data-room-themed=\{[^}]*isMikrofonRoom/)
@@ -60,17 +62,60 @@ test('Mikrofon Sende has its own artwork in the room and on its card', async () 
   assert.ok((await readFile(new URL('../public/room-themes/mikrofon-sende.png', import.meta.url))).length > 0)
 })
 
-test('Birlikte Dinle has its own artwork in the room and on its card', async () => {
-  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Birlikte Dinle').className, 'topic-listening')
-  assert.equal(publicRoomTheme('Müzik', 'other-id', ' BİRLİKTE DİNLE ').icon, '🎧')
-  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Şarkı Dinle').className, 'topic-music')
-  assert.equal(publicRoomTheme('Sohbet', BI_KAHVE_ROOM_ID, 'Birlikte Dinle').className, 'topic-coffee')
+test('Şarkı Dinle has its own artwork in the room and on its card', async () => {
+  const listeningRoom = 'c0000000-0000-0000-0000-000000000003'
+  assert.equal(publicRoomTheme('Müzik', listeningRoom, 'Şarkı Dinle').className, 'topic-listening')
+  assert.equal(publicRoomTheme('Müzik', listeningRoom.toUpperCase(), 'Yeniden adlandırıldı').icon, '🎧')
+  assert.equal(publicRoomTheme('Müzik', 'other-id', 'Birlikte Dinle').className, 'topic-music')
   assert.match(room, /roomThemeClass === 'topic-listening'/)
   assert.match(room, /isListeningRoom \? ' birlikte-dinle-room'/)
   assert.match(room, /data-room-themed=\{[^}]*isListeningRoom/)
   assert.match(css, /\.public-room\.topic-listening:not\(\[data-admin-background="true"\]\)::before \{[^}]*birlikte-dinle\.png/)
   assert.match(css, /\.app-shell\.birlikte-dinle-room:not\(\.room-admin-background\) \{[^}]*birlikte-dinle\.png/)
   assert.ok((await readFile(new URL('../public/room-themes/birlikte-dinle.png', import.meta.url))).length > 0)
+})
+
+test('music room artwork reaches card and room styles while admin background takes precedence', async (t) => {
+  let chrome
+  for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
+    try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
+  }
+  if (!chrome) return t.skip('Chrome is not installed')
+  const dir = await mkdtemp(join(tmpdir(), 'togetherly-public-themes-'))
+  try {
+    const themes = [
+      [publicRoomTheme('Müzik', 'c0000000-0000-0000-0000-000000000003').className, 'birlikte-dinle-room', 'birlikte-dinle.png'],
+      [publicRoomTheme('Müzik', 'c0000000-0000-0000-0000-000000000004').className, 'mikrofon-sende-room', 'mikrofon-sende.png'],
+    ]
+    const markup = themes.map(([card, shell]) => `
+      <article class="public-room ${card}"></article>
+      <main class="app-shell ${shell}"></main>
+      <article class="public-room ${card}" data-admin-background="true"></article>
+      <main class="app-shell ${shell} room-admin-background" style="background-image: url('/admin-room-background.jpg')"></main>`).join('')
+    const file = join(dir, 'themes.html')
+    await writeFile(file, `<!doctype html><link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
+      ${markup}<pre id="result"></pre><script>
+        document.querySelector('#result').textContent = JSON.stringify([...document.querySelectorAll('article, main')].map(el =>
+          getComputedStyle(el, el.tagName === 'ARTICLE' ? '::before' : null).backgroundImage))
+      </script>`)
+    for (const width of [390, 1200]) {
+      const result = spawnSync(chrome, ['--headless', '--disable-gpu', '--disable-dev-shm-usage',
+        ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), `--window-size=${width},900`,
+        `--user-data-dir=${join(dir, `profile-${width}`)}`, '--dump-dom', pathToFileURL(file).href],
+      { encoding: 'utf8', timeout: 30000 })
+      assert.equal(result.status, 0, result.stderr)
+      const images = JSON.parse(result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1] ?? 'null')
+      assert.ok(images, 'browser did not return background styles')
+      themes.forEach(([, , artwork], i) => {
+        assert.ok(images[i * 4].includes(artwork), images[i * 4])
+        assert.ok(images[i * 4 + 1].includes(artwork), images[i * 4 + 1])
+        assert.ok(images[i * 4 + 2].includes('admin-room-background.jpg'), images[i * 4 + 2])
+        assert.ok(images[i * 4 + 3].includes('admin-room-background.jpg'), images[i * 4 + 3])
+      })
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 test('Gold Party background uses its bundled artwork without replacing the admin background', async () => {
