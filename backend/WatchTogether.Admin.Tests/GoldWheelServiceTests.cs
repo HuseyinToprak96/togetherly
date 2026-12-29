@@ -1,7 +1,9 @@
 using Google.Apis.Auth.OAuth2;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
 
 internal static class GoldWheelServiceTests
@@ -9,6 +11,7 @@ internal static class GoldWheelServiceTests
     public static async Task Run(IConfiguration configuration)
     {
         await ColorLimitMigration(configuration);
+        await InsufficientBalanceIsReportedByHub(configuration);
         var handler = new FakeFirebase();
         var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), configuration);
         var wallet = new GoldWalletService(database, new SocialFeatureSettings(database));
@@ -127,6 +130,43 @@ internal static class GoldWheelServiceTests
         clock.Now = clock.Now.AddSeconds(2);
         Equal("revealing", (await service.GetAsync(account)).Phase);
         Console.WriteLine("PASS gold wheel payment recovery and daily bonus");
+    }
+
+    private static async Task InsufficientBalanceIsReportedByHub(IConfiguration configuration)
+    {
+        var database = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()), GoogleCredential.FromAccessToken("test"), configuration);
+        var wallet = new GoldWalletService(database, new SocialFeatureSettings(database));
+        var clock = new TestClock { Now = new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero) };
+        var clients = new TestHubContext();
+        var service = new GoldWheelService(database, wallet, clients, clock);
+        var account = Guid.NewGuid();
+        var presence = new RoomPresence();
+        var room = presence.GetOrCreate(GoldParty.RoomId, true, false, null, false);
+        room.Members.Add("wheel-player", new LiveMember("wheel-player", "Deniz", false, false, false, account));
+        presence.Track("wheel-player", GoldParty.RoomId);
+        var hub = new RoomHub(null!, presence, null!, wallet, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, goldWheel: service)
+        {
+            Context = new TestContext("wheel-player"),
+            Clients = new TestCallerClients(clients.Proxy)
+        };
+        var round = await service.GetAsync(account);
+        var rejectedOperation = Guid.NewGuid();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                await hub.PlaceGoldWheelBet(round.RoundId, rejectedOperation, "red", 10);
+                throw new Exception("Insufficient balance did not reject the bet.");
+            }
+            catch (HubException exception) when (exception.Message == "Bakiye yetersiz.") { }
+        }
+        await database.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"wallets/{account:N}"] = new FirebaseWalletRecord { Balance = 20 }
+        });
+        var placed = await hub.PlaceGoldWheelBet(round.RoundId, Guid.NewGuid(), "red", 10);
+        Equal(10, placed.Bets["red"]);
+        Equal(10, await wallet.GetBalanceAsync(account));
     }
 
     private static async Task ColorLimitMigration(IConfiguration configuration)

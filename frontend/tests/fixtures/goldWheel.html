@@ -34,6 +34,8 @@
   }
   window.AudioContext = TestAudioContext
   const h = React.createElement
+  const betOperations = []
+  let betFailure = null
   function Fixture() {
     const [bets, setBets] = React.useState({})
     const [phase, setPhase] = React.useState('betting')
@@ -51,7 +53,16 @@
           .map((color, i) => ({ color, multiplier: [15, 9, 8, 7, 6, 5, 3, 10, 15][i] })),
         leaderboard: Array.from({ length: 12 }, (_, i) => ({ accountId: `${i}`, name: `Oyuncu ${i}`, winnings: i * 10 })),
         onLoadLeaderboardAvatars: async () => [{ accountId: '11', avatarId: 'dj-woman' }],
-        onBet: async (_operationId, color, amount) => setBets((current) => ({ ...current, [color]: (current[color] ?? 0) + amount })) }),
+        onBet: async (operationId, color, amount) => {
+          betOperations.push(operationId)
+          if (betFailure) {
+            const failure = betFailure
+            betFailure = null
+            throw new Error(failure)
+          }
+          setBets((current) => ({ ...current, [color]: (current[color] ?? 0) + amount }))
+        } }),
+      h('button', { id: 'reset-bets', onClick: () => setBets({}) }, 'Bahisleri sıfırla'),
       h('button', { id: 'limit', onClick: () => setBets({ red: 950 }) }, 'Sınır'),
       h('button', { id: 'spin', onClick: () => { setSpinStartedAt(Date.now()); setPhase('spinning'); setMultipliers({ blue: 3, red: 5, orange: 6, yellow: 7, green: 8, purple: 9, pink: 10, cyan: 15 }) } }, 'Döndür'),
       h('button', { id: 'reveal', onClick: () => { setPhase('revealing'); setMultipliers({ blue: 3 }) } }, 'Çarpan'),
@@ -115,6 +126,19 @@
       'Turuncu, 5 kat,Mor, 6 kat,Yeşil, 7 kat,Kırmızı, 8 kat,Mavi, 9 kat,Kırmızı, 15 kat', 'Son altı sonuç en yeni sağda gösterilmiyor')
     chip(100).click()
     await wait(() => chip(100).getAttribute('aria-pressed') === 'true')
+    betFailure = "An unexpected error occurred invoking 'PlaceGoldWheelBet' on the server. HubException: Bakiye yetersiz."
+    color('Kırmızı').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wait(() => document.querySelector('.gold-wheel-error')?.textContent === 'Bakiye yetersiz.')
+    check(total() === 0, 'Yetersiz bakiyede bahis eklendi')
+    betFailure = 'Bağlantı kesildi.'
+    color('Kırmızı').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wait(() => document.querySelector('.gold-wheel-error')?.textContent === 'Bağlantı kesildi.')
+    check(betOperations[0] !== betOperations[1], 'Reddedilen bahis işlem kimliği yeniden kullanıldı')
+    color('Kırmızı').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await wait(() => total() === 100)
+    check(betOperations[1] === betOperations[2], 'Belirsiz sonuçlu işlem yeniden denenirken kimlik değişti')
+    document.getElementById('reset-bets').click()
+    await wait(() => total() === 0)
     for (const [name, expected] of [['Kırmızı', 100], ['Yeşil', 200], ['Mavi', 300], ['Pembe', 400]]) {
       await wait(() => color(name).getAttribute('aria-disabled') === 'false')
       color(name).dispatchEvent(new MouseEvent('click', { bubbles: true }))

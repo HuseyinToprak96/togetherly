@@ -77,7 +77,7 @@ test('profile gold tip is one gold, reuses an operation on retry, and confirms w
   assert.match(roomSource, /togetherly:gold-tip:[\s\S]*sessionStorage\.getItem\(operationKey\) \?\? crypto\.randomUUID\(\)/)
   assert.match(roomHubSource, /SendGoldTip\(string targetConnectionId, Guid operationId\)[\s\S]*SendGiftAsync\(senderId, target\.AccountId!\.Value, 1, 0/)
   assert.match(roomSource, /catch \(error\) \{\s*setSocialError\(errorMessage\(error\)\)/)
-  assert.match(useRoomSource, /if \(method !== 'SendGoldTip'\) setError\(errorMessage\(e\)\)/)
+  assert.match(useRoomSource, /if \(method !== 'SendGoldTip' && method !== 'PlaceGoldWheelBet'\) setError\(errorMessage\(e\)\)/)
 })
 
 test('gift stays on the hair and is broadcast for the recipient', () => {

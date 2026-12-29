@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Avatar } from '../lib/Avatar'
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
+import { errorMessage } from '../lib/api'
 import { goldWheelScheduledRotation, goldWheelSpinDurationMs } from '../lib/goldWheel'
 import { goldWheelSoundTick, playGoldWheelReveal, playGoldWheelTick } from './goldWheelSound'
 import type { GoldWheelRecentResult, GoldWheelSettings } from '../lib/types'
@@ -177,7 +178,9 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
       pendingOperations.current.delete(operationKey)
     }
     catch (exception) {
-      setError(exception instanceof Error ? displayErrorMessage(exception.message) : 'Altın bırakılamadı.')
+      const message = exception instanceof Error ? errorMessage(exception) : 'Altın bırakılamadı.'
+      if (message === 'Bakiye yetersiz.') pendingOperations.current.delete(operationKey)
+      setError(displayErrorMessage(message))
     }
     finally { setBusy(false) }
   }

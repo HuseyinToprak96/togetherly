@@ -5099,8 +5099,13 @@ public sealed partial class RoomHub(
         if (live.Id != GoldParty.RoomId || goldWheel is null || me.AccountId is not { } accountId)
             throw new HubException("Bahis yalnızca Altın Partisi üyelerine açıktır.");
         var name = me.DisplayName;
-        var state = await goldWheel.BetAsync(accountId, name, roundId, operationId, color, amount,
-            Context.ConnectionAborted);
+        GoldWheelStateView state;
+        try
+        {
+            state = await goldWheel.BetAsync(accountId, name, roundId, operationId, color, amount,
+                Context.ConnectionAborted);
+        }
+        catch (GoldWalletInsufficientFundsException) { throw new HubException("Bakiye yetersiz."); }
         await Clients.Group(Group(live.Id)).SendAsync("goldWheelUpdated");
         await Clients.Group(AccountGroup(accountId)).SendAsync("walletBalanceChanged", await wallet.GetBalanceAsync(accountId));
         return state;

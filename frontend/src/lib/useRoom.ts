@@ -703,7 +703,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     try {
       return await connection.invoke<T>(method, ...args)
     } catch (e) {
-      if (method !== 'SendGoldTip') setError(errorMessage(e))
+      if (method !== 'SendGoldTip' && method !== 'PlaceGoldWheelBet') setError(errorMessage(e))
       throw e
     }
   }, [])
@@ -780,7 +780,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
             throw new Error('Koltuk ücreti iptal edildi.')
           return invoke('TakeSeat', index, 2, crypto.randomUUID())
         }
-        return invoke('TakeSeat', index, current?.cardKind === 0 ? null : await confirmVoicePrice())
+        return invoke('TakeSeat', index, current?.cardKind === 0 ? null : await confirmVoicePrice(), null)
       },
       placeGoldWheelBet: async (roundId: string, operationId: string, color: GoldWheelColor, amount: number) => {
         const result = await invoke<GoldWheelState>('PlaceGoldWheelBet', roundId, operationId, color, amount)

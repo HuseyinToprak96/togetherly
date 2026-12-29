@@ -31,7 +31,7 @@ const api = moduleUrl(`
   export async function getMyLikeCount() { return { count: 0 } }
   export async function getGameVisibility() {}
   export async function getPrivateGamesRoomVisibility() {}
-  export async function getOperationTariffs() {}
+  export async function getOperationTariffs() { return { voiceEntry: 3 } }
 `)
 const typing = moduleUrl('const noop=()=>{}; export function useTypingState(){return {names:[],update:noop,clear:noop}}')
 const unread = moduleUrl('export function roomChatUnreadReducer(state){return state}')
@@ -58,13 +58,19 @@ const compiled = ts.transpileModule(source, {
   .replace("from './roomGifts'", `from '${gifts}'`)
 const { useRoom } = await import(moduleUrl(compiled))
 
-function createHarness() {
+function createHarness(initialRoom) {
   const handlers = {}
+  const invocations = []
   globalThis.testRoomConnection = {
     on(name, callback) { handlers[name] = callback },
     onreconnecting() {}, onreconnected() {}, onclose() {},
     start() { return new Promise(() => {}) },
     stop() { return Promise.resolve() },
+    invoke(method, ...args) {
+      invocations.push([method, ...args])
+      if (method === 'TakeSeat' && args.length !== 3) throw new Error('Incorrect argument count')
+      return Promise.resolve()
+    },
   }
   globalThis.localStorage = { getItem() { return null } }
   globalThis.document = { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible', hasFocus: () => true }
@@ -73,10 +79,11 @@ function createHarness() {
   const timers = new Map()
   globalThis.window = {
     addEventListener() {}, removeEventListener() {},
+    confirm() { return true },
     setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, due: now + delay }); return id },
     clearTimeout(id) { timers.delete(id) },
   }
-  const slots = []
+  const slots = initialRoom ? [initialRoom] : []
   let index = 0
   let effects = []
   const changed = (a, b) => !a || !b || a.length !== b.length || a.some((value, i) => !Object.is(value, b[i]))
@@ -130,8 +137,24 @@ function createHarness() {
     }
   }
   render()
-  return { handlers, render, advance, timers }
+  return { handlers, render, advance, timers, invocations }
 }
+
+test('seat requests match the hub signature in free, paid and Gold Party rooms', async () => {
+  for (const [roomId, cardKind, expectedPrice] of [
+    ['c0000000-0000-0000-0000-000000000005', 0, null],
+    ['c0000000-0000-0000-0000-000000000005', 1, 3],
+  ]) {
+    const { render, invocations } = createHarness({ roomId, cardKind })
+    await render().takeSeat(2)
+    assert.deepEqual(invocations, [['TakeSeat', 2, expectedPrice, null]])
+  }
+  const { render, invocations } = createHarness({ roomId: 'c0000000-0000-0000-0000-000000000008', cardKind: 1 })
+  await render().takeSeat(1)
+  assert.equal(invocations.length, 1)
+  assert.deepEqual(invocations[0].slice(0, 3), ['TakeSeat', 1, 2])
+  assert.match(invocations[0][3], /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
+})
 
 test('a new room setting notification replaces the previous one and gets three seconds', () => {
   const { handlers, render, advance } = createHarness()
