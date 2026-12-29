@@ -8,20 +8,29 @@
 .gold-wheel-recent-color { display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid #fff4d8; border-radius: 50%; color: #fff; font-size: 8px; font-weight: 800; line-height: 1; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
 .gold-wheel-trophy { min-width: 44px; min-height: 44px; border: 0; border-radius: 12px; background: var(--panel); font-size: 24px; cursor: pointer; }
 .gold-wheel-status { display: inline-block; min-width: 180px; padding: 6px 16px; border: 1px solid #9c7139; border-radius: 999px; background: #30243a; color: #ffe8ad; font-weight: 700; font-size: 14px; }
-.gold-wheel-leaders { margin-block: 8px; padding: 14px; border: 1px solid color-mix(in srgb, #d9aa4d 55%, var(--line)); border-radius: 16px; background: var(--panel); text-align: left; box-shadow: 0 12px 32px #0005; }
-.gold-wheel-leaders h3 { margin: 0 0 5px; color: var(--ink); font-size: 17px; }
+.gold-wheel-leaders { margin-block: 8px; padding: 14px; border: 1px solid color-mix(in srgb, #d9aa4d 55%, var(--line)); border-radius: 18px; background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, #d9aa4d 18%, var(--panel)), var(--panel) 55%); text-align: left; box-shadow: 0 12px 32px #0005; }
+.gold-wheel-leaders h3 { margin: 2px 0 5px; color: var(--ink); font-size: 17px; }
+.gold-wheel-leaders-kicker { color: var(--muted); font-size: 10px; font-weight: 800; letter-spacing: .1em; }
 .gold-wheel-leaders-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .gold-wheel-leaders-heading button { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 50%; background: var(--panel); color: var(--ink); font-size: 20px; cursor: pointer; }
 .gold-wheel-leaders > p { margin: 0 0 10px; color: var(--muted); font-size: 11px; line-height: 1.4; }
-.gold-wheel-leaders ol { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
-.gold-wheel-leader-row { display: grid; grid-template-columns: 24px 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 42px; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-radius: 11px; background: color-mix(in srgb, var(--ink) 4%, var(--panel)); }
-.gold-wheel-leader-row:nth-child(-n+3) { border-color: color-mix(in srgb, #d9aa4d 50%, var(--line)); background: color-mix(in srgb, #e1ad45 9%, var(--panel)); }
+.gold-wheel-leaders ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0; padding: 0; list-style: none; }
+.gold-wheel-leader-row { grid-column: 1 / -1; display: grid; grid-template-columns: 24px 34px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 42px; padding: 4px 8px; border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-radius: 11px; background: color-mix(in srgb, var(--ink) 4%, var(--panel)); }
+.gold-wheel-leader-row:nth-child(-n+3) { grid-row: 1; align-self: end; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 125px; padding: 8px 4px; text-align: center; border-color: color-mix(in srgb, #d9aa4d 50%, var(--line)); background: linear-gradient(160deg, color-mix(in srgb, #e1ad45 18%, var(--panel)), var(--panel)); }
+.gold-wheel-leader-row:first-child { grid-column: 2; min-height: 174px; border-color: #d9aa4d; background: linear-gradient(160deg, color-mix(in srgb, #edb83f 30%, var(--panel)), var(--panel)); box-shadow: inset 0 0 18px #d9aa4d35, 0 4px 14px #b8892b35; }
+.gold-wheel-leader-row:nth-child(2) { grid-column: 1; }
+.gold-wheel-leader-row:nth-child(3) { grid-column: 3; }
+.gold-wheel-leader-crown { font-size: 20px; line-height: 1; }
 .gold-wheel-leader-rank { color: var(--muted); font-size: 12px; font-weight: 800; text-align: center; }
 .gold-wheel-leader-avatar { display: block; width: 32px; height: 32px; overflow: hidden; border: 2px solid #d6aa59; border-radius: 50%; }
 .gold-wheel-leader-avatar svg, .gold-wheel-leader-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gold-wheel-leader-name { min-width: 0; overflow: hidden; color: var(--ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .gold-wheel-leader-row strong { color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .gold-wheel-leader-row strong small { color: var(--muted); font-size: 10px; font-weight: 600; }
+.gold-wheel-leader-bonus { padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, #d9aa4d 25%, var(--panel)); color: var(--ink); font-size: 10px; font-weight: 800; white-space: nowrap; }
+.gold-wheel-leader-row:nth-child(-n+3) .gold-wheel-leader-name { max-width: 100%; }
+.gold-wheel-leader-row:nth-child(-n+3) strong { max-width: 100%; font-size: clamp(8px, 2.4vw, 11px); overflow-wrap: anywhere; white-space: normal; }
+.gold-wheel-leader-row:nth-child(-n+3) strong small { display: block; }
 .gold-wheel-dial { display: block; width: 100%; max-width: 460px; margin: 10px auto; filter: drop-shadow(0 8px 12px #080711a8); touch-action: none; user-select: none; }
 .gold-wheel-rotor { transform-origin: 100px 100px; }
 .gold-wheel-rotor g { cursor: pointer; }
@@ -63,7 +72,10 @@
 .gold-party-room .gold-wheel-leaders h3 { margin-bottom: 4px; font-size: 14px; }
 .gold-party-room .gold-wheel-leaders > p { margin-bottom: 6px; font-size: 10px; }
 .gold-party-room .gold-wheel-leader-row { grid-template-columns: 22px 28px minmax(0, 1fr) auto; gap: 7px; min-height: 30px; padding-block: 1px; }
+.gold-party-room .gold-wheel-leader-row:nth-child(-n+3) { gap: 3px; min-height: 125px; padding: 7px 3px; }
+.gold-party-room .gold-wheel-leader-row:first-child { min-height: 174px; }
 .gold-party-room .gold-wheel-leader-avatar { width: 26px; height: 26px; }
+.gold-party-room .gold-wheel-leader-row:first-child .gold-wheel-leader-avatar { width: 38px; height: 38px; }
 .gold-party-room .gold-wheel-leader-name,
 .gold-party-room .gold-wheel-leader-row strong { font-size: 11px; }
 .gold-party-room .gold-wheel-leader-row strong small { font-size: 9px; }
@@ -97,7 +109,7 @@
   .gold-party-room .gold-wheel-chips button { width: 32px; }
   .public-seat-room.gold-party-room .room-main-flow > .gold-wheel { overflow: visible; }
   .gold-party-room .gold-wheel-leaders { inset: -54px 0 0; }
-  .gold-party-room .gold-wheel-leaders ol { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; align-content: start; }
+  .gold-party-room .gold-wheel-leaders ol { align-content: start; }
   .gold-party-room .gold-wheel-leader-row { grid-template-columns: 18px 22px minmax(0, 1fr) auto; gap: 5px; min-height: 25px; padding-block: 0; }
   .gold-party-room .gold-wheel-leader-avatar { width: 22px; height: 22px; }
   .gold-party-room .gold-wheel-leader-rank,

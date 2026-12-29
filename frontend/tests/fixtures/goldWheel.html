@@ -61,6 +61,12 @@
     await wait(() => document.querySelectorAll('.gold-wheel-leaders li').length === 10)
     const leaders = [...document.querySelectorAll('.gold-wheel-leaders li')].map((item) => item.textContent)
     check(leaders[0].includes('Oyuncu 11') && leaders[9].includes('Oyuncu 2'), 'İlk 10 toplam kazanca göre sıralanmadı')
+    check([...document.querySelectorAll('.gold-wheel-leader-bonus')].map((item) => item.textContent).join(',') ===
+      '%10 ödül,%5 ödül,%3 ödül', 'İlk üç ödülü gösterilmiyor')
+    const podium = [...document.querySelectorAll('.gold-wheel-leader-row')].slice(0, 3).map((item) => item.getBoundingClientRect())
+    check(podium[0].x > podium[1].x && podium[0].x < podium[2].x &&
+      podium[1].top - podium[0].top >= 40 && podium[2].top - podium[0].top >= 40,
+      'Podyumda birinci üstte, ikinci solda ve üçüncü sağda değil')
     const firstLeader = document.querySelector('.gold-wheel-leader-row')
     check(firstLeader.querySelector('.gold-wheel-leader-rank').textContent === '🥇' &&
       firstLeader.querySelector('.gold-wheel-leader-avatar img')?.getAttribute('src') === '/avatars/dj-woman.png' &&

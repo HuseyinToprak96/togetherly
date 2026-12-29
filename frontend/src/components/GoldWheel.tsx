@@ -137,19 +137,24 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
     </header>
     {showLeaders && <section className="gold-wheel-leaders" aria-label="Günlük ilk 10 kazanan">
       <div className="gold-wheel-leaders-heading">
-        <h3>🏆 Günlük sıralama</h3>
+        <div>
+          <span className="gold-wheel-leaders-kicker">ALTIN PARTİSİ · İLK 10</span>
+          <h3>🏆 Günün yıldızları</h3>
+        </div>
         <button type="button" aria-label="Sıralamayı kapat" onClick={() => setShowLeaders(false)}>×</button>
       </div>
-      <p>Her gün Türkiye saatiyle 12.00'de sıfırlanır. İlk üçe, çark kazancının %10'u, %5'i ve %3'ü ödül verilir.</p>
+      <p>İlk 10'a gir, zirvede yerini al! Her gün Türkiye saatiyle 12.00'de sıfırlanır. İlk üçe, çark kazancının %10'u, %5'i ve %3'ü ödül verilir.</p>
       {leaderError && <p role="alert">{leaderError} <button type="button" onClick={() => void loadLeaderAvatars()}>Tekrar dene</button></p>}
       {leaders.length ? <ol>{leaders.map((leader, index) =>
         <li className="gold-wheel-leader-row" key={leader.accountId}>
+          {index === 0 && <span className="gold-wheel-leader-crown" aria-hidden="true">👑</span>}
           <span className="gold-wheel-leader-rank" aria-label={`${index + 1}. sıra`}>
             {index < 3 ? ['🥇', '🥈', '🥉'][index] : index + 1}
           </span>
           <Avatar avatarId={leaderAvatars[leader.accountId] ?? leader.avatarId} name={leader.name} className="gold-wheel-leader-avatar" fillFrame />
           <span className="gold-wheel-leader-name">{leader.name}</span>
           <strong>{leader.winnings.toLocaleString('tr-TR')} <small>altın</small></strong>
+          {index < 3 && <span className="gold-wheel-leader-bonus">%{[10, 5, 3][index]} ödül</span>}
         </li>)}</ol>
         : <p>Henüz kazanan yok.</p>}
     </section>}
