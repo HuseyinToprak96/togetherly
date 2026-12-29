@@ -535,7 +535,7 @@ export function RoomPeopleGrid({
                   <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
                 </span>}
                 <span className="room-person-copy">
-                  <strong>{privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  <strong>{privateRoom ? member.displayName : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
                   {privateRoom && showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} /></span>}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}

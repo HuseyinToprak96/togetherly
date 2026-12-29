@@ -63,6 +63,11 @@ test('seat and room-card portraits fill their frames while participant lists ret
       <div class="private-room-people"><div class="room-guests-dialog"><div class="public-listener-grid">
         <span class="avatar-art room-person-avatar" style="width:100px;height:100px">${image}</span>
       </div></div></div>
+      <div class="private-room-people">
+        <article class="room-person-card" style="width:200px;height:266px">
+          <span class="room-person-avatar avatar-art" style="width:200px;height:266px">${image}</span>
+        </article>
+      </div>
       <div class="room-seats" style="position:relative;width:100px;height:150px">
         <span class="avatar-art room-seat-avatar" style="width:100px;height:150px">${image}</span>
       </div>
@@ -82,7 +87,7 @@ test('seat and room-card portraits fill their frames while participant lists ret
             const frame = img.parentElement.getBoundingClientRect(), box = img.getBoundingClientRect(), style = getComputedStyle(img);
             const portrait = img.closest('.private-room-portrait');
             const portraitBox = portrait?.getBoundingClientRect();
-            return { parent: img.parentElement.className, portrait: !!portrait, card: portrait?.closest('.private-room-card')?.className, width: box.width / frame.width, height: box.height / frame.height, frameWidth: portraitBox ? frame.width / portraitBox.width : 1, frameHeight: portraitBox ? frame.height / portraitBox.height : 1, left: box.left - frame.left, top: box.top - frame.top, fit: style.objectFit, position: style.objectPosition, radius: style.borderRadius };
+            return { parent: img.parentElement.className, pair: !!img.closest('.room-person-card'), portrait: !!portrait, card: portrait?.closest('.private-room-card')?.className, width: box.width / frame.width, height: box.height / frame.height, frameWidth: portraitBox ? frame.width / portraitBox.width : 1, frameHeight: portraitBox ? frame.height / portraitBox.height : 1, left: box.left - frame.left, top: box.top - frame.top, fit: style.objectFit, position: style.objectPosition, radius: style.borderRadius };
           })
         ));
       </script>`)
@@ -94,11 +99,11 @@ test('seat and room-card portraits fill their frames while participant lists ret
       const encoded = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1]
       assert.ok(encoded, 'browser did not return measurements')
       const checks = JSON.parse(Buffer.from(encoded, 'base64').toString())
-      assert.equal(checks.length, 7)
+      assert.equal(checks.length, 8)
       assert.equal(checks.filter((check) => check.portrait && check.card === 'private-room-card').length, 1)
       assert.equal(checks.filter((check) => check.portrait && check.card === 'private-room-card one-to-one').length, 2)
       for (const check of checks) {
-        const fillsFrame = check.portrait || /(?:room-seat-avatar|cinema-seat-avatar)/.test(check.parent)
+        const fillsFrame = check.pair || check.portrait || /(?:room-seat-avatar|cinema-seat-avatar)/.test(check.parent)
         const size = fillsFrame ? 1 : 0.9
         assert.ok(Math.abs(check.width - size) < 0.01 && Math.abs(check.height - size) < 0.01, JSON.stringify(check))
         assert.equal(check.fit, fillsFrame ? 'cover' : 'contain')
