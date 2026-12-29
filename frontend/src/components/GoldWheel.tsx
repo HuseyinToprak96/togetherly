@@ -65,21 +65,35 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const targetRotation = spinSchedule?.targetRotation
   const spinStart = spinSchedule?.startAt
   const serverOffset = spinSchedule?.serverOffset
-  const unlockSound = useCallback(() => {
+  const unlockSound = useCallback((preview = false) => {
     try {
       if (!audioContext.current) audioContext.current = new AudioContext()
-      if (audioContext.current.state === 'suspended')
-        void audioContext.current.resume().then(() => { setSoundReady(true); setSoundError(false) }, () => setSoundError(true))
-      else if (audioContext.current.state === 'running') { setSoundReady(true); setSoundError(false) }
+      const context = audioContext.current
+      const ready = () => {
+        if (context.state !== 'running') { setSoundReady(false); setSoundError(true); return }
+        setSoundReady(true)
+        setSoundError(false)
+        if (preview) {
+          try { playGoldWheelTick(context, 600) } catch { setSoundError(true) }
+        }
+      }
+      if (context.state !== 'running') void context.resume().then(ready, () => { setSoundReady(false); setSoundError(true) })
+      else ready()
     } catch { setSoundError(true) }
   }, [])
   useEffect(() => {
     if (!soundEnabled) return
-    document.addEventListener('pointerdown', unlockSound, true)
-    document.addEventListener('keydown', unlockSound, true)
+    const unlock = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest('.gold-wheel-sound')) return
+      if (!audioContext.current || audioContext.current.state !== 'running') unlockSound()
+    }
+    document.addEventListener('click', unlock, true)
+    document.addEventListener('touchend', unlock, true)
+    document.addEventListener('keydown', unlock, true)
     return () => {
-      document.removeEventListener('pointerdown', unlockSound, true)
-      document.removeEventListener('keydown', unlockSound, true)
+      document.removeEventListener('click', unlock, true)
+      document.removeEventListener('touchend', unlock, true)
+      document.removeEventListener('keydown', unlock, true)
     }
   }, [soundEnabled, unlockSound])
   useEffect(() => () => {
@@ -182,13 +196,17 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
           if (!showLeaders) void loadLeaderAvatars()
           setShowLeaders(!showLeaders)
         }}>🏆</button>
-      <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled}
-        aria-label={soundEnabled ? 'Çark sesini kapat' : 'Çark sesini aç'}
+      <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled && soundReady}
+        aria-label={soundEnabled && soundReady ? 'Çark sesini kapat' : 'Çark sesini aç'}
         onClick={() => {
-          if (!soundEnabled) unlockSound()
-          setSoundEnabled(!soundEnabled)
-          setSoundError(false)
-        }}>{soundEnabled ? '🔊' : '🔇'}</button>
+          if (!soundEnabled || !audioContext.current || audioContext.current.state !== 'running') {
+            setSoundEnabled(true)
+            unlockSound(true)
+          } else {
+            setSoundEnabled(false)
+            setSoundError(false)
+          }
+        }}>{soundEnabled && soundReady ? '🔊' : '🔇'}</button>
     </header>
     {soundError && <div className="gold-wheel-error-notice"><TransientError message="Çark sesi açılamadı." onDismiss={() => setSoundError(false)}>
       <p className="gold-wheel-error" role="alert">Çark sesi açılamadı.</p>

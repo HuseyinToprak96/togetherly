@@ -5,6 +5,7 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/lib/publicRoomThemes.ts', import.meta.url), 'utf8')
 const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const wheelCss = await readFile(new URL('../src/components/GoldWheel.css', import.meta.url), 'utf8')
 const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
 const lobby = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
@@ -29,7 +30,13 @@ test('Gold Party has a shared room id, gold theme and animated wheel preview', (
   assert.match(lobby, /public-room-gold-wheel-disc/)
   assert.match(css, /\.public-room-gold-wheel-disc \{[^}]*animation: public-room-gold-wheel-spin/)
   assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID && !room\.adminBackgroundEnabled/)
+  assert.match(css, /\.public-room-gold-theme \{[^}]*url\("\/room-themes\/gold-party\.png"\)/)
   assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*?\.public-room-gold-wheel-disc, \.public-room-gold-theme > span \{ animation: none;/)
+})
+
+test('Gold Party background uses its bundled artwork without replacing the admin background', async () => {
+  assert.match(wheelCss, /\.app-shell\.gold-party-room:not\(\.room-admin-background\) \{[^}]*url\("\/room-themes\/gold-party\.png"\)/)
+  assert.ok((await readFile(new URL('../public/room-themes/gold-party.png', import.meta.url))).length > 0)
 })
 
 test('admin presence keeps occupied seat avatars opaque and adds an arrival cue', () => {
