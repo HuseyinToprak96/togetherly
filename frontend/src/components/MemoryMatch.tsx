@@ -28,6 +28,8 @@ const symbols = [
 
 type Props = {
   game: MemoryMatchState | null
+  groupOverlay?: boolean
+  hidden?: boolean
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
@@ -55,7 +57,7 @@ type Props = {
 }
 
 export function MemoryMatch({
-  game, members, myAccountId, isPublic = false, requireParticipationToStart = false, publicGameParticipantAccountIds = [], connected,
+  game, groupOverlay = false, hidden = false, members, myAccountId, isPublic = false, requireParticipationToStart = false, publicGameParticipantAccountIds = [], connected,
   pairMode = false, pairGameQueue = null, pairGameTable = null,
   friendRequestsEnabled = false, friendIds = [], outgoingFriendIds = [], friendRequestBusy = null,
   friendsLoaded = false, onAddFriend = () => undefined,
@@ -136,7 +138,7 @@ export function MemoryMatch({
   }
 
   return (
-    <section className={`memory-match${game ? ' memory-match-live' : ''}`} aria-label="Eşini Bul">
+    <section className={`memory-match${game ? ' memory-match-live' : ''}${groupOverlay ? ' memory-match-group-overlay' : ''}${hidden ? ' is-hidden' : ''}`} aria-label="Eşini Bul">
       {game ? (
         <header className="memory-live-top">
           {onClose ? <button type="button" className="memory-live-back" onClick={onClose}>← Geri</button>

@@ -42,6 +42,16 @@ test('public private-room two-player games offer two seats without the pair matc
   assert.equal((roomSource.match(/requireParticipationToStart=\{isGroupRoom\}/g) ?? []).length, 2)
 })
 
+test('public private-room memory games use the dismissible overlay without changing the seats', () => {
+  assert.match(roomSource, /state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match'\) \? state\.activeGame : null/)
+  assert.match(roomSource, /groupOverlay=\{groupOverlayGame === 'memory-match'\}/)
+  assert.match(roomSource, /hidden=\{groupOverlayGame === 'memory-match' && groupGameHidden\}/)
+  assert.match(roomSource, /groupOverlayGame === 'memory-match' \? \(\) => setGroupGameHidden\(true\)/)
+  assert.match(roomSource, /onClick=\{\(\) => setGroupGameHidden\(false\)\}/)
+  assert.match(cssSource, /\.memory-match\.memory-match-group-overlay\s*\{[^}]*position:\s*fixed;/)
+  assert.match(cssSource, /\.memory-match\.memory-match-group-overlay\.is-hidden\s*\{\s*display:\s*none;/)
+})
+
 test('public private-room two-player games retain room seats, listener dialog, and media dock', () => {
   assert.match(roomSource, /const groupTwoPlayerGameActive = Boolean\(gamesEnabled && isGroupRoom &&\s*\(state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match' \|\|\s*state\?\.activeGame === 'pisti' \|\| state\?\.activeGame === 'batak'\)\)/)
   assert.match(roomSource, /groupTwoPlayerGameActive \? ' room-group-two-player-game' : ''/)

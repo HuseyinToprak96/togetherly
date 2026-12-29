@@ -44,9 +44,9 @@ export function GroupTournament({ game, mode, tournament, members, myAccountId, 
   const watchableMatches = currentRound?.matches.filter((match) => match.id !== null) ?? []
   const watchingIndex = watchableMatches.findIndex((match) => match.id === matchId)
   const canBrowse = !active && watchingIndex >= 0 && watchableMatches.length > 1
-  const isPairBackgammonPlaying = game === 'backgammon' && mode === 'pair'
-  const isTournamentBackgammonPlaying = game === 'backgammon' && Boolean(active?.id && active.id === matchId &&
-    tournament?.backgammon?.winner === null)
+  const isPairPlaying = mode === 'pair'
+  const isTournamentPlaying = Boolean(active?.id && active.id === matchId &&
+    (game === 'backgammon' ? tournament?.backgammon?.winner === null : tournament?.memoryMatch && !tournament.memoryMatch.finished))
   const standing = tournament ? [...tournament.players].sort((a, b) =>
     (tournament.points[b.accountId] ?? 0) - (tournament.points[a.accountId] ?? 0) || a.displayName.localeCompare(b.displayName, 'tr')) : []
   const invoke = (action: () => Promise<void | undefined>) => { void action().catch(() => undefined) }
@@ -75,12 +75,12 @@ export function GroupTournament({ game, mode, tournament, members, myAccountId, 
         <em>{match.wins[index] ?? 0}</em></> : <strong>Bay geçti</strong>}
     </span>
   }
-  return <section className={`group-tournament${game === 'backgammon' ? ' is-backgammon-popup' : ''}${hidden ? ' is-hidden' : ''}${isPairBackgammonPlaying ? ' is-pair-backgammon-playing' : ''}${isTournamentBackgammonPlaying ? ' is-tournament-backgammon-playing' : ''}`}
-    role={game === 'backgammon' && !isPairBackgammonPlaying ? 'dialog' : undefined}
+  return <section className={`group-tournament is-game-popup${hidden ? ' is-hidden' : ''}${isPairPlaying ? ' is-pair-playing' : ''}${isTournamentPlaying ? ' is-tournament-playing' : ''}`}
+    role={!isPairPlaying ? 'dialog' : undefined}
     aria-label={`${game === 'backgammon' ? 'Tavla' : 'Eşini Bul'} oyun modu`}>
     <header className="tournament-header"><div><p>OYUN ODASI</p><h2>{game === 'backgammon' ? 'Tavla' : 'Eşini Bul'}</h2></div>
       <span>{connected ? '● Bağlı' : '○ Bağlantı bekleniyor'}</span>
-      {game === 'backgammon' && onDismiss && <button type="button" onClick={onDismiss} aria-label="Odaya dön">×</button>}</header>
+      {onDismiss && <button type="button" onClick={onDismiss} aria-label="Odaya dön">×</button>}</header>
     <div className="tournament-modes" aria-label="Oyun modu">
       {([['pair', 'İki kişilik oyna'], ['elimination', 'Turnuva']] as const).map(([value, label]) =>
         <button key={value} type="button" aria-pressed={value === 'pair' ? mode === 'pair' : mode === 'league' || mode === 'elimination'}
@@ -179,6 +179,7 @@ export function GroupTournament({ game, mode, tournament, members, myAccountId, 
             onRoll={() => canPlay ? onRoll(matchId) : Promise.resolve()} onMove={(from, to, die) => canPlay ? onMove(matchId, from, to, die) : Promise.resolve()} />}
           {tournament.memoryMatch && game === 'memory-match' && <MemoryMatch key={matchId} game={tournament.memoryMatch} members={members} myAccountId={myAccountId}
             tournamentPlayers={tournament.players} connected={canPlay} serverOffset={serverOffset} onStart={async () => undefined}
+            onClose={onDismiss}
             onFlip={(index) => canPlay ? onFlip(matchId, index) : Promise.resolve()} />}
         </section>}
       </>}

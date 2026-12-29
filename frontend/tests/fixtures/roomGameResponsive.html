@@ -32,6 +32,16 @@
       winner: null, mars: false, message: '', legalMoves: [],
     }
     const noop = async () => {}
+    let tournamentDismissed = false
+    const PairMemoryOverlay = () => {
+      const [hidden, setHidden] = React.useState(false)
+      return e(React.Fragment, null,
+        e('button', { id: 'reopen-memory', onClick: () => setHidden(false) }, 'Eşini Bul’a dön'),
+        e(MemoryMatch, {
+          game: memory(16), groupOverlay: true, hidden, members, myAccountId: 'one',
+          connected: true, onStart: noop, onFlip: noop, onClose: () => setHidden(true),
+        }))
+    }
     const game = (component, state) => e(component, {
       game: state, members, myAccountId: players[0], connected: true,
       onStart: noop, onFlip: noop, onRoll: noop, onMove: noop, onClose: () => {},
@@ -60,6 +70,28 @@
             },
             canManage: true, connected: true, serverOffset: 0, onMode: noop, onJoin: noop,
             onPrepare: noop, onStart: noop, onWatch: noop, onRoll: noop, onMove: noop, onFlip: noop,
+          })))),
+      e('div', { id: 'group-memory-pair', className: 'app-shell room-group-two-player-game' },
+        e('div', { className: 'room-main-flow' },
+          e('div', { className: 'room-seats' }, e('div', { className: 'room-seat-grid' },
+            e('div', { className: 'room-seat-item' }), e('div', { className: 'room-seat-item' }))),
+          e('div', { className: 'room-content' }, e(PairMemoryOverlay)))),
+      e('div', { id: 'group-memory-tournament', className: 'app-shell room-group-two-player-game' },
+        e('div', { className: 'room-main-flow' },
+          e('div', { className: 'room-seats' }, e('div', { className: 'room-seat-grid' },
+            e('div', { className: 'room-seat-item' }), e('div', { className: 'room-seat-item' }))),
+          e('div', { className: 'room-content' }, e(GroupTournament, {
+            game: 'memory-match', mode: 'elimination', members, myAccountId: 'one',
+            tournament: {
+              players: members, points: {}, forfeited: [], started: true, finished: false,
+              watchingMatch: 'match', backgammon: null, memoryMatch: memory(16),
+              rounds: [{ number: 1, phase: 'elimination', matches: [{
+                id: 'match', first: members[0], second: members[1], wins: [], winner: null, finished: false,
+              }] }],
+            },
+            canManage: true, connected: true, serverOffset: 0, onMode: noop, onJoin: noop,
+            onPrepare: noop, onStart: noop, onWatch: noop, onRoll: noop, onMove: noop, onFlip: noop,
+            onDismiss: () => { tournamentDismissed = true },
           })))),
     )))
 
@@ -99,6 +131,30 @@
       check(board.width > 0 && board.height > 0 && board.left >= popup.left - 1 &&
         board.right <= popup.right + 1 && board.top >= popup.top - 1 && board.bottom <= popup.bottom + 1,
         'group tournament board is clipped')
+      for (const id of ['group-memory-pair', 'group-memory-tournament']) {
+        const group = document.getElementById(id)
+        const game = group.querySelector('.memory-match')
+        const popup = rect(id === 'group-memory-pair' ? game : group.querySelector('.group-tournament'))
+        const region = rect(group.querySelector('.memory-board-scroll'))
+        check(getComputedStyle(group.querySelector('.room-seat-grid')).display === 'grid', `${id}: seat layout changed`)
+        check(popup.left >= 0 && popup.right <= innerWidth && popup.top >= 0 && popup.bottom <= innerHeight,
+          `${id}: popup exceeds viewport`)
+        for (const card of group.querySelectorAll('.memory-card')) {
+          const box = rect(card)
+          check(box.width > 0 && box.height > 0 && box.left >= region.left - 1 && box.right <= region.right + 1 &&
+            box.top >= region.top - 1 && box.bottom <= region.bottom + 1, `${id}: clipped card`)
+          check(getComputedStyle(card).opacity === '1', `${id}: faded card`)
+        }
+        check(rect(game.querySelector('.memory-live-footer')).bottom <= popup.bottom + 1, `${id}: clipped footer`)
+      }
+      const pairGame = document.querySelector('#group-memory-pair .memory-match')
+      flushSync(() => pairGame.querySelector('.memory-live-back').click())
+      check(getComputedStyle(pairGame).display === 'none', 'pair game did not close')
+      flushSync(() => document.getElementById('reopen-memory').click())
+      check(getComputedStyle(pairGame).display !== 'none' && document.querySelector('#group-memory-pair .memory-match') === pairGame,
+        'pair game was not restored')
+      document.querySelector('#group-memory-tournament .memory-live-back').click()
+      check(tournamentDismissed, 'tournament back button did not dismiss')
       document.body.dataset.result = 'ok'
     } catch (error) {
       document.body.dataset.result = error.message

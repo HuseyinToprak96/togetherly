@@ -39,7 +39,7 @@ export function Preview() {
     mic, cam, micBusy: false, camBusy: false, previewOpen: false, localStream: null, streams: {},
     toggleMic: () => setMic((value) => !value), toggleCam: () => setCam((value) => !value),
   } as unknown as ComponentProps<typeof CallPanel>['call']
-  return <main className="app-shell public-seat-room room-game-active room-group-two-player-game tournament-seed-room">
+  return <main className="app-shell public-seat-room room-group-two-player-game tournament-seed-room">
     <header className="topbar tournament-seed-header"><div><strong>Turnuva odası</strong><small>ÖNİZLEME · Yalnızca örnek veri, sunucu bağlantısı yok</small></div>
       <button type="button" className="secondary-button" onClick={() => { document.documentElement.dataset.appTheme = day ? 'night' : 'day'; setDay(!day) }}>Gün / gece</button></header>
     <div className="room-main-flow">

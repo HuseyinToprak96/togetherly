@@ -71,26 +71,30 @@ test('selected match is identified and visual effects support reduced motion', a
   assert.match(css, /prefers-reduced-motion:\s*reduce[^]*?\.tournament-round\s*\{\s*animation:\s*none/)
 })
 
-test('active pair backgammon hides mode controls while active tournament matches use the game view', async () => {
-  const pairGame = renderToStaticMarkup(createElement(GroupTournament, {
-    ...props, game: 'backgammon', mode: 'pair', pairInProgress: true,
-  }))
-  assert.match(pairGame, /class="group-tournament is-backgammon-popup is-pair-backgammon-playing"/)
-
-  const tournamentGame = {
-    ...view,
-    game: 'backgammon',
-    backgammon: { winner: null },
-    watchingMatch: 'a',
+test('both games hide mode controls during a pair game and show active tournament games in the popup', async () => {
+  for (const game of ['backgammon', 'memory-match']) {
+    const pairGame = renderToStaticMarkup(createElement(GroupTournament, {
+      ...props, game, mode: 'pair', pairInProgress: true,
+    }))
+    assert.match(pairGame, /class="group-tournament is-game-popup is-pair-playing"/)
+    const tournamentGame = {
+      ...view, game, backgammon: game === 'backgammon' ? { winner: null } : null,
+      memoryMatch: game === 'memory-match' ? { finished: false } : null, watchingMatch: 'a',
+    }
+    const activeMatch = renderToStaticMarkup(createElement(GroupTournament, {
+      ...props, game, tournament: tournamentGame, onDismiss: () => {},
+    }))
+    assert.match(activeMatch, /class="group-tournament is-game-popup is-tournament-playing"/)
+    assert.match(activeMatch, /class="tournament-watch"/)
+    const spectator = renderToStaticMarkup(createElement(GroupTournament, {
+      ...props, game, tournament: tournamentGame, myAccountId: null,
+    }))
+    assert.doesNotMatch(spectator, /is-tournament-playing/)
+    assert.match(spectator, /Maçı izliyorsun/)
   }
-  const activeMatch = renderToStaticMarkup(createElement(GroupTournament, {
-    ...props, game: 'backgammon', tournament: tournamentGame,
-  }))
-  assert.match(activeMatch, /class="group-tournament is-backgammon-popup is-tournament-backgammon-playing"/)
-  assert.match(activeMatch, /class="tournament-watch"/)
   const css = await readFile(new URL('../src/components/GroupTournament.css', import.meta.url), 'utf8')
-  assert.match(css, /\.group-tournament\.is-pair-backgammon-playing\s*\{\s*display:\s*none;/)
-  assert.match(css, /\.group-tournament\.is-tournament-backgammon-playing\s*>\s*:not\(\.tournament-watch\)\s*\{\s*display:\s*none;/)
+  assert.match(css, /\.group-tournament\.is-pair-playing\s*\{\s*display:\s*none;/)
+  assert.match(css, /\.group-tournament\.is-tournament-playing\s*>\s*:not\(\.tournament-watch\)\s*\{\s*display:\s*none;/)
 })
 
 test('spectators can swipe or use arrows between matches; active players cannot', async () => {

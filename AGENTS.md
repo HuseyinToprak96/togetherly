@@ -13,7 +13,7 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Çizim etkileşimi aktifken sayfanın dokunma veya sürükleme ile kaymasını engelle. Benzer tam ekran etkileşimlerde sayfa kaymasını ayrıca değerlendir.
 - Kişi beğenileri hesaplar arasında kalıcıdır; bir hesap diğerini odalardan bağımsız olarak bir kez beğenebilir ve beğenisini geri alamaz.
 - Herkese açık özel odalardaki Tavla ve Eşini Bul turnuvaları 3–16 oyunculu lig veya eleme biçimindedir; eşleşmeler rastgeledir ve tüm maçlar bitmeden yeni tur başlamaz. Lig eşitlikleri ek maçlarla çözülür; Eşini Bul maçında iki galibiyet gerekir. Aktif oyuncu başka maçları izleyemez ve kopan oyuncuya 60 saniye dönüş süresi tanınır.
-- Herkese açık özel odada Tavla oda koltuklarını yeniden boyutlandırmadan açılır; turnuva eşleşmeleri başlatılmadan önce hazırlanıp gösterilir. İki uygun koltuk varsa ikili oyun hemen başlar; daha fazla kişi varsa oyuncular katılarak seçilir.
+- Herkese açık özel odada Tavla ve Eşini Bul oda koltuklarını yeniden boyutlandırmadan üstte açılır. Tavla turnuva eşleşmeleri başlatılmadan önce hazırlanıp gösterilir; iki uygun koltuk varsa ikili oyun hemen başlar, daha fazla kişi varsa oyuncular katılarak seçilir.
 - Alt menüde Odalar her tıklamada Public Odalar'ı, Mesajlar bire bir sohbetleri, Profil ise başlangıçtaki Arkadaşlar bölümünü açar.
 - Asıl ve atanmış adminler Public odalarda iki yana kaydırarak listedeki önceki veya sonraki Public odaya onaysız geçebilir; etkileşimli oyun ve yatay kaydırma alanları korunur.
 - YouTube açık özel odalarda Karaoke modu oda genelinde senkronize edilir ve film modu koltuklarını kullanır; yönetici tek şarkıcı seçer, diğer kişiler de konuşabilir ve müzik sesi her kullanıcı için ayrı ayarlanır.
