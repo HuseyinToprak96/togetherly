@@ -2065,8 +2065,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           enabled={status === 'online'} phase={state.goldWheel.phase} secondsRemaining={Math.max(0,
             Math.ceil((state.goldWheel.settings.bettingSeconds * 1000 - (Date.now() + state.serverOffset - state.goldWheel.startedAt)) / 1000))}
           rotation={state.goldWheel.rotation} multipliers={state.goldWheel.multipliers}
-          winners={state.goldWheel.winners} recentResults={state.goldWheel.recentResults}
+          winners={state.goldWheel.winners} recentResults={state.goldWheel.recentResultDetails ??
+            state.goldWheel.recentResults.map((color) => ({ color, multiplier: null }))}
           settings={state.goldWheel.settings}
+          onLoadLeaderboardAvatars={room.getGoldWheelLeaderboardAvatars}
           spinSchedule={state.goldWheel.targetRotation === null ? undefined : {
             baseRotation: state.goldWheel.baseRotation, targetRotation: state.goldWheel.targetRotation,
             startAt: state.goldWheel.startedAt +

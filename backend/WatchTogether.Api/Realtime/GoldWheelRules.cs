@@ -8,7 +8,8 @@ public sealed record GoldWheelSettings(
     int RevealSeconds = 10,
     int ResultSeconds = 3,
     int MaximumBet = 1000,
-    int MaximumColors = 4)
+    int MaximumColors = 4,
+    int? ColorLimitVersion = null)
 {
     public void Validate()
     {
@@ -23,7 +24,7 @@ public static class GoldWheelRules
 {
     public const long BettingMilliseconds = 30_000;
     public const long RevealMilliseconds = 10_000;
-    public const long SpinMilliseconds = 15_000;
+    public const long SpinMilliseconds = 10_000;
     public const long ResultMilliseconds = 3_000;
     public const int MaximumBet = 1_000;
     public const int MaximumSelectableColors = 4;

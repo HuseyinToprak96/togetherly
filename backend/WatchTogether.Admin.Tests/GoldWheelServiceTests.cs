@@ -1,5 +1,6 @@
 using Google.Apis.Auth.OAuth2;
 using Microsoft.Extensions.Configuration;
+using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -7,14 +8,29 @@ internal static class GoldWheelServiceTests
 {
     public static async Task Run(IConfiguration configuration)
     {
+        await ColorLimitMigration(configuration);
         var handler = new FakeFirebase();
         var database = new FirebaseRealtimeDatabase(new HttpClient(handler), GoogleCredential.FromAccessToken("test"), configuration);
         var wallet = new GoldWalletService(database, new SocialFeatureSettings(database));
         var clock = new TestClock { Now = new DateTimeOffset(2026, 1, 1, 8, 59, 0, TimeSpan.Zero) };
-        var service = new GoldWheelService(database, wallet, clock);
+        var hub = new TestHubContext();
+        var service = new GoldWheelService(database, wallet, hub, clock);
+        await database.TryCreateAsync("goldWheel/settings", new GoldWheelSettings(MaximumColors: 3));
+        Equal(4, (await service.GetSettingsAsync()).MaximumColors);
+        await service.SetSettingsAsync(new GoldWheelSettings(MaximumColors: 3));
+        Equal(3, (await service.GetSettingsAsync()).MaximumColors);
+        await service.SetSettingsAsync(new GoldWheelSettings());
         var account = Guid.NewGuid();
         await database.TryCreateAsync($"wallets/{account:N}", new FirebaseWalletRecord { Balance = 1000 });
+        await database.TryCreateAsync($"accounts/{account:N}",
+            new FirebaseAccountRecord(account, "", "", "Deniz", "", 0, AvatarId: "fox"));
         var start = await service.GetAsync(account);
+        await database.UpdateAsync<GoldWheelDocument>("goldWheel/current", state =>
+        {
+            state.Settings = new GoldWheelSettings(MaximumColors: 3);
+            return state;
+        });
+        Equal(4, (await service.GetAsync(account)).Settings.MaximumColors);
         if (start.TargetRotation is not null)
             throw new Exception("The next spin must not be published during betting.");
         var operation = Guid.NewGuid();
@@ -27,7 +43,7 @@ internal static class GoldWheelServiceTests
         }
         catch (HttpRequestException) { }
         Equal(900, await wallet.GetBalanceAsync(account));
-        service = new GoldWheelService(database, wallet, clock);
+        service = new GoldWheelService(database, wallet, hub, clock);
         var recovered = await service.GetAsync(account);
         Equal(100, recovered.Bets["red"]);
         await service.BetAsync(account, "Deniz", start.RoundId, operation, "red", 100);
@@ -42,9 +58,10 @@ internal static class GoldWheelServiceTests
         {
             state.ColorOrder = ["red", "orange", "yellow", "green", "blue", "purple"];
             state.WinningColor = "red";
+            state.RecentResults = ["blue", "green"];
             return state;
         });
-        clock.Now = clock.Now.AddSeconds(25);
+        clock.Now = clock.Now.AddSeconds(20);
         handler.FailNextPutPath = $"wallets/{account:N}";
         try
         {
@@ -56,14 +73,33 @@ internal static class GoldWheelServiceTests
             ?? throw new Exception("Wheel state is missing.");
         var credit = pending.PendingCredits.Single();
         await wallet.CreditAsync(credit.Value.AccountId, credit.Value.Amount, credit.Key, credit.Value.Description);
-        service = new GoldWheelService(database, wallet, clock);
+        service = new GoldWheelService(database, wallet, hub, clock);
+        hub.Proxy.FailNextSend = true;
+        try
+        {
+            await service.AdvanceAsync();
+            throw new Exception("A failed balance notification must be retried.");
+        }
+        catch (IOException) { }
+        await service.AdvanceAsync();
         var result = await service.GetAsync(account);
         Equal(1200, await wallet.GetBalanceAsync(account));
+        if (!hub.GroupEvents.Contains((RoomHub.AccountGroup(account), "walletBalanceChanged")) ||
+            !hub.Proxy.Arguments.Any(item => item.Method == "walletBalanceChanged" && (int)item.Args[0]! == 1200))
+            throw new Exception("The winner must receive their updated balance without another bet.");
         Equal(300, result.Winners.Single().Amount);
         Equal(300, result.Leaderboard.Single().Winnings);
-        Equal("red", result.RecentResults.Single());
+        Equal("fox", (await service.GetLeaderboardAvatarsAsync(account)).Single().AvatarId!);
+        await database.UpdateAsync<FirebaseAccountRecord>($"accounts/{account:N}", current => current with { AvatarId = "owl" });
+        Equal("owl", (await service.GetLeaderboardAvatarsAsync(account)).Single().AvatarId!);
+        Equal("red,blue,green", string.Join(",", result.RecentResults));
+        Equal("red", result.RecentResultDetails[0].Color);
+        Equal(3, result.RecentResultDetails[0].Multiplier!.Value);
+        if (result.RecentResultDetails[1].Multiplier is not null)
+            throw new Exception("Legacy results must not invent multipliers.");
         var lateJoiner = await service.GetAsync(Guid.NewGuid());
-        Equal("red", lateJoiner.RecentResults.Single());
+        Equal(3, lateJoiner.RecentResultDetails[0].Multiplier!.Value);
+        Equal("blue", lateJoiner.RecentResultDetails[1].Color);
         await service.GetAsync(account);
         Equal(1200, await wallet.GetBalanceAsync(account));
 
@@ -91,6 +127,40 @@ internal static class GoldWheelServiceTests
         clock.Now = clock.Now.AddSeconds(2);
         Equal("revealing", (await service.GetAsync(account)).Phase);
         Console.WriteLine("PASS gold wheel payment recovery and daily bonus");
+    }
+
+    private static async Task ColorLimitMigration(IConfiguration configuration)
+    {
+        var database = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()), GoogleCredential.FromAccessToken("test"), configuration);
+        var wallet = new GoldWalletService(database, new SocialFeatureSettings(database));
+        var clock = new TestClock { Now = new DateTimeOffset(2026, 1, 1, 8, 0, 0, TimeSpan.Zero) };
+        var service = new GoldWheelService(database, wallet, new TestHubContext(), clock);
+        var account = Guid.NewGuid();
+        await database.TryCreateAsync($"wallets/{account:N}", new FirebaseWalletRecord { Balance = 1000 });
+        await database.TryCreateAsync("goldWheel/settings", new GoldWheelSettings(MaximumColors: 3));
+        var round = await service.GetAsync(account);
+        Equal(4, round.Settings.MaximumColors);
+        foreach (var color in new[] { "red", "orange", "yellow", "green" })
+            round = await service.BetAsync(account, "Deniz", round.RoundId, Guid.NewGuid(), color, 1);
+        try
+        {
+            await service.BetAsync(account, "Deniz", round.RoundId, Guid.NewGuid(), "blue", 1);
+            throw new Exception("A fifth color must be rejected.");
+        }
+        catch (InvalidOperationException exception) when (exception.Message.Contains("4 renge")) { }
+        await service.SetSettingsAsync(new GoldWheelSettings(MaximumColors: 3));
+        Equal(4, (await service.GetAsync(account)).Settings.MaximumColors);
+        clock.Now = clock.Now.AddSeconds(54);
+        round = await service.GetAsync(account);
+        Equal(3, round.Settings.MaximumColors);
+        foreach (var color in new[] { "red", "orange", "yellow" })
+            round = await service.BetAsync(account, "Deniz", round.RoundId, Guid.NewGuid(), color, 1);
+        try
+        {
+            await service.BetAsync(account, "Deniz", round.RoundId, Guid.NewGuid(), "green", 1);
+            throw new Exception("An intentionally configured three-color limit must be retained.");
+        }
+        catch (InvalidOperationException exception) when (exception.Message.Contains("3 renge")) { }
     }
 
     private static void Equal<T>(T expected, T actual) where T : notnull

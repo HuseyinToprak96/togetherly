@@ -10,7 +10,7 @@
 
   const h = React.createElement
   const now = Date.now()
-  const spinDuration = 15000
+  const spinDuration = 10000
   const props = {
     bets: {}, enabled: true, phase: 'revealing', secondsRemaining: 0, rotation: 0, multipliers: {},
     winners: [], leaderboard: [], recentResults: [], onBet: async () => {},
@@ -33,7 +33,7 @@
     await wait(350)
     const spinAdvance = angle(rotors[0]) - spinStart
     const brakingAdvance = angle(rotors[1]) - brakingStart
-    if (spinAdvance < 500 || brakingAdvance >= spinAdvance)
+    if (spinAdvance < 250 || brakingAdvance >= spinAdvance)
       throw new Error('Çark hızlanmalı, ardından kademeli yavaşlamalı')
     await wait(2600)
     const finalAngle = angle(rotors[1])

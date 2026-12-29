@@ -279,6 +279,7 @@ export type MeetingPointView = {
 }
 
 export type GoldWheelColor = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink' | 'cyan'
+export type GoldWheelRecentResult = { color: GoldWheelColor; multiplier: number | null }
 export type GoldWheelSettings = {
   bettingSeconds: number
   revealSeconds: number
@@ -297,6 +298,7 @@ export type GoldWheelState = {
   multipliers: Partial<Record<GoldWheelColor, 3 | 5 | 6 | 7 | 8 | 9 | 10 | 15>>
   bets: Partial<Record<GoldWheelColor, number>>
   recentResults: GoldWheelColor[]
+  recentResultDetails?: GoldWheelRecentResult[]
   leaderboard: { accountId: string; name: string; winnings: number }[]
   winners: { accountId: string; name: string; amount: number }[]
   settings: GoldWheelSettings

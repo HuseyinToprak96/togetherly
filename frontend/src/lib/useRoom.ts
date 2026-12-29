@@ -787,6 +787,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         setRoom((current) => current && result && (!current.goldWheel || current.goldWheel.serverTime <= result.serverTime)
           ? { ...current, goldWheel: result } : current)
       },
+      getGoldWheelLeaderboardAvatars: async () => {
+        const connection = connectionRef.current
+        if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        return connection.invoke<{ accountId: string; avatarId: string | null }[]>('GetGoldWheelLeaderboardAvatars')
+      },
       getMeetingPointState: () => invoke<MeetingPointView>('GetMeetingPointState'),
       answerMeetingPointOwnership: (accept: boolean) => invoke<MeetingPointView>('AnswerMeetingPointOwnership', accept, accept ? MEETING_POINT_OWNER_PRICE : null),
       orderMeetingPointCoffee: (recipientAccountId: string, coffeeId: string, operationId: string) =>

@@ -1,9 +1,9 @@
 import type { GoldWheelState } from './types'
 
-export const goldWheelSpinDurationMs = 15_000
-const spinAcceleration = 3000
-const maximumSpinSpeed = 1800
-const minimumBrakingDurationMs = 2100
+export const goldWheelSpinDurationMs = 10_000
+const spinAcceleration = 2160
+const maximumSpinSpeed = 1080
+const minimumBrakingDurationMs = 1600
 const brakingWindowMs = 2700
 
 export function goldWheelSpinRotation(baseRotation: number, elapsedMs: number) {

@@ -1,7 +1,9 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { Avatar } from '../lib/Avatar'
+import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { goldWheelScheduledRotation, goldWheelSpinDurationMs } from '../lib/goldWheel'
-import type { GoldWheelSettings } from '../lib/types'
+import type { GoldWheelRecentResult, GoldWheelSettings } from '../lib/types'
 import './GoldWheel.css'
 
 const colors = [
@@ -18,7 +20,7 @@ const colors = [
 type WheelColor = typeof colors[number]['id']
 type Multiplier = 3 | 5 | 6 | 7 | 8 | 9 | 10 | 15
 type WheelPhase = 'betting' | 'revealing' | 'spinning' | 'result' | 'finished'
-type Leader = { accountId: string; name: string; winnings: number }
+type Leader = { accountId: string; name: string; winnings: number; avatarId?: string | null }
 type Winner = { accountId: string; name: string; amount: number }
 type Props = {
   bets: Partial<Record<WheelColor, number>>
@@ -29,8 +31,9 @@ type Props = {
   rotation: number
   multipliers: Partial<Record<WheelColor, Multiplier>>
   winners: Winner[]
-  recentResults: WheelColor[]
+  recentResults: GoldWheelRecentResult[]
   onBet: (operationId: string, color: WheelColor, amount: number) => Promise<void>
+  onLoadLeaderboardAvatars?: () => Promise<{ accountId: string; avatarId: string | null }[]>
   settings?: GoldWheelSettings
   spinSchedule?: { baseRotation: number; targetRotation: number; startAt: number; serverOffset: number }
 }
@@ -38,10 +41,12 @@ type Props = {
 const chips = [1, 5, 10, 50, 100, 1000] as const
 const multiplierValues: readonly Multiplier[] = [3, 5, 6, 7, 8, 9, 10, 15]
 
-export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining, rotation, multipliers, winners, recentResults, onBet, settings, spinSchedule }: Props) {
+export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining, rotation, multipliers, winners, recentResults, onBet, onLoadLeaderboardAvatars, settings, spinSchedule }: Props) {
   const gradientId = `gold-wheel-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const [chip, setChip] = useState<number>(1)
   const [showLeaders, setShowLeaders] = useState(false)
+  const [leaderAvatars, setLeaderAvatars] = useState<Record<string, string | null>>({})
+  const [leaderError, setLeaderError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pendingOperations = useRef(new Map<string, string>())
@@ -55,6 +60,16 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const targetRotation = spinSchedule?.targetRotation
   const spinStart = spinSchedule?.startAt
   const serverOffset = spinSchedule?.serverOffset
+  const loadLeaderAvatars = async () => {
+    if (!onLoadLeaderboardAvatars) return
+    try {
+      const avatars = await onLoadLeaderboardAvatars()
+      setLeaderAvatars(Object.fromEntries(avatars.map(({ accountId, avatarId }) => [accountId, avatarId])))
+      setLeaderError(null)
+    } catch {
+      setLeaderError('Avatarlar yüklenemedi.')
+    }
+  }
   useLayoutEffect(() => {
     const rotor = rotorRef.current
     if (!rotor || baseRotation === undefined || targetRotation === undefined ||
@@ -104,28 +119,35 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
           {value}x
         </span>)}
       </div>
-      <div className="gold-wheel-recent" aria-label="Son çıkan renkler, en yeni önce">
+      <div className="gold-wheel-recent" aria-label="Son çıkan renkler, en yeni sağda">
         <small>Son renkler</small>
-        <div>{recentResults.slice(0, 6).map((id, index) => {
+        <div>{recentResults.slice(0, 6).reverse().map(({ color: id, multiplier }, index) => {
           const color = colors.find((item) => item.id === id)
           return color && <span key={index} className="gold-wheel-recent-color"
-            style={{ backgroundColor: color.color }} aria-label={color.name} role="img" />
+            style={{ backgroundColor: color.color }} aria-label={`${color.name}${multiplier == null ? ', çarpan bilinmiyor' : `, ${multiplier} kat`}`} role="img">
+            {multiplier == null ? '–' : `${multiplier}x`}
+          </span>
         })}</div>
       </div>
       <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
-        aria-expanded={showLeaders} onClick={() => setShowLeaders((open) => !open)}>🏆</button>
+        aria-expanded={showLeaders} onClick={() => {
+          if (!showLeaders) void loadLeaderAvatars()
+          setShowLeaders(!showLeaders)
+        }}>🏆</button>
     </header>
     {showLeaders && <section className="gold-wheel-leaders" aria-label="Günlük ilk 10 kazanan">
-      <h3>Günlük sıralama</h3>
+      <div className="gold-wheel-leaders-heading">
+        <h3>🏆 Günlük sıralama</h3>
+        <button type="button" aria-label="Sıralamayı kapat" onClick={() => setShowLeaders(false)}>×</button>
+      </div>
       <p>Her gün Türkiye saatiyle 12.00'de sıfırlanır. İlk üçe, çark kazancının %10'u, %5'i ve %3'ü ödül verilir.</p>
+      {leaderError && <p role="alert">{leaderError} <button type="button" onClick={() => void loadLeaderAvatars()}>Tekrar dene</button></p>}
       {leaders.length ? <ol>{leaders.map((leader, index) =>
         <li className="gold-wheel-leader-row" key={leader.accountId}>
           <span className="gold-wheel-leader-rank" aria-label={`${index + 1}. sıra`}>
             {index < 3 ? ['🥇', '🥈', '🥉'][index] : index + 1}
           </span>
-          <span className="gold-wheel-leader-avatar" aria-hidden="true">
-            {leader.name.trim().charAt(0).toLocaleUpperCase('tr') || '?'}
-          </span>
+          <Avatar avatarId={leaderAvatars[leader.accountId] ?? leader.avatarId} name={leader.name} className="gold-wheel-leader-avatar" fillFrame />
           <span className="gold-wheel-leader-name">{leader.name}</span>
           <strong>{leader.winnings.toLocaleString('tr-TR')} <small>altın</small></strong>
         </li>)}</ol>
@@ -135,7 +157,7 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
       ? `Bahis için ${secondsRemaining} saniye`
       : phase === 'revealing' ? 'Çarpanlar yerleşiyor' : phase === 'spinning' ? 'Çark dönüyor'
         : phase === 'result' ? 'Tur tamamlandı' : 'Yeni tur hazırlanıyor'}</p>
-    <svg className="gold-wheel-dial" viewBox="0 0 200 200" aria-label="Altı renkli çark ve çarpanlar">
+    <svg className="gold-wheel-dial" viewBox="0 0 200 200" aria-label="Sekiz renkli çark ve çarpanlar">
       <defs>
         <linearGradient id={`${gradientId}-gold`} x1="0" x2="1" y1="0" y2="1">
           <stop offset="0" stopColor="#fff3ba" />
@@ -197,7 +219,7 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
       <path d="M 91 0 L 109 0 L 100 15 Z" fill={`url(#${gradientId}-gold)`} stroke="#fff1be" strokeWidth="1" pointerEvents="none" />
     </svg>
     <div className="gold-wheel-chips" aria-label="Altın miktarı">
-      {chips.map((amount) => <button key={amount} type="button" aria-pressed={chip === amount}
+      {chips.map((amount) => <button key={amount} type="button" data-digits={String(amount).length} aria-pressed={chip === amount}
         onClick={() => setChip(amount)}>{amount}</button>)}
     </div>
     {phase === 'result' && <div className="gold-wheel-results" role="status" aria-label="Tur kazananları">
@@ -205,6 +227,10 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
         ? winners.map((winner) => <span key={winner.accountId}>{winner.name}: {winner.amount} altın</span>)
         : <span>Bu tur kazanan yok.</span>}</div>
     </div>}
-    {error && <p className="gold-wheel-error" role="alert">{error}</p>}
+    {error && <div className="gold-wheel-error-notice">
+      <TransientError message={error} onDismiss={() => setError(null)}>
+        <p className="gold-wheel-error" role="alert">{error}</p>
+      </TransientError>
+    </div>}
   </section>
 }

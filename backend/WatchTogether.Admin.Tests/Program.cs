@@ -697,7 +697,7 @@ async Task CheckGoldPartyAccess()
           await goldRooms.GetByCodeAsync(GoldParty.JoinCode, roomsAdmin) is not null,
         "public-room admins can reopen Altın Partisi");
     var settingsController = new AdminGoldWheelController(
-        new GoldWheelService(isolatedDatabase, new GoldWalletService(isolatedDatabase, new SocialFeatureSettings(isolatedDatabase))),
+        new GoldWheelService(isolatedDatabase, new GoldWalletService(isolatedDatabase, new SocialFeatureSettings(isolatedDatabase)), new TestHubContext()),
         new ModerationService(isolatedDatabase, config))
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext

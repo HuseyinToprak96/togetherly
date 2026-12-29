@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.SignalR;
+using WatchTogether.Api.Hubs;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Realtime;
@@ -7,11 +9,13 @@ public sealed record GoldWheelStoredBet(GoldWheelBet Bet, string Name, string St
 public sealed record GoldWheelStanding(Guid AccountId, string Name, int Winnings);
 public sealed record GoldWheelCredit(Guid AccountId, int Amount, string Description);
 public sealed record GoldWheelResult(Guid AccountId, string Name, int Amount);
+public sealed record GoldWheelRecentResult(string Color, int? Multiplier);
+public sealed record GoldWheelLeaderAvatar(Guid AccountId, string? AvatarId);
 public sealed record GoldWheelStateView(
     Guid RoundId, long StartedAt, string Phase, long ServerTime, long Rotation,
     IReadOnlyDictionary<string, int> Multipliers, IReadOnlyDictionary<string, int> Bets,
     string[] RecentResults, GoldWheelStanding[] Leaderboard, GoldWheelResult[] Winners,
-    GoldWheelSettings Settings, long BaseRotation, long? TargetRotation);
+    GoldWheelSettings Settings, long BaseRotation, long? TargetRotation, GoldWheelRecentResult[] RecentResultDetails);
 
 public sealed class GoldWheelDocument
 {
@@ -25,13 +29,15 @@ public sealed class GoldWheelDocument
     public bool ResultRecorded { get; set; }
     public GoldWheelResult[] Winners { get; set; } = [];
     public string[] RecentResults { get; set; } = [];
+    public GoldWheelRecentResult[]? RecentResultDetails { get; set; }
     public string Period { get; set; } = "";
     public Dictionary<string, GoldWheelStanding> Standings { get; set; } = new();
     public Dictionary<string, GoldWheelCredit> PendingCredits { get; set; } = new();
     public GoldWheelSettings Settings { get; set; } = new();
 }
 
-public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWalletService wallet, TimeProvider? timeProvider = null)
+public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWalletService wallet,
+    IHubContext<RoomHub> hub, TimeProvider? timeProvider = null)
 {
     private const string Path = "goldWheel/current";
     private const string SettingsPath = "goldWheel/settings";
@@ -51,6 +57,7 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
     public async Task SetSettingsAsync(GoldWheelSettings settings, CancellationToken cancellationToken = default)
     {
         settings.Validate();
+        if (settings.MaximumColors == 3) settings = settings with { ColorLimitVersion = 1 };
         await Gate.WaitAsync(cancellationToken);
         try { await database.PatchRootAsync(new Dictionary<string, object?> { [SettingsPath] = settings }, cancellationToken); }
         finally { Gate.Release(); }
@@ -65,6 +72,16 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
             return View(state, accountId, Now());
         }
         finally { Gate.Release(); }
+    }
+
+    public async Task<GoldWheelLeaderAvatar[]> GetLeaderboardAvatarsAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        var state = await GetAsync(accountId, cancellationToken);
+        return await Task.WhenAll(state.Leaderboard.Select(async leader =>
+        {
+            var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{leader.AccountId:N}", cancellationToken);
+            return new GoldWheelLeaderAvatar(leader.AccountId, account?.AvatarId);
+        }));
     }
 
     public async Task<GoldWheelStateView> BetAsync(Guid accountId, string name, Guid roundId, Guid operationId,
@@ -182,7 +199,13 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
                     current.PendingCredits.Add(transaction, new(winner.AccountId, winner.Amount, "Altın Partisi kazancı"));
                     return new GoldWheelResult(winner.AccountId, name, winner.Amount);
                 }).ToArray();
-                current.RecentResults = new[] { current.WinningColor! }.Concat(current.RecentResults).Take(6).ToArray();
+                var previousResults = current.RecentResultDetails ??
+                    current.RecentResults.Select(color => new GoldWheelRecentResult(color, null)).ToArray();
+                var multiplier = GoldWheelRules.VisibleMultipliers(current.StartedAt, resultAt,
+                    current.ColorOrder!, current.Settings)[current.WinningColor!];
+                current.RecentResultDetails = new[] { new GoldWheelRecentResult(current.WinningColor!, multiplier) }
+                    .Concat(previousResults).Take(6).ToArray();
+                current.RecentResults = current.RecentResultDetails.Select(item => item.Color).ToArray();
                 current.ResultRecorded = true;
                 return current;
             }, cancellationToken);
@@ -196,7 +219,9 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
             }, cancellationToken);
         foreach (var (transaction, credit) in state.PendingCredits.ToArray())
         {
-            await wallet.CreditAsync(credit.AccountId, credit.Amount, transaction, credit.Description);
+            var balance = await wallet.CreditAsync(credit.AccountId, credit.Amount, transaction, credit.Description);
+            await hub.Clients.Group(RoomHub.AccountGroup(credit.AccountId))
+                .SendAsync("walletBalanceChanged", balance, cancellationToken);
             state = await database.UpdateAsync<GoldWheelDocument>(Path, current =>
             {
                 current.PendingCredits.Remove(transaction);
@@ -256,7 +281,8 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
         return new(state.RoundId, state.StartedAt, phase, now,
             phase is "spinning" or "result" ? state.TargetRotation : state.Rotation, visible, bets,
             state.RecentResults, leaders, phase == "result" ? state.Winners : [], state.Settings,
-            state.Rotation, state.ColorOrder is null ? null : state.TargetRotation);
+            state.Rotation, state.ColorOrder is null ? null : state.TargetRotation,
+            state.RecentResultDetails ?? state.RecentResults.Select(color => new GoldWheelRecentResult(color, null)).ToArray());
     }
 
     private static GoldWheelDocument NewDocument(long now, GoldWheelSettings settings) =>
@@ -265,7 +291,9 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
     private static string Period(long now) => DailyTaskRules.PeriodKey(DateTimeOffset.FromUnixTimeMilliseconds(now));
     private static string BetKey(Guid accountId, Guid operationId) => $"{accountId:N}:{operationId:N}";
     private static GoldWheelSettings NormalizeSettings(GoldWheelSettings settings) =>
-        settings.MaximumColors > GoldWheelRules.MaximumSelectableColors
+        settings.MaximumColors == 3 && settings.ColorLimitVersion is null
+            ? settings with { MaximumColors = 4, ColorLimitVersion = 1 }
+            : settings.MaximumColors > GoldWheelRules.MaximumSelectableColors
             ? settings with { MaximumColors = GoldWheelRules.MaximumSelectableColors }
             : settings;
 
