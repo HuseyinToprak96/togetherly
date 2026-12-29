@@ -3,7 +3,7 @@ import { Avatar } from '../lib/Avatar'
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { goldWheelScheduledRotation, goldWheelSpinDurationMs } from '../lib/goldWheel'
-import { goldWheelSoundTick, playGoldWheelTick } from './goldWheelSound'
+import { goldWheelSoundTick, playGoldWheelReveal, playGoldWheelTick } from './goldWheelSound'
 import type { GoldWheelRecentResult, GoldWheelSettings } from '../lib/types'
 import './GoldWheel.css'
 
@@ -54,6 +54,7 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const [soundReady, setSoundReady] = useState(false)
   const [soundError, setSoundError] = useState(false)
   const audioContext = useRef<AudioContext | null>(null)
+  const previousMultipliers = useRef<Set<Multiplier>>(new Set(Object.values(multipliers)))
   const pendingOperations = useRef(new Map<string, string>())
   const rotorRef = useRef<SVGGElement>(null)
   const total = Object.values(bets).reduce((sum, amount) => sum + (amount ?? 0), 0)
@@ -101,6 +102,15 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
     audioContext.current = null
     if (context && context.state !== 'closed') void context.close().catch((exception: unknown) => console.warn('Çark sesi kapatılamadı:', exception))
   }, [])
+  useEffect(() => {
+    const assigned = new Set(Object.values(multipliers))
+    const newlyAssigned = multiplierValues.filter((value) => assigned.has(value) && !previousMultipliers.current.has(value))
+    previousMultipliers.current = assigned
+    const latest = newlyAssigned.at(-1)
+    if (phase !== 'revealing' || latest === undefined || !soundEnabled || !soundReady ||
+        audioContext.current?.state !== 'running') return
+    try { playGoldWheelReveal(audioContext.current, multiplierValues.indexOf(latest)) } catch { setSoundError(true) }
+  }, [multipliers, phase, soundEnabled, soundReady])
   useEffect(() => {
     if (!soundEnabled || !soundReady || phase !== 'spinning' || baseRotation === undefined ||
         targetRotation === undefined || spinStart === undefined || serverOffset === undefined) return

@@ -25,6 +25,10 @@
     close() { this.state = 'closed'; return Promise.resolve() }
     createBuffer(_channels, length) { return { getChannelData: () => new Float32Array(length) } }
     createBufferSource() { return { connect() {}, start: () => audioEvents.push('tick'), stop() {} } }
+    createOscillator() {
+      return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+        connect() {}, start: () => audioEvents.push('reveal'), stop() {} }
+    }
     createBiquadFilter() { return { frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, Q: {}, connect() {} } }
     createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} } }
   }
@@ -51,6 +55,9 @@
       h('button', { id: 'limit', onClick: () => setBets({ red: 950 }) }, 'Sınır'),
       h('button', { id: 'spin', onClick: () => { setSpinStartedAt(Date.now()); setPhase('spinning'); setMultipliers({ blue: 3, red: 5, orange: 6, yellow: 7, green: 8, purple: 9, pink: 10, cyan: 15 }) } }, 'Döndür'),
       h('button', { id: 'reveal', onClick: () => { setPhase('revealing'); setMultipliers({ blue: 3 }) } }, 'Çarpan'),
+      h('button', { id: 'reveal-next', onClick: () => setMultipliers((current) => ({ ...current, red: 5 })) }, 'Sonraki çarpan'),
+      h('button', { id: 'reveal-third', onClick: () => setMultipliers((current) => ({ ...current, orange: 6 })) }, 'Üçüncü çarpan'),
+      h('button', { id: 'reveal-repeat', onClick: () => setMultipliers((current) => ({ ...current })) }, 'Tekrar'),
       h('button', { id: 'result', onClick: () => setPhase('result') }, 'Sonuç'),
       h('button', { id: 'new-round', onClick: () => { setPhase('betting'); setBets({}); setMultipliers({}) } }, 'Yeni tur'))
   }
@@ -145,11 +152,26 @@
     color('Kırmızı').dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await wait(() => total() === 1000)
     check(document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length === 0, 'Bahis sırasında çarpanlar renklerde görünüyor')
+    const revealCount = () => audioEvents.filter((event) => event === 'reveal').length
     document.getElementById('reveal').click()
     await wait(() => document.querySelector('.gold-wheel-multiplier[data-multiplier="3"]')?.dataset.assigned === 'true')
+    await wait(() => revealCount() === 1)
     check(document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length === 1, 'Çarpanlar sırayla açıklanmıyor')
     check(color('Mavi').getAttribute('aria-label').includes('3 kat'), 'Çarpan yanlış renge atandı')
     check(color('Kırmızı').getAttribute('aria-disabled') === 'true', 'Çarpanlar dağıtılırken bahis açık')
+    document.getElementById('reveal-repeat').click()
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    check(revealCount() === 1, 'Aynı çarpan için ses tekrar çalıyor')
+    document.getElementById('reveal-next').click()
+    await wait(() => revealCount() === 2)
+    sound.click()
+    await wait(() => sound.getAttribute('aria-pressed') === 'false')
+    document.getElementById('reveal-third').click()
+    await wait(() => document.querySelector('.gold-wheel-multiplier[data-multiplier="6"]')?.dataset.assigned === 'true')
+    check(revealCount() === 2, 'Ses kapalıyken çarpan sesi çaldı')
+    sound.click()
+    await wait(() => sound.getAttribute('aria-pressed') === 'true')
+    check(revealCount() === 2, 'Ses açılınca eski çarpan sesi tekrar çaldı')
     document.getElementById('spin').click()
     await wait(() => document.querySelector('.gold-wheel-status').textContent.includes('dönüyor'))
     const previousTicks = audioEvents.length

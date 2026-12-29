@@ -4,6 +4,23 @@ export function goldWheelSoundTick(previousRotation: number, rotation: number) {
 
 const noiseBuffers = new WeakMap<AudioContext, AudioBuffer>()
 
+export function playGoldWheelReveal(context: AudioContext, index: number) {
+  const start = context.currentTime
+  const oscillator = context.createOscillator()
+  const gain = context.createGain()
+  oscillator.type = 'sine'
+  oscillator.frequency.setValueAtTime(660 * 2 ** (index / 12), start)
+  oscillator.frequency.exponentialRampToValueAtTime(880 * 2 ** (index / 12), start + .07)
+  gain.gain.setValueAtTime(.001, start)
+  gain.gain.exponentialRampToValueAtTime(.14, start + .008)
+  gain.gain.exponentialRampToValueAtTime(.001, start + .19)
+  oscillator.connect(gain)
+  gain.connect(context.destination)
+  oscillator.onended = () => { oscillator.disconnect(); gain.disconnect() }
+  oscillator.start(start)
+  oscillator.stop(start + .19)
+}
+
 export function playGoldWheelTick(context: AudioContext, speed: number) {
   const intensity = Math.min(1, Math.max(0, speed / 1080))
   const start = context.currentTime
