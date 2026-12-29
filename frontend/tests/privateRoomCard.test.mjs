@@ -40,13 +40,18 @@ const room = {
   participants: [{ displayName: 'Deniz', avatarId: 'dj-woman', isOwner: true }],
 }
 
-test('daily and unlimited card rooms show the founder only in the portrait, not among other speakers', () => {
+test('open rooms show the founder only in the portrait, not among other speakers', () => {
   const other = { displayName: 'Ege', avatarId: null, isOwner: false }
-  for (const cardKind of [0, 1]) {
+  for (const cardKind of [0, 1, null, undefined]) {
     const preview = privateRoomSeatPreview({ ...room, cardKind, voiceCapacity: 3, participants: [...room.participants, other] })
     assert.deepEqual(preview.members, [other])
     assert.equal(preview.capacity, 2)
-    assert.equal(privateRoomSeatPreview({ ...room, cardKind, voiceCapacity: 3, participants: [other] }).capacity, 3)
+    const withoutOwner = privateRoomSeatPreview({ ...room, cardKind, voiceCapacity: 3, participants: [other] })
+    assert.deepEqual(withoutOwner.members, [other])
+    assert.equal(withoutOwner.capacity, 3)
+    const withoutCapacity = privateRoomSeatPreview({ ...room, cardKind, voiceCapacity: null })
+    assert.deepEqual(withoutCapacity.members, [])
+    assert.equal(withoutCapacity.capacity, null)
   }
 })
 
