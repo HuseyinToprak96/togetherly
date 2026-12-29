@@ -48,7 +48,7 @@ test('room seat previews have no edge shadows and room counts stay at the card t
   assert.match(lobbySource, /className="public-room-counts"><RoomCardCounts/)
 })
 
-test('uploaded avatars use the wider framing in seats and participant lists', async (t) => {
+test('seat avatars fill their frames while participant lists retain the wider framing', async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
@@ -66,6 +66,7 @@ test('uploaded avatars use the wider framing in seats and participant lists', as
       <div class="room-seats" style="position:relative;width:100px;height:150px">
         <span class="avatar-art room-seat-avatar" style="width:100px;height:150px">${image}</span>
       </div>
+      <span class="avatar-art cinema-seat-avatar" style="width:100px;height:150px">${image}</span>
       <div class="private-room-portrait" style="width:100px;height:150px">
         <span class="avatar-art" style="width:100px;height:150px">${image}</span>
       </div>
@@ -73,7 +74,7 @@ test('uploaded avatars use the wider framing in seats and participant lists', as
         document.querySelector('#result').textContent = btoa(JSON.stringify(
           [...document.querySelectorAll('.avatar-custom-image')].map(img => {
             const frame = img.parentElement.getBoundingClientRect(), box = img.getBoundingClientRect(), style = getComputedStyle(img);
-            return { parent: img.parentElement.className, width: box.width / frame.width, height: box.height / frame.height, fit: style.objectFit, radius: style.borderRadius };
+            return { parent: img.parentElement.className, width: box.width / frame.width, height: box.height / frame.height, fit: style.objectFit, position: style.objectPosition, radius: style.borderRadius };
           })
         ));
       </script>`)
@@ -85,10 +86,13 @@ test('uploaded avatars use the wider framing in seats and participant lists', as
       const encoded = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1]
       assert.ok(encoded, 'browser did not return measurements')
       const checks = JSON.parse(Buffer.from(encoded, 'base64').toString())
-      assert.equal(checks.length, 4)
+      assert.equal(checks.length, 5)
       for (const check of checks) {
-        assert.ok(Math.abs(check.width - 0.9) < 0.01 && Math.abs(check.height - 0.9) < 0.01, JSON.stringify(check))
-        assert.equal(check.fit, 'contain')
+        const seat = /(?:room-seat-avatar|cinema-seat-avatar)/.test(check.parent)
+        const size = seat ? 1 : 0.9
+        assert.ok(Math.abs(check.width - size) < 0.01 && Math.abs(check.height - size) < 0.01, JSON.stringify(check))
+        assert.equal(check.fit, seat ? 'cover' : 'contain')
+        if (seat) assert.equal(check.position, '50% 0%')
         assert.equal(check.radius, '0px')
       }
     }
