@@ -7,7 +7,7 @@ const source = await readFile(new URL('../src/lib/adminPermissions.ts', import.m
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { ADMIN_SECTIONS, ADMIN_NAVIGATION_GROUPS, canAccessAdminSection } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { ADMIN_SECTIONS, ADMIN_NAVIGATION_GROUPS, canAccessAdminSection, canAccessGameRooms } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const delegated = { isAdmin: true, isPrimaryAdmin: false, menus: ['members', 'avatars'], canBan: false, maximumBanMinutes: 0 }
 
@@ -51,4 +51,23 @@ test('daily tasks have a separate menu using the existing social permission', ()
   assert.equal(canAccessAdminSection({ ...delegated, menus: ['social'] }, 'daily-tasks'), true)
   assert.equal(canAccessAdminSection({ ...delegated, menus: ['daily-tasks'] }, 'daily-tasks'), false)
   assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'daily-tasks'), false)
+})
+
+test('game room visibility requires its dedicated grant, not general game settings access', () => {
+  assert.equal(canAccessGameRooms({ ...delegated, menus: ['game-rooms'] }), true)
+  assert.equal(canAccessGameRooms({ ...delegated, menus: ['games'] }), false)
+  assert.equal(canAccessGameRooms({ ...delegated, isPrimaryAdmin: true, menus: [] }), true)
+  assert.equal(canAccessGameRooms({ ...delegated, isAdmin: false, menus: ['game-rooms'] }), false)
+  assert.equal(canAccessGameRooms(null), false)
+})
+
+test('a member-level room grant exposes the game strip without making the member an admin', () => {
+  assert.equal(canAccessGameRooms({
+    isAdmin: false, isPrimaryAdmin: false, menus: [], canBan: false, maximumBanMinutes: 0,
+    canViewGameRooms: true,
+  }), true)
+  assert.equal(canAccessGameRooms({
+    isAdmin: false, isPrimaryAdmin: false, menus: [], canBan: false, maximumBanMinutes: 0,
+    canViewGameRooms: false,
+  }), false)
 })

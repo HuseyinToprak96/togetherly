@@ -126,7 +126,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             ?? Enumerable.Empty<IConfigurationSection>();
         return primaryAdmins.Any(section => Guid.TryParse(section.Value, out var admin) && admin == id) ||
             (await db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{id:N}"))
-                ?.Menus?.Contains("public-rooms", StringComparer.Ordinal) == true;
+                ?.Menus?.Any(menu => menu is "public-rooms" or "game-rooms") == true ||
+            await db.GetAsync<bool>(GameRoomAccess.AccessPath(id));
     }
 
     public async Task<Guid?> GetOtherPrivateParticipantAsync(Guid roomId, Guid accountId)

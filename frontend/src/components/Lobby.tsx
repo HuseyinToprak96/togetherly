@@ -85,7 +85,7 @@ import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
-import { canAccessAdminSection } from '../lib/adminPermissions'
+import { canAccessAdminSection, canAccessGameRooms } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
@@ -654,6 +654,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
   const canManageAdminRoom = Boolean(account && moderationAccess?.isAdmin && canAccessAdminSection(moderationAccess, 'public-rooms'))
+  const canViewGameRooms = canAccessGameRooms(moderationAccess)
   const adminRoomAccountId = canManageAdminRoom ? accountId ?? null : null
   const [previousAdminRoomAccountId, setPreviousAdminRoomAccountId] = useState(adminRoomAccountId)
   if (previousAdminRoomAccountId !== adminRoomAccountId) {
@@ -2003,7 +2004,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </article>
                 ))}
             </div>
-            {publicRoomLayoutResult.games.length > 0 && (
+            {canViewGameRooms && publicRoomLayoutResult.games.length > 0 && (
               <section className="public-game-strip" aria-labelledby="public-game-strip-title">
                 <div className="public-game-strip-heading">
                   <div className="public-game-strip-title">
@@ -2016,23 +2017,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </button>
                 </div>
                 <div className="public-game-strip-list">
-                  {publicRoomLayoutResult.games.length === 1 && (
-                    <>
-                      <article className="public-game-card public-game-card-wheel">
-                        <button type="button" className="public-game-card-entry" aria-label="Çarkıfelek oyununu aç"
-                          disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
-                          onClick={() => requestRoomJoin(publicRoomLayoutResult.games[0])} />
-                        <span className="public-game-card-art" aria-hidden="true"><span className="public-game-wheel">⚙</span></span>
-                        <strong>Çarkıfelek</strong>
-                      </article>
-                      <article className="public-game-card public-game-card-vs">
-                        <button type="button" className="public-game-card-entry" aria-label="Oyun Keyfi maçlarına gir"
-                          onClick={() => setRoomSection('vs')} />
-                        <span className="public-game-card-art" aria-hidden="true"><span>🎮</span></span>
-                        <strong>Oyun Keyfi</strong>
-                      </article>
-                    </>
-                  )}
                   {publicRoomLayoutResult.games.map((room) => (
                     <article
                       className={`public-game-card ${room.id.toLowerCase() === GOLD_PARTY_ROOM_ID ? 'public-game-card-gold' : ''}`}

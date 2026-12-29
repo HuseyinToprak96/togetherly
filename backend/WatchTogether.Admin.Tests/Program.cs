@@ -652,35 +652,82 @@ async Task CheckGoldPartyAccess()
         GoogleCredential.FromAccessToken("test"), config);
     var goldRooms = new RoomService(isolatedDatabase, Array.Empty<IMediaProvider>(), config);
     var roomsAdmin = Guid.NewGuid();
+    var gameRoomsMember = Guid.NewGuid();
+    var gameRoomsAdmin = Guid.NewGuid();
+    var gamesAdmin = Guid.NewGuid();
     var otherAdmin = Guid.NewGuid();
     await isolatedDatabase.TryCreateAsync($"moderation/admins/{roomsAdmin:N}",
         new FirebaseDelegatedAdminRecord(roomsAdmin, admin, 0, ["public-rooms"]));
+    await isolatedDatabase.TryCreateAsync($"moderation/admins/{gameRoomsAdmin:N}",
+        new FirebaseDelegatedAdminRecord(gameRoomsAdmin, admin, 0, ["game-rooms"]));
+    await isolatedDatabase.TryCreateAsync($"moderation/admins/{gamesAdmin:N}",
+        new FirebaseDelegatedAdminRecord(gamesAdmin, admin, 0, ["games"]));
     await isolatedDatabase.TryCreateAsync($"moderation/admins/{otherAdmin:N}",
         new FirebaseDelegatedAdminRecord(otherAdmin, admin, 0, ["reports"]));
+    await isolatedDatabase.TryCreateAsync($"accounts/{gameRoomsMember:N}",
+        new FirebaseAccountRecord(gameRoomsMember, "", "", "Game member", "", 0));
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [GameRoomAccess.AccessPath(gameRoomsMember)] = true
+    });
     Check((await goldRooms.GetPublicRoomsAsync()).Any(room => room.Id == GoldParty.RoomId),
         "Altın Partisi is seeded as a public room");
-    foreach (var account in new[] { admin, roomsAdmin })
+    foreach (var account in new[] { admin, roomsAdmin, gameRoomsAdmin, gameRoomsMember })
         Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is not null &&
               await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is not null,
-            "primary and public-room admins can enter Altın Partisi");
-    foreach (var account in new Guid?[] { null, other, otherAdmin })
+            "primary, public-room and game-room authorized members can enter Altın Partisi");
+    foreach (var account in new Guid?[] { null, other, gamesAdmin, otherAdmin })
         Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is null &&
               await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is null,
-            "accounts without public-room administration cannot enter Altın Partisi");
+            "accounts without game-room or public-room permission cannot enter Altın Partisi");
     var controller = new RoomsController(goldRooms, new RoomPresence(), null!, null!,
         new ModerationService(isolatedDatabase, config), null!, isolatedDatabase, null!)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
     };
-    foreach (var (account, expected) in new[] { (admin, true), (roomsAdmin, true), (otherAdmin, false), (other, false) })
+    foreach (var (account, expected) in new[]
+             { (admin, true), (roomsAdmin, true), (gameRoomsAdmin, true), (gameRoomsMember, true), (gamesAdmin, false), (otherAdmin, false), (other, false) })
     {
         controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, account.ToString())], "test"));
         var result = await controller.Public();
         Check(result.Result is OkObjectResult { Value: IReadOnlyList<RoomSummaryDto> visible } &&
               visible.Any(room => room.Id == GoldParty.RoomId) == expected,
-            "Altın Partisi listing follows the same access rule as room entry");
+            "Altın Partisi listing includes individually authorized members without granting access to games admins");
     }
+    var memberModerationController = new ModerationController(isolatedDatabase, goldRooms,
+        new ModerationService(isolatedDatabase, config), new RoomPresence(), null!, null!, new TestHubContext())
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, gameRoomsMember.ToString())], "test"))
+        } }
+    };
+    Check(await memberModerationController.Me(default) is
+          { Result: OkObjectResult { Value: ModerationAccessDto { IsAdmin: false, CanViewGameRooms: true } } },
+        "member access response exposes the game strip without granting admin status");
+    var gameRoomAccessController = new AdminGameRoomAccessController(isolatedDatabase,
+        new ModerationService(isolatedDatabase, config), new RoomPresence(), new TestHubContext())
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, roomsAdmin.ToString())], "test"))
+        } }
+    };
+    Check(await gameRoomAccessController.Members("Game member", default) is OkObjectResult
+          { Value: GameRoomAccessMember[] gameMembers } &&
+          gameMembers.Any(member => member.Id == gameRoomsMember && member.Allowed) &&
+          await gameRoomAccessController.SetAccess(gameRoomsMember, new(false), default) is NoContentResult &&
+          await goldRooms.GetAsync(GoldParty.RoomId, gameRoomsMember) is null,
+        "public-room admins can search members, grant and revoke individual game access");
+    Check(await gameRoomAccessController.SetAccess(gameRoomsAdmin, new(true), default) is NotFoundObjectResult,
+        "game-room access cannot be granted to a non-member admin account");
+    gameRoomAccessController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, otherAdmin.ToString())], "test"));
+    Check(await gameRoomAccessController.Members(null, default) is ForbidResult,
+        "administrators without public-room permission cannot manage game-room access");
     var adminController = new AdminPublicRoomsController(goldRooms, isolatedDatabase,
         new ModerationService(isolatedDatabase, config), new RoomPresence(), new TestHubContext(), null!)
     {

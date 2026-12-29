@@ -428,7 +428,7 @@ export type DirectMessagesRead = {
   friendId: string
   receipts: { messageId: string; seenAt: number }[]
 }
-export type ModerationAccess = { isAdmin: boolean; isPrimaryAdmin: boolean; menus: string[]; canBan: boolean; maximumBanMinutes: number; isInvisible?: boolean }
+export type ModerationAccess = { isAdmin: boolean; isPrimaryAdmin: boolean; menus: string[]; canBan: boolean; maximumBanMinutes: number; isInvisible?: boolean; canViewGameRooms?: boolean }
 export type DelegatedAdmin = { accountId: string; displayName: string; email: string; createdAt: number; menus: string[] }
 export type ModerationReport = {
   id: string
@@ -466,6 +466,7 @@ export type AdminPublicRoom = {
 }
 export type MeetingPointAccessMember = { id: string; displayName: string; email: string; allowed: boolean }
 export type MeetingPointAccessSettings = { allUsers: boolean }
+export type GameRoomAccessMember = { id: string; displayName: string; email: string; allowed: boolean }
 export type PublicRoomReportSummary = {
   roomId: string
   participantCount: number
@@ -1097,6 +1098,10 @@ export const setMeetingPointAllUsersAccess = (enabled: boolean) =>
   request<MeetingPointAccessSettings>('/api/admin/meeting-point/access', {
     method: 'PUT', body: JSON.stringify({ enabled }),
   })
+export const getGameRoomAccessMembers = (search = '') =>
+  request<GameRoomAccessMember[]>(`/api/admin/game-rooms/members?search=${encodeURIComponent(search)}`, { cache: 'no-store' })
+export const setGameRoomAccess = (id: string, allowed: boolean) =>
+  request<void>(`/api/admin/game-rooms/members/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ allowed }) })
 export const getGoldPartyPublicAccess = () =>
   request<{ enabled: boolean }>('/api/admin/gold-party/public-access', { cache: 'no-store' })
 export const setGoldPartyPublicAccess = (enabled: boolean) =>

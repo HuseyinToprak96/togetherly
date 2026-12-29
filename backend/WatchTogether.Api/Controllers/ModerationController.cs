@@ -10,6 +10,7 @@ using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
@@ -35,9 +36,15 @@ public sealed class ModerationController(
         var isAdmin = isPrimaryAdmin || delegated is not null;
         var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
         var isInvisible = isAdmin && await moderation.IsInvisibleModeEnabledAsync(accountId, cancellationToken);
+        var canViewGameRooms = isPrimaryAdmin ||
+            delegated?.Menus?.Contains("game-rooms", StringComparer.Ordinal) == true ||
+            await db.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), cancellationToken) ||
+            await db.GetAsync<bool>(GoldParty.PublicAccessPath, cancellationToken) ||
+            await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes,
-            isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? [], isInvisible));
+            isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? [], isInvisible,
+            canViewGameRooms));
     }
 
     [HttpPut("invisible-mode")]
@@ -444,7 +451,8 @@ public sealed class ModerationController(
 }
 
 public sealed record ModerationAccessDto(
-    bool IsAdmin, bool CanBan, int MaximumBanMinutes, bool IsPrimaryAdmin, string[] Menus, bool IsInvisible = false);
+    bool IsAdmin, bool CanBan, int MaximumBanMinutes, bool IsPrimaryAdmin, string[] Menus, bool IsInvisible = false,
+    bool CanViewGameRooms = false);
 public sealed record SetAdminInvisibleModeRequest(bool? Invisible);
 public sealed record SetAdminInvisibleModeResponse(bool IsInvisible);
 public sealed record SetAdministratorRequest(string Email, string[]? Menus);

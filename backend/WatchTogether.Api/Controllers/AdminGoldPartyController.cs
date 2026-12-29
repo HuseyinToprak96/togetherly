@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
+using WatchTogether.Application.Contracts;
 using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
 
@@ -60,7 +61,9 @@ public sealed class AdminGoldPartyController(
             {
                 var allowed = member.AccountId is { } accountId &&
                     (moderation.IsAdmin(accountId) ||
-                     await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken));
+                     await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken) ||
+                     await moderation.CanAccessAdminMenuAsync(accountId, "game-rooms", cancellationToken) ||
+                     await database.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), cancellationToken));
                 if (!allowed && presence.Untrack(member.ConnectionId) is not null)
                 {
                     lock (live.Sync) live.Members.Remove(member.ConnectionId);

@@ -163,12 +163,15 @@ public sealed class RoomsController(
         var allowed = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
             (await database.GetAsync<bool>(MeetingPoint.AllUsersAccessPath, HttpContext.RequestAborted) ||
              await database.GetAsync<bool>(MeetingPoint.AccessPath(accountId), HttpContext.RequestAborted));
-        var admin = accountId != Guid.Empty &&
-            await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted);
+        var canViewGameRooms = accountId != Guid.Empty &&
+            (await moderation.CanAccessAdminMenuAsync(accountId, "game-rooms", HttpContext.RequestAborted) ||
+             await database.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), HttpContext.RequestAborted) ||
+             await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted));
         var goldPartyPublic = await database.GetAsync<bool>(GoldParty.PublicAccessPath, HttpContext.RequestAborted);
         Response.Headers.CacheControl = "no-store";
         return Ok(publicRooms.Where(room => (room.Id != MeetingPoint.RoomId || allowed) &&
-                (room.Id != GoldParty.RoomId || admin || goldPartyPublic))
+                (room.Category != "Oyun" || canViewGameRooms || room.Id == GoldParty.RoomId && goldPartyPublic) &&
+                (room.Id != GoldParty.RoomId || canViewGameRooms || goldPartyPublic))
             .Select(room => WithVoicePreview(room)).ToArray());
     }
 

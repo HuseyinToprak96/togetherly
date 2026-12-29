@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameVisibility, getGoldPartyPublicAccess, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setGoldPartyPublicAccess, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameRoomAccessMembers, getGameVisibility, getGoldPartyPublicAccess, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setGameRoomAccess, setGoldPartyPublicAccess, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type GameRoomAccessMember, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
@@ -214,6 +214,51 @@ function MeetingPointAccessManager() {
   </section>
 }
 
+function GameRoomAccessManager() {
+  const [members, setMembers] = useState<GameRoomAccessMember[] | null>(null)
+  const [search, setSearch] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const load = async (query = '') => {
+    setError(null)
+    try { setMembers(await getGameRoomAccessMembers(query)) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Oyun alanı izinleri alınamadı.') }
+  }
+  const toggle = async (member: GameRoomAccessMember) => {
+    setBusy(member.id)
+    setError(null)
+    try {
+      await setGameRoomAccess(member.id, !member.allowed)
+      setMembers((current) => current?.map((item) => item.id === member.id
+        ? { ...item, allowed: !item.allowed } : item) ?? null)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Oyun alanı izni güncellenemedi.') }
+    finally { setBusy(null) }
+  }
+  return <section className="admin-bot-settings" aria-labelledby="game-room-access-title">
+    <h3 id="game-room-access-title">Oyun alanı erişimi</h3>
+    <p className="account-empty">Buradan herhangi bir üye hesabına Public Odalardaki tüm oyunları görme ve bu odalara katılma izni verebilirsin.</p>
+    <form className="account-form" onSubmit={(event) => { event.preventDefault(); void load(search.trim()) }}>
+      <label>Üye adı, e-posta veya hesap kimliği
+        <input value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100} />
+      </label>
+      <button className="secondary-button" disabled={busy !== null || (search.trim().length > 0 && search.trim().length < 2)}>Üyeleri ara</button>
+      <button type="button" className="ghost-button" disabled={busy !== null}
+        onClick={() => { setSearch(''); void load() }}>İzinlileri göster</button>
+    </form>
+    {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+    {members === null
+      ? <button type="button" className="secondary-button" onClick={() => void load()}>Üye izinlerini yükle</button>
+      : members.length === 0 ? <p className="account-empty">Üye bulunamadı veya henüz oyun alanı izni verilmedi.</p>
+        : <div className="admin-bot-list">{members.map((member) => <div className="admin-bot" key={member.id}>
+          <span><strong>{member.displayName}</strong><small>{member.email}</small></span>
+          <button type="button" className={member.allowed ? 'ghost-button' : 'secondary-button'}
+            disabled={busy !== null} onClick={() => void toggle(member)}>
+            {busy === member.id ? 'Kaydediliyor…' : member.allowed ? 'İzni kaldır' : 'Oyun izni ver'}
+          </button>
+        </div>)}</div>}
+  </section>
+}
+
 function GoldPartyPublicAccessManager() {
   const [enabled, setEnabled] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -414,6 +459,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
       <h2>Public odalar</h2>
       <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
       <GoldPartyPublicAccessManager />
+      <GameRoomAccessManager />
       <MeetingPointAccessManager />
       {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}
       <div className="admin-public-room-create">

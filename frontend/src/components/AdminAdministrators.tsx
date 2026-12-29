@@ -24,6 +24,9 @@ export function AdminAdministrators() {
   }, [revision])
 
   const reset = () => { setEditing(null); setEmail(''); setMenus([]) }
+  const permissionName = (menu: string) => menu === 'game-rooms'
+    ? 'Oyun Odaları'
+    : ADMIN_SECTIONS.find(([key]) => key === menu)?.[1] ?? menu
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
@@ -70,9 +73,14 @@ export function AdminAdministrators() {
                 {label}
               </label>
             ))}
+            <label>
+              <input type="checkbox" checked={menus.includes('game-rooms')} onChange={(event) =>
+                setMenus((current) => event.target.checked ? [...current, 'game-rooms'] : current.filter((menu) => menu !== 'game-rooms'))} />
+              Oyun Odaları
+            </label>
           </div>
         </fieldset>
-        <p className="account-empty">Bot ayarları Public odalar yetkisine, günlük görevler Sosyal özellikler yetkisine dahildir. Hiç menü seçilmezse admin hesabı yönetim bölümlerine erişemez. Admin avatarlarını kullanabilir.</p>
+        <p className="account-empty">Oyun Odaları yetkisi Public Odalardaki tüm oyunları gösterir ve bu odalara girmeye izin verir. Bot ayarları Public odalar yetkisine, günlük görevler Sosyal özellikler yetkisine dahildir. Hiç menü seçilmezse admin hesabı yönetim bölümlerine erişemez. Admin avatarlarını kullanabilir.</p>
         <button className="primary-button" disabled={busy || loading}>{busy ? 'Kaydediliyor…' : editing ? 'Yetkileri güncelle' : 'Admin ata'}</button>
         {editing && <button type="button" className="secondary-button" disabled={busy} onClick={reset}>Vazgeç</button>}
       </form>
@@ -82,7 +90,7 @@ export function AdminAdministrators() {
           <div className="owned-room-info">
             <strong>{administrator.displayName} · Admin</strong>
             <small>{administrator.email}</small>
-            <small>{administrator.menus.map((menu) => ADMIN_SECTIONS.find(([key]) => key === menu)?.[1] ?? menu).join(', ') || 'Menü yetkisi yok'}</small>
+            <small>{administrator.menus.map(permissionName).join(', ') || 'Menü yetkisi yok'}</small>
           </div>
           <div className="admin-item-actions">
             <button type="button" className="secondary-button" disabled={busy} onClick={() => {
