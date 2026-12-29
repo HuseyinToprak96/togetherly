@@ -2406,6 +2406,21 @@ select:focus { outline: 1px solid #6f7450; }
     radial-gradient(ellipse at 50% 58%, rgba(112,92,216,.48), transparent 38%),
     linear-gradient(145deg,#17144d 0%,#211567 32%,#39206d 62%,#171441 100%);
 }
+.backgammon.backgammon-group-overlay {
+  position: fixed;
+  z-index: 120;
+  top: max(80px, 15dvh);
+  bottom: max(80px, env(safe-area-inset-bottom));
+  left: 50%;
+  width: min(680px, calc(100vw - 24px));
+  height: auto;
+  overflow-y: auto;
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 100vmax #0009, 0 16px 40px #0008;
+}
+.backgammon.backgammon-group-overlay.is-hidden { display: none; }
+.app-shell:has(.backgammon-group-overlay:not(.is-hidden), .group-tournament.is-backgammon-popup:not(.is-hidden):not(.is-pair-backgammon-playing)) .room-call-dock { z-index: 130; }
+.app-shell:has(.backgammon-group-overlay:not(.is-hidden), .group-tournament.is-backgammon-popup:not(.is-hidden):not(.is-pair-backgammon-playing)) .room-toast-stack { z-index: 200; }
 .backgammon.backgammon-live::before {
   content: "";
   position: absolute;

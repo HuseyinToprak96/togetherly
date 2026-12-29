@@ -7,6 +7,8 @@ import { useAppName } from '../lib/appIdentity'
 
 type Props = {
   game: BackgammonState | null
+  groupOverlay?: boolean
+  hidden?: boolean
   members: Member[]
   myAccountId?: string | null
   isPublic?: boolean
@@ -53,7 +55,7 @@ function BackgammonDie({ value }: { value: number }) {
 }
 
 export function Backgammon({
-  game, members, myAccountId, isPublic = false, requireParticipationToStart = false, publicGameParticipantAccountIds = [], connected,
+  game, groupOverlay = false, hidden = false, members, myAccountId, isPublic = false, requireParticipationToStart = false, publicGameParticipantAccountIds = [], connected,
   pairMode = false, pairGameQueue = null, pairGameTable = null,
   friendRequestsEnabled = false, friendIds = [], outgoingFriendIds = [], friendRequestBusy = null,
   friendsLoaded = false, onAddFriend = () => undefined,
@@ -215,7 +217,7 @@ export function Backgammon({
   }
 
   return (
-    <section className={`backgammon${game ? ' backgammon-live' : ''}${canAct ? ' is-my-turn' : ''}`} aria-label="Tavla">
+    <section className={`backgammon${game ? ' backgammon-live' : ''}${canAct ? ' is-my-turn' : ''}${groupOverlay ? ' backgammon-group-overlay' : ''}${hidden ? ' is-hidden' : ''}`} aria-label="Tavla">
       {game ? (
         <header className="backgammon-live-top">
           {onClose ? <button type="button" className="backgammon-live-icon" aria-label="Oyundan geri" onClick={onClose}>←</button>
@@ -264,7 +266,8 @@ export function Backgammon({
           </div>}
           <div className="backgammon-live-players">
             <div className={`backgammon-live-side backgammon-live-side-left${canAct && player === 0 ? ' is-turn' : ''}`}>
-              <Avatar avatarId={members.find((member) => member.accountId === game.players[0])?.avatarId}
+              <Avatar avatarId={members.find((member) => member.accountId === game.players[0])?.avatarId ??
+                tournamentPlayers?.find((playerInfo) => playerInfo.accountId === game.players[0])?.avatarId}
                 name={names[0]} className="backgammon-live-avatar" />
               <div className="backgammon-live-player-info">
                 <strong>{names[0]}</strong>
@@ -281,7 +284,8 @@ export function Backgammon({
                   <strong>{names[1]}</strong>
                   <small>{game.turn === 1 ? player === 1 ? '● SIRA SENDE' : '● Sıra' : 'Hazır'}</small>
                 </div>
-                <Avatar avatarId={members.find((member) => member.accountId === game.players[1])?.avatarId}
+                <Avatar avatarId={members.find((member) => member.accountId === game.players[1])?.avatarId ??
+                  tournamentPlayers?.find((playerInfo) => playerInfo.accountId === game.players[1])?.avatarId}
                   name={names[1]} className="backgammon-live-avatar" />
               </div>
               <div className="backgammon-live-score" aria-label={`Toplanan pullar: ${game.off[0]} – ${game.off[1]}`}>

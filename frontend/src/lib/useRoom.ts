@@ -869,6 +869,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       setPublicGameParticipation: (participate: boolean) => invoke('SetPublicGameParticipation', participate),
       setGroupTwoPlayerMode: (mode: NonNullable<RoomSnapshot['groupTwoPlayerMode']>) => invoke('SetGroupTwoPlayerMode', mode),
       joinTournament: (join: boolean) => invoke('JoinTournament', join),
+      prepareTournament: () => invoke('PrepareTournament'),
       startTournament: () => invoke('StartTournament'),
       watchTournamentMatch: (id: string) => invoke('WatchTournamentMatch', id),
       tournamentRoll: (id: string) => invoke('TournamentRoll', id),

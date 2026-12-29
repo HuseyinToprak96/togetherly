@@ -54,7 +54,7 @@ export function Preview() {
             onReact={noop} onTyping={noop} typingNames={[]} portalContainer={document.getElementById('root')!} unreadCount={1} chatRef={chatRef} onOpenChange={(open) => { if (open) setListenersOpen(false) }} connected />}/>
         <GroupTournament game="memory-match" mode="elimination" tournament={{ ...view, watchingMatch: watching,
           memoryMatch: { ...view.memoryMatch!, players: watching === 'semi-1' ? ['seed-0', 'seed-2'] : ['seed-4', 'seed-6'] } }}
-          members={members} myAccountId={observer.accountId} canManage connected serverOffset={0} onMode={noop} onJoin={noop} onStart={noop}
+          members={members} myAccountId={observer.accountId} canManage connected serverOffset={0} onMode={noop} onJoin={noop} onPrepare={noop} onStart={noop}
           onWatch={async (id) => setWatching(id)} onRoll={noop} onMove={noop} onFlip={noop} />
       </div>
     </div>

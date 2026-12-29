@@ -7,7 +7,8 @@ public sealed record TournamentRoundView(int Number, string Phase, TournamentMat
 public sealed record TournamentView(string Game, string Mode, TournamentPlayer[] Players,
     TournamentRoundView[] Rounds, IReadOnlyDictionary<Guid, int> Points, Guid[] Forfeited,
     bool Started, bool Finished, Guid? Champion, long? NextRoundAt, Guid? WatchingMatch,
-    BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch);
+    BackgammonSnapshot? Backgammon, MemoryMatchSnapshot? MemoryMatch,
+    TournamentMatchView[]? PreparedMatches = null);
 public sealed record TournamentMatchCheckpoint(Guid Id, TournamentPlayer[] Players, int[] Wins,
     Guid? Winner, bool Finished, BackgammonSnapshot? Backgammon, MemoryMatchCheckpoint? MemoryMatch);
 public sealed record TournamentSlotCheckpoint(TournamentPlayer First, TournamentPlayer? Second, TournamentMatchCheckpoint? Match);
@@ -15,7 +16,8 @@ public sealed record TournamentRoundCheckpoint(int Number, string Phase, Tournam
 public sealed record TournamentCheckpoint(string Game, string Mode, int MemoryDuration,
     TournamentPlayer[] Players, TournamentRoundCheckpoint[] Rounds, Dictionary<Guid, int> Points,
     Guid[] Forfeited, Dictionary<Guid, long> DisconnectedAt, TournamentPlayer?[][] LeagueRounds,
-    int LeagueRound, bool Started, bool Finished, Guid? Champion, long? NextRoundAt);
+    int LeagueRound, bool Started, bool Finished, Guid? Champion, long? NextRoundAt,
+    TournamentPlayer[]? PreparedPlayers = null);
 
 public sealed class TournamentMatch(TournamentPlayer first, TournamentPlayer second, string game, int memoryDuration)
 {
@@ -116,6 +118,7 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
     private readonly Dictionary<Guid, long> _disconnectedAt = [];
     private readonly Dictionary<Guid, long> _mismatchEndsAt = [];
     private readonly List<TournamentPlayer?[]> _leagueRounds = [];
+    private TournamentPlayer[]? _preparedPlayers;
     private int _leagueRound;
 
     public string Game { get; } = game is "backgammon" or "memory-match"
@@ -127,6 +130,7 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
     public IReadOnlyDictionary<Guid, int> Points => _points;
     public IReadOnlySet<Guid> Forfeited => _forfeited;
     public bool Started { get; private set; }
+    public bool HasPreparedMatches => _preparedPlayers is not null;
     public bool Finished { get; private set; }
     public Guid? Champion { get; private set; }
     public long? NextRoundAt { get; private set; }
@@ -136,7 +140,7 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
         _rounds.Select(round => new TournamentRoundCheckpoint(round.Number, round.Phase,
             round.Slots.Select(slot => new TournamentSlotCheckpoint(slot.First, slot.Second, slot.Match?.Checkpoint())).ToArray())).ToArray(),
         new(_points), _forfeited.ToArray(), new(_disconnectedAt), _leagueRounds.ToArray(), _leagueRound,
-        Started, Finished, Champion, NextRoundAt);
+        Started, Finished, Champion, NextRoundAt, _preparedPlayers);
 
     public static RoomTournament Restore(TournamentCheckpoint saved)
     {
@@ -156,6 +160,13 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
         };
         result._players.AddRange(saved.Players);
         var playerIds = saved.Players.Select(player => player.AccountId).ToHashSet();
+        if (saved.PreparedPlayers is { } prepared &&
+            (saved.Started || prepared.Length != saved.Players.Length ||
+             prepared.Any(player => player is null || !playerIds.Contains(player.AccountId)) ||
+             prepared.Select(player => player.AccountId).Distinct().Count() != prepared.Length))
+            throw new InvalidDataException("Kaydedilmiş turnuva eşleşmeleri geçersiz.");
+        result._preparedPlayers = saved.PreparedPlayers?.Select(player =>
+            saved.Players.Single(existing => existing.AccountId == player.AccountId)).ToArray();
         if (saved.Points.Keys.Any(id => !playerIds.Contains(id)) ||
             saved.Forfeited.Any(id => !playerIds.Contains(id)) ||
             saved.DisconnectedAt.Keys.Any(id => !playerIds.Contains(id)) ||
@@ -194,21 +205,31 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
         if (_players.Any(existing => existing.AccountId == player.AccountId)) return;
         if (_players.Count >= 16) throw new InvalidOperationException("Turnuva kontenjanı dolu.");
         _players.Add(player);
+        _preparedPlayers = null;
     }
 
     public void Leave(Guid accountId)
     {
         if (Started) throw new InvalidOperationException("Başlayan turnuvadan ayrılamazsın.");
-        _players.RemoveAll(player => player.AccountId == accountId);
+        if (_players.RemoveAll(player => player.AccountId == accountId) != 0) _preparedPlayers = null;
+    }
+
+    public void Prepare()
+    {
+        if (Started) throw new InvalidOperationException("Turnuva zaten başladı.");
+        if (_players.Count is < 3 or > 16) throw new InvalidOperationException("Turnuva için 3-16 oyuncu gerekli.");
+        _preparedPlayers = _players.ToArray();
+        Random.Shared.Shuffle(_preparedPlayers);
     }
 
     public void Start(long now)
     {
         if (Started) throw new InvalidOperationException("Turnuva zaten başladı.");
         if (_players.Count is < 3 or > 16) throw new InvalidOperationException("Turnuva için 3-16 oyuncu gerekli.");
+        if (_preparedPlayers is null) Prepare();
+        var shuffled = _preparedPlayers!;
+        _preparedPlayers = null;
         Started = true;
-        var shuffled = _players.ToArray();
-        Random.Shared.Shuffle(shuffled);
         foreach (var player in shuffled) _points[player.AccountId] = 0;
         if (Mode == "league")
         {
@@ -308,7 +329,30 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
                 round.Slots.Select(slot => new TournamentMatchView(slot.Match?.Id, slot.First, slot.Second,
                     slot.Match?.Wins.ToArray() ?? [], slot.Winner, slot.Finished)).ToArray())).ToArray(),
             new Dictionary<Guid, int>(_points), _forfeited.ToArray(), Started, Finished, Champion, NextRoundAt,
-            selected?.Id, selected?.Backgammon?.Snapshot(), selected?.MemoryMatch?.Snapshot());
+            selected?.Id, selected?.Backgammon?.Snapshot(), selected?.MemoryMatch?.Snapshot(), PreparedMatches());
+    }
+
+    private TournamentMatchView[]? PreparedMatches()
+    {
+        if (_preparedPlayers is not { } players) return null;
+        var pairs = new List<(TournamentPlayer first, TournamentPlayer? second)>();
+        if (Mode == "league")
+        {
+            var rotation = players.Cast<TournamentPlayer?>().ToList();
+            if (rotation.Count % 2 != 0) rotation.Add(null);
+            for (var i = 0; i < rotation.Count / 2; i++)
+                pairs.Add((rotation[i] ?? rotation[rotation.Count - 1 - i]!,
+                    rotation[i] is null ? null : rotation[rotation.Count - 1 - i]));
+        }
+        else
+        {
+            var size = 1;
+            while (size < players.Length) size *= 2;
+            var byes = size - players.Length;
+            for (var i = 0; i < byes; i++) pairs.Add((players[i], null));
+            for (var i = byes; i < players.Length; i += 2) pairs.Add((players[i], players[i + 1]));
+        }
+        return pairs.Select(pair => new TournamentMatchView(null, pair.first, pair.second, [], null, false)).ToArray();
     }
 
     public void CompleteGame(Guid matchId, int? winner, long now)
@@ -337,7 +381,12 @@ public sealed class RoomTournament(string game, string mode, int memoryDuration)
 
     public bool Tick(long now, IReadOnlySet<Guid> present)
     {
-        if (!Started) return _players.RemoveAll(player => !present.Contains(player.AccountId)) != 0;
+        if (!Started)
+        {
+            var removed = _players.RemoveAll(player => !present.Contains(player.AccountId)) != 0;
+            if (removed) _preparedPlayers = null;
+            return removed;
+        }
         if (Finished) return false;
         var changed = false;
         var expired = new List<Guid>();

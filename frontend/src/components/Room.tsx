@@ -236,6 +236,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [publicBanBusy, setPublicBanBusy] = useState(false)
   const publicBanDialogRef = useRef<HTMLDialogElement>(null)
   const [showGames, setShowGames] = useState(false)
+  const [groupBackgammonHidden, setGroupBackgammonHidden] = useState(false)
+  const [previousGroupBackgammonActive, setPreviousGroupBackgammonActive] = useState(false)
   const [colorTurnHidden, setColorTurnHidden] = useState(false)
   const [showSeatPrompt, setShowSeatPrompt] = useState(false)
   const [previousSeatPromptKey, setPreviousSeatPromptKey] = useState<string | null>(null)
@@ -438,6 +440,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }, [showSeatPrompt])
 
   const seatPromptKey = state?.isPublic && !state.isOneToOne && state.activeGame &&
+    !(isGroupTwoPlayerRoom && state.activeGame === 'backgammon') &&
     !(isGroupTwoPlayerRoom && (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') && state.groupTwoPlayerMode !== 'pair') &&
     state.activeGame !== 'taboo' && state.activeGame !== 'element-parkour' && state.activeGame !== 'renk-sirasi' &&
     (!me?.accountId || !state.publicGameParticipantAccountIds.includes(me.accountId))
@@ -648,10 +651,15 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const privateTeamGame = state && PRIVATE_TEAM_GAME_IDS.includes(state.activeGame as PrivateTeamGameId)
     ? state.activeGame as PrivateTeamGameId : null
   const drawGuessActive = Boolean(gamesEnabled && state?.teamGame?.game === 'draw-guess')
+  const groupBackgammonActive = Boolean(gamesEnabled && isGroupTwoPlayerRoom && state?.activeGame === 'backgammon')
+  if (previousGroupBackgammonActive !== groupBackgammonActive) {
+    setPreviousGroupBackgammonActive(groupBackgammonActive)
+    if (groupBackgammonActive) setGroupBackgammonHidden(false)
+  }
   const roomGameActive = Boolean(gamesEnabled && state && (
     privateTeamGame && (Boolean(state.teamGame) || privateTeamGame === 'pisti' || privateTeamGame === 'batak') ||
     state.activeGame === 'element-parkour' ||
-    state.activeGame === 'backgammon' ||
+    state.activeGame === 'backgammon' && !groupBackgammonActive ||
     state.activeGame === 'memory-match' ||
     state.activeGame === 'okey101' ||
     pairTableActive
@@ -2231,13 +2239,17 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             canManage={canManageRoom} connected={status === 'online'} serverOffset={state.serverOffset}
             inVoiceSeat={me?.seatIndex != null}
             pairInProgress={Boolean(state.backgammon && state.backgammon.winner === null || state.memoryMatch && !state.memoryMatch.finished)}
-            onMode={room.setGroupTwoPlayerMode} onJoin={room.joinTournament} onStart={room.startTournament}
+            onMode={room.setGroupTwoPlayerMode} onJoin={room.joinTournament} onPrepare={room.prepareTournament} onStart={room.startTournament}
+            hidden={state.activeGame === 'backgammon' && groupBackgammonHidden}
+            onDismiss={() => setGroupBackgammonHidden(true)}
             onWatch={room.watchTournamentMatch} onRoll={room.tournamentRoll}
             onMove={room.tournamentMove} onFlip={room.tournamentFlip} />
         )}
         {gamesEnabled && !pairGameLobbyActive && (!isGroupTwoPlayerRoom || state.groupTwoPlayerMode === 'pair') && state.activeGame === 'backgammon' && (state.isOneToOne || state.isPublic) && (
           <Backgammon
             game={state.backgammon}
+            groupOverlay={groupBackgammonActive}
+            hidden={groupBackgammonActive && groupBackgammonHidden}
             members={state.members}
             myAccountId={me?.accountId}
             isPublic={state.isPublic}
@@ -2259,9 +2271,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onCancelQueue={() => room.cancelRoomPairGameQueue('backgammon')}
             onRoll={room.rollBackgammon}
             onMove={room.moveBackgammon}
-            onClose={state.isPublic ? undefined : () => void selectGame(null)}
+            onClose={groupBackgammonActive ? () => setGroupBackgammonHidden(true) : state.isPublic ? undefined : () => void selectGame(null)}
           />
         )}
+        {groupBackgammonActive && groupBackgammonHidden && <button type="button" className="secondary-button"
+          onClick={() => setGroupBackgammonHidden(false)}>Tavlaya dön</button>}
         {gamesEnabled && !pairGameLobbyActive && (!isGroupTwoPlayerRoom || state.groupTwoPlayerMode === 'pair') && state.activeGame === 'memory-match' && (state.isOneToOne || state.isPublic) && (
           <MemoryMatch
             game={state.memoryMatch}

@@ -108,6 +108,7 @@ export type TournamentView = {
   mode: 'league' | 'elimination'
   players: TournamentPlayer[]
   rounds: { number: number; phase: string; matches: TournamentMatch[] }[]
+  preparedMatches?: TournamentMatch[] | null
   points: Record<string, number>
   forfeited: string[]
   started: boolean

@@ -13,6 +13,7 @@
     import { flushSync } from 'react-dom'
     import { createRoot } from 'react-dom/client'
     import { Backgammon } from '/src/components/Backgammon.tsx'
+    import { GroupTournament } from '/src/components/GroupTournament.tsx'
     import { MemoryMatch } from '/src/components/MemoryMatch.tsx'
 
     const e = React.createElement
@@ -44,6 +45,22 @@
       stage('memory-wide', 740, 800, game(MemoryMatch, memory(16))),
       stage('backgammon-small', 288, 560, game(Backgammon, backgammon)),
       stage('backgammon-wide', 740, 800, game(Backgammon, backgammon)),
+      e('div', { id: 'group-room', className: 'app-shell room-group-two-player-game' },
+        e('div', { className: 'room-main-flow' },
+          e('div', { className: 'room-seats' }, e('div', { className: 'room-seat-grid' },
+            e('div', { className: 'room-seat-item' }), e('div', { className: 'room-seat-item' }))),
+          e('div', { className: 'room-content' }, e(GroupTournament, {
+            game: 'backgammon', mode: 'elimination', members, myAccountId: 'one',
+            tournament: {
+              players: members, points: {}, forfeited: [], started: true, finished: false,
+              watchingMatch: 'match', backgammon, memoryMatch: null,
+              rounds: [{ number: 1, phase: 'elimination', matches: [{
+                id: 'match', first: members[0], second: members[1], wins: [], winner: null, finished: false,
+              }] }],
+            },
+            canManage: true, connected: true, serverOffset: 0, onMode: noop, onJoin: noop,
+            onPrepare: noop, onStart: noop, onWatch: noop, onRoll: noop, onMove: noop, onFlip: noop,
+          })))),
     )))
 
     const rect = (element) => element.getBoundingClientRect()
@@ -72,6 +89,16 @@
         stones.push(stone.width)
       }
       check(stones[1] > stones[0], 'stones do not scale with board width')
+      const group = document.getElementById('group-room')
+      check(getComputedStyle(group.querySelector('.room-seat-grid')).display === 'grid',
+        'group backgammon changed the seat layout')
+      const popup = rect(group.querySelector('.group-tournament'))
+      const board = rect(group.querySelector('.backgammon-board'))
+      check(popup.left >= 0 && popup.right <= innerWidth && popup.top >= 0 && popup.bottom <= innerHeight,
+        'group tournament popup exceeds viewport')
+      check(board.width > 0 && board.height > 0 && board.left >= popup.left - 1 &&
+        board.right <= popup.right + 1 && board.top >= popup.top - 1 && board.bottom <= popup.bottom + 1,
+        'group tournament board is clipped')
       document.body.dataset.result = 'ok'
     } catch (error) {
       document.body.dataset.result = error.message

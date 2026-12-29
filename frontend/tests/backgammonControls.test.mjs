@@ -245,3 +245,16 @@ test('finished game shows replay actions in a dismissible and reopenable dialog'
   ui.render()
   assert.ok(find(ui.render(), (element) => element.props?.role === 'dialog'))
 })
+
+test('tournament player snapshots supply avatars when players are no longer room members', () => {
+  const ui = harness([], {
+    members: [],
+    tournamentPlayers: [
+      { accountId: 'one', displayName: 'Bir', avatarId: 'avatar-one' },
+      { accountId: 'two', displayName: 'İki', avatarId: 'avatar-two' },
+    ],
+  })
+  const avatars = ui.render().filter((element) =>
+    element.type?.name === 'Avatar' && element.props?.className === 'backgammon-live-avatar')
+  assert.deepEqual(avatars.map((element) => element.props.avatarId), ['avatar-one', 'avatar-two'])
+})

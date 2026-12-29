@@ -21,12 +21,14 @@ test('game boards and controls fit available space and stones scale with the boa
   try {
     await server.listen()
     const url = new URL('tests/fixtures/roomGameResponsive.html', server.resolvedUrls.local[0]).href
-    const { stdout } = await promisify(execFile)(chrome, [
-      '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
-      `--user-data-dir=${profile}`, '--window-size=390,844', '--virtual-time-budget=5000', '--dump-dom', url,
-    ], { timeout: 75000, maxBuffer: 4 * 1024 * 1024 })
-    const result = stdout.match(/data-result="([^"]*)"/)?.[1]
-    assert.equal(result, 'ok', `Responsive layout failed: ${result ?? 'no result'}`)
+    for (const size of ['390,844', '1280,900']) {
+      const { stdout } = await promisify(execFile)(chrome, [
+        '--headless', '--disable-gpu', '--disable-dev-shm-usage', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+        `--user-data-dir=${profile}`, `--window-size=${size}`, '--virtual-time-budget=5000', '--dump-dom', url,
+      ], { timeout: 75000, maxBuffer: 4 * 1024 * 1024 })
+      const result = stdout.match(/data-result="([^"]*)"/)?.[1]
+      assert.equal(result, 'ok', `Responsive layout failed at ${size}: ${result ?? 'no result'}`)
+    }
   } finally {
     await server.close()
     await rm(profile, { recursive: true, force: true })

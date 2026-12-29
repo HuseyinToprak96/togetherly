@@ -1,13 +1,27 @@
 .group-tournament { --tour-bg: #101e39; --tour-surface: #1a2c4c; --tour-card: #23395a; --tour-text: #f3f7ff; --tour-muted: #b7c8e1; --tour-line: #455d80; box-sizing: border-box; min-width: 0; color: var(--tour-text); background: var(--tour-bg); border: 1px solid var(--tour-line); border-radius: 20px; padding: 18px; transition: background-color .6s ease, color .6s ease, border-color .6s ease; }
 :root[data-app-theme="day"] .group-tournament { --tour-bg: #eef5ff; --tour-surface: #fff; --tour-card: #e5eefb; --tour-text: #182b49; --tour-muted: #536884; --tour-line: #bccce2; }
+.group-tournament.is-backgammon-popup { position: fixed; z-index: 120; top: 50%; left: 50%; width: min(680px, calc(100vw - 24px)); max-height: min(80dvh, 800px); overflow-y: auto; transform: translate(-50%, -50%); box-shadow: 0 0 0 100vmax #0009, 0 16px 40px #0008; }
+.group-tournament.is-backgammon-popup.is-hidden { display: none; }
+.group-tournament.is-backgammon-popup .tournament-header > button { border: 0; color: var(--tour-text); background: transparent; font-size: 1.7rem; }
+.tournament-prepared { margin-top: 16px; padding: 14px; border: 1px solid var(--tour-line); border-radius: 14px; background: var(--tour-surface); }
+.tournament-prepared h3, .tournament-prepared p { margin: 0 0 8px; }
+.group-tournament.is-pair-backgammon-playing { display: none; }
+.group-tournament.is-tournament-backgammon-playing { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; border: 0; background: transparent; }
+.group-tournament.is-backgammon-popup.is-tournament-backgammon-playing { top: max(80px, 15dvh); bottom: max(80px, env(safe-area-inset-bottom)); height: auto; max-height: none; transform: translateX(-50%); }
+.group-tournament.is-tournament-backgammon-playing > :not(.tournament-watch) { display: none; }
+.group-tournament.is-tournament-backgammon-playing .tournament-watch { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; margin: 0; }
+.group-tournament.is-tournament-backgammon-playing .tournament-watch > h3 { display: none; }
+.group-tournament.is-tournament-backgammon-playing .tournament-watch .backgammon.backgammon-live { width: 100%; min-height: 0; flex: 1 1 auto; }
 .room-game-active .room-content > .group-tournament { flex: 0 0 auto; margin-top: 8px; }
 .room-game-active .room-content > .group-tournament:has(.tournament-intro) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.room-game-active .room-content > .group-tournament.is-tournament-backgammon-playing { flex: 1 1 0; min-height: 0; margin-top: 0; overflow: hidden; }
 .group-tournament button { font: inherit; cursor: pointer; transition: background-color .45s ease, border-color .45s ease, transform .45s ease, opacity .45s ease; }
 .group-tournament button:disabled { cursor: default; opacity: .58; }
 .tournament-header, .tournament-section-heading, .tournament-intro { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 .tournament-header h2, .tournament-intro h3, .tournament-section-heading h3, .tournament-standings h3 { margin: 0; }
 .tournament-header p, .tournament-section-heading p, .tournament-kicker { color: #82aaf4; font-size: .72rem; font-weight: 800; letter-spacing: .14em; margin: 0 0 4px; }
 .tournament-header > span, .tournament-section-heading small { color: var(--tour-muted); font-size: .8rem; }
+.tournament-section-heading small { display: inline-flex; align-items: center; padding: 7px 10px; border: 1px solid var(--tour-line); border-radius: 999px; color: var(--tour-text); background: var(--tour-surface); font-weight: 800; }
 .tournament-modes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .tournament-modes button, .tournament-actions button { padding: 9px 14px; border: 1px solid var(--tour-line); border-radius: 12px; color: var(--tour-text); background: var(--tour-surface); }
 .tournament-modes button[aria-pressed="true"], .tournament-actions button:last-of-type { color: #fff; background: #355ec7; border-color: #537ce0; }
@@ -29,7 +43,9 @@
 .tournament-standings li { padding: 8px; border-bottom: 1px solid var(--tour-line); }
 .tournament-standings li span { display: inline-block; width: calc(100% - 80px); }
 .tournament-scroll { display: flex; align-items: stretch; gap: 34px; overflow-x: auto; padding: 20px 10px 24px; overscroll-behavior-x: contain; touch-action: pan-x pan-y; scrollbar-color: #6486c2 transparent; }
-.tournament-round { flex: 0 0 230px; display: flex; flex-direction: column; justify-content: space-around; gap: 18px; animation: tournament-round-enter 1.4s ease both; }
+.tournament-round { flex: 0 0 360px; display: flex; flex-direction: column; gap: 12px; animation: tournament-round-enter 1.4s ease both; }
+.tournament-round-matches { display: flex; gap: 12px; min-width: 0; overflow-x: auto; padding: 8px 10px 16px; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; touch-action: pan-x pan-y; scrollbar-color: #6486c2 transparent; scrollbar-width: thin; }
+.tournament-round-matches > .tournament-match { flex: 0 0 clamp(180px, 62vw, 230px); scroll-snap-align: start; }
 @keyframes tournament-round-enter { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
 .tournament-round h4 { margin: 0; color: var(--tour-muted); font-size: .85rem; }
 .tournament-round h4 span { float: right; font-size: .7rem; }
@@ -37,13 +53,17 @@
 .tournament-match:not(:disabled):hover { border-color: #79a3ff; transform: translateY(-2px); }
 .tournament-match.is-selected, .tournament-match.is-selected:not(:disabled):hover { z-index: 1; border-color: #79a3ff; box-shadow: 0 8px 24px #07132980, 0 0 0 2px #79a3ff; transform: scale(1.06); }
 .tournament-match:disabled { opacity: 1; }
-.tournament-round:not(:last-child) .tournament-match::after { content: ''; position: absolute; top: 50%; right: -34px; width: 33px; border-top: 1px solid var(--tour-line); }
 .tournament-player { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; }
 .tournament-player strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tournament-player em { font-style: normal; font-weight: 800; }
 .tournament-player.is-loser { color: var(--tour-muted); }
 .tournament-match-divider { text-align: center; color: var(--tour-muted); font-size: .62rem; letter-spacing: .12em; }
 .tournament-watch > h3 { color: var(--tour-text); }
+.tournament-watch.is-swipeable { touch-action: pan-y; }
+.tournament-watch-navigation { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 10px 0; color: var(--tour-text); text-align: center; font-size: .8rem; }
+.tournament-watch-navigation span { flex: 1; }
+.tournament-watch-navigation strong { display: block; }
+.tournament-watch-navigation button { flex: 0 0 44px; height: 44px; border: 1px solid var(--tour-line); border-radius: 12px; color: var(--tour-text); background: var(--tour-surface); font-size: 1.3rem; }
 .tournament-watch .backgammon, .tournament-watch .memory-match { min-height: 550px; }
-@media (max-width: 600px) { .group-tournament { padding: 12px; border-radius: 14px; } .tournament-header > span { font-size: .7rem; } .tournament-intro { align-items: stretch; flex-direction: column; padding: 14px; } .tournament-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; } .tournament-round { flex-basis: 210px; } .tournament-watch .backgammon, .tournament-watch .memory-match { min-height: 500px; } }
+@media (max-width: 600px) { .group-tournament { padding: 12px; border-radius: 14px; } .tournament-header > span { font-size: .7rem; } .tournament-intro { align-items: stretch; flex-direction: column; padding: 14px; } .tournament-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; } .tournament-round { flex-basis: min(340px, calc(100vw - 52px)); } .tournament-watch .backgammon, .tournament-watch .memory-match { min-height: 500px; } }
 @media (prefers-reduced-motion: reduce) { .group-tournament, .group-tournament button { transition: none; } .tournament-round { animation: none; } }

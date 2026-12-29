@@ -135,6 +135,33 @@ Check(watchTournament.CanWatch(watchingPlayer, concurrentMatches[1].Id) &&
       watchTournament.NextRoundAt is null && !watchTournament.Advance(3000),
     "finished players can spectate but the next round waits for every match");
 
+foreach (var mode in new[] { "elimination", "league" })
+foreach (var count in Enumerable.Range(3, 14))
+{
+    var prepared = new RoomTournament("backgammon", mode, 90);
+    foreach (var index in Enumerable.Range(0, count))
+        prepared.Join(new TournamentPlayer(Guid.NewGuid(), $"Hazır {index}", null));
+    prepared.Prepare();
+    var preview = prepared.ViewFor(null, null).PreparedMatches!;
+    Check(!prepared.Started && prepared.CurrentRound is null && preview.Length > 0,
+        "preparing creates a preview without starting games");
+    prepared = RoomTournament.Restore(JsonSerializer.Deserialize<TournamentCheckpoint>(
+        JsonSerializer.Serialize(prepared.Checkpoint()))!);
+    prepared.Start(0);
+    var actual = prepared.CurrentRound!.Slots;
+    Check(preview.Select(m => (m.First.AccountId, m.Second?.AccountId))
+            .SequenceEqual(actual.Select(slot => (slot.First.AccountId, slot.Second?.AccountId))) &&
+          actual.Where(slot => slot.Second is not null).All(slot => slot.Match?.Backgammon is not null),
+        "prepared matches survive restore and all start together with identical pairings");
+}
+var changedRoster = new RoomTournament("backgammon", "elimination", 90);
+foreach (var index in Enumerable.Range(0, 3))
+    changedRoster.Join(new TournamentPlayer(Guid.NewGuid(), $"Katılımcı {index}", null));
+changedRoster.Prepare();
+changedRoster.Leave(changedRoster.Players[0].AccountId);
+Check(!changedRoster.HasPreparedMatches && changedRoster.ViewFor(null, null).PreparedMatches is null,
+    "changing the roster invalidates prepared pairings");
+
 var restoredTournament = RoomTournament.Restore(JsonSerializer.Deserialize<TournamentCheckpoint>(
     JsonSerializer.Serialize(watchTournament.Checkpoint()))!);
 Check(restoredTournament.CurrentRound?.Slots.Count == 2 &&
@@ -5405,6 +5432,27 @@ Check(publicGameLive.Members["public-player-one"].SeatIndex == 0 &&
     "players and other voice members keep their seats when a public game starts");
 Check(!publicGameLive.IsInVoice(publicGameLive.Members["public-spectator"], LiveRoom.Now()),
     "spectator sending likes is not in voice");
+foreach (var count in new[] { 2, 3 })
+{
+    var ids = Enumerable.Range(0, count).Select(_ => Guid.NewGuid()).ToArray();
+    var room = presence.GetOrCreate(Guid.NewGuid(), true, false, ids[0], false, 4, true);
+    room.ActiveGame = "backgammon";
+    for (var index = 0; index < count; index++)
+    {
+        var connectionId = $"direct-pair-{room.Id:N}-{index}";
+        room.Members[connectionId] = new LiveMember(connectionId, $"Oyuncu {index}", false, false,
+            index == 0, ids[index], IsRoomOwner: index == 0, SeatIndex: index);
+        presence.Track(connectionId, room.Id);
+    }
+    var ownerConnection = room.Members.Values.Single(member => member.IsRoomOwner).ConnectionId;
+    var ownerHub = new RoomHub(rooms, presence, usage, wallet, moderation, games, tabooCards, avatars, privateCalls,
+        socialFeatures, activityPayments, okey101Settings, okey101Matchmaking, durationPolicy, database: database)
+    { Context = new TestContext(ownerConnection), Clients = new TestCallerClients(hub.Proxy) };
+    await ownerHub.SetGroupTwoPlayerMode("pair");
+    Check(count == 2 ? room.Backgammon?.Snapshot().Players.SequenceEqual(ids) == true :
+        room.Backgammon is null && room.PublicGameParticipants.Count == 0,
+        "pair mode starts with exactly two seated players and requires selection when more are present");
+}
 foreach (var gameId in new[] { "backgammon", "memory-match" })
 {
     foreach (var cardKind in new RoomCardKind?[] { RoomCardKind.Daily, RoomCardKind.Unlimited, null })
@@ -5488,6 +5536,14 @@ foreach (var gameId in new[] { "backgammon", "memory-match" })
     catch (HubException) { }
     try { await tournamentHubs[1].StartTournament(); throw new Exception("non-manager started tournament"); }
     catch (HubException) { }
+    if (gameId == "backgammon")
+    {
+        try { await tournamentHubs[0].StartTournament(); throw new Exception("unprepared tournament started"); }
+        catch (HubException) { }
+        try { await tournamentHubs[1].PrepareTournament(); throw new Exception("non-manager prepared tournament"); }
+        catch (HubException) { }
+        await tournamentHubs[0].PrepareTournament();
+    }
     await tournamentHubs[0].StartTournament();
     var matches = tournamentRoom.Tournament!.CurrentRound!.Slots.Select(slot => slot.Match).OfType<TournamentMatch>().ToArray();
     var activePlayer = Array.IndexOf(tournamentIds, matches[0].Players[0].AccountId);
