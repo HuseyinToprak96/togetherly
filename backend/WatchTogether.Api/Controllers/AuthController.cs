@@ -25,7 +25,8 @@ public sealed class AuthController(
     GoldWalletService wallet,
     AvatarVisibilityService avatars,
     SocialFeatureSettings features,
-    ModerationService moderation) : ControllerBase
+    ModerationService moderation,
+    AdminDailyLoginNotifications dailyLoginNotifications) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -89,6 +90,8 @@ public sealed class AuthController(
             throw;
         }
         await SettleReferralRewardAsync(accountRecord);
+        await dailyLoginNotifications.RecordNewMemberAsync(account.Id, account.DisplayName, cancellationToken);
+        await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, cancellationToken);
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord)));
     }
 
@@ -119,6 +122,7 @@ public sealed class AuthController(
 
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);
         await SettleReferralRewardAsync(account);
+        await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, CancellationToken.None);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
         return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique));
     }
@@ -173,6 +177,7 @@ public sealed class AuthController(
             return Unauthorized();
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (account is null) return Unauthorized();
+        await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, HttpContext.RequestAborted);
         if (!account.IsGuest) await wallet.EnsureWalletAsync(accountId);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
         return Ok(ToDto(await EnsureFriendCodeAsync(account), usernameUnique, await wallet.GetBalanceAsync(accountId)));

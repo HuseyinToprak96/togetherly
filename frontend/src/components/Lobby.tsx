@@ -2255,7 +2255,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </span>}
                 </button>}
               <div className={`profile-hero-body${editingUsername ? ' is-editing' : ''}`}>
-                <button type="button" className="profile-avatar-button profile-hero-avatar" aria-label="Avatar seç"
+                <button type="button" className="profile-avatar-button profile-hero-avatar" data-audit-action="profile-avatar" aria-label="Avatar seç"
                   onClick={() => { setAvatarError(null); setOwnedAvatars(null); setAvatarPreviewId(null); setAvatarDialogOpen(true) }}>
                   <Avatar avatarId={account.avatarId} name={account.displayName} />
                 </button>
@@ -2266,7 +2266,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <input value={newUsername} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
                           title={USERNAME_VALIDATION_MESSAGE} required autoFocus
                           onChange={(e) => setNewUsername(e.target.value)} aria-label="Kullanıcı adı" />
-                        <button className="profile-icon-button" type="submit" aria-label="Kullanıcı adını kaydet" title="Kaydet"
+                        <button className="profile-icon-button" type="submit" data-audit-action="profile-save-name" aria-label="Kullanıcı adını kaydet" title="Kaydet"
                           disabled={socialBusy !== null || newUsername.trim().length < 2}><ActionIcon name="save" /></button>
                         <button className="profile-icon-button" type="button" aria-label="Kullanıcı adı düzenlemesini iptal et" title="İptal"
                           disabled={socialBusy === 'username'} onClick={() => { setEditingUsername(false); setSocialError(null) }}><ActionIcon name="cancel" /></button>
@@ -2276,16 +2276,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                         <h2>{account.displayName}</h2>
                         <ActionMenu label="Profil işlemleri">
                           <button type="button"
+                            data-audit-action="profile-edit-name"
                             onClick={() => { setNewUsername(account.displayName); setSocialError(null); setSocialMessage(null); setEditingUsername(true) }}>
                             <ActionIcon name="edit" /><span>Kullanıcı adını düzenle</span>
                           </button>
                           <button type="button"
+                            data-audit-action="profile-edit-about"
                             onClick={() => { setAboutDraft(account.about ?? ''); setAboutError(null); setEditingAbout(true) }}>
                             <ActionIcon name="edit" /><span>Hakkında bilgisini düzenle</span>
                           </button>
                           {goldEnabled && <button
                             id="account-gold-history-tab"
                             type="button"
+                            data-audit-action="profile-gold-history"
                             aria-controls="account-gold-history-panel"
                             onClick={() => setProfileSubtab('gold-history')}>
                             <ActionIcon name="gold" /><span>Altın geçmişi</span>
@@ -2293,7 +2296,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                           <button type="button" onClick={() => setBlockedDialogOpen(true)}>
                             <ActionIcon name="blocked" /><span>Engellediklerim</span>
                           </button>
-                          <button type="button" onClick={() => setProfileSubtab('calls')}>
+                          <button type="button" data-audit-action="profile-calls" onClick={() => setProfileSubtab('calls')}>
                             <ActionIcon name="call" /><span>Aramalar</span>
                           </button>
                           {appearanceAvailable && <button type="button" onClick={() => onChooseAppearance(!modernAppearance)}>
@@ -2323,7 +2326,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <div className="account-about-footer">
                         <small>{aboutDraft.length}/100</small>
                         <div className="profile-edit-actions">
-                          <button className="profile-icon-button" type="submit" aria-label="Hakkında bilgisini kaydet" title="Kaydet"
+                          <button className="profile-icon-button" type="submit" data-audit-action="profile-save-about" aria-label="Hakkında bilgisini kaydet" title="Kaydet"
                             disabled={aboutBusy || aboutDraft === (account.about ?? '')}><ActionIcon name="save" /></button>
                           <button className="profile-icon-button" type="button" aria-label="Hakkında düzenlemesini iptal et" title="İptal"
                             disabled={aboutBusy} onClick={() => { setEditingAbout(false); setAboutDraft(account.about ?? ''); setAboutError(null) }}><ActionIcon name="cancel" /></button>
@@ -2485,6 +2488,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <nav className="profile-section-tabs" role="tablist" aria-label="Profil bölümleri">
               <button
                 id="account-friends-tab"
+                data-audit-action="profile-friends"
                 role="tab"
                 aria-selected={visibleProfileSubtab === 'friends'}
                 aria-controls="account-friends-panel"
@@ -2497,6 +2501,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               </button>
               {goldEnabled && <button
                 id="account-wallet-tab"
+                data-audit-action="profile-wallet"
                 role="tab"
                 aria-selected={visibleProfileSubtab === 'wallet'}
                 aria-controls="account-wallet-panel"
@@ -2507,7 +2512,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
               >
                 <ActionIcon name="wallet" /> <b>Cüzdan</b>
               </button>}
-              <button id="account-rooms-tab" role="tab" aria-selected={visibleProfileSubtab === 'rooms'}
+              <button id="account-rooms-tab" data-audit-action="profile-rooms" role="tab" aria-selected={visibleProfileSubtab === 'rooms'}
                 aria-controls="account-rooms-panel" className={visibleProfileSubtab === 'rooms' ? 'active' : ''}
                 onClick={() => setProfileSubtab('rooms')}>
                 <ActionIcon name="rooms" /> <b>Odalarım</b>

@@ -524,6 +524,27 @@ export type AdminAnalytics = {
     averageCompletionMilliseconds: number
   }[]
 }
+export type AdminDailyActivityUser = {
+  accountId: string
+  displayName: string
+  isGuest: boolean
+  lastActiveAt: number | null
+}
+export type AdminDailyActivity = {
+  date: string
+  activeUsers: AdminDailyActivityUser[]
+  inactiveUsers: AdminDailyActivityUser[]
+}
+export type AdminDailyLoginNotification = { accountId: string; displayName: string; timestamp: number }
+export type AdminDailyLoginNotificationPage = {
+  window: string
+  unreadCount: number
+  notifications: AdminDailyLoginNotification[]
+}
+export type AdminNewMemberNotificationPage = {
+  unreadCount: number
+  notifications: AdminDailyLoginNotification[]
+}
 
 export class ApiError extends Error {
   readonly status: number
@@ -999,6 +1020,18 @@ export const removeAdministrator = (accountId: string) =>
 export const getAdminMembers = (search: string, page: number) =>
   request<AdminMembersPage>(`/api/admin/members?search=${encodeURIComponent(search)}&page=${page}`)
 export const getAdminAnalytics = () => request<AdminAnalytics>('/api/admin/analytics')
+export const getAdminDailyActivity = (date: string) =>
+  request<AdminDailyActivity>(`/api/admin/analytics/daily-activity?${new URLSearchParams({ date })}`, { cache: 'no-store' })
+export const getAdminDailyLoginNotifications = () =>
+  request<AdminDailyLoginNotificationPage>('/api/admin/members/daily-logins', { cache: 'no-store' })
+export const markAdminDailyLoginNotificationsSeen = () =>
+  request<void>('/api/admin/members/daily-logins/seen', { method: 'POST' })
+export const getAdminNewMemberNotifications = () =>
+  request<AdminNewMemberNotificationPage>('/api/admin/members/new-members', { cache: 'no-store' })
+export const markAdminNewMemberNotificationsSeen = (accountIds: string[]) =>
+  request<void>('/api/admin/members/new-members/seen', {
+    method: 'POST', body: JSON.stringify(accountIds),
+  })
 export type GameAnalyticsMatch = {
   id: string
   startedAt: number

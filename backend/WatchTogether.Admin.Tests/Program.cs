@@ -2211,6 +2211,36 @@ async Task CheckGroupMessages()
 }
 var reportTestDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
     GoogleCredential.FromAccessToken("test"), config);
+using var pushServices = new ServiceCollection().AddHttpClient().BuildServiceProvider();
+var testPushQueue = new WebPushQueue(pushServices.GetRequiredService<IServiceScopeFactory>(),
+    pushServices.GetRequiredService<IHttpClientFactory>(), config, NullLogger<WebPushQueue>.Instance);
+var reportModeration = new ModerationService(reportTestDatabase, config);
+var reportDailyLoginNotifications = new AdminDailyLoginNotifications(reportTestDatabase, reportModeration,
+    testPushQueue, NullLogger<AdminDailyLoginNotifications>.Instance);
+var loginAlertAccount = Guid.NewGuid();
+await reportDailyLoginNotifications.RecordFirstLoginAsync(loginAlertAccount, "İlk giriş", default);
+await reportDailyLoginNotifications.RecordFirstLoginAsync(loginAlertAccount, "İlk giriş", default);
+var loginAlertPage = await reportDailyLoginNotifications.GetCurrentAsync(admin, default);
+Check(loginAlertPage.UnreadCount == 1 && loginAlertPage.Notifications is [{ AccountId: var firstLoginAccount }] &&
+      firstLoginAccount == loginAlertAccount,
+    "daily first-login alerts are deduplicated per account within the current noon-to-noon window");
+Check(AdminDailyLoginNotifications.WindowKey(new DateTimeOffset(2026, 12, 29, 8, 59, 0, TimeSpan.Zero)) == "2026122812" &&
+      AdminDailyLoginNotifications.WindowKey(new DateTimeOffset(2026, 12, 29, 9, 0, 0, TimeSpan.Zero)) == "2026122912",
+    "first-login notification windows switch at exactly noon in Turkey");
+await reportDailyLoginNotifications.MarkCurrentSeenAsync(admin, default);
+Check((await reportDailyLoginNotifications.GetCurrentAsync(admin, default)).UnreadCount == 0,
+    "opening the member section clears the unread first-login count");
+var newMemberAccount = Guid.NewGuid();
+await reportDailyLoginNotifications.RecordNewMemberAsync(newMemberAccount, "Yeni üye", default);
+await reportDailyLoginNotifications.RecordNewMemberAsync(newMemberAccount, "Yeni üye", default);
+var newMemberNotifications = await reportDailyLoginNotifications.GetUnseenNewMembersAsync(default);
+Check(newMemberNotifications.UnreadCount == 1 &&
+      newMemberNotifications.Notifications is [{ AccountId: var notifiedMember }] &&
+      notifiedMember == newMemberAccount,
+    "new-member notifications are deduplicated and remain separate from daily first-login alerts");
+await reportDailyLoginNotifications.MarkNewMembersSeenAsync([newMemberAccount], default);
+Check((await reportDailyLoginNotifications.GetUnseenNewMembersAsync(default)).UnreadCount == 0,
+    "viewing new-member notifications clears only the selected unseen member");
 var analyticsRoomId = Guid.NewGuid();
 var activityAuditForFilters = new ActivityAuditService(reportTestDatabase, NullLogger<ActivityAuditService>.Instance);
 var roomAnalyticsPresence = new RoomPresence();
@@ -2256,6 +2286,14 @@ var filteredActivity = await activityAuditForFilters.QueryAsync(DateOnly.FromDat
 Check(filteredActivity.Entries is [{ Source: "ui", Action: "room.button" }],
     "activity audit filters by source and action while preserving account and room scopes");
 Check(ActivityAuditDescriptions.Describe("ui", "room.open-games") == "Oda: Oyunlar düğmesine basıldı" &&
+      ActivityAuditDescriptions.Describe("ui", "lobby.nav-rooms") == "Odalar bölümüne girdi" &&
+      ActivityAuditDescriptions.Describe("ui", "lobby.nav-games") == "Günlük oyunlar bölümüne girdi" &&
+      ActivityAuditDescriptions.Describe("ui", "lobby.nav-tasks") == "Günlük görevler bölümüne girdi" &&
+      ActivityAuditDescriptions.Describe("ui", "lobby.nav-messages") == "Mesajlar bölümüne girdi" &&
+      ActivityAuditDescriptions.Describe("ui", "lobby.profile-gold-history") == "Altın geçmişine baktı" &&
+      ActivityAuditDescriptions.Describe("ui", "lobby.screen") == "Ana sayfayı açtı" &&
+      ActivityAuditDescriptions.Describe("ui", "room.mic-on") == "Mikrofonunu açtı" &&
+      ActivityAuditDescriptions.Describe("hub", "RoomHub.TakeSeat") == "Mikrofon koltuğuna oturdu" &&
       ActivityAuditDescriptions.Describe("http", "POST Auth.Login") == "Hesaba giriş isteği" &&
       ActivityAuditDescriptions.Describe("http", "POST Unknown.Action") == "Sunucu isteği (işlem türü belirtilmemiş)" &&
       ActivityAuditDescriptions.Describe("ui", "admin.section-service-requests").Contains("Servis istekleri") &&
@@ -2277,6 +2315,58 @@ Check(auditFirst.Entries.Length == 100 && auditFirst.NextCursor is not null && a
       auditSecond.NextCursor is null && auditFirst.Entries.Concat(auditSecond.Entries).Select(entry => entry.Id).Distinct().Count() == 180 &&
       auditFirst.Entries.Zip(auditFirst.Entries.Skip(1)).All(pair => string.CompareOrdinal(pair.First.Id, pair.Second.Id) > 0),
     "filtered activity pages include every matching entry newest first without duplicates");
+var hiddenAuditActor = Guid.NewGuid();
+var mixedActivityRows = activityRows.ToDictionary(item => item.Key, item =>
+    item.Value with { AccountId = int.Parse(item.Key[^2..], NumberStyles.HexNumber) % 2 == 0 ? hiddenAuditActor : null });
+var mixedActivityDb = new FirebaseRealtimeDatabase(new HttpClient(new PagedFirebase<ActivityAuditEntry>(mixedActivityRows)),
+    GoogleCredential.FromAccessToken("test"), config);
+var mixedActivity = new ActivityAuditService(mixedActivityDb, NullLogger<ActivityAuditService>.Instance);
+var mixedFirst = await mixedActivity.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow), null, null, false, null, default,
+    excludedAccounts: new HashSet<Guid> { hiddenAuditActor });
+var mixedSecond = await mixedActivity.QueryAsync(DateOnly.FromDateTime(DateTime.UtcNow), null, null, false, mixedFirst.NextCursor, default,
+    excludedAccounts: new HashSet<Guid> { hiddenAuditActor });
+Check(mixedFirst.Entries.Length == 100 && mixedSecond.Entries.Length == 80 && mixedSecond.NextCursor is null &&
+      mixedFirst.Entries.Concat(mixedSecond.Entries).All(entry => entry.AccountId != hiddenAuditActor),
+    "protected actors are excluded before activity pagination");
+var dailyActivityDate = DateOnly.FromDateTime(DateTime.UtcNow);
+var dailyActivityStart = new DateTimeOffset(dailyActivityDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc))
+    .ToUnixTimeMilliseconds();
+var dailyActiveAccount = Guid.NewGuid();
+var oldestActivityAccount = Guid.NewGuid();
+var dailyInactiveAccount = Guid.NewGuid();
+var dailyGuestAccount = Guid.NewGuid();
+var dailyBotAccount = Guid.NewGuid();
+var dailyFutureAccount = Guid.NewGuid();
+var dailyActivityAccounts = new Dictionary<string, FirebaseAccountRecord>
+{
+    [dailyActiveAccount.ToString("N")] = new(dailyActiveAccount, "", "", "Etkin", "", 0),
+    [oldestActivityAccount.ToString("N")] = new(oldestActivityAccount, "", "", "Eski etkin", "", 0),
+    [dailyInactiveAccount.ToString("N")] = new(dailyInactiveAccount, "", "", "Pasif", "", 0),
+    [dailyGuestAccount.ToString("N")] = new(dailyGuestAccount, "", "", "Misafir", "", 0, IsGuest: true),
+    [dailyBotAccount.ToString("N")] = new(dailyBotAccount, "", "", "Bot", "", 0, IsBot: true),
+    [dailyFutureAccount.ToString("N")] = new(dailyFutureAccount, "", "", "Gelecek hesap", "", dailyActivityStart + 86_400_000)
+};
+var dailyActivityRows = Enumerable.Range(0, 1_205).Select(index =>
+{
+    var timestamp = dailyActivityStart + 10_000 + index;
+    var key = $"{timestamp:D13}-{index:x32}";
+    var accountId = index == 0 ? oldestActivityAccount : dailyActiveAccount;
+    return new ActivityAuditEntry(key, timestamp, accountId, null, null, null, "ui", "lobby.screen", "observed", null);
+}).ToDictionary(entry => entry.Id, entry => entry);
+var dailyActivityDb = new FirebaseRealtimeDatabase(
+    new HttpClient(new PagedFirebase<ActivityAuditEntry>(dailyActivityRows, dailyActivityAccounts)),
+    GoogleCredential.FromAccessToken("test"), config);
+var dailyActivityReport = await new ActivityAuditService(dailyActivityDb, NullLogger<ActivityAuditService>.Instance)
+    .GetDailyActivityAsync(dailyActivityDate, default);
+Check(dailyActivityReport.ActiveUsers.Length == 2 &&
+      dailyActivityReport.ActiveUsers.Single(user => user.AccountId == dailyActiveAccount).LastActiveAt ==
+          dailyActivityStart + 11_204 &&
+      dailyActivityReport.ActiveUsers.Single(user => user.AccountId == oldestActivityAccount).LastActiveAt ==
+          dailyActivityStart + 10_000 &&
+      dailyActivityReport.InactiveUsers.Select(user => user.AccountId).ToHashSet()
+          .SetEquals([dailyInactiveAccount, dailyGuestAccount]) &&
+      dailyActivityReport.InactiveUsers.Single(user => user.AccountId == dailyGuestAccount).IsGuest,
+    "daily activity scans beyond 1,001 events, keeps each user's last event, and excludes bots and future accounts");
 var serviceRows = Enumerable.Range(0, 360).Select(index =>
 {
     var key = $"{paginationNow - 1000 + index:D13}-{index:x32}";
@@ -2479,6 +2569,87 @@ Check(gameAnalyticsPage.Summary.TotalMatches == 1 && gameAnalyticsPage.Summary.U
       gameAnalyticsPage.Matches is [{ RoomName: "Analiz odası", IsPublic: false, Players.Length: 2 }] &&
       gameAnalyticsPage.Matches[0].Players.Single(player => player.AccountId == analyticsPlayerTwo).Team == 1,
     "game analytics records opponents, room type, team assignments and preference totals");
+var analyticsDelegate = Guid.NewGuid();
+var unconfiguredAdminName = Guid.NewGuid();
+await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{analyticsDelegate:N}"] = new FirebaseDelegatedAdminRecord(analyticsDelegate, admin, 1, ["overview"]),
+    [$"accounts/{admin:N}"] = new FirebaseAccountRecord(admin, "", "", "Admin", "", 0),
+    [$"accounts/{analyticsDelegate:N}"] = new FirebaseAccountRecord(analyticsDelegate, "", "", "Yetkili admin", "", 0),
+    [$"accounts/{unconfiguredAdminName:N}"] = new FirebaseAccountRecord(unconfiguredAdminName, "", "", "Admin", "", 0)
+});
+var hiddenAnalyticsMatch = Guid.NewGuid();
+var hiddenAnalyticsOpponent = Guid.NewGuid();
+await gameAnalytics.RecordStartedAsync(hiddenAnalyticsMatch, "team-quiz", "oyuncu-eşleşmesi", analyticsRoomId,
+    "Analiz odası", false,
+    [new GameAnalyticsParticipant(analyticsDelegate, "Yönetici", analyticsRoomId, 0),
+        new GameAnalyticsParticipant(hiddenAnalyticsOpponent, "Diğer oyuncu", analyticsRoomId, 1)]);
+await gameAnalytics.RecordStartedAsync(Guid.NewGuid(), "taboo", "oda", analyticsRoomId, "Analiz odası", true,
+    [new GameAnalyticsParticipant(admin, "Asıl yönetici", analyticsRoomId, 0),
+        new GameAnalyticsParticipant(Guid.NewGuid(), "Diğer oyuncu", analyticsRoomId, 1)]);
+var privacyController = new AdminAnalyticsController(reportTestDatabase,
+    new ModerationService(reportTestDatabase, config), new RoomPresence(), gameAnalytics, activityAuditForFilters,
+    roomAnalyticsService, reportDailyLoginNotifications);
+As(privacyController, analyticsDelegate);
+Check(await privacyController.DailyActivity(analyticsDay.ToString("yyyy-MM-dd"), default) is ForbidResult,
+    "delegated admins cannot access the primary-admin daily activity report");
+Check(await privacyController.DailyMemberLogins(default) is ForbidResult &&
+      await privacyController.MarkDailyMemberLoginsSeen(default) is ForbidResult,
+    "delegated admins cannot read or clear the primary-admin member-login badge");
+Check(await privacyController.NewMemberNotifications(default) is ForbidResult &&
+      await privacyController.MarkNewMemberNotificationsSeen([], default) is ForbidResult,
+    "delegated admins cannot read or clear new-member notifications");
+As(privacyController, unconfiguredAdminName);
+Check(await privacyController.DailyActivity(analyticsDay.ToString("yyyy-MM-dd"), default) is ForbidResult,
+    "an account named Admin without configured primary-admin access is denied the daily activity report");
+Check(await privacyController.DailyMemberLogins(default) is ForbidResult,
+    "an account named Admin without configured primary-admin access cannot read login notifications");
+As(privacyController, analyticsDelegate);
+var delegateMatches = (GameAnalyticsPage)((OkObjectResult)await privacyController.GameMatches(
+    analyticsDay.ToString("yyyy-MM-dd"), analyticsDay.ToString("yyyy-MM-dd"),
+    "team-quiz", "oyuncu-eşleşmesi", null, null, default)).Value!;
+Check(delegateMatches.Summary.TotalMatches == 1 &&
+      delegateMatches.Matches.All(match => match.Players.All(player => player.AccountId != analyticsDelegate)),
+    "delegated analytics excludes protected players from matches and summaries before filtering and pagination");
+var opponentMatches = (GameAnalyticsPage)((OkObjectResult)await privacyController.GameMatches(
+    analyticsDay.ToString("yyyy-MM-dd"), analyticsDay.ToString("yyyy-MM-dd"),
+    "team-quiz", null, hiddenAnalyticsOpponent, null, default)).Value!;
+Check(opponentMatches.Summary.TotalMatches == 0 && opponentMatches.Matches.Length == 0,
+    "filtering by an opponent cannot reveal a protected administrator's match");
+var primaryPlayerMatches = (GameAnalyticsPage)((OkObjectResult)await privacyController.GameMatches(
+    analyticsDay.ToString("yyyy-MM-dd"), analyticsDay.ToString("yyyy-MM-dd"),
+    "taboo", null, admin, null, default)).Value!;
+Check(primaryPlayerMatches.Summary.TotalMatches == 0 && primaryPlayerMatches.Matches.Length == 0,
+    "delegated administrators cannot view the primary administrator's game matches");
+As(privacyController, admin);
+var dailyActivityResponse = await privacyController.DailyActivity(analyticsDay.ToString("yyyy-MM-dd"), default);
+Check(dailyActivityResponse is OkObjectResult { Value: DailyActivityReport } &&
+      ((DailyActivityReport)((OkObjectResult)dailyActivityResponse).Value!).InactiveUsers
+          .Any(user => user.AccountId == admin),
+    "the account named Admin can access their daily activity report");
+Check(await privacyController.DailyActivity("not-a-date", default) is BadRequestObjectResult &&
+      await privacyController.DailyActivity(DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-90))
+          .ToString("yyyy-MM-dd"), default) is BadRequestObjectResult,
+    "daily activity rejects malformed dates and dates outside the 90-day audit retention window");
+Check(await privacyController.DailyMemberLogins(default) is OkObjectResult &&
+      await privacyController.MarkDailyMemberLoginsSeen(default) is NoContentResult,
+    "the primary administrator can read and clear the new daily first-login badge");
+var seenMember = Guid.NewGuid();
+var unseenMember = Guid.NewGuid();
+await reportDailyLoginNotifications.RecordNewMemberAsync(seenMember, "Görülen üye", default);
+await reportDailyLoginNotifications.RecordNewMemberAsync(unseenMember, "Yeni üye", default);
+Check(await privacyController.MarkNewMemberNotificationsSeen(["invalid"], default) is BadRequestObjectResult &&
+      (await reportDailyLoginNotifications.GetUnseenNewMembersAsync(default)).UnreadCount == 2,
+    "invalid new-member identifiers are rejected without clearing notifications");
+Check(await privacyController.MarkNewMemberNotificationsSeen([seenMember.ToString()], default) is NoContentResult &&
+      (await reportDailyLoginNotifications.GetUnseenNewMembersAsync(default)).Notifications is [{ AccountId: var remainingMember }] &&
+      remainingMember == unseenMember,
+    "standard serialized account identifiers clear only the selected new-member notifications");
+var primaryMatches = (GameAnalyticsPage)((OkObjectResult)await privacyController.GameMatches(
+    analyticsDay.ToString("yyyy-MM-dd"), analyticsDay.ToString("yyyy-MM-dd"),
+    "team-quiz", "oyuncu-eşleşmesi", null, null, default)).Value!;
+Check(primaryMatches.Matches.Any(match => match.Players.Any(player => player.AccountId == analyticsDelegate)),
+    "primary administrators retain access to delegated administrator game analytics");
 await gameAnalytics.CompleteAsync(analyticsMatchId, "Takım 1", "completed");
 var completedMatchAnalytics = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay,
     "team-quiz", "oyuncu-eşleşmesi", analyticsPlayerOne, null, default);
@@ -2528,10 +2699,19 @@ for (var index = 0; index < 50; index++)
 var firstAnalyticsPage = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, null, null, null, null, default);
 var secondAnalyticsPage = await gameAnalytics.QueryAsync(analyticsDay, analyticsDay, null, null, null,
     firstAnalyticsPage.NextCursor, default);
-Check(firstAnalyticsPage.Summary.TotalMatches == 53 && firstAnalyticsPage.Matches.Length == 50 &&
-      firstAnalyticsPage.NextCursor is not null && secondAnalyticsPage.Matches.Length == 3 &&
+Check(firstAnalyticsPage.Summary.TotalMatches == 55 && firstAnalyticsPage.Matches.Length == 50 &&
+      firstAnalyticsPage.NextCursor is not null && secondAnalyticsPage.Matches.Length == 5 &&
       secondAnalyticsPage.NextCursor is null,
     "game match analytics paginate without dropping records and keep the full summary");
+As(privacyController, analyticsDelegate);
+var privacyFirstPage = (GameAnalyticsPage)((OkObjectResult)await privacyController.GameMatches(
+    analyticsDay.ToString("yyyy-MM-dd"), analyticsDay.ToString("yyyy-MM-dd"), null, null, null, null, default)).Value!;
+var privacySecondPage = (GameAnalyticsPage)((OkObjectResult)await privacyController.GameMatches(
+    analyticsDay.ToString("yyyy-MM-dd"), analyticsDay.ToString("yyyy-MM-dd"), null, null, null, privacyFirstPage.NextCursor, default)).Value!;
+Check(privacyFirstPage.Summary.TotalMatches == 53 && privacyFirstPage.Matches.Length == 50 &&
+      privacySecondPage.Matches.Length == 3 && privacySecondPage.NextCursor is null &&
+      privacyFirstPage.Matches.Concat(privacySecondPage.Matches).All(match => match.Players.All(player => player.AccountId != analyticsDelegate)),
+    "protected matches stay hidden across analytics pages and summary totals");
 var parkourPlayers = new[]
 {
     new GameAnalyticsParticipant(Guid.NewGuid(), "Kor", analyticsRoomId, 0),
@@ -2554,7 +2734,7 @@ Check(okeyPairAnalytics.Summary.TotalMatches == 1 &&
     "game analytics include co-op parkour and team-matched 101 Okey");
 var gameAnalyticsController = new AdminAnalyticsController(reportTestDatabase,
     new ModerationService(reportTestDatabase, config), new RoomPresence(), gameAnalytics, activityAuditForFilters,
-    roomAnalyticsService);
+    roomAnalyticsService, reportDailyLoginNotifications);
 As(gameAnalyticsController, admin);
 Check(await gameAnalyticsController.GameMatches(analyticsDay.ToString("yyyy-MM-dd"),
         analyticsDay.ToString("yyyy-MM-dd"), null, null, null, null, default) is OkObjectResult,
@@ -2641,14 +2821,45 @@ Check(await reportRoomsController.ReportAlerts(default) is OkObjectResult,
     "delegated administrators with both permissions can view room report alerts");
 var activityController = new AdminActivityController(new ActivityAuditService(reportTestDatabase,
     NullLogger<ActivityAuditService>.Instance), new ModerationService(reportTestDatabase, config), reportTestDatabase);
+var privacyAudit = new ActivityAuditService(reportTestDatabase, NullLogger<ActivityAuditService>.Instance);
+await privacyAudit.RecordAsync(roomsAndReportsAdmin, "Atanmış yönetici", groupPublicRoomId, "Group test",
+    "ui", "room.button", "observed");
+await privacyAudit.RecordAsync(admin, "Asıl yönetici", groupPublicRoomId, "Group test",
+    "ui", "room.button", "observed");
+await privacyAudit.RecordAsync(reporter, "Üye", groupPublicRoomId, "Group test", "ui", "room.button", "observed");
 As(activityController, roomsOnlyAdmin);
 Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, groupPublicRoomId,
         false, null, default) is OkObjectResult,
     "public-room administrators can view a public room's scoped activity timeline");
+var delegatedTimeline = (ActivityAuditPage)((OkObjectResult)await activityController.Get(
+    DateTime.UtcNow.ToString("yyyy-MM-dd"), null, groupPublicRoomId, false, null, default)).Value!;
+Check(delegatedTimeline.Entries.Any(entry => entry.AccountId == reporter) &&
+      delegatedTimeline.Entries.All(entry => entry.AccountId != roomsAndReportsAdmin && entry.AccountId != admin),
+    "delegated room timelines show members but hide primary and delegated administrators");
+var filteredDelegateTimeline = (ActivityAuditPage)((OkObjectResult)await activityController.Get(
+    DateTime.UtcNow.ToString("yyyy-MM-dd"), roomsAndReportsAdmin, groupPublicRoomId, false, null, default)).Value!;
+Check(filteredDelegateTimeline.Entries.Length == 0, "account filtering cannot reveal a protected administrator");
+await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{roomsAndReportsAdmin:N}"] = null,
+    [$"moderation/adminHistory/{roomsAndReportsAdmin:N}"] = true
+});
+var formerAdminTimeline = (ActivityAuditPage)((OkObjectResult)await activityController.Get(
+    DateTime.UtcNow.ToString("yyyy-MM-dd"), roomsAndReportsAdmin, groupPublicRoomId, false, null, default)).Value!;
+Check(formerAdminTimeline.Entries.Length == 0, "former administrators remain protected in room timelines");
+await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/admins/{roomsAndReportsAdmin:N}"] =
+        new FirebaseDelegatedAdminRecord(roomsAndReportsAdmin, admin, 1, ["public-rooms", "reports"])
+});
 Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, Guid.Empty,
         false, null, default) is ForbidResult,
     "public-room administrators cannot use the scoped activity timeline for private rooms");
 As(activityController, admin);
+var primaryTimeline = (ActivityAuditPage)((OkObjectResult)await activityController.Get(
+    DateTime.UtcNow.ToString("yyyy-MM-dd"), roomsAndReportsAdmin, groupPublicRoomId, false, null, default)).Value!;
+Check(primaryTimeline.Entries.Any(entry => entry.AccountId == roomsAndReportsAdmin),
+    "primary administrators can view delegated administrator activity");
 var httpActivityResult = await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"),
     filterAuditAccount, analyticsRoomId, false, null, default, "http");
 Check(httpActivityResult is OkObjectResult { Value: ActivityAuditPage { Entries: [{ Source: "http" }] } } &&
@@ -9530,7 +9741,10 @@ Check(await avatarController.Remove("mushroom", default) is OkObjectResult &&
     "retry resets affected accounts while preserving other selections");
 try { await publicPlayerHub.SetAvatar("mushroom"); throw new Exception("removed avatar was selectable in room"); }
 catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selected in a room"); }
-var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet, avatars, socialFeatures, moderation);
+var authDailyLoginNotifications = new AdminDailyLoginNotifications(database, moderation, testPushQueue,
+    NullLogger<AdminDailyLoginNotifications>.Instance);
+var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet,
+    avatars, socialFeatures, moderation, authDailyLoginNotifications);
 Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
     "guest profile creation is disabled");
 Check((await authController.Register(new RegisterRequest(
@@ -9543,9 +9757,33 @@ var emailFreeRequest = JsonSerializer.Deserialize<RegisterRequest>(
     """{"password":"long-test-password","displayName":"NoEmailUser123","isAdultConfirmed":true,"confirmPassword":"long-test-password"}""",
     new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 var emailFreeResponse = (AuthResponse)((OkObjectResult)(await authController.Register(emailFreeRequest)).Result!).Value!;
+Check((await authDailyLoginNotifications.GetCurrentAsync(admin, default)).Notifications
+        .Count(notification => notification.AccountId == emailFreeResponse.Account.Id) == 1,
+    "successful registration records the member's first login notification for the current noon-to-noon period");
 Check(emailFreeResponse.Account.Email == "" &&
       (await authController.Login(new LoginRequest("noemailuser123", "long-test-password"))).Result is OkObjectResult,
     "members can register without email and sign in with a case-insensitive username");
+Check((await authDailyLoginNotifications.GetCurrentAsync(admin, default)).Notifications
+        .Count(notification => notification.AccountId == emailFreeResponse.Account.Id) == 1,
+    "a repeated login in the same notification period does not create another member badge");
+var sessionClock = new TestClock { Now = new DateTimeOffset(2001, 1, 2, 8, 59, 0, TimeSpan.Zero) };
+var sessionNotifications = new AdminDailyLoginNotifications(database, moderation, testPushQueue,
+    NullLogger<AdminDailyLoginNotifications>.Instance, sessionClock);
+var sessionAuthController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database),
+    wallet, avatars, socialFeatures, moderation, sessionNotifications);
+As(sessionAuthController, emailFreeResponse.Account.Id);
+await sessionAuthController.Me();
+await sessionAuthController.Me();
+Check((await sessionNotifications.GetCurrentAsync(admin, default)).Notifications
+        .Count(notification => notification.AccountId == emailFreeResponse.Account.Id) == 1,
+    "an existing session records only one first-login notification before noon");
+sessionClock.Now = sessionClock.Now.AddMinutes(1);
+await sessionAuthController.Me();
+Check((await sessionNotifications.GetCurrentAsync(admin, default)).Notifications
+        .Count(notification => notification.AccountId == emailFreeResponse.Account.Id) == 1 &&
+      (await sessionNotifications.GetUnseenNewMembersAsync(default)).Notifications
+        .Any(notification => notification.AccountId == emailFreeResponse.Account.Id),
+    "an existing session records a new first login after noon without clearing new-member notifications");
 Check((await authController.Register(emailFreeRequest)).Result is ConflictObjectResult,
     "email-free registration rejects duplicate usernames");
 var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
@@ -9688,8 +9926,9 @@ Check((await authController.MarkUpdateNotesSeen(new UpdateNotesSeenRequest("bad.
         "configured root administrators cannot be removed");
     Check(await roleController.RemoveAdministrator(delegatedId, default) is NoContentResult &&
           !await moderation.IsAdministratorAsync(delegatedId) &&
-          !await moderation.CanAccessAdminMenuAsync(delegatedId, "members"),
-        "removing admin status immediately revokes delegated access");
+          !await moderation.CanAccessAdminMenuAsync(delegatedId, "members") &&
+          (await moderation.GetProtectedAdminAccountsAsync()).Contains(delegatedId),
+        "removing admin status immediately revokes access and preserves activity privacy");
     Check((await authController.ChangeAvatar(new("admin-gold"), default)).Result is ObjectResult { StatusCode: 403 },
         "non-admin cannot reselect an owned admin portrait");
     await authController.ChangeAvatar(new("bee"), default);
@@ -10295,10 +10534,20 @@ sealed class TestClock : TimeProvider
     public override DateTimeOffset GetUtcNow() => Now;
 }
 
-sealed class PagedFirebase<T>(Dictionary<string, T> rows) : HttpMessageHandler
+sealed class PagedFirebase<T>(
+    Dictionary<string, T> rows,
+    Dictionary<string, FirebaseAccountRecord>? accounts = null) : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        var path = Uri.UnescapeDataString(request.RequestUri!.AbsolutePath.Trim('/'));
+        if (path.EndsWith(".json", StringComparison.Ordinal)) path = path[..^5];
+        if (path == "accounts" && accounts is not null)
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(accounts,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web)), Encoding.UTF8, "application/json")
+            });
         var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
         var limit = int.Parse(query["limitToLast"].ToString(), CultureInfo.InvariantCulture);
         var endAt = query.TryGetValue("endAt", out var value) ? JsonSerializer.Deserialize<string>(value.ToString()) : null;

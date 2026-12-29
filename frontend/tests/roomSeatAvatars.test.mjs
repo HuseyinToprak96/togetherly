@@ -48,7 +48,7 @@ test('room seat previews have no edge shadows and room counts stay at the card t
   assert.match(lobbySource, /className="public-room-counts"><RoomCardCounts/)
 })
 
-test('seat avatars fill their frames while participant lists retain the wider framing', async (t) => {
+test('seat and room-card portraits fill their frames while participant lists retain the wider framing', async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
     try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
@@ -67,14 +67,22 @@ test('seat avatars fill their frames while participant lists retain the wider fr
         <span class="avatar-art room-seat-avatar" style="width:100px;height:150px">${image}</span>
       </div>
       <span class="avatar-art cinema-seat-avatar" style="width:100px;height:150px">${image}</span>
-      <div class="private-room-portrait" style="width:100px;height:150px">
-        <span class="avatar-art" style="width:100px;height:150px">${image}</span>
-      </div>
+      <article class="private-room-card" style="width:min(600px,90vw)">
+        <div class="private-room-portrait"><span class="avatar-art">${image}</span></div>
+        <div class="private-room-content">Herkese açık oda</div>
+      </article>
+      <article class="private-room-card one-to-one" style="width:min(600px,90vw)">
+        <div class="private-room-portrait"><span class="avatar-art">${image}</span></div>
+        <div class="private-room-content">İkili oda</div>
+        <div class="private-room-portrait"><span class="avatar-art">${image}</span></div>
+      </article>
       <pre id="result"></pre><script>
         document.querySelector('#result').textContent = btoa(JSON.stringify(
           [...document.querySelectorAll('.avatar-custom-image')].map(img => {
             const frame = img.parentElement.getBoundingClientRect(), box = img.getBoundingClientRect(), style = getComputedStyle(img);
-            return { parent: img.parentElement.className, width: box.width / frame.width, height: box.height / frame.height, fit: style.objectFit, position: style.objectPosition, radius: style.borderRadius };
+            const portrait = img.closest('.private-room-portrait');
+            const portraitBox = portrait?.getBoundingClientRect();
+            return { parent: img.parentElement.className, portrait: !!portrait, card: portrait?.closest('.private-room-card')?.className, width: box.width / frame.width, height: box.height / frame.height, frameWidth: portraitBox ? frame.width / portraitBox.width : 1, frameHeight: portraitBox ? frame.height / portraitBox.height : 1, left: box.left - frame.left, top: box.top - frame.top, fit: style.objectFit, position: style.objectPosition, radius: style.borderRadius };
           })
         ));
       </script>`)
@@ -86,13 +94,19 @@ test('seat avatars fill their frames while participant lists retain the wider fr
       const encoded = result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1]
       assert.ok(encoded, 'browser did not return measurements')
       const checks = JSON.parse(Buffer.from(encoded, 'base64').toString())
-      assert.equal(checks.length, 5)
+      assert.equal(checks.length, 7)
+      assert.equal(checks.filter((check) => check.portrait && check.card === 'private-room-card').length, 1)
+      assert.equal(checks.filter((check) => check.portrait && check.card === 'private-room-card one-to-one').length, 2)
       for (const check of checks) {
-        const seat = /(?:room-seat-avatar|cinema-seat-avatar)/.test(check.parent)
-        const size = seat ? 1 : 0.9
+        const fillsFrame = check.portrait || /(?:room-seat-avatar|cinema-seat-avatar)/.test(check.parent)
+        const size = fillsFrame ? 1 : 0.9
         assert.ok(Math.abs(check.width - size) < 0.01 && Math.abs(check.height - size) < 0.01, JSON.stringify(check))
-        assert.equal(check.fit, seat ? 'cover' : 'contain')
-        if (seat) assert.equal(check.position, '50% 0%')
+        assert.equal(check.fit, fillsFrame ? 'cover' : 'contain')
+        if (fillsFrame) assert.equal(check.position, '50% 0%')
+        if (check.portrait) {
+          assert.ok(Math.abs(check.frameWidth - 1) < 0.01 && Math.abs(check.frameHeight - 1) < 0.01, JSON.stringify(check))
+          assert.ok(Math.abs(check.left) < 0.01 && Math.abs(check.top) < 0.01, JSON.stringify(check))
+        }
         assert.equal(check.radius, '0px')
       }
     }

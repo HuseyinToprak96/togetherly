@@ -23,6 +23,10 @@ public sealed class ActivityEventsController(ActivityAuditService audit, RoomPre
          "section-games", "section-social", "section-buttons", "section-avatars", "section-public-rooms", "section-administrators", "section-activity",
          "section-service-requests", "section-daily-games", "section-daily-tasks", "section-bot-settings",
          "nav-tasks", "nav-games", "nav-rooms", "nav-messages", "nav-profile", "nav-public-rooms", "nav-private-rooms", "nav-vs",
+         "profile-gold-history", "profile-wallet", "profile-friends", "profile-rooms", "profile-calls",
+         "daily-game-zip", "daily-game-sudoku", "daily-game-back", "daily-game-replay", "daily-game-hint",
+         "daily-game-undo", "message-open-conversation", "message-open-group", "message-create-group", "message-send",
+         "profile-avatar", "profile-edit-name", "profile-save-name", "profile-edit-about", "profile-save-about",
          "mic-on", "mic-off", "camera-on", "camera-off", "camera-switch", "listener", "room-settings-open", "invite-open",
          "room-minimize", "player-mode", "singer-select", "music-volume"];
 

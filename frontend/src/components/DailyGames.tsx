@@ -369,7 +369,8 @@ export function DailyGames({ accountId, isMember, onSignIn }: {
         {overview.games.map((game) => {
           const label = gameLabels[game.type]
           return <section className="daily-game-summary" key={game.type}>
-            <button type="button" className={`daily-game-card daily-game-card-${game.type}`} onClick={() => void start(game.type)} disabled={busy}>
+            <button type="button" className={`daily-game-card daily-game-card-${game.type}`}
+              data-audit-action={`daily-game-${game.type}`} onClick={() => void start(game.type)} disabled={busy}>
               <span className={`daily-game-icon ${game.type}`} aria-hidden="true">{label.icon}</span>
               <span className="daily-game-card-copy"><strong>{label.name}</strong>
                 <small>{game.difficulty ? `${difficultyLabels[game.difficulty]} · ` : ''}{game.elapsedMilliseconds !== null
@@ -549,7 +550,7 @@ function DailyGameScreen({
   }
 
   return <div className="daily-game-screen">
-    <button className="daily-game-back" type="button" disabled={busy} onClick={onBack}>‹ Oyunlara dön</button>
+    <button className="daily-game-back" type="button" data-audit-action="daily-game-back" disabled={busy} onClick={onBack}>‹ Oyunlara dön</button>
     <header className="daily-game-screen-heading">
       <div><span className="daily-games-kicker">BUGÜNÜN BULMACASI</span><h2>{label.name}</h2>
         <p>{game.difficulty ? `${difficultyLabels[game.difficulty]} seviye · ` : ''}
@@ -622,16 +623,16 @@ function DailyGameScreen({
         <span>{practice
           ? 'Admin pratik denemeleri resmi sıralamayı ve ödülü değiştirmez.'
           : game.rank === 1 ? 'Günün en iyi süresi! Kart ödülün 12.00’de dağıtılacak.' : `Günlük sıralamadaki yerin: ${game.rank ?? '—'}`}</span>
-        {canReplay && <button type="button" className="daily-game-replay" onClick={onPractice}>↻ Tekrar oyna</button>}
+        {canReplay && <button type="button" className="daily-game-replay" data-audit-action="daily-game-replay" onClick={onPractice}>↻ Tekrar oyna</button>}
       </div> : <>
         <div className="daily-game-progress">
           {game.type === 'zip'
             ? <span>İlerleme <strong>{zipPath.length} / {zipCellCount} kare</strong></span>
             : <span>Dolu kare <strong>{sudokuValues.filter((value) => value !== '0').length} / 36</strong></span>}
-          {game.type === 'zip' && <button type="button" disabled={busy || zipPath.length === 0}
+          {game.type === 'zip' && <button type="button" data-audit-action="daily-game-undo" disabled={busy || zipPath.length === 0}
             onClick={undoZipStep}>↶ Geri al</button>}
           {hintRules && <div className="daily-game-help">
-            <button type="button" aria-describedby="daily-game-hint-rule"
+            <button type="button" data-audit-action="daily-game-hint" aria-describedby="daily-game-hint-rule"
               disabled={busy || !isMember || hintSecondsRemaining > 0 ||
                 (game.type === 'zip' ? zipPath.length >= zipCellCount :
                   findMiniSudokuHintCell(game.sudokuPuzzle ?? '', sudokuValues, sudokuSelection) < 0)}

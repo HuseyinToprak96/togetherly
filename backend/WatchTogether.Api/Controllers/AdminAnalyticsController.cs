@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using WatchTogether.Api.Moderation;
@@ -16,7 +17,8 @@ public sealed class AdminAnalyticsController(
     RoomPresence presence,
     GameAnalyticsService gameAnalytics,
     ActivityAuditService activityAudit,
-    RoomUsageAnalyticsService roomUsageAnalytics) : ControllerBase
+    RoomUsageAnalyticsService roomUsageAnalytics,
+    AdminDailyLoginNotifications dailyLoginNotifications) : ControllerBase
 {
     [HttpGet("members")]
     public async Task<IActionResult> Members([FromQuery] string? search, [FromQuery] int page = 1, CancellationToken cancellationToken = default)
@@ -131,13 +133,73 @@ public sealed class AdminAnalyticsController(
         });
     }
 
+    [HttpGet("analytics/daily-activity")]
+    public async Task<IActionResult> DailyActivity([FromQuery] string date, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await IsPrimaryAdmin(accountId, cancellationToken)) return Forbid();
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var day))
+            return BadRequest(new { detail = "Geçerli bir tarih seç." });
+        try
+        {
+            var result = await activityAudit.GetDailyActivityAsync(day, cancellationToken);
+            Response.Headers.CacheControl = "no-store";
+            return Ok(result);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return BadRequest(new { detail = "Tarih son 90 gün içinde olmalı." });
+        }
+    }
+
+    [HttpGet("members/daily-logins")]
+    public async Task<IActionResult> DailyMemberLogins(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await IsPrimaryAdmin(accountId, cancellationToken)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dailyLoginNotifications.GetCurrentAsync(accountId, cancellationToken));
+    }
+
+    [HttpPost("members/daily-logins/seen")]
+    public async Task<IActionResult> MarkDailyMemberLoginsSeen(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await IsPrimaryAdmin(accountId, cancellationToken)) return Forbid();
+        await dailyLoginNotifications.MarkCurrentSeenAsync(accountId, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpGet("members/new-members")]
+    public async Task<IActionResult> NewMemberNotifications(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await IsPrimaryAdmin(accountId, cancellationToken)) return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await dailyLoginNotifications.GetUnseenNewMembersAsync(cancellationToken));
+    }
+
+    [HttpPost("members/new-members/seen")]
+    public async Task<IActionResult> MarkNewMemberNotificationsSeen([FromBody] string[] accountIds, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await IsPrimaryAdmin(accountId, cancellationToken)) return Forbid();
+        if (accountIds.Length > 5000 || accountIds.Any(id => !Guid.TryParse(id, out _)))
+            return BadRequest(new { detail = "Yeni üye bildirim listesi geçersiz." });
+        await dailyLoginNotifications.MarkNewMembersSeenAsync(
+            accountIds.Select(Guid.Parse), cancellationToken);
+        return NoContent();
+    }
+
     [HttpGet("analytics/game-matches")]
     public async Task<IActionResult> GameMatches(
         [FromQuery] string from, [FromQuery] string to, [FromQuery] string? game,
         [FromQuery] string? matchType, [FromQuery] Guid? playerId, [FromQuery] string? cursor,
         CancellationToken cancellationToken)
     {
-        if (!await HasMenu("overview", cancellationToken)) return Forbid();
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "overview", cancellationToken)) return Forbid();
         if (!DateOnly.TryParseExact(from, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out var fromDate) ||
             !DateOnly.TryParseExact(to, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
@@ -145,7 +207,9 @@ public sealed class AdminAnalyticsController(
             return BadRequest(new { detail = "Geçerli bir tarih aralığı seç." });
         try
         {
-            var result = await gameAnalytics.QueryAsync(fromDate, toDate, game, matchType, playerId, cursor, cancellationToken);
+            var excludedAccounts = moderation.IsAdmin(accountId)
+                ? null : await moderation.GetProtectedAdminAccountsAsync(cancellationToken);
+            var result = await gameAnalytics.QueryAsync(fromDate, toDate, game, matchType, playerId, cursor, cancellationToken, excludedAccounts);
             Response.Headers.CacheControl = "no-store";
             return Ok(result);
         }
@@ -155,6 +219,14 @@ public sealed class AdminAnalyticsController(
     private async Task<bool> HasMenu(string menu, CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
         await moderation.CanAccessAdminMenuAsync(accountId, menu, cancellationToken);
+
+    private async Task<bool> IsPrimaryAdmin(Guid accountId, CancellationToken cancellationToken)
+    {
+        if (!moderation.IsAdmin(accountId)) return false;
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        return account is { IsGuest: false, IsBot: false } &&
+            string.Equals(account.DisplayName, "Admin", StringComparison.OrdinalIgnoreCase);
+    }
 }
 
 public sealed record AdminMemberDto(Guid Id, string DisplayName, string Email, bool IsGuest, long CreatedAt);

@@ -24,6 +24,18 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
     public Task<FirebaseDelegatedAdminRecord?> GetDelegatedAdminAsync(Guid accountId, CancellationToken cancellationToken = default) =>
         db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{accountId:N}", cancellationToken);
 
+    public async Task<HashSet<Guid>> GetProtectedAdminAccountsAsync(CancellationToken cancellationToken = default)
+    {
+        var current = await db.GetAsync<Dictionary<string, FirebaseDelegatedAdminRecord>>("moderation/admins", cancellationToken);
+        var history = await db.GetAsync<Dictionary<string, bool>>("moderation/adminHistory", cancellationToken);
+        var result = _adminAccountIds.ToHashSet();
+        foreach (var key in current?.Keys ?? Enumerable.Empty<string>())
+            if (Guid.TryParse(key, out var id)) result.Add(id);
+        foreach (var (key, protectedAccount) in history ?? [])
+            if (protectedAccount && Guid.TryParse(key, out var id)) result.Add(id);
+        return result;
+    }
+
     public async Task<bool> IsAdministratorAsync(Guid accountId, CancellationToken cancellationToken = default) =>
         IsAdmin(accountId) || await GetDelegatedAdminAsync(accountId, cancellationToken) is not null;
 

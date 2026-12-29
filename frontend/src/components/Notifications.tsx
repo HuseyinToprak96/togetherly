@@ -1190,7 +1190,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {outbox.messages.length > 0 && (
               <div className="notification-list">
                 {outbox.messages.filter((message) => message.blocked).map((message) => (
-                  <button className="secondary-button" key={message.id} onClick={() => openConversation(message.friendId, message.friendName)}>
+                  <button className="secondary-button" data-audit-action="message-open-conversation" key={message.id} onClick={() => openConversation(message.friendId, message.friendName)}>
                     {message.friendName}: Mesaj gönderilemedi
                   </button>
                 ))}
@@ -1220,6 +1220,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
           <button
             type="button"
             className="direct-message-toast-open"
+            data-audit-action="message-open-conversation"
             onClick={() => openConversation(messageToast.fromAccountId, messageToast.fromDisplayName)}
           >Mesajı aç</button>
           <button
@@ -1412,7 +1413,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                 disabled={features?.['direct-messages'] === false || messageBusy}
               />
               {editingDirectMessageId && <button type="button" className="secondary-button" disabled={messageBusy} onClick={() => { setEditingDirectMessageId(null); setMessageDraft(''); }}>İptal</button>}
-              <button className="primary-button" disabled={features?.['direct-messages'] === false || messageBusy}>
+              <button className="primary-button" data-audit-action="message-send" disabled={features?.['direct-messages'] === false || messageBusy}>
                 {messageBusy ? 'Kontrol ediliyor…' : editingDirectMessageId ? 'Kaydet' : 'Gönder'}
               </button>
             </form>

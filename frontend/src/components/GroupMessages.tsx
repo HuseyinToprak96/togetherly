@@ -263,7 +263,7 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
     <section className="account-card group-messages-card">
       <div className="account-room-heading">
         <h3>Mesaj grupları</h3>
-        {enabled && <button type="button" className="secondary-button" disabled={busy}
+        {enabled && <button type="button" className="secondary-button" data-audit-action="message-create-group" disabled={busy}
           onClick={() => { setError(null); setGroupName(''); setSelectedFriends([]); setCreateOperationId(null); closeGroup(); setDraft(''); createDialogOpenRef.current = true; setShowCreate(true) }}>
           Grup oluştur
         </button>}
@@ -285,7 +285,7 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
               selectedGroupIdRef.current = group.id
               setMembersView(null); setProfileId(null)
               setSelected(group); setMessages([]); setDraft(''); setError(null); setRevision((value) => value + 1)
-            }}>Grubu aç</button>
+            }} data-audit-action="message-open-group">Grubu aç</button>
           </article>
         ))}</div>}
     </section>

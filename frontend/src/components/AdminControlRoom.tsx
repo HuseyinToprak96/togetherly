@@ -538,6 +538,7 @@ export function AdminControlRoom({ isPrimaryAdmin, canViewReports, onEnterRoom, 
               <label>Tarih (UTC) <input type="date" min={activityDateBounds.oldest}
                 max={activityDateBounds.today} value={activityDate} onChange={(event) => setActivityDate(event.target.value)} /></label>
             </div>
+            {!isPrimaryAdmin && <p className="account-empty">Yöneticilerin işlemleri gösterilmez.</p>}
             {currentActivityError && <p className="form-error" role="alert">{currentActivityError}</p>}
             {currentActivityEntries?.writeFailures ? <p className="form-error" role="alert">
               Sunucu çalışırken {currentActivityEntries.writeFailures} işlem günlüğü yazılamadı.

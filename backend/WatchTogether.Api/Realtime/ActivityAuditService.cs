@@ -15,7 +15,7 @@ public static class ActivityAuditDescriptions
 {
     private static readonly Dictionary<string, string> UiActions = new(StringComparer.Ordinal)
     {
-        ["screen"] = "Ekran açıldı", ["button"] = "Butona basıldı (adı belirlenemedi)",
+        ["screen"] = "Ekran açıldı", ["button"] = "Arayüzde genel işlem yaptı",
         ["link"] = "Bağlantıya basıldı", ["select"] = "Seçim değiştirildi", ["checkbox"] = "Onay seçimi değiştirildi",
         ["input"] = "Giriş alanı değiştirildi", ["room-entry"] = "Oda seçildi", ["seat"] = "Koltuk seçildi",
         ["settings"] = "Oda ayarlarında işlem", ["game"] = "Oyun alanında işlem", ["notifications"] = "Bildirimlerde işlem",
@@ -40,27 +40,39 @@ public static class ActivityAuditDescriptions
         ["section-service-requests"] = "Servis istekleri menüsü açıldı",
         ["section-daily-games"] = "Günlük oyunlar menüsü açıldı", ["section-daily-tasks"] = "Günlük görevler menüsü açıldı",
         ["section-bot-settings"] = "Bot ayarları menüsü açıldı", ["game-truth-or-dare"] = "Doğruluk mu Cesaret mi seçildi",
-        ["nav-tasks"] = "Günlük görevler düğmesine basıldı", ["nav-games"] = "Günlük oyunlar düğmesine basıldı",
-        ["nav-rooms"] = "Odalar düğmesine basıldı", ["nav-messages"] = "Mesajlar düğmesine basıldı",
-        ["nav-profile"] = "Profil düğmesine basıldı", ["nav-public-rooms"] = "Public odalar düğmesine basıldı",
-        ["nav-private-rooms"] = "Özel odalar düğmesine basıldı", ["nav-vs"] = "VS maçları düğmesine basıldı",
-        ["mic-on"] = "Mikrofonu aç düğmesine basıldı", ["mic-off"] = "Mikrofonu kapat düğmesine basıldı",
-        ["camera-on"] = "Kamerayı aç düğmesine basıldı", ["camera-off"] = "Kamerayı kapat düğmesine basıldı",
-        ["camera-switch"] = "Kamera değiştirme düğmesine basıldı", ["listener"] = "Dinleyiciye geç düğmesine basıldı",
-        ["room-settings-open"] = "Oda ayarları düğmesine basıldı", ["invite-open"] = "Arkadaş daveti düğmesine basıldı",
-        ["room-minimize"] = "Odayı küçült düğmesine basıldı", ["player-mode"] = "Oynatıcı modu seçimi değiştirildi",
+        ["nav-tasks"] = "Günlük görevler bölümüne girdi", ["nav-games"] = "Günlük oyunlar bölümüne girdi",
+        ["nav-rooms"] = "Odalar bölümüne girdi", ["nav-messages"] = "Mesajlar bölümüne girdi",
+        ["nav-profile"] = "Profilim bölümüne girdi", ["nav-public-rooms"] = "Public odalar bölümüne girdi",
+        ["nav-private-rooms"] = "Özel odalar bölümüne girdi", ["nav-vs"] = "VS maçları bölümüne girdi",
+        ["profile-gold-history"] = "Altın geçmişine baktı", ["profile-wallet"] = "Cüzdanını açtı",
+        ["profile-friends"] = "Arkadaşlar bölümünü açtı", ["profile-rooms"] = "Odalarım bölümünü açtı",
+        ["profile-calls"] = "Arama geçmişini açtı",
+        ["daily-game-zip"] = "İz Rotası günlük oyununu açtı", ["daily-game-sudoku"] = "Sayı Örgüsü günlük oyununu açtı",
+        ["daily-game-back"] = "Günlük oyun listesine döndü", ["daily-game-replay"] = "Günlük oyunu tekrar açtı",
+        ["daily-game-hint"] = "Günlük oyun için yardım istedi", ["daily-game-undo"] = "Günlük oyunda son hamlesini geri aldı",
+        ["message-open-conversation"] = "Bire bir mesajlaşmayı açtı",
+        ["message-open-group"] = "Mesaj grubunu açtı", ["message-create-group"] = "Mesaj grubu oluşturmayı açtı",
+        ["message-send"] = "Mesaj gönder düğmesine bastı",
+        ["profile-avatar"] = "Avatar seçimini açtı", ["profile-edit-name"] = "Kullanıcı adını düzenlemeyi açtı",
+        ["profile-save-name"] = "Kullanıcı adını kaydetti", ["profile-edit-about"] = "Profil açıklamasını düzenlemeyi açtı",
+        ["profile-save-about"] = "Profil açıklamasını kaydetti",
+        ["mic-on"] = "Mikrofonunu açtı", ["mic-off"] = "Mikrofonunu kapattı",
+        ["camera-on"] = "Kamerasını açtı", ["camera-off"] = "Kamerasını kapattı",
+        ["camera-switch"] = "Kamerayı değiştirdi", ["listener"] = "Dinleyiciye geçti",
+        ["room-settings-open"] = "Oda ayarlarını açtı", ["invite-open"] = "Arkadaş davetlerini açtı",
+        ["room-minimize"] = "Odayı küçülttü", ["player-mode"] = "Oynatıcı modunu değiştirdi",
         ["singer-select"] = "Karaoke şarkıcısı seçimi değiştirildi", ["music-volume"] = "Kendi müzik sesi ayarı değiştirildi"
     };
     private static readonly Dictionary<string, string> HubActions = new(StringComparer.Ordinal)
     {
         ["RoomHub.JoinRoom"] = "Odaya katılma", ["RoomHub.LeaveRoom"] = "Odadan ayrılma",
-        ["RoomHub.Disconnected"] = "Oda bağlantısının kesilmesi", ["RoomHub.TakeSeat"] = "Koltuğa oturma",
+        ["RoomHub.Disconnected"] = "Oda bağlantısının kesilmesi", ["RoomHub.TakeSeat"] = "Mikrofon koltuğuna oturdu",
         ["RoomHub.SelectCinemaSeat"] = "Film koltuğu seçimi", ["RoomHub.SetActiveGame"] = "Oyun seçimi",
         ["RoomHub.SetActiveGameWithPrice"] = "Ücretli oyun seçimi", ["RoomHub.StartPrivateTeamGame"] = "Oyun başlatma",
         ["RoomHub.SetRoomLocked"] = "Oda kilidini değiştirme", ["RoomHub.SetYouTubeEnabled"] = "YouTube modunu değiştirme",
         ["RoomHub.SetYouTubeEnabledWithPrice"] = "Ücretli YouTube modunu değiştirme",
         ["RoomHub.SetOkey101PairConsent"] = "101 Okey eşleşme tercihini değiştirme",
-        ["RoomHub.LeaveSeat"] = "Koltuğu bırakma", ["RoomHub.SetKaraokeMode"] = "Karaoke modunu değiştirme",
+        ["RoomHub.LeaveSeat"] = "Mikrofon koltuğundan ayrıldı", ["RoomHub.SetKaraokeMode"] = "Karaoke modunu değiştirme",
         ["RoomHub.SetKaraokeSinger"] = "Karaoke şarkıcısını seçme", ["RoomHub.SetCinemaMode"] = "Film modunu değiştirme",
         ["RoomHub.SetMicrophoneLocked"] = "Mikrofon kilidini değiştirme", ["RoomHub.SetMicrophonePermission"] = "Mikrofon iznini değiştirme",
         ["RoomHub.SetCameraLocked"] = "Kamera kilidini değiştirme", ["RoomHub.SetMemberMuted"] = "Üyenin mikrofonunu değiştirme",
@@ -107,7 +119,23 @@ public static class ActivityAuditDescriptions
             var dot = action.IndexOf('.');
             var screen = dot < 0 ? "" : action[..dot];
             var name = dot < 0 ? action : action[(dot + 1)..];
-            var location = screen switch { "room" => "Oda", "lobby" => "Lobi", "admin" => "Yönetim paneli", _ => "Ekran" };
+            if (name == "screen")
+                return screen switch
+                {
+                    "lobby" => "Ana sayfayı açtı",
+                    "room" => "Odaya girdi",
+                    "admin" => "Yönetim panelini açtı",
+                    _ => "Uygulamayı açtı"
+                };
+            if (UiActions.TryGetValue(name, out var description) &&
+                (name.StartsWith("nav-", StringComparison.Ordinal) ||
+                 name.StartsWith("profile-", StringComparison.Ordinal) ||
+                 name.StartsWith("daily-game-", StringComparison.Ordinal) ||
+                 name.StartsWith("message-", StringComparison.Ordinal) ||
+                 name is "mic-on" or "mic-off" or "camera-on" or "camera-off" or "camera-switch" or "listener" or
+                     "room-settings-open" or "invite-open" or "room-minimize" or "player-mode" or "singer-select" or "music-volume"))
+                return description;
+            var location = screen switch { "room" => "Oda", "lobby" => "Ana ekran", "admin" => "Yönetim paneli", _ => "Ekran" };
             return $"{location}: {UiActions.GetValueOrDefault(name, "Arayüz hareketi").Replace("menüsü açıldı", "menüsü seçildi", StringComparison.Ordinal)}";
         }
         if (source == "hub")
@@ -129,6 +157,8 @@ public static class ActivityAuditDescriptions
 public sealed record ActivityAuditPage(ActivityAuditEntry[] Entries, string? NextCursor, long WriteFailures);
 public sealed record ActivityAuditFilters(Dictionary<string, string> Users, Dictionary<string, string> Rooms);
 public sealed record DailyRoomUsage(int Joins, int UniqueUsers);
+public sealed record DailyAccountActivity(Guid AccountId, string DisplayName, bool IsGuest, long? LastActiveAt);
+public sealed record DailyActivityReport(string Date, DailyAccountActivity[] ActiveUsers, DailyAccountActivity[] InactiveUsers);
 
 public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILogger<ActivityAuditService> logger)
 {
@@ -192,6 +222,51 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
             .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
     }
 
+    public async Task<DailyActivityReport> GetDailyActivityAsync(DateOnly date, CancellationToken cancellationToken)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (date > today || date < today.AddDays(-89))
+            throw new ArgumentOutOfRangeException(nameof(date), "Tarih son 90 gün içinde olmalı.");
+
+        var accountsTask = database.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
+        var accountActivity = new Dictionary<Guid, long>();
+        var day = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var path = $"activityAudit/{day}/all/all";
+        string? before = null;
+        while (true)
+        {
+            var rows = await database.GetLastByKeyAsync<ActivityAuditEntry>(path, 501, before, cancellationToken);
+            var ordered = rows.Where(row => row.Key != before)
+                .OrderByDescending(row => row.Key, StringComparer.Ordinal).ToArray();
+            if (ordered.Length == 0) break;
+            foreach (var row in ordered)
+            {
+                if (row.Value.AccountId is not { } accountId || accountId == Guid.Empty) continue;
+                accountActivity[accountId] = Math.Max(accountActivity.GetValueOrDefault(accountId), row.Value.Timestamp);
+            }
+            if (rows.Count < 501) break;
+            before = ordered[^1].Key;
+        }
+
+        var endOfDay = new DateTimeOffset(date.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc))
+            .ToUnixTimeMilliseconds();
+        var accounts = await accountsTask ?? [];
+        var active = new List<DailyAccountActivity>();
+        var inactive = new List<DailyAccountActivity>();
+        foreach (var account in accounts.Values)
+        {
+            if (account.IsBot || account.Id == Guid.Empty || account.CreatedAt >= endOfDay) continue;
+            var user = new DailyAccountActivity(account.Id, account.DisplayName, account.IsGuest,
+                accountActivity.GetValueOrDefault(account.Id) is var lastActiveAt && lastActiveAt > 0 ? lastActiveAt : null);
+            if (user.LastActiveAt is not null) active.Add(user);
+            else inactive.Add(user);
+        }
+
+        return new DailyActivityReport(date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            active.OrderByDescending(user => user.LastActiveAt).ThenBy(user => user.DisplayName, StringComparer.Ordinal).ToArray(),
+            inactive.OrderBy(user => user.DisplayName, StringComparer.Ordinal).ToArray());
+    }
+
     private async Task<DailyRoomUsage> GetDailyRoomUsageAsync(DateOnly day, CancellationToken cancellationToken)
     {
         var dateKey = day.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
@@ -218,7 +293,8 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
     }
 
     public async Task<ActivityAuditPage> QueryAsync(DateOnly date, Guid? accountId, Guid? roomId,
-        bool errorsOnly, string? cursor, CancellationToken cancellationToken, string? source = null, string? action = null)
+        bool errorsOnly, string? cursor, CancellationToken cancellationToken, string? source = null, string? action = null,
+        IReadOnlySet<Guid>? excludedAccounts = null)
     {
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         if (date > today || date < today.AddDays(-89)) throw new ArgumentOutOfRangeException(nameof(date));
@@ -242,7 +318,8 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
             foreach (var row in ordered)
             {
                 scanned++;
-                if ((source is null || row.Value.Source == source) &&
+                if ((row.Value.AccountId is not { } actor || excludedAccounts?.Contains(actor) != true) &&
+                    (source is null || row.Value.Source == source) &&
                     (action is null || row.Value.Action.Contains(action, StringComparison.OrdinalIgnoreCase) ||
                      row.Value.Description.Contains(action, StringComparison.OrdinalIgnoreCase)))
                 {

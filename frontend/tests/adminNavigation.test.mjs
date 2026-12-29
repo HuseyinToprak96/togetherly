@@ -71,3 +71,20 @@ test('daily tasks are a separately selectable feature menu', () => {
     delete globalThis.adminNavigationUseState
   }
 })
+
+test('new member badge count is shown in the members navigation entry', () => {
+  globalThis.adminNavigationUseState = () => [null, () => {}]
+  try {
+    const tree = AdminNavigation({
+      allowedSections: [['members', 'Üyeler']],
+      section: 'overview',
+      busy: false,
+      membersBadgeCount: 2,
+      onNavigate: () => {},
+    })
+    const members = find(tree, (node) => node.props?.['data-audit-action'] === 'section-members')
+    assert.equal(members.props.children, 'Üyeler 2')
+  } finally {
+    delete globalThis.adminNavigationUseState
+  }
+})

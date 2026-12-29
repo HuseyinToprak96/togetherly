@@ -25,17 +25,21 @@ import {
   createAdminReport,
   createRecoveryCode,
   getCurrentAccount,
+  getAdminNewMemberNotifications,
   getBanModerators,
   getModerationAccess,
   getModerationBans,
   getModerationReports,
   grantGold,
+  markAdminDailyLoginNotificationsSeen,
+  markAdminNewMemberNotificationsSeen,
   reviewModerationReport,
   revokeBan,
   setBanModerator,
   setSocialFeature,
   type BanModerator,
   type Account,
+  type AdminDailyLoginNotification,
   type ModerationAccess,
   type ModerationBan,
   type ModerationReport,
@@ -64,6 +68,8 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
   const [reports, setReports] = useState<ModerationReport[]>([])
   const [bans, setBans] = useState<ModerationBan[]>([])
   const [moderators, setModerators] = useState<BanModerator[]>([])
+  const [newMemberUnreadCount, setNewMemberUnreadCount] = useState(0)
+  const [newMemberNotifications, setNewMemberNotifications] = useState<AdminDailyLoginNotification[]>([])
   const [loading, setLoading] = useState(true)
   const [requestedSection, setSection] = useState<Section>(getSection)
   const [busy, setBusy] = useState<string | null>(null)
@@ -104,6 +110,53 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+
+  const isPrimaryAdminAccount = access?.isPrimaryAdmin === true &&
+    currentAccount?.displayName.toLocaleLowerCase('tr-TR') === 'admin'
+
+  useEffect(() => {
+    if (!isPrimaryAdminAccount) {
+      setNewMemberUnreadCount(0)
+      setNewMemberNotifications([])
+      return
+    }
+    let cancelled = false
+    const refresh = async () => {
+      try {
+        const page = await getAdminNewMemberNotifications()
+        if (!cancelled) {
+          setNewMemberUnreadCount(page.unreadCount)
+          setNewMemberNotifications(page.notifications)
+        }
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Yeni üye bildirimleri alınamadı.')
+      }
+    }
+    if (section === 'members') return
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 30_000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [isPrimaryAdminAccount, section])
+
+  useEffect(() => {
+    if (!isPrimaryAdminAccount || section !== 'members') return
+    let cancelled = false
+    void getAdminNewMemberNotifications()
+      .then(async (page) => {
+        if (cancelled) return
+        setNewMemberNotifications(page.notifications)
+        await markAdminNewMemberNotificationsSeen(page.notifications.map((item) => item.accountId))
+        const remaining = await getAdminNewMemberNotifications()
+        if (!cancelled) {
+          setNewMemberUnreadCount(remaining.unreadCount)
+        }
+        await markAdminDailyLoginNotificationsSeen()
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : 'Yeni üye bildirimleri okundu olarak işaretlenemedi.')
+      })
+    return () => { cancelled = true }
+  }, [isPrimaryAdminAccount, section])
 
   const navigate = (next: Section) => {
     if (busy) return
@@ -339,13 +392,16 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
         )}
         {access && (access.isAdmin || access.canBan) && (
           <div className="admin-panel-layout">
-            <AdminNavigation allowedSections={allowedSections} section={section} busy={busy !== null} onNavigate={navigate} />
+            <AdminNavigation allowedSections={allowedSections} section={section} busy={busy !== null}
+              membersBadgeCount={isPrimaryAdminAccount ? newMemberUnreadCount : 0} onNavigate={navigate} />
             <div className="admin-panel-content">
               {allowedSections.length === 0 && <p className="account-empty">Hesabına henüz yönetim menüsü yetkisi verilmemiş.</p>}
             {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}
             {access.isPrimaryAdmin && section === 'activity' && <AdminActivity />}
             {access.isPrimaryAdmin && section === 'service-requests' && <AdminServiceRequests />}
-            {access.isAdmin && section === 'overview' && <AdminAnalytics />}
+            {access.isAdmin && section === 'overview' && <AdminAnalytics
+              isPrimaryAdmin={isPrimaryAdminAccount}
+            />}
             {access.isAdmin && section === 'games' && <AdminGames />}
             {access.isAdmin && section === 'daily-games' && <AdminDailyGames />}
             {access.isAdmin && section === 'daily-tasks' && <AdminDailyTasks />}
@@ -394,6 +450,8 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             )}
             {access.isAdmin && section === 'members' && <AdminMembers
               accountId={currentAccount?.id ?? null}
+              isPrimaryAdmin={isPrimaryAdminAccount}
+              newMemberNotifications={newMemberNotifications}
               allowedActions={(['gold', 'recovery', 'ban'] as const).filter((action) => canAccessAdminSection(access, action))}
               onAction={(action, member) => {
               if (action === 'gold') { setGoldTargetType('id'); setGoldTarget(member.id) }

@@ -1,15 +1,20 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { getAdminMembers, grantRoomCard, type AdminMember, type AdminMembersPage } from '../lib/api'
+import {
+  getAdminDailyLoginNotifications, getAdminMembers, grantRoomCard,
+  type AdminDailyLoginNotification, type AdminDailyLoginNotificationPage, type AdminMember, type AdminMembersPage,
+} from '../lib/api'
 import { useSocialFeatures } from '../lib/socialFeatures'
 import { AdminBulkRights } from './AdminBulkRights'
 
 type MemberAction = 'gold' | 'recovery' | 'ban'
 
-export function AdminMembers({ onAction, allowedActions, accountId }: {
+export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdmin = false, newMemberNotifications }: {
   onAction: (action: MemberAction, member: AdminMember) => void
   allowedActions: MemberAction[]
   accountId: string | null
+  isPrimaryAdmin?: boolean
+  newMemberNotifications: AdminDailyLoginNotification[]
 }) {
   const { features } = useSocialFeatures()
   const [input, setInput] = useState('')
@@ -24,6 +29,8 @@ export function AdminMembers({ onAction, allowedActions, accountId }: {
   const [cardBusy, setCardBusy] = useState(false)
   const [cardMessage, setCardMessage] = useState<string | null>(null)
   const [cardOperationId, setCardOperationId] = useState<string | null>(null)
+  const [dailyLogins, setDailyLogins] = useState<AdminDailyLoginNotificationPage | null>(null)
+  const [dailyLoginsError, setDailyLoginsError] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
     getAdminMembers(search, page)
@@ -32,6 +39,18 @@ export function AdminMembers({ onAction, allowedActions, accountId }: {
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [search, page, revision])
+  useEffect(() => {
+    if (!isPrimaryAdmin) return
+    let cancelled = false
+    getAdminDailyLoginNotifications()
+      .then((daily) => { if (!cancelled) setDailyLogins(daily) })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setDailyLoginsError(e instanceof Error ? e.message : 'Günlük giriş bildirimleri alınamadı.')
+        }
+      })
+    return () => { cancelled = true }
+  }, [isPrimaryAdmin])
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const next = input.trim()
@@ -58,6 +77,29 @@ export function AdminMembers({ onAction, allowedActions, accountId }: {
     <section className="admin-section">
       <h2>Üyeler</h2>
       <p className="account-empty">Kayıtlı üyeleri ve misafir profillerini kullanıcı adı, e-posta veya hesap ID’si ile ara.</p>
+      {isPrimaryAdmin && <section className="admin-chart">
+        <h3>Yeni üyeler</h3>
+        <p className="account-empty">Üyeler menüsünü açana kadar bildirim sayacı korunur.</p>
+        {newMemberNotifications.length === 0
+          ? <p className="account-empty">Okunmamış yeni üye bildirimi yok.</p>
+          : <ul>{newMemberNotifications.map((notification) => (
+            <li key={notification.accountId}>
+              <strong>{notification.displayName}</strong> · {new Date(notification.timestamp).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}
+            </li>
+          ))}</ul>}
+      </section>}
+      {isPrimaryAdmin && <section className="admin-chart">
+        <h3>12:00’den bu yana ilk kez giriş yapanlar</h3>
+        <p className="account-empty">Bildirim dönemi Türkiye saatiyle 12:00–ertesi gün 12:00 arasındadır. Aynı kullanıcı dönem içinde bir kez listelenir.</p>
+        {dailyLoginsError && <p className="form-error" role="alert">{dailyLoginsError}</p>}
+        {!dailyLoginsError && dailyLogins && (dailyLogins.notifications.length === 0
+          ? <p className="account-empty">Bu dönemde ilk giriş yapan üye yok.</p>
+          : <ul>{dailyLogins.notifications.map((notification) => (
+            <li key={notification.accountId}>
+              <strong>{notification.displayName}</strong> · {new Date(notification.timestamp).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}
+            </li>
+          ))}</ul>)}
+      </section>}
       {accountId && <AdminBulkRights key={accountId} accountId={accountId} canGrantGold={allowedActions.includes('gold')} />}
       {cardMessage && <p role="status">{cardMessage}</p>}
       {cardTarget && <div className="account-form">

@@ -133,7 +133,7 @@ public sealed class GameAnalyticsService(FirebaseRealtimeDatabase database, ILog
     }
 
     public async Task<GameAnalyticsPage> QueryAsync(DateOnly from, DateOnly to, string? game, string? matchType,
-        Guid? playerId, string? cursor, CancellationToken cancellationToken)
+        Guid? playerId, string? cursor, CancellationToken cancellationToken, IReadOnlySet<Guid>? excludedAccounts = null)
     {
         ValidateRange(from, to);
         if (game is not null && !KnownGames.Contains(game, StringComparer.Ordinal))
@@ -150,7 +150,8 @@ public sealed class GameAnalyticsService(FirebaseRealtimeDatabase database, ILog
         await foreach (var record in ReadRangeAsync(from, to, cancellationToken))
         {
             var recordDay = DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAt).UtcDateTime);
-            if (game is not null && record.Game != game ||
+            if (excludedAccounts is not null && record.Players.Any(player => excludedAccounts.Contains(player.AccountId)) ||
+                game is not null && record.Game != game ||
                 matchType is not null && record.MatchType != matchType ||
                 playerId is not null && !record.Players.Any(player => player.AccountId == playerId))
                 continue;

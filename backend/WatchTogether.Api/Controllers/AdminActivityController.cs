@@ -53,7 +53,9 @@ public sealed class AdminActivityController(
             return BadRequest(new { detail = "Geçersiz günlük filtresi." });
         try
         {
-            var result = await audit.QueryAsync(day, accountId, roomId, errorsOnly, cursor, cancellationToken, source, action);
+            var excludedAccounts = moderation.IsAdmin(account)
+                ? null : await moderation.GetProtectedAdminAccountsAsync(cancellationToken);
+            var result = await audit.QueryAsync(day, accountId, roomId, errorsOnly, cursor, cancellationToken, source, action, excludedAccounts);
             Response.Headers.CacheControl = "no-store";
             return Ok(result);
         }

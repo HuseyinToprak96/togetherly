@@ -164,6 +164,7 @@ builder.Services.AddSingleton<PrivateCallRegistry>();
 builder.Services.AddSingleton<SocialFeatureSettings>();
 builder.Services.AddScoped<GoldWalletService>();
 builder.Services.AddScoped<GoldWheelService>();
+builder.Services.AddScoped<AdminDailyLoginNotifications>();
 builder.Services.AddHostedService<GoldWheelRoundService>();
 builder.Services.AddScoped<MeetingPointRoomService>();
 builder.Services.AddScoped<DailyTaskService>();

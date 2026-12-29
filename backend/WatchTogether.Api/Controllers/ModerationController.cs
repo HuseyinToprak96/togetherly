@@ -147,7 +147,8 @@ public sealed class ModerationController(
         {
             [path] = new FirebaseDelegatedAdminRecord(account.Id, actorId,
                 previous?.CreatedAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                request.Menus.Distinct(StringComparer.Ordinal).Order().ToArray())
+                request.Menus.Distinct(StringComparer.Ordinal).Order().ToArray()),
+            [$"moderation/adminHistory/{account.Id:N}"] = true
         }, cancellationToken);
         return NoContent();
     }
@@ -158,7 +159,12 @@ public sealed class ModerationController(
         if (!IsAdmin()) return Forbid();
         if (moderation.IsAdmin(accountId))
             return BadRequest(new { detail = "Asıl Admin yetkileri kaldırılamaz." });
-        await db.DeleteAsync($"moderation/admins/{accountId:N}", cancellationToken);
+        if (await moderation.GetDelegatedAdminAsync(accountId, cancellationToken) is not null)
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"moderation/admins/{accountId:N}"] = null,
+                [$"moderation/adminHistory/{accountId:N}"] = true
+            }, cancellationToken);
         return NoContent();
     }
 

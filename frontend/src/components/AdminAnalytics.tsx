@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminAnalytics, type AdminAnalytics as Analytics } from '../lib/api'
+import { getAdminAnalytics, getAdminDailyActivity, type AdminAnalytics as Analytics, type AdminDailyActivityUser } from '../lib/api'
 import { useSocialFeatures } from '../lib/socialFeatures'
 import { AdminGameAnalytics } from './AdminGameAnalytics'
 
@@ -41,7 +41,66 @@ function DailyChart({ title, data, first, second, firstLabel, secondLabel }: {
   )
 }
 
-export function AdminAnalytics() {
+function DailyActivityReport() {
+  const today = new Date().toISOString().slice(0, 10)
+  const earliest = new Date(Date.now() - 89 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const [date, setDate] = useState(today)
+  const [report, setReport] = useState<Awaited<ReturnType<typeof getAdminDailyActivity>> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [revision, setRevision] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setError(null)
+    getAdminDailyActivity(date)
+      .then((result) => { if (!cancelled) setReport(result) })
+      .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Günlük kullanıcı hareketleri alınamadı.') })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [date, revision])
+
+  const renderUsers = (users: AdminDailyActivityUser[], active: boolean) => users.length === 0
+    ? <p className="account-empty">{active ? 'Bu gün etkin kullanıcı yok.' : 'Bu gün pasif kullanıcı yok.'}</p>
+    : <div className="admin-table-scroll">
+      <table className="admin-table">
+        <thead><tr><th>Kullanıcı</th><th>Hesap türü</th><th>{active ? 'Son etkinlik (UTC)' : 'Durum'}</th></tr></thead>
+        <tbody>{users.map((user) => (
+          <tr key={user.accountId}>
+            <td>{user.displayName}</td>
+            <td>{user.isGuest ? 'Misafir profili' : 'Üye'}</td>
+            <td>{user.lastActiveAt ? new Date(user.lastActiveAt).toLocaleString('tr-TR', { timeZone: 'UTC' }) : 'Etkinlik kaydı yok'}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+
+  return (
+    <section className="admin-chart">
+      <div className="admin-section-heading">
+        <div><h3>Günlük aktif ve pasif kullanıcılar</h3>
+          <p className="account-empty">UTC gününde en az bir etkinlik kaydı olanlar aktif sayılır. Bot hesapları hariçtir.</p></div>
+        <button type="button" className="secondary-button" disabled={loading} onClick={() => setRevision((value) => value + 1)}>Yenile</button>
+      </div>
+      <label className="admin-report-duration">Gün (UTC)
+        <input type="date" min={earliest} max={today} value={date}
+          onChange={(event) => setDate(event.target.value)} />
+      </label>
+      {loading && <p className="account-empty">Kullanıcı hareketleri yükleniyor…</p>}
+      {error && <TransientError message={error}><p className="form-error" role="alert">{error}</p></TransientError>}
+      {report && !loading && !error && report.date === date && <>
+        <p className="account-empty">{report.date} · {number(report.activeUsers.length)} aktif · {number(report.inactiveUsers.length)} pasif</p>
+        <div className="admin-chart-grid">
+          <section className="admin-chart"><h3>Aktif kullanıcılar</h3>{renderUsers(report.activeUsers, true)}</section>
+          <section className="admin-chart"><h3>Pasif kullanıcılar</h3>{renderUsers(report.inactiveUsers, false)}</section>
+        </div>
+      </>}
+    </section>
+  )
+}
+
+export function AdminAnalytics({ isPrimaryAdmin = false }: { isPrimaryAdmin?: boolean }) {
   const { features } = useSocialFeatures()
   const goldEnabled = features?.gold === true
   const [data, setData] = useState<Analytics | null>(null)
@@ -119,6 +178,7 @@ export function AdminAnalytics() {
               ))}
             </section>}
           </div>
+          {isPrimaryAdmin && <DailyActivityReport />}
           <p className="account-empty admin-analytics-note">Hesap ve oda{goldEnabled ? ' ve cüzdan' : ''} rakamları mevcut kayıtlardır; silinen kayıtları içermez. O anki oda bağlantıları benzersiz kişi sayısı değildir. Günlük benzersiz oyuncu sayısı başarılı oda girişlerinden hesaplanır; günlükler 90 gün saklanır.</p>
         </>
       )}

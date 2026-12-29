@@ -68,6 +68,7 @@ export function AdminGameAnalytics() {
   return <section className="admin-section">
     <h2>Oyun tercihleri ve eşleşme geçmişi</h2>
     <p className="account-empty">Son 90 gün içinde başlatılan oyunlar. Açıkça bitirilen veya oda oyunu değiştirilerek sonlanan maçlarda süre ve sonuç gösterilir; kayıt kapanışı yoksa “sonlandırma kaydı yok” olarak görünür. Oyuncu ve eşleşme bilgileri yalnızca yönetici analizinde gösterilir; mesaj veya oyun hamleleri kaydedilmez.</p>
+    <p className="account-empty">Yöneticilerin katıldığı maçlar ve bu maçların oyun analizleri yalnızca asıl yöneticiye gösterilir.</p>
     <form className="friend-add-form" onSubmit={applyFilters}>
       <label>Başlangıç <input type="date" value={from} max={today()} onChange={(event) => setFrom(event.target.value)} /></label>
       <label>Bitiş <input type="date" value={to} max={today()} onChange={(event) => setTo(event.target.value)} /></label>
