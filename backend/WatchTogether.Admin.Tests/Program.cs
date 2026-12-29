@@ -711,7 +711,7 @@ async Task CheckGoldPartyAccess()
         "admins without public-room permission cannot read or change wheel settings");
     settingsController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
         [new Claim(ClaimTypes.NameIdentifier, roomsAdmin.ToString())], "test"));
-    var wheelSettings = new GoldWheelSettings(20, 5, 8, 2, 500, 2);
+    var wheelSettings = new GoldWheelSettings(20, 5, 2, 500, 2);
     Check(await settingsController.Set(wheelSettings, default) is OkObjectResult &&
           await settingsController.Get(default) is OkObjectResult { Value: GoldWheelSettings saved } && saved == wheelSettings,
         "authorized admins can save wheel settings");

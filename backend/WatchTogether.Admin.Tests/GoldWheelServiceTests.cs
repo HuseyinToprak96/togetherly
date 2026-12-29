@@ -44,7 +44,7 @@ internal static class GoldWheelServiceTests
             state.WinningColor = "red";
             return state;
         });
-        clock.Now = clock.Now.AddSeconds(25);
+        clock.Now = clock.Now.AddSeconds(15);
         handler.FailNextPutPath = $"wallets/{account:N}";
         try
         {
@@ -67,13 +67,13 @@ internal static class GoldWheelServiceTests
         await service.GetAsync(account);
         Equal(1200, await wallet.GetBalanceAsync(account));
 
-        clock.Now = clock.Now.AddSeconds(5);
+        clock.Now = clock.Now.AddSeconds(15);
         var next = await service.GetAsync(account);
         Equal(1230, await wallet.GetBalanceAsync(account));
         Equal(0, next.Leaderboard.Length);
         await service.GetAsync(account);
         Equal(1230, await wallet.GetBalanceAsync(account));
-        var settings = new GoldWheelSettings(2, 4, 6, 8, 200, 1);
+        var settings = new GoldWheelSettings(2, 4, 8, 200, 1);
         await service.SetSettingsAsync(settings);
         Equal(settings, await service.GetSettingsAsync());
         Equal(new GoldWheelSettings(), (await service.GetAsync(account)).Settings);

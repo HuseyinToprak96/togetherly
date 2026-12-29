@@ -21,7 +21,7 @@
 .gold-wheel-leader-row strong small { color: var(--muted); font-size: 10px; font-weight: 600; }
 .gold-wheel-dial { display: block; width: 100%; max-width: 460px; margin: 10px auto; filter: drop-shadow(0 8px 12px #080711a8); }
 .gold-wheel-rotor { transform-origin: 100px 100px; }
-.gold-wheel-rotor-spinning { transition: transform var(--gold-wheel-spin-duration, 15s) cubic-bezier(.15, .65, .2, 1); }
+.gold-wheel-rotor-spinning { transition: transform 5s cubic-bezier(.12, .78, .18, 1); }
 .gold-wheel-rotor g { cursor: pointer; }
 .gold-wheel-rotor g[aria-disabled="true"] { cursor: default; }
 .gold-wheel-rotor g:focus-visible { outline: none; }

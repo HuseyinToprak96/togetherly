@@ -5,7 +5,6 @@ import type { GoldWheelSettings } from '../lib/types'
 const fields: { key: keyof GoldWheelSettings; label: string; max: number }[] = [
   { key: 'bettingSeconds', label: 'Bahis süresi (saniye)', max: 600 },
   { key: 'revealSeconds', label: 'Çarpan dağıtım süresi (saniye)', max: 600 },
-  { key: 'spinSeconds', label: 'Çarkın dönme süresi (saniye)', max: 600 },
   { key: 'resultSeconds', label: 'Sonuç gösterim süresi (saniye)', max: 600 },
   { key: 'maximumBet', label: 'Tur başına en fazla altın', max: 1000000 },
   { key: 'maximumColors', label: 'En fazla renk sayısı', max: 6 },

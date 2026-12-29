@@ -143,7 +143,8 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
         if (phase is "result" or "finished" && !state.ResultRecorded)
         {
             var resultAt = checked(state.StartedAt +
-                (state.Settings.BettingSeconds + state.Settings.RevealSeconds + state.Settings.SpinSeconds) * 1000L);
+                state.Settings.BettingSeconds * 1000L + state.Settings.RevealSeconds * 1000L +
+                GoldWheelRules.SpinMilliseconds);
             state = await database.UpdateAsync<GoldWheelDocument>(Path, current =>
             {
                 if (current.ResultRecorded) return current;

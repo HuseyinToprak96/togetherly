@@ -14,13 +14,13 @@ internal static class GoldWheelRulesTests
         Equal("betting", GoldWheelRules.Phase(start, start + 29_999));
         Equal("revealing", GoldWheelRules.Phase(start, start + 30_000));
         Equal("spinning", GoldWheelRules.Phase(start, start + 40_000));
-        Equal("result", GoldWheelRules.Phase(start, start + 55_000));
-        Equal("finished", GoldWheelRules.Phase(start, start + 58_000));
-        var custom = new GoldWheelSettings(2, 4, 6, 8, 200, 1);
+        Equal("result", GoldWheelRules.Phase(start, start + 45_000));
+        Equal("finished", GoldWheelRules.Phase(start, start + 48_000));
+        var custom = new GoldWheelSettings(2, 4, 8, 200, 1);
         Equal("revealing", GoldWheelRules.Phase(start, start + 2_000, custom));
         Equal("spinning", GoldWheelRules.Phase(start, start + 6_000, custom));
-        Equal("result", GoldWheelRules.Phase(start, start + 12_000, custom));
-        Equal("finished", GoldWheelRules.Phase(start, start + 20_000, custom));
+        Equal("result", GoldWheelRules.Phase(start, start + 11_000, custom));
+        Equal("finished", GoldWheelRules.Phase(start, start + 19_000, custom));
         Equal(2, GoldWheelRules.VisibleMultipliers(start, start + 2_667, colors, custom).Count);
         Throws<InvalidOperationException>(() => GoldWheelRules.ValidateBet(start, start, player, Guid.NewGuid(), "blue", 1, bets, custom));
         var atCustomLimit = new[] { new GoldWheelBet(Guid.NewGuid(), player, "red", 100), new GoldWheelBet(Guid.NewGuid(), player, "red", 100) };
@@ -59,7 +59,7 @@ internal static class GoldWheelRulesTests
             {
                 var target = GoldWheelRules.TargetRotation(previous, wheelColors[index]);
                 Equal(270L, ((index * 60L - 60 + target) % 360 + 360) % 360);
-                if (target - previous < 1080) throw new Exception("Wheel must turn at least three times.");
+                if (target - previous < 2880) throw new Exception("Wheel must turn at least eight times.");
             }
         Throws<ArgumentException>(() => GoldWheelRules.VisibleMultipliers(start, start, ["red", "red", "green", "purple", "yellow", "orange"]));
         Console.WriteLine("PASS gold wheel rules");

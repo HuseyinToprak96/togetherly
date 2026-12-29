@@ -19,7 +19,7 @@ test('wheel renders betting and result states with bounded recent history', asyn
     for (const previous of [0, 1530]) for (let color = 0; color < 6; color++) {
       const target = goldWheelTargetRotation(previous, color)
       assert.equal(((color * 60 - 60 + target) % 360 + 360) % 360, 270)
-      assert.ok(target - previous >= 1080)
+      assert.ok(target - previous >= 2880)
     }
     const props = {
       bets: { red: 100 }, enabled: true, secondsRemaining: 17, rotation: 0,
@@ -27,9 +27,9 @@ test('wheel renders betting and result states with bounded recent history', asyn
       recentResults: ['red', 'blue', 'green', 'purple', 'yellow', 'orange', 'red'],
       onBet: async () => {},
     }
-    const settings = { bettingSeconds: 1, revealSeconds: 1, spinSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 3 }
+    const settings = { bettingSeconds: 1, revealSeconds: 1, resultSeconds: 1, maximumBet: 1000, maximumColors: 3 }
     assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'revealing', settings }, 2900), 125)
-    assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'spinning', settings }, 3990), 50)
+    assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'spinning', settings }, 7990), 50)
     const betting = renderToStaticMarkup(React.createElement(GoldWheel, { ...props, phase: 'betting', multipliers: {} }))
     assert.match(betting, /Bahis için 17 saniye/)
     assert.equal((betting.match(/class="gold-wheel-recent-color"/g) ?? []).length, 6)
@@ -43,9 +43,9 @@ test('wheel renders betting and result states with bounded recent history', asyn
     assert.match(result, /aria-disabled="true"/)
     const limited = renderToStaticMarkup(React.createElement(GoldWheel, {
       ...props, phase: 'betting', multipliers: {},
-      settings: { bettingSeconds: 20, revealSeconds: 5, spinSeconds: 8, resultSeconds: 2, maximumBet: 100, maximumColors: 2 },
+      settings: { bettingSeconds: 20, revealSeconds: 5, resultSeconds: 2, maximumBet: 100, maximumColors: 2 },
     }))
-    assert.match(limited, /--gold-wheel-spin-duration:8s/)
+    assert.doesNotMatch(limited, /spinSeconds|gold-wheel-spin-duration/)
     assert.equal((limited.match(/aria-disabled="true"/g) ?? []).length, 6)
   } finally { await server.close() }
 })

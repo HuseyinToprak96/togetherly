@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { goldWheelSpinDurationMs } from '../lib/goldWheel'
 import type { GoldWheelSettings } from '../lib/types'
 import './GoldWheel.css'
 
@@ -51,8 +52,6 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const targetRotation = spinSchedule?.targetRotation
   const spinStart = spinSchedule?.startAt
   const serverOffset = spinSchedule?.serverOffset
-  const spinSeconds = settings?.spinSeconds ?? 15
-
   useLayoutEffect(() => {
     const rotor = rotorRef.current
     const timelineTime = document.timeline.currentTime
@@ -61,11 +60,11 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
         window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     const animation = rotor.animate(
       [{ transform: `rotate(${baseRotation}deg)` }, { transform: `rotate(${targetRotation}deg)` }],
-      { duration: spinSeconds * 1000, easing: 'cubic-bezier(.15, .65, .2, 1)', fill: 'both' },
+      { duration: goldWheelSpinDurationMs, easing: 'cubic-bezier(.12, .78, .18, 1)', fill: 'both' },
     )
     animation.startTime = timelineTime + spinStart - (Date.now() + serverOffset)
     return () => animation.cancel()
-  }, [baseRotation, targetRotation, spinStart, serverOffset, spinSeconds])
+  }, [baseRotation, targetRotation, spinStart, serverOffset])
 
   const placeBet = async (id: WheelColor) => {
     if (!enabled || phase !== 'betting' || busy || total + chip > maximumBet) return
@@ -140,7 +139,7 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
         </radialGradient>)}
       </defs>
       <g ref={rotorRef} className={`gold-wheel-rotor${phase === 'spinning' && !spinSchedule ? ' gold-wheel-rotor-spinning' : ''}`}
-        style={{ transform: `rotate(${rotation}deg)`, '--gold-wheel-spin-duration': `${settings?.spinSeconds ?? 15}s` } as CSSProperties}>
+        style={{ transform: `rotate(${rotation}deg)` }}>
       <circle cx="100" cy="100" r="99" fill={`url(#${gradientId}-gold)`} />
       <circle cx="100" cy="100" r="95" fill="#6d451e" />
       {colors.map(({ id, name }, index) => {

@@ -6,7 +6,6 @@ public sealed record GoldWheelWinner(Guid AccountId, int Amount);
 public sealed record GoldWheelSettings(
     int BettingSeconds = 30,
     int RevealSeconds = 10,
-    int SpinSeconds = 15,
     int ResultSeconds = 3,
     int MaximumBet = 1000,
     int MaximumColors = 3)
@@ -14,7 +13,7 @@ public sealed record GoldWheelSettings(
     public void Validate()
     {
         if (BettingSeconds is < 1 or > 600 || RevealSeconds is < 1 or > 600 ||
-            SpinSeconds is < 1 or > 600 || ResultSeconds is < 1 or > 600 ||
+            ResultSeconds is < 1 or > 600 ||
             MaximumBet is < 1 or > 1_000_000 || MaximumColors is < 1 or > 6)
             throw new ArgumentOutOfRangeException(nameof(GoldWheelSettings), "Çark ayarları geçerli aralıkta olmalı.");
     }
@@ -24,7 +23,7 @@ public static class GoldWheelRules
 {
     public const long BettingMilliseconds = 30_000;
     public const long RevealMilliseconds = 10_000;
-    public const long SpinMilliseconds = 15_000;
+    public const long SpinMilliseconds = 5_000;
     public const long ResultMilliseconds = 3_000;
     public const int MaximumBet = 1_000;
 
@@ -39,7 +38,7 @@ public static class GoldWheelRules
         if (elapsed < 0) throw new ArgumentOutOfRangeException(nameof(now));
         var betting = settings.BettingSeconds * 1000L;
         var reveal = settings.RevealSeconds * 1000L;
-        var spin = settings.SpinSeconds * 1000L;
+        var spin = SpinMilliseconds;
         if (elapsed < betting) return "betting";
         if (elapsed < betting + reveal) return "revealing";
         if (elapsed < betting + reveal + spin) return "spinning";
@@ -118,7 +117,7 @@ public static class GoldWheelRules
         if (index < 0) throw new ArgumentException("Kazanan renk geçersiz.", nameof(winningColor));
         var target = (330 - 60 * index + 360) % 360;
         var current = (rotation % 360 + 360) % 360;
-        return checked(rotation + 1080 + (target - current + 360) % 360);
+        return checked(rotation + 2880 + (target - current + 360) % 360);
     }
 
     private static void ValidateOrder(IReadOnlyList<string> colorOrder)

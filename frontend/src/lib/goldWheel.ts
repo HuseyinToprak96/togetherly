@@ -1,12 +1,14 @@
 import type { GoldWheelState } from './types'
 
+export const goldWheelSpinDurationMs = 5_000
+
 export function goldWheelNextRefreshDelay(state: GoldWheelState, serverNow: number) {
-  const { bettingSeconds, revealSeconds, spinSeconds, resultSeconds } = state.settings
+  const { bettingSeconds, revealSeconds, resultSeconds } = state.settings
   const ends = {
     betting: bettingSeconds,
     revealing: bettingSeconds + revealSeconds,
-    spinning: bettingSeconds + revealSeconds + spinSeconds,
-    result: bettingSeconds + revealSeconds + spinSeconds + resultSeconds,
+    spinning: bettingSeconds + revealSeconds + goldWheelSpinDurationMs / 1000,
+    result: bettingSeconds + revealSeconds + goldWheelSpinDurationMs / 1000 + resultSeconds,
     finished: 0,
   }
   if (state.phase === 'finished') return 50
@@ -18,5 +20,5 @@ export function goldWheelTargetRotation(rotation: number, colorIndex: number) {
     throw new RangeError('Çark dönüşü geçersiz.')
   const target = (330 - 60 * colorIndex + 360) % 360
   const current = (rotation % 360 + 360) % 360
-  return rotation + 1080 + (target - current + 360) % 360
+  return rotation + 2880 + (target - current + 360) % 360
 }

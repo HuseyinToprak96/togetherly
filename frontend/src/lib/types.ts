@@ -282,7 +282,6 @@ export type GoldWheelColor = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'p
 export type GoldWheelSettings = {
   bettingSeconds: number
   revealSeconds: number
-  spinSeconds: number
   resultSeconds: number
   maximumBet: number
   maximumColors: number

@@ -62,11 +62,11 @@
           winningColor = colors[winner]
           rotation = goldWheelTargetRotation(rotation, winner)
         }
-        if (elapsed >= 55000 && !resultAdded) {
+        if (elapsed >= 45000 && !resultAdded) {
           resultAdded = true
           setRecentResults((previous) => [winningColor, ...previous].slice(0, 6))
         }
-        const phase = elapsed < 30000 ? 'betting' : elapsed < 40000 ? 'revealing' : elapsed < 55000 ? 'spinning' : 'result'
+        const phase = elapsed < 30000 ? 'betting' : elapsed < 40000 ? 'revealing' : elapsed < 45000 ? 'spinning' : 'result'
         const count = phase === 'betting' ? 0 : phase === 'revealing' ? Math.min(6, Math.floor((elapsed - 30000) / (10000 / 6)) + 1) : 6
         const multipliers = {}
         for (let i = 0; i < count; i++) multipliers[assignment[i]] = values[i]
@@ -110,12 +110,12 @@
       checkAt(31000, () => status().includes('yerleşiyor') && assigned() === 1, 'İlk çarpan sırası hatalı')
       checkAt(32500, () => assigned() === 2, 'Çarpanlar tek tek dağıtılmıyor')
       checkAt(39500, () => status().includes('yerleşiyor') && assigned() === 6, '10 saniyelik çarpan süresi hatalı')
-      checkAt(40500, () => status().includes('dönüyor') && getComputedStyle(document.querySelector('.gold-wheel-rotor')).transitionDuration === '15s', 'Çark dönüşü hatalı')
-      checkAt(54500, () => status().includes('dönüyor'), 'Çark 15 saniyeden önce durdu')
-      checkAt(55500, () => status().includes('tamamlandı') && document.querySelector('.gold-wheel-results-scroll'), 'Kazananlar gösterilmiyor')
-      checkAt(57400, () => status().includes('tamamlandı') && assigned() === 6, 'Sonuçlar 3 saniyeden önce kayboldu')
-      checkAt(58500, () => status().includes('Bahis') && assigned() === 0 && !document.querySelector('.gold-wheel-results'), 'Yeni tur başlamadı')
-      setTimeout(() => { document.body.dataset.result = failure || 'ok' }, 59000)
+      checkAt(40500, () => status().includes('dönüyor') && getComputedStyle(document.querySelector('.gold-wheel-rotor')).transitionDuration === '5s', 'Çark dönüşü hatalı')
+      checkAt(44500, () => status().includes('dönüyor'), 'Çark 5 saniyeden önce durdu')
+      checkAt(45500, () => status().includes('tamamlandı') && document.querySelector('.gold-wheel-results-scroll'), 'Kazananlar gösterilmiyor')
+      checkAt(47400, () => status().includes('tamamlandı') && assigned() === 6, 'Sonuçlar 3 saniyeden önce kayboldu')
+      checkAt(48500, () => status().includes('Bahis') && assigned() === 0 && !document.querySelector('.gold-wheel-results'), 'Yeni tur başlamadı')
+      setTimeout(() => { document.body.dataset.result = failure || 'ok' }, 49000)
     }, 10)
   }
 </script>
