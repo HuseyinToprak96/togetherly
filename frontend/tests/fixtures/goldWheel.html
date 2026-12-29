@@ -104,18 +104,16 @@
       'Son renkler yeterince büyük değil')
     check(recent.every((item) => item.getBoundingClientRect().top === recent[0].getBoundingClientRect().top) &&
       recent.at(-1).getBoundingClientRect().right <= wheel.right, 'Son renkler taşmadan yan yana gösterilmiyor')
-    const sound = document.querySelector('.gold-wheel-sound')
     const personalBet = document.querySelector('.gold-wheel-personal-bet')
     const status = document.querySelector('.gold-wheel-status').getBoundingClientRect()
     const trophy = document.querySelector('.gold-wheel-trophy').getBoundingClientRect()
-    const soundBounds = sound.getBoundingClientRect()
-    check(personalBet.getBoundingClientRect().top >= soundBounds.bottom,
-      'Kişisel bahis roketi hoparlörün altında değil')
-    check(trophy.right <= status.left && status.right <= soundBounds.left &&
-      status.top < soundBounds.bottom && status.bottom > trophy.top, 'Geri sayım kupa ile ses arasında değil')
-    check(sound.getAttribute('aria-pressed') === 'false', 'Ses henüz etkinleştirilmedi')
-    sound.click()
-    await wait(() => sound.getAttribute('aria-pressed') === 'true')
+    const participantButton = document.querySelector('.gold-wheel-participants-toggle').getBoundingClientRect()
+    const initialStatus = document.querySelector('.gold-wheel-status').getBoundingClientRect()
+    const initialGroup = document.querySelector('.gold-wheel-ranking-group').getBoundingClientRect()
+    check(!document.querySelector('.gold-wheel-sound'), 'Hoparlör düğmesi kaldırılmadı')
+    check(personalBet.getBoundingClientRect().top >= trophy.bottom, 'Kişisel bahis roketi kupanın altında değil')
+    check(participantButton.right <= status.left && status.right <= trophy.left &&
+      status.top < trophy.bottom && status.bottom > participantButton.top, 'Sıralama geri sayımın sağında değil')
     document.querySelector('.gold-wheel-participants-toggle').click()
     await wait(() => document.querySelectorAll('.gold-wheel-participants li').length === 5)
     const participants = [...document.querySelectorAll('.gold-wheel-participants li')]
@@ -128,19 +126,15 @@
     check(participantRects.slice(0, 4).every((rect) => rect.top === participantRects[0].top) &&
       participantRects[4].top > participantRects[0].top, 'Katılımcılar dört sütun halinde sıralanmıyor')
     document.querySelector('[aria-label="Katılımcıları kapat"]').click()
-    check(audioEvents.length === 1, 'Ses açıldığında deneme sesi duyulmadı')
     TestAudioContext.current.state = 'interrupted'
-    sound.click()
-    await wait(() => TestAudioContext.current.state === 'running' && audioEvents.length === 2)
-    sound.click()
-    await wait(() => sound.getAttribute('aria-pressed') === 'false')
+    chip(5).click()
+    await wait(() => TestAudioContext.current.state === 'running')
     TestAudioContext.current.state = 'suspended'
     TestAudioContext.failNext = true
-    sound.click()
+    chip(5).click()
     await wait(() => document.querySelector('.gold-wheel-error')?.textContent.includes('Çark sesi açılamadı'))
-    check(sound.getAttribute('aria-pressed') === 'false', 'Açılamayan ses açık gösterildi')
-    sound.click()
-    await wait(() => sound.getAttribute('aria-pressed') === 'true')
+    chip(5).click()
+    await wait(() => TestAudioContext.current.state === 'running')
     check([...document.querySelectorAll('.gold-wheel-recent-color')].map((item) => item.getAttribute('aria-label')).join(',') ===
       'Turuncu, 5 kat,Mor, 6 kat,Yeşil, 7 kat,Kırmızı, 8 kat,Mavi, 9 kat,Kırmızı, 15 kat', 'Son altı sonuç en yeni sağda gösterilmiyor')
     chip(100).click()
@@ -158,6 +152,18 @@
     check(personalBet.textContent.includes('100 altın') &&
       personalBet.getAttribute('aria-label') === 'Toplam bahis: 100 altın',
       'Kişisel bahis tutarı görünmüyor veya erişilebilir değil')
+    const updatedStatus = document.querySelector('.gold-wheel-status').getBoundingClientRect()
+    const updatedGroup = document.querySelector('.gold-wheel-ranking-group').getBoundingClientRect()
+    check(initialStatus.left === updatedStatus.left && initialStatus.width === updatedStatus.width &&
+      initialGroup.left === updatedGroup.left && initialGroup.width === updatedGroup.width,
+      'Bahis tutarı değişince kontrollerin konumu değişiyor')
+    const amountLabel = personalBet.lastElementChild
+    const originalAmount = amountLabel.textContent
+    amountLabel.textContent = '1.000.000 altın'
+    check(personalBet.getBoundingClientRect().width <= updatedGroup.width &&
+      document.querySelector('.gold-wheel-status').getBoundingClientRect().left === initialStatus.left,
+      'En büyük tutar ayrılan alana sığmıyor veya kontrolleri kaydırıyor')
+    amountLabel.textContent = originalAmount
     check(betOperations[1] === betOperations[2], 'Belirsiz sonuçlu işlem yeniden denenirken kimlik değişti')
     document.getElementById('reset-bets').click()
     await wait(() => total() === 0)
@@ -210,23 +216,13 @@
     check(revealCount() === 1, 'Aynı çarpan için ses tekrar çalıyor')
     document.getElementById('reveal-next').click()
     await wait(() => revealCount() === 2)
-    sound.click()
-    await wait(() => sound.getAttribute('aria-pressed') === 'false')
     document.getElementById('reveal-third').click()
     await wait(() => document.querySelector('.gold-wheel-multiplier[data-multiplier="6"]')?.dataset.assigned === 'true')
-    check(revealCount() === 2, 'Ses kapalıyken çarpan sesi çaldı')
-    sound.click()
-    await wait(() => sound.getAttribute('aria-pressed') === 'true')
-    check(revealCount() === 2, 'Ses açılınca eski çarpan sesi tekrar çaldı')
+    await wait(() => revealCount() === 3)
     document.getElementById('spin').click()
     await wait(() => document.querySelector('.gold-wheel-status').textContent.includes('dönüyor'))
     const previousTicks = audioEvents.length
     await wait(() => audioEvents.length > previousTicks)
-    sound.click()
-    await wait(() => sound.getAttribute('aria-pressed') === 'false')
-    const mutedTicks = audioEvents.length
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    check(audioEvents.length === mutedTicks, 'Ses kapatıldığında çark sesi devam ediyor')
     check(document.querySelectorAll('.gold-wheel-multiplier[data-assigned=true]').length === 8, 'Çark dönmeden önce çarpanlar tamamlanmadı')
     document.getElementById('result').click()
     await wait(() => document.querySelector('.gold-wheel-results'))

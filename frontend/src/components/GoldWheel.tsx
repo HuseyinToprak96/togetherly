@@ -61,7 +61,6 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
   const [leaderError, setLeaderError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [soundEnabled, setSoundEnabled] = useState(true)
   const [soundReady, setSoundReady] = useState(false)
   const [soundError, setSoundError] = useState(false)
   const audioContext = useRef<AudioContext | null>(null)
@@ -78,7 +77,7 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
   const targetRotation = spinSchedule?.targetRotation
   const spinStart = spinSchedule?.startAt
   const serverOffset = spinSchedule?.serverOffset
-  const unlockSound = useCallback((preview = false) => {
+  const unlockSound = useCallback(() => {
     try {
       if (!audioContext.current) audioContext.current = new AudioContext()
       const context = audioContext.current
@@ -86,18 +85,13 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
         if (context.state !== 'running') { setSoundReady(false); setSoundError(true); return }
         setSoundReady(true)
         setSoundError(false)
-        if (preview) {
-          try { playGoldWheelTick(context, 600) } catch { setSoundError(true) }
-        }
       }
       if (context.state !== 'running') void context.resume().then(ready, () => { setSoundReady(false); setSoundError(true) })
       else ready()
     } catch { setSoundError(true) }
   }, [])
   useEffect(() => {
-    if (!soundEnabled) return
-    const unlock = (event: Event) => {
-      if (event.target instanceof Element && event.target.closest('.gold-wheel-sound')) return
+    const unlock = () => {
       if (!audioContext.current || audioContext.current.state !== 'running') unlockSound()
     }
     document.addEventListener('click', unlock, true)
@@ -108,7 +102,7 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
       document.removeEventListener('touchend', unlock, true)
       document.removeEventListener('keydown', unlock, true)
     }
-  }, [soundEnabled, unlockSound])
+  }, [unlockSound])
   useEffect(() => () => {
     const context = audioContext.current
     audioContext.current = null
@@ -119,12 +113,12 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
     const newlyAssigned = multiplierValues.filter((value) => assigned.has(value) && !previousMultipliers.current.has(value))
     previousMultipliers.current = assigned
     const latest = newlyAssigned.at(-1)
-    if (phase !== 'revealing' || latest === undefined || !soundEnabled || !soundReady ||
+    if (phase !== 'revealing' || latest === undefined || !soundReady ||
         audioContext.current?.state !== 'running') return
     try { playGoldWheelReveal(audioContext.current, multiplierValues.indexOf(latest)) } catch { setSoundError(true) }
-  }, [multipliers, phase, soundEnabled, soundReady])
+  }, [multipliers, phase, soundReady])
   useEffect(() => {
-    if (!soundEnabled || !soundReady || phase !== 'spinning' || baseRotation === undefined ||
+    if (!soundReady || phase !== 'spinning' || baseRotation === undefined ||
         targetRotation === undefined || spinStart === undefined || serverOffset === undefined) return
     let frame = 0
     let previousElapsed = Math.max(0, Date.now() + serverOffset - spinStart)
@@ -143,7 +137,7 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [soundEnabled, soundReady, phase, baseRotation, targetRotation, spinStart, serverOffset])
+  }, [soundReady, phase, baseRotation, targetRotation, spinStart, serverOffset])
   const loadLeaderAvatars = async () => {
     if (!onLoadLeaderboardAvatars) return
     try {
@@ -225,12 +219,6 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
         })}</div>
       </div>
       <div className="gold-wheel-controls">
-        <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
-          aria-expanded={showLeaders} onClick={() => {
-            if (!showLeaders) void loadLeaderAvatars()
-            setShowParticipants(false)
-            setShowLeaders(!showLeaders)
-          }}>🏆</button>
         <button type="button" className="gold-wheel-participants-toggle" aria-label={`Oyuna katılanlar: ${participants.length} kişi`}
           aria-expanded={showParticipants} aria-controls="gold-wheel-participants"
           onClick={() => { setShowLeaders(false); setShowParticipants((open) => !open) }}>
@@ -240,18 +228,13 @@ export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase
           ? `Bahis için ${secondsRemaining} saniye`
           : phase === 'revealing' ? 'Çarpanlar yerleşiyor' : phase === 'spinning' ? 'Çark dönüyor'
             : phase === 'result' ? 'Tur tamamlandı' : 'Yeni tur hazırlanıyor'}</p>
-        <div className="gold-wheel-sound-group">
-          <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled && soundReady}
-            aria-label={soundEnabled && soundReady ? 'Çark sesini kapat' : 'Çark sesini aç'}
-            onClick={() => {
-              if (!soundEnabled || !audioContext.current || audioContext.current.state !== 'running') {
-                setSoundEnabled(true)
-                unlockSound(true)
-              } else {
-                setSoundEnabled(false)
-                setSoundError(false)
-              }
-            }}>{soundEnabled && soundReady ? '🔊' : '🔇'}</button>
+        <div className="gold-wheel-ranking-group">
+          <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
+            aria-expanded={showLeaders} onClick={() => {
+              if (!showLeaders) void loadLeaderAvatars()
+              setShowParticipants(false)
+              setShowLeaders(!showLeaders)
+            }}>🏆</button>
           <div className="gold-wheel-personal-bet" role="status"
             aria-label={`Toplam bahis: ${formattedTotal} altın`}>
             <span aria-hidden="true">🚀</span>
