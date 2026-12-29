@@ -55,8 +55,13 @@
     await wait(() => document.querySelectorAll('.gold-wheel-leaders li').length === 10)
     const leaders = [...document.querySelectorAll('.gold-wheel-leaders li')].map((item) => item.textContent)
     check(leaders[0].includes('Oyuncu 11') && leaders[9].includes('Oyuncu 2'), 'İlk 10 toplam kazanca göre sıralanmadı')
+    const firstLeader = document.querySelector('.gold-wheel-leader-row')
+    check(firstLeader.querySelector('.gold-wheel-leader-rank').textContent === '🥇' &&
+      firstLeader.querySelector('.gold-wheel-leader-avatar').textContent.trim() === 'O' &&
+      firstLeader.querySelector('.gold-wheel-leader-name').textContent === 'Oyuncu 11' &&
+      firstLeader.querySelector('strong').textContent.includes('110'), 'Sıralama avatar, nick ve skoru göstermiyor')
     check(document.querySelector('.gold-wheel-leaders').textContent.includes('12.00') &&
-      document.querySelector('.gold-wheel-leaders').textContent.includes('%10, %5 ve %3'), 'Günlük ödül bilgisi eksik')
+      document.querySelector('.gold-wheel-leaders').textContent.includes("%10'u, %5'i ve %3'ü"), 'Günlük ödül bilgisi eksik')
     document.getElementById('limit').click()
     await wait(() => total() === 950)
     check(color('Kırmızı').getAttribute('aria-disabled') === 'true', '1000 altın sınırı aşılabiliyor')

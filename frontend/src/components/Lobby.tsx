@@ -82,7 +82,7 @@ import { RoomCardSelection } from './RoomCardSelection'
 import { DailyGames } from './DailyGames'
 import { sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
-import { publicRoomTheme } from '../lib/publicRoomThemes'
+import { GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
 import { canAccessAdminSection } from '../lib/adminPermissions'
@@ -2005,7 +2005,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       onClick={() => requestRoomJoin(room)}
                     />
                     <div className="public-room-icon" aria-hidden="true">
-                      {publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
+                      {room.id.toLowerCase() === GOLD_PARTY_ROOM_ID ? (
+                        <span className="public-room-gold-wheel">
+                          <span className="public-room-gold-wheel-disc" />
+                          <span className="public-room-gold-wheel-pointer" />
+                          <span className="public-room-gold-wheel-hub" />
+                        </span>
+                      ) : publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
                     </div>
                     <div className="public-room-info">
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>

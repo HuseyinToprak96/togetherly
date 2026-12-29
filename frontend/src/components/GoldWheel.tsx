@@ -107,10 +107,19 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
         aria-expanded={showLeaders} onClick={() => setShowLeaders((open) => !open)}>🏆</button>
     </header>
     {showLeaders && <section className="gold-wheel-leaders" aria-label="Günlük ilk 10 kazanan">
-      <h3>Günlük ilk 10 kazanan</h3>
-      <p>Her gün Türkiye saatiyle 12.00'de sıfırlanır. İlk üçe çarktan kazandığı altının sırasıyla %10, %5 ve %3'ü ödül verilir.</p>
-      {leaders.length ? <ol>{leaders.map((leader) =>
-        <li key={leader.accountId}><span>{leader.name}</span><strong>{leader.winnings} altın</strong></li>)}</ol>
+      <h3>Günlük sıralama</h3>
+      <p>Her gün Türkiye saatiyle 12.00'de sıfırlanır. İlk üçe, çark kazancının %10'u, %5'i ve %3'ü ödül verilir.</p>
+      {leaders.length ? <ol>{leaders.map((leader, index) =>
+        <li className="gold-wheel-leader-row" key={leader.accountId}>
+          <span className="gold-wheel-leader-rank" aria-label={`${index + 1}. sıra`}>
+            {index < 3 ? ['🥇', '🥈', '🥉'][index] : index + 1}
+          </span>
+          <span className="gold-wheel-leader-avatar" aria-hidden="true">
+            {leader.name.trim().charAt(0).toLocaleUpperCase('tr') || '?'}
+          </span>
+          <span className="gold-wheel-leader-name">{leader.name}</span>
+          <strong>{leader.winnings.toLocaleString('tr-TR')} <small>altın</small></strong>
+        </li>)}</ol>
         : <p>Henüz kazanan yok.</p>}
     </section>}
     <p className="gold-wheel-status" role="status">{phase === 'betting'

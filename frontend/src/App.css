@@ -387,7 +387,18 @@ textarea::placeholder { color: #5f5e66; }
 .public-room.topic-support { --room-accent: #b7a3ff; --room-glow: rgba(142,112,255,.14); --room-border: rgba(183,163,255,.32); }
 .public-room.topic-relationships { --room-accent: #ff91b5; --room-glow: rgba(255,97,153,.13); --room-border: rgba(255,145,181,.32); }
 .public-room.topic-music { --room-accent: #75d8e8; --room-glow: rgba(71,190,211,.13); --room-border: rgba(117,216,232,.32); }
+.public-room.topic-gold-party { --room-accent: #f6ca68; --room-glow: rgba(208,139,35,.2); --room-border: rgba(246,202,104,.4); background: radial-gradient(ellipse at 10% 0%, rgba(255,213,120,.13), transparent 58%), linear-gradient(135deg, var(--room-glow), #1b1c21 72%); }
+.public-room.topic-gold-party:hover { box-shadow: 0 10px 26px rgba(213,151,43,.24), 0 0 18px rgba(246,202,104,.13); }
 .public-room-icon { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--room-border); border-radius: 13px; color: var(--room-accent); background: var(--room-glow); font-size: 25px; }
+.public-room.topic-gold-party .public-room-icon { border-color: rgba(246,202,104,.38); background: radial-gradient(circle, rgba(248,201,103,.18), rgba(168,106,23,.08)); }
+.public-room-gold-wheel { position: relative; display: block; width: 44px; height: 44px; }
+.public-room-gold-wheel-disc { position: absolute; inset: 4px; border: 2px solid #ffe3a0; border-radius: 50%; background: conic-gradient(#f7d16e 0 16.66%, #bd741d 0 33.33%, #ffe5a0 0 50%, #d5912e 0 66.66%, #f5c34b 0 83.33%, #9c5b16 0); box-shadow: 0 0 10px rgba(247,190,75,.54), inset 0 0 4px rgba(83,44,9,.5); animation: public-room-gold-wheel-spin 5s linear infinite; }
+.public-room-gold-wheel-pointer { position: absolute; z-index: 1; top: 0; left: 50%; width: 0; height: 0; transform: translateX(-50%); border-top: 9px solid #fff0bd; border-right: 5px solid transparent; border-left: 5px solid transparent; filter: drop-shadow(0 1px 2px rgba(58,35,5,.7)); }
+.public-room-gold-wheel-hub { position: absolute; top: 50%; left: 50%; width: 9px; height: 9px; transform: translate(-50%, -50%); border: 2px solid #fff0bd; border-radius: 50%; background: #a66016; box-shadow: 0 0 4px rgba(67,38,5,.7); }
+@keyframes public-room-gold-wheel-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .public-room-gold-wheel-disc { animation: none; }
+}
 .admin-control-room-card { --room-accent: var(--lime); --room-glow: rgba(var(--accent-rgb),.14); --room-border: rgba(var(--accent-rgb),.35); }
 .admin-control-room-card .public-room-icon svg { width: 24px; height: 24px; }
 .public-room-info { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 4px; }
@@ -2886,7 +2897,9 @@ select:focus { outline: 1px solid #6f7450; }
 :root[data-app-theme="day"] .room-report-panel,
 :root[data-app-theme="day"] .admin-panel { border-color: var(--line); background: linear-gradient(145deg, rgba(229,211,189,.98), rgba(197,213,231,.98)); box-shadow: 0 16px 42px rgba(47,68,83,.16); }
 :root[data-app-theme="day"] .public-room { --room-accent: #386c69; --room-glow: rgba(76,154,144,.29); --room-border: rgba(62,107,119,.34); background: linear-gradient(135deg, var(--room-glow), #cedce4 72%); }
+:root[data-app-theme="day"] .public-room.topic-gold-party { --room-accent: #80520d; --room-glow: rgba(228,167,60,.28); --room-border: rgba(157,106,27,.43); background: radial-gradient(ellipse at 10% 0%, rgba(255,213,120,.36), transparent 58%), linear-gradient(135deg, var(--room-glow), #e7d9bb 72%); }
 :root[data-app-theme="day"] .public-room:hover { box-shadow: 0 10px 24px rgba(48,77,56,.14); }
+:root[data-app-theme="day"] .public-room.topic-gold-party:hover { box-shadow: 0 10px 26px rgba(125,81,14,.22), 0 0 18px rgba(198,139,42,.18); }
 :root[data-app-theme="day"] .admin-panel { background: radial-gradient(ellipse at 94% 0%, rgba(var(--accent-rgb), .14), transparent 34%), linear-gradient(155deg, #f1eee8, #dce5ed 75%); }
 :root[data-app-theme="day"] .admin-section { border-color: rgba(48,63,88,.13); background: linear-gradient(145deg, rgba(255,255,255,.52), rgba(214,224,235,.54) 80%); }
 :root[data-app-theme="day"] .admin-navigation { background: rgba(255,255,255,.42); }

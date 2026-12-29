@@ -1,3 +1,5 @@
+export const GOLD_PARTY_ROOM_ID = 'c0000000-0000-0000-0000-000000000008'
+
 export const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: string }> = {
   Dertleşme: { className: 'topic-support', icon: '☁' },
   İlişkiler: { className: 'topic-relationships', icon: '♡' },
@@ -7,6 +9,8 @@ export const PUBLIC_ROOM_THEMES: Record<string, { className: string; icon: strin
 }
 
 export function publicRoomTheme(category: string | null | undefined, roomId?: string) {
+  if (roomId?.toLowerCase() === GOLD_PARTY_ROOM_ID)
+    return { className: 'topic-gold-party', icon: '🎡' }
   const theme = PUBLIC_ROOM_THEMES[category ?? '']
   if (roomId?.toLowerCase() === 'c0000000-0000-0000-0000-000000000003' && category === 'Müzik' && theme)
     return { ...theme, icon: '🎧' }

@@ -55,6 +55,7 @@ import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
 import { canStartPublicRoomSwipe, publicRoomSwipeDirection, nextPublicRoom } from '../lib/publicRoomSwipe'
+import { GOLD_PARTY_ROOM_ID } from '../lib/publicRoomThemes'
 
 type Props = {
   code: string
@@ -74,7 +75,6 @@ type Props = {
 }
 
 const MEETING_POINT_ROOM_ID = 'c0000000-0000-0000-0000-000000000007'
-const GOLD_PARTY_ROOM_ID = 'c0000000-0000-0000-0000-000000000008'
 const MeetingPointRoom = lazy(() => import('./MeetingPointRoom').then((module) => ({ default: module.MeetingPointRoom })))
 const meetingPointTableForSeat = (seat: number | null | undefined) =>
   seat == null || seat < 0 || seat > 9 ? -1 : seat < 2 ? 0 : seat < 4 ? 1 : seat < 6 ? 2 : 3

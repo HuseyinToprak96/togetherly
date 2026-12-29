@@ -6,10 +6,11 @@ import ts from 'typescript'
 const source = await readFile(new URL('../src/lib/publicRoomThemes.ts', import.meta.url), 'utf8')
 const css = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+const lobby = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
-const { publicRoomTheme } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
+const { GOLD_PARTY_ROOM_ID, publicRoomTheme } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 test('listening room has headphones without changing other music rooms or category selection', () => {
   const listeningRoom = 'c0000000-0000-0000-0000-000000000003'
@@ -17,6 +18,17 @@ test('listening room has headphones without changing other music rooms or catego
   assert.equal(publicRoomTheme('Müzik', 'c0000000-0000-0000-0000-000000000004').icon, '♫')
   assert.equal(publicRoomTheme('Dinleme', 'another-room').icon, '🎧')
   assert.equal(publicRoomTheme('İlişkiler', listeningRoom).icon, '♡')
+})
+
+test('Gold Party has a shared room id, gold theme and animated wheel preview', () => {
+  assert.equal(publicRoomTheme('Oyun', GOLD_PARTY_ROOM_ID).className, 'topic-gold-party')
+  assert.equal(publicRoomTheme('Oyun', GOLD_PARTY_ROOM_ID.toUpperCase()).className, 'topic-gold-party')
+  assert.equal(publicRoomTheme('Oyun', GOLD_PARTY_ROOM_ID).icon, '🎡')
+  assert.match(room, /import \{ GOLD_PARTY_ROOM_ID \} from '\.\.\/lib\/publicRoomThemes'/)
+  assert.match(lobby, /room\.id\.toLowerCase\(\) === GOLD_PARTY_ROOM_ID/)
+  assert.match(lobby, /public-room-gold-wheel-disc/)
+  assert.match(css, /\.public-room-gold-wheel-disc \{[^}]*animation: public-room-gold-wheel-spin/)
+  assert.match(css, /prefers-reduced-motion:\s*reduce[\s\S]*?\.public-room-gold-wheel-disc \{ animation: none;/)
 })
 
 test('admin presence keeps occupied seat avatars opaque and adds an arrival cue', () => {
