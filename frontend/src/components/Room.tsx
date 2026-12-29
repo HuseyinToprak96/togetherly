@@ -2067,7 +2067,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       /></Suspense>}
       {!colorTurnOpen && voiceSeats}
       {state.roomId.toLowerCase() === GOLD_PARTY_ROOM_ID && state.goldWheel && (
-        <GoldWheel bets={state.goldWheel.bets} leaderboard={state.goldWheel.leaderboard}
+        <GoldWheel bets={state.goldWheel.bets} leaderboard={state.goldWheel.leaderboard} participants={state.goldWheel.participants}
           enabled={status === 'online'} phase={state.goldWheel.phase} secondsRemaining={Math.max(0,
             Math.ceil((state.goldWheel.settings.bettingSeconds * 1000 - (Date.now() + state.serverOffset - state.goldWheel.startedAt)) / 1000))}
           rotation={state.goldWheel.rotation} multipliers={state.goldWheel.multipliers}
@@ -2075,6 +2075,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             state.goldWheel.recentResults.map((color) => ({ color, multiplier: null }))}
           settings={state.goldWheel.settings}
           onLoadLeaderboardAvatars={room.getGoldWheelLeaderboardAvatars}
+          onLoadParticipantAvatars={room.getGoldWheelParticipantAvatars}
           spinSchedule={state.goldWheel.targetRotation === null ? undefined : {
             baseRotation: state.goldWheel.baseRotation, targetRotation: state.goldWheel.targetRotation,
             startAt: state.goldWheel.startedAt +

@@ -792,6 +792,11 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
         if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
         return connection.invoke<{ accountId: string; avatarId: string | null }[]>('GetGoldWheelLeaderboardAvatars')
       },
+      getGoldWheelParticipantAvatars: async () => {
+        const connection = connectionRef.current
+        if (!connection) throw new Error('Oda sunucusuyla bağlantı kurulamadı.')
+        return connection.invoke<{ accountId: string; avatarId: string | null }[]>('GetGoldWheelParticipantAvatars')
+      },
       getMeetingPointState: () => invoke<MeetingPointView>('GetMeetingPointState'),
       answerMeetingPointOwnership: (accept: boolean) => invoke<MeetingPointView>('AnswerMeetingPointOwnership', accept, accept ? MEETING_POINT_OWNER_PRICE : null),
       orderMeetingPointCoffee: (recipientAccountId: string, coffeeId: string, operationId: string) =>

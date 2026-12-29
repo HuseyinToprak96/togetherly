@@ -77,7 +77,7 @@ test('wheel renders betting and result states with bounded recent history', asyn
       'Bir hata oluştu.')
     const props = {
       bets: { red: 100 }, enabled: true, secondsRemaining: 17, rotation: 0,
-      leaderboard: [], winners: [{ accountId: '1', name: 'Deniz', amount: 500 }],
+      leaderboard: [], participants: [], winners: [{ accountId: '1', name: 'Deniz', amount: 500 }],
       recentResults: ['red', 'blue', 'green', 'purple', 'yellow', 'orange', 'red'].map((color, index) =>
         ({ color, multiplier: index === 0 ? 15 : null })),
       onBet: async () => {},
@@ -87,6 +87,7 @@ test('wheel renders betting and result states with bounded recent history', asyn
     assert.equal(goldWheelNextRefreshDelay({ startedAt: 1000, phase: 'spinning', settings }, 7990), 1000)
     const betting = renderToStaticMarkup(React.createElement(GoldWheel, { ...props, phase: 'betting', multipliers: {} }))
     assert.match(betting, /Bahis için 17 saniye/)
+    assert.match(betting, /class="gold-wheel-personal-bet" role="status" aria-label="Toplam bahis: 100 altın">.*🚀.*100 altın/)
     assert.equal((betting.match(/class="gold-wheel-recent-color"/g) ?? []).length, 6)
     assert.match(betting, /aria-label="Kırmızı, 15 kat" role="img">15x/)
     assert.ok(betting.indexOf('aria-label="Turuncu, çarpan bilinmiyor"') < betting.indexOf('aria-label="Kırmızı, 15 kat"'))

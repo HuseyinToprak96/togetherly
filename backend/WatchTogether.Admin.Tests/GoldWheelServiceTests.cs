@@ -51,6 +51,27 @@ internal static class GoldWheelServiceTests
         Equal(100, recovered.Bets["red"]);
         await service.BetAsync(account, "Deniz", start.RoundId, operation, "red", 100);
         Equal(900, await wallet.GetBalanceAsync(account));
+        var other = Guid.NewGuid();
+        await database.TryCreateAsync($"wallets/{other:N}", new FirebaseWalletRecord { Balance = 500 });
+        await database.TryCreateAsync($"accounts/{other:N}",
+            new FirebaseAccountRecord(other, "", "", "Ada", "", 0, AvatarId: "owl"));
+        await service.BetAsync(other, "Ada", start.RoundId, Guid.NewGuid(), "blue", 50);
+        await service.BetAsync(other, "Ada", start.RoundId, Guid.NewGuid(), "blue", 100);
+        await database.UpdateAsync<GoldWheelDocument>("goldWheel/current", state =>
+        {
+            var rejected = new GoldWheelBet(Guid.NewGuid(), Guid.NewGuid(), "red", 500);
+            state.Bets["rejected-test"] = new GoldWheelStoredBet(rejected, "Reddedilen", "rejected");
+            return state;
+        });
+        var participants = (await service.GetAsync(account)).Participants;
+        Equal(2, participants.Length);
+        Equal(other, participants[0].AccountId);
+        Equal(150, participants[0].Amount);
+        Equal(account, participants[1].AccountId);
+        Equal(100, participants[1].Amount);
+        var avatars = await service.GetParticipantAvatarsAsync(account);
+        Equal("owl", avatars.Single(item => item.AccountId == other).AvatarId!);
+        Equal("fox", avatars.Single(item => item.AccountId == account).AvatarId!);
 
         clock.Now = clock.Now.AddSeconds(30);
         var revealed = await service.GetAsync(account);
@@ -108,6 +129,7 @@ internal static class GoldWheelServiceTests
 
         clock.Now = clock.Now.AddSeconds(15);
         var next = await service.GetAsync(account);
+        Equal(0, next.Participants.Length);
         Equal(1230, await wallet.GetBalanceAsync(account));
         Equal(0, next.Leaderboard.Length);
         await service.GetAsync(account);

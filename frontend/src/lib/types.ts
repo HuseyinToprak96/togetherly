@@ -300,6 +300,7 @@ export type GoldWheelState = {
   recentResults: GoldWheelColor[]
   recentResultDetails?: GoldWheelRecentResult[]
   leaderboard: { accountId: string; name: string; winnings: number }[]
+  participants: { accountId: string; name: string; amount: number }[]
   winners: { accountId: string; name: string; amount: number }[]
   settings: GoldWheelSettings
 }

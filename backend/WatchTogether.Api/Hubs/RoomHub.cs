@@ -5093,6 +5093,14 @@ public sealed partial class RoomHub(
         return await goldWheel.GetLeaderboardAvatarsAsync(accountId, Context.ConnectionAborted);
     }
 
+    public async Task<GoldWheelLeaderAvatar[]> GetGoldWheelParticipantAvatars()
+    {
+        var (live, me) = Current();
+        if (live.Id != GoldParty.RoomId || goldWheel is null || me.AccountId is not { } accountId)
+            throw new HubException("Çark katılımcıları yalnızca Altın Partisi üyelerine açıktır.");
+        return await goldWheel.GetParticipantAvatarsAsync(accountId, Context.ConnectionAborted);
+    }
+
     public async Task<GoldWheelStateView> PlaceGoldWheelBet(Guid roundId, Guid operationId, string color, int amount)
     {
         var (live, me) = Current();

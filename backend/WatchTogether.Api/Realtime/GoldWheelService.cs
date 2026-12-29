@@ -11,11 +11,13 @@ public sealed record GoldWheelCredit(Guid AccountId, int Amount, string Descript
 public sealed record GoldWheelResult(Guid AccountId, string Name, int Amount);
 public sealed record GoldWheelRecentResult(string Color, int? Multiplier);
 public sealed record GoldWheelLeaderAvatar(Guid AccountId, string? AvatarId);
+public sealed record GoldWheelParticipant(Guid AccountId, string Name, int Amount);
 public sealed record GoldWheelStateView(
     Guid RoundId, long StartedAt, string Phase, long ServerTime, long Rotation,
     IReadOnlyDictionary<string, int> Multipliers, IReadOnlyDictionary<string, int> Bets,
     string[] RecentResults, GoldWheelStanding[] Leaderboard, GoldWheelResult[] Winners,
-    GoldWheelSettings Settings, long BaseRotation, long? TargetRotation, GoldWheelRecentResult[] RecentResultDetails);
+    GoldWheelSettings Settings, long BaseRotation, long? TargetRotation, GoldWheelRecentResult[] RecentResultDetails,
+    GoldWheelParticipant[] Participants);
 
 public sealed class GoldWheelDocument
 {
@@ -81,6 +83,16 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
         {
             var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{leader.AccountId:N}", cancellationToken);
             return new GoldWheelLeaderAvatar(leader.AccountId, account?.AvatarId);
+        }));
+    }
+
+    public async Task<GoldWheelLeaderAvatar[]> GetParticipantAvatarsAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        var state = await GetAsync(accountId, cancellationToken);
+        return await Task.WhenAll(state.Participants.Select(async participant =>
+        {
+            var account = await database.GetAsync<FirebaseAccountRecord>($"accounts/{participant.AccountId:N}", cancellationToken);
+            return new GoldWheelLeaderAvatar(participant.AccountId, account?.AvatarId);
         }));
     }
 
@@ -278,11 +290,16 @@ public sealed class GoldWheelService(FirebaseRealtimeDatabase database, GoldWall
             .ToDictionary(group => group.Key, group => group.Sum(item => item.Bet.Amount), StringComparer.Ordinal);
         var leaders = state.Standings.Values.OrderByDescending(item => item.Winnings)
             .ThenBy(item => item.AccountId).Take(10).ToArray();
+        var participants = state.Bets.Values.Where(item => item.Status == "paid")
+            .GroupBy(item => item.Bet.AccountId)
+            .Select(group => new GoldWheelParticipant(group.Key, group.Last().Name, group.Sum(item => item.Bet.Amount)))
+            .OrderByDescending(item => item.Amount).ThenBy(item => item.AccountId).ToArray();
         return new(state.RoundId, state.StartedAt, phase, now,
             phase is "spinning" or "result" ? state.TargetRotation : state.Rotation, visible, bets,
             state.RecentResults, leaders, phase == "result" ? state.Winners : [], state.Settings,
             state.Rotation, state.ColorOrder is null ? null : state.TargetRotation,
-            state.RecentResultDetails ?? state.RecentResults.Select(color => new GoldWheelRecentResult(color, null)).ToArray());
+            state.RecentResultDetails ?? state.RecentResults.Select(color => new GoldWheelRecentResult(color, null)).ToArray(),
+            participants);
     }
 
     private static GoldWheelDocument NewDocument(long now, GoldWheelSettings settings) =>

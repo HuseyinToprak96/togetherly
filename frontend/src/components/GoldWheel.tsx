@@ -24,9 +24,11 @@ type Multiplier = 3 | 5 | 6 | 7 | 8 | 9 | 10 | 15
 type WheelPhase = 'betting' | 'revealing' | 'spinning' | 'result' | 'finished'
 type Leader = { accountId: string; name: string; winnings: number; avatarId?: string | null }
 type Winner = { accountId: string; name: string; amount: number }
+type Participant = { accountId: string; name: string; amount: number }
 type Props = {
   bets: Partial<Record<WheelColor, number>>
   leaderboard: Leader[]
+  participants: Participant[]
   enabled: boolean
   phase: WheelPhase
   secondsRemaining: number
@@ -36,6 +38,7 @@ type Props = {
   recentResults: GoldWheelRecentResult[]
   onBet: (operationId: string, color: WheelColor, amount: number) => Promise<void>
   onLoadLeaderboardAvatars?: () => Promise<{ accountId: string; avatarId: string | null }[]>
+  onLoadParticipantAvatars?: () => Promise<{ accountId: string; avatarId: string | null }[]>
   settings?: GoldWheelSettings
   spinSchedule?: { baseRotation: number; targetRotation: number; startAt: number; serverOffset: number }
 }
@@ -43,10 +46,17 @@ type Props = {
 const chips = [1, 5, 10, 50, 100, 1000] as const
 const multiplierValues: readonly Multiplier[] = [3, 5, 6, 7, 8, 9, 10, 15]
 
-export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining, rotation, multipliers, winners, recentResults, onBet, onLoadLeaderboardAvatars, settings, spinSchedule }: Props) {
+export function GoldWheel({ bets, leaderboard, participants = [], enabled, phase, secondsRemaining, rotation, multipliers, winners, recentResults, onBet, onLoadLeaderboardAvatars, onLoadParticipantAvatars, settings, spinSchedule }: Props) {
   const gradientId = `gold-wheel-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const [chip, setChip] = useState<number>(1)
   const [showLeaders, setShowLeaders] = useState(false)
+  const [showParticipants, setShowParticipants] = useState(false)
+  const [participantAvatars, setParticipantAvatars] = useState<Record<string, string | null>>({})
+  const [participantError, setParticipantError] = useState(false)
+  const [participantRetry, setParticipantRetry] = useState(0)
+  const participantLoader = useRef(onLoadParticipantAvatars)
+  participantLoader.current = onLoadParticipantAvatars
+  const participantIds = participants.map(({ accountId }) => accountId).sort().join(',')
   const [leaderAvatars, setLeaderAvatars] = useState<Record<string, string | null>>({})
   const [leaderError, setLeaderError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -59,6 +69,7 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
   const pendingOperations = useRef(new Map<string, string>())
   const rotorRef = useRef<SVGGElement>(null)
   const total = Object.values(bets).reduce((sum, amount) => sum + (amount ?? 0), 0)
+  const formattedTotal = total.toLocaleString('tr-TR')
   const selectedColors = colors.filter(({ id }) => (bets[id] ?? 0) > 0).length
   const leaders = [...leaderboard].sort((a, b) => b.winnings - a.winnings).slice(0, 10)
   const maximumBet = settings?.maximumBet ?? 1000
@@ -143,6 +154,15 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
       setLeaderError('Avatarlar yüklenemedi.')
     }
   }
+  useEffect(() => {
+    if (!showParticipants || !participantIds || !participantLoader.current) return
+    let active = true
+    setParticipantError(false)
+    void participantLoader.current().then((avatars) => {
+      if (active) setParticipantAvatars(Object.fromEntries(avatars.map(({ accountId, avatarId }) => [accountId, avatarId])))
+    }, () => { if (active) setParticipantError(true) })
+    return () => { active = false }
+  }, [showParticipants, participantIds, participantRetry])
   useLayoutEffect(() => {
     const rotor = rotorRef.current
     if (!rotor || baseRotation === undefined || targetRotation === undefined ||
@@ -208,28 +228,54 @@ export function GoldWheel({ bets, leaderboard, enabled, phase, secondsRemaining,
         <button type="button" className="gold-wheel-trophy" aria-label="Günlük kazananlar"
           aria-expanded={showLeaders} onClick={() => {
             if (!showLeaders) void loadLeaderAvatars()
+            setShowParticipants(false)
             setShowLeaders(!showLeaders)
           }}>🏆</button>
+        <button type="button" className="gold-wheel-participants-toggle" aria-label={`Oyuna katılanlar: ${participants.length} kişi`}
+          aria-expanded={showParticipants} aria-controls="gold-wheel-participants"
+          onClick={() => { setShowLeaders(false); setShowParticipants((open) => !open) }}>
+          <span aria-hidden="true">👥</span><span>{participants.length}</span>
+        </button>
         <p className="gold-wheel-status" role="status">{phase === 'betting'
           ? `Bahis için ${secondsRemaining} saniye`
           : phase === 'revealing' ? 'Çarpanlar yerleşiyor' : phase === 'spinning' ? 'Çark dönüyor'
             : phase === 'result' ? 'Tur tamamlandı' : 'Yeni tur hazırlanıyor'}</p>
-        <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled && soundReady}
-          aria-label={soundEnabled && soundReady ? 'Çark sesini kapat' : 'Çark sesini aç'}
-          onClick={() => {
-            if (!soundEnabled || !audioContext.current || audioContext.current.state !== 'running') {
-              setSoundEnabled(true)
-              unlockSound(true)
-            } else {
-              setSoundEnabled(false)
-              setSoundError(false)
-            }
-          }}>{soundEnabled && soundReady ? '🔊' : '🔇'}</button>
+        <div className="gold-wheel-sound-group">
+          <button type="button" className="gold-wheel-sound" aria-pressed={soundEnabled && soundReady}
+            aria-label={soundEnabled && soundReady ? 'Çark sesini kapat' : 'Çark sesini aç'}
+            onClick={() => {
+              if (!soundEnabled || !audioContext.current || audioContext.current.state !== 'running') {
+                setSoundEnabled(true)
+                unlockSound(true)
+              } else {
+                setSoundEnabled(false)
+                setSoundError(false)
+              }
+            }}>{soundEnabled && soundReady ? '🔊' : '🔇'}</button>
+          <div className="gold-wheel-personal-bet" role="status"
+            aria-label={`Toplam bahis: ${formattedTotal} altın`}>
+            <span aria-hidden="true">🚀</span>
+            <span>{formattedTotal} altın</span>
+          </div>
+        </div>
       </div>
     </header>
     {soundError && <div className="gold-wheel-error-notice"><TransientError message="Çark sesi açılamadı." onDismiss={() => setSoundError(false)}>
       <p className="gold-wheel-error" role="alert">Çark sesi açılamadı.</p>
     </TransientError></div>}
+    {showParticipants && <section id="gold-wheel-participants" className="gold-wheel-participants" aria-label="Oyuna katılanlar">
+      <div className="gold-wheel-leaders-heading">
+        <h3>Oyuna katılanlar</h3>
+        <button type="button" aria-label="Katılımcıları kapat" onClick={() => setShowParticipants(false)}>×</button>
+      </div>
+      {participantError && <p role="alert">Avatarlar yüklenemedi. <button type="button" onClick={() => setParticipantRetry((value) => value + 1)}>Tekrar dene</button></p>}
+      {participants.length ? <ol>{[...participants].sort((a, b) => b.amount - a.amount || a.accountId.localeCompare(b.accountId)).map((participant) =>
+        <li key={participant.accountId}>
+          <Avatar avatarId={participantAvatars[participant.accountId]} name={participant.name} className="gold-wheel-participant-avatar" fillFrame />
+          <span className="gold-wheel-participant-name">{participant.name}</span>
+          <strong aria-label={`${participant.amount.toLocaleString('tr-TR')} altın`}><span aria-hidden="true">🪙</span> {participant.amount.toLocaleString('tr-TR')}</strong>
+        </li>)}</ol> : <p>Bu tur henüz katılımcı yok.</p>}
+    </section>}
     {showLeaders && <section className="gold-wheel-leaders" aria-label="Günlük ilk 10 kazanan">
       <div className="gold-wheel-leaders-heading">
         <div>

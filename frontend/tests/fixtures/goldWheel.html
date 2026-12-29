@@ -47,6 +47,10 @@
           ...Array.from({ length: 4 }, (_, i) => h('div', { className: 'room-seat-item', key: i },
             h('div', { className: 'room-seat' }, `Koltuk ${i + 1}`))))),
       h(GoldWheel, { bets, enabled: true, phase, secondsRemaining: 30, rotation: 0, multipliers,
+        participants: [{ accountId: 'a', name: 'Ada', amount: 100 }, { accountId: 'b', name: 'Bora', amount: 900 },
+          { accountId: 'c', name: 'Can', amount: 200 }, { accountId: 'd', name: 'Deniz', amount: 300 },
+          { accountId: 'e', name: 'Ece', amount: 400 }],
+        onLoadParticipantAvatars: async () => [{ accountId: 'b', avatarId: 'dj-woman' }],
         spinSchedule: spinStartedAt === null ? undefined : { baseRotation: 0, targetRotation: 338, startAt: spinStartedAt, serverOffset: 0 },
         winners: [{ accountId: '1', name: 'Kahra', amount: 10000 }, { accountId: '2', name: 'Ahmet', amount: 500 }],
         recentResults: ['red', 'blue', 'red', 'green', 'purple', 'orange', 'yellow', 'pink', 'cyan']
@@ -101,14 +105,29 @@
     check(recent.every((item) => item.getBoundingClientRect().top === recent[0].getBoundingClientRect().top) &&
       recent.at(-1).getBoundingClientRect().right <= wheel.right, 'Son renkler taşmadan yan yana gösterilmiyor')
     const sound = document.querySelector('.gold-wheel-sound')
+    const personalBet = document.querySelector('.gold-wheel-personal-bet')
     const status = document.querySelector('.gold-wheel-status').getBoundingClientRect()
     const trophy = document.querySelector('.gold-wheel-trophy').getBoundingClientRect()
     const soundBounds = sound.getBoundingClientRect()
+    check(personalBet.getBoundingClientRect().top >= soundBounds.bottom,
+      'Kişisel bahis roketi hoparlörün altında değil')
     check(trophy.right <= status.left && status.right <= soundBounds.left &&
       status.top < soundBounds.bottom && status.bottom > trophy.top, 'Geri sayım kupa ile ses arasında değil')
     check(sound.getAttribute('aria-pressed') === 'false', 'Ses henüz etkinleştirilmedi')
     sound.click()
     await wait(() => sound.getAttribute('aria-pressed') === 'true')
+    document.querySelector('.gold-wheel-participants-toggle').click()
+    await wait(() => document.querySelectorAll('.gold-wheel-participants li').length === 5)
+    const participants = [...document.querySelectorAll('.gold-wheel-participants li')]
+    check(participants.map((item) => item.querySelector('.gold-wheel-participant-name').textContent).join(',') ===
+      'Bora,Ece,Deniz,Can,Ada', 'Katılımcılar büyükten küçüğe sıralanmadı')
+    check(participants[0].textContent.includes('900') && participants[0].textContent.includes('🪙'),
+      'Katılımcının altın adedi görünmüyor')
+    await wait(() => participants[0].querySelector('img')?.getAttribute('src') === '/avatars/dj-woman.png')
+    const participantRects = participants.map((item) => item.getBoundingClientRect())
+    check(participantRects.slice(0, 4).every((rect) => rect.top === participantRects[0].top) &&
+      participantRects[4].top > participantRects[0].top, 'Katılımcılar dört sütun halinde sıralanmıyor')
+    document.querySelector('[aria-label="Katılımcıları kapat"]').click()
     check(audioEvents.length === 1, 'Ses açıldığında deneme sesi duyulmadı')
     TestAudioContext.current.state = 'interrupted'
     sound.click()
@@ -136,6 +155,9 @@
     check(betOperations[0] !== betOperations[1], 'Reddedilen bahis işlem kimliği yeniden kullanıldı')
     color('Kırmızı').dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await wait(() => total() === 100)
+    check(personalBet.textContent.includes('100 altın') &&
+      personalBet.getAttribute('aria-label') === 'Toplam bahis: 100 altın',
+      'Kişisel bahis tutarı görünmüyor veya erişilebilir değil')
     check(betOperations[1] === betOperations[2], 'Belirsiz sonuçlu işlem yeniden denenirken kimlik değişti')
     document.getElementById('reset-bets').click()
     await wait(() => total() === 0)
