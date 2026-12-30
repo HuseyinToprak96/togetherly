@@ -16,7 +16,7 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Çizim etkileşimi aktifken sayfanın dokunma veya sürükleme ile kaymasını engelle. Benzer tam ekran etkileşimlerde sayfa kaymasını ayrıca değerlendir.
 - Kişi beğenileri hesaplar arasında kalıcıdır; bir hesap diğerini odalardan bağımsız olarak bir kez beğenebilir ve beğenisini geri alamaz.
 - Public odalarda kişisel ses susturma yalnızca susturan kişiyi etkiler. Tercih bu cihazda hesap bazında saklanır; kullanıcı sesi yeniden açana kadar public odalarda uygulanır, özel odalarda uygulanmaz.
-- Raporlanan kişiler ve mesajları yalnızca raporlayan kullanıcıya işaretlenir. Kullanıcı raporunu geri çekebilir; moderasyon geçmişi silinmez.
+- Raporlama hazır neden seçimiyle yapılır; "Diğer" için açıklama alınır. Raporlanan kişinin mesaj içeriği yalnızca raporlayana gizlenir ve yerine raporlu kişi bilgisi gösterilir; profilinin tamamında engelleme simgesi görünür. Kullanıcı raporunu geri çekince mesajları yeniden görür; moderasyon geçmişi silinmez.
 - Herkese açık özel odalardaki Tavla ve Eşini Bul turnuvaları 3–16 oyunculu lig veya eleme biçimindedir; eşleşmeler rastgeledir ve tüm maçlar bitmeden yeni tur başlamaz. Lig eşitlikleri ek maçlarla çözülür; Eşini Bul maçında iki galibiyet gerekir. Aktif oyuncu başka maçları izleyemez ve kopan oyuncuya 60 saniye dönüş süresi tanınır.
 - Herkese açık özel odada Tavla ve Eşini Bul oda koltuklarını yeniden boyutlandırmadan üstte açılır. Tavla turnuva eşleşmeleri başlatılmadan önce hazırlanıp gösterilir; iki uygun koltuk varsa ikili oyun hemen başlar, daha fazla kişi varsa oyuncular katılarak seçilir.
 - Alt menüde Odalar her tıklamada Public Odalar'ı, Mesajlar bire bir sohbetleri, Profil ise başlangıçtaki Arkadaşlar bölümünü açar.

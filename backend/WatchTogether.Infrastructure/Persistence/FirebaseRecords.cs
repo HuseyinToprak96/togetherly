@@ -47,7 +47,8 @@ public sealed record FirebaseModerationReportRecord(
     long CreatedAt,
     string Status,
     Guid? ReviewedBy = null,
-    long? ReviewedAt = null);
+    long? ReviewedAt = null,
+    bool ReporterWithdrawn = false);
 public sealed record FirebaseModerationBanRecord(
     Guid Id,
     Guid AccountId,

@@ -187,7 +187,8 @@ public sealed class ModerationController(
         var existingReports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
             "moderation/reports", cancellationToken);
         if (existingReports?.Values.Any(existing => existing.ReporterAccountId == reporterId &&
-            existing.TargetAccountId == target.Id && existing.RoomId is not null && existing.Status == "open") == true)
+            existing.TargetAccountId == target.Id && existing.RoomId is not null &&
+            !existing.ReporterWithdrawn && existing.Status != "withdrawn") == true)
             return Conflict(new { detail = "Bu kişiyi zaten raporladın. Raporunu kaldırmadan yeniden gönderemezsin." });
         var report = new FirebaseModerationReportRecord(
             Guid.NewGuid(), reporterId, CurrentDisplayName(), target.Id, target.DisplayName,
@@ -206,7 +207,8 @@ public sealed class ModerationController(
         var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
             "moderation/reports", cancellationToken);
         var targets = (reports?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationReportRecord>())
-            .Where(report => report.ReporterAccountId == reporterId && report.RoomId is not null && report.Status == "open")
+            .Where(report => report.ReporterAccountId == reporterId && report.RoomId is not null &&
+                !report.ReporterWithdrawn && report.Status != "withdrawn")
             .Select(report => report.TargetAccountId)
             .Distinct()
             .ToArray();
@@ -226,14 +228,15 @@ public sealed class ModerationController(
         if (!TryGetAccount(out var reporterId)) return Unauthorized();
         var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
             "moderation/reports", cancellationToken);
-        var updates = (reports ?? [])
+        var matches = (reports ?? [])
             .Where(entry => entry.Value.ReporterAccountId == reporterId &&
                 entry.Value.TargetAccountId == targetAccountId &&
-                entry.Value.RoomId is not null && entry.Value.Status == "open")
-            .ToDictionary(entry => $"moderation/reports/{entry.Key}",
-                entry => (object?)(entry.Value with { Status = "withdrawn" }));
-        if (updates.Count == 0) return NoContent();
-        await db.PatchRootAsync(updates, cancellationToken);
+                entry.Value.RoomId is not null && !entry.Value.ReporterWithdrawn && entry.Value.Status != "withdrawn")
+            .Select(entry => entry.Key);
+        foreach (var key in matches)
+            await db.UpdateAsync<FirebaseModerationReportRecord>($"moderation/reports/{key}", current =>
+                current with { ReporterWithdrawn = true,
+                    Status = current.Status == "open" ? "withdrawn" : current.Status }, cancellationToken);
         return NoContent();
     }
 
@@ -281,7 +284,8 @@ public sealed class ModerationController(
             return NotFound(new { detail = "Rapor bulunamadı." });
 
         await db.UpdateAsync<FirebaseModerationReportRecord>(path, current =>
-            current with { Status = "reviewed", ReviewedBy = adminId, ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, cancellationToken);
+            current with { Status = "reviewed", ReporterWithdrawn = current.ReporterWithdrawn || current.Status == "withdrawn",
+                ReviewedBy = adminId, ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, cancellationToken);
         return NoContent();
     }
 

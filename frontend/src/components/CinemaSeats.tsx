@@ -3,6 +3,7 @@ import { Avatar } from '../lib/Avatar'
 import type { Member, RoomGiftEffect } from '../lib/types'
 import { MediaElement, RoomGiftEffects } from './CallPanel'
 import { Icon } from './Icons'
+import { ReportedOverlay } from './ReportedOverlay'
 
 type Props = {
   members: Member[]
@@ -21,9 +22,11 @@ type Props = {
   speakingMembers?: string[]
   hideVoiceTimers?: boolean
   roomGiftEffects?: RoomGiftEffect[]
+  reportedAccountIds?: ReadonlySet<string>
+  locallyMutedAccountIds?: ReadonlySet<string>
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [] }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [], reportedAccountIds, locallyMutedAccountIds }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -65,6 +68,7 @@ export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabl
                     ? <span className={`cinema-seat-avatar cinema-seat-video${isMirrored ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                     : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="cinema-seat-avatar" fillFrame />
                 ) : <span aria-hidden="true">＋</span>}
+                <ReportedOverlay reported={Boolean(occupant?.accountId && reportedAccountIds?.has(occupant.accountId))} muted={Boolean(occupant?.accountId && locallyMutedAccountIds?.has(occupant.accountId))} />
                 {remainingSeconds !== null && <small className="cinema-seat-expiry" aria-label={`Koltuk süresi ${remainingSeconds} saniye`}>
                   ⏱ {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}
                 </small>}

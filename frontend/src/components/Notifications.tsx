@@ -186,7 +186,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const featuresRef = useRef(features)
   const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY))
   const hasSession = Boolean(sessionToken)
-  const { reportedAccountIds, error: reportedAccountsError } = useReportedAccounts(hasSession)
+  const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(hasSession)
   const [items, setItems] = useState<NotificationItem[]>([])
   const [friendRooms, setFriendRooms] = useState<FriendRoomOpenedNotification[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
@@ -1233,9 +1233,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
         <div className="direct-message-toast" role="status">
           <Avatar avatarId={friendAvatars[messageToast.fromAccountId]} name={messageToast.fromDisplayName} />
           <strong>Yeni mesaj · {messageToast.fromDisplayName}
-            {reportedAccountIds.has(messageToast.fromAccountId) && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
+            {reportedAccountIds.has(messageToast.fromAccountId) && <small className="reported-message-mark">🚫 Raporlu kişi</small>}
           </strong>
-          <span>{directMessageText(messageToast)}</span>
+          <span>{!reportedAccountsReady ? 'Mesaj önizlemesi yükleniyor…' : reportedAccountIds.has(messageToast.fromAccountId) ? 'Raporlu kişinin mesajı gizlendi.' : directMessageText(messageToast)}</span>
           <button
             type="button"
             className="direct-message-toast-open"
@@ -1269,7 +1269,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               <div>
                 <p className="eyebrow">ÖZEL MESAJ</p>
                 <h2 title={conversation.friendName}>{conversation.friendName}
-                  {reportedAccountIds.has(conversation.friendId) && <span className="reported-account-label">⚑ Raporladın</span>}
+                  {reportedAccountIds.has(conversation.friendId) && <span className="reported-account-label">🚫 Raporlu kişi</span>}
                 </h2>
                 <small className={`message-presence${friendPresence[conversation.friendId] === true ? ' is-online' : friendPresence[conversation.friendId] === false ? ' is-offline' : ''}`}>
                   <span className="message-presence-dot" aria-hidden="true" />
@@ -1338,11 +1338,14 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               )}
               {olderMessageError && <TransientError message={olderMessageError}><p className="form-error small" role="alert">{olderMessageError}</p></TransientError>}
               {!messagesLoading && messages.length === 0 && pendingMessages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
-              {messages.map((message) => {
+              {reportedAccountsReady && messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
                 const reportedSender = !ownMessage && reportedAccountIds.has(message.fromAccountId)
                 const pending = pendingMessages.find((item) => (item.terms?.operationId ?? item.id) === message.id)
-                const canInteract = !message.isDeleted && !pending && message.type !== 'room-card-gift'
+                const canInteract = !reportedSender && !message.isDeleted && !pending && message.type !== 'room-card-gift'
+                const replyMessage = messages.find((item) => item.id === message.replyToMessageId)
+                const hiddenReply = Boolean(message.replyToMessageId && reportedAccountIds.has(conversation.friendId) &&
+                  (!replyMessage || replyMessage.fromAccountId === conversation.friendId))
                 return (
                   <article className={`direct-message${ownMessage ? ' own' : ''}${directMessageMenuId === message.id ? ' actions-open' : ''}`} key={message.id}
                     onPointerDown={() => {
@@ -1367,11 +1370,11 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                     onKeyDown={(event) => { if (event.target === event.currentTarget && canInteract && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setDirectMessageMenuId(message.id) } }}
                     onContextMenu={(event) => { event.preventDefault(); if (canInteract) setDirectMessageMenuId(message.id) }}>
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
-                    {reportedSender && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
-                    {message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
-                      <MessageReplyQuote author={message.replyToDisplayName} text={message.replyToText} />
+                    {reportedSender && <small className="reported-message-mark">🚫 Raporlu kişi</small>}
+                    {!reportedSender && message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
+                      <MessageReplyQuote author={message.replyToDisplayName} text={hiddenReply ? 'Raporlu kişinin mesajı gizlendi' : message.replyToText} />
                     )}
-                    {message.isDeleted ? message.text
+                    {reportedSender ? <p className="reported-message-placeholder">Raporlu kişinin mesajı gizlendi.</p> : message.isDeleted ? message.text
                       ? <p><MessageContent text={message.text} /><DeletedMessageMarker /></p>
                       : <p className="message-deleted-placeholder">Mesaj silindi</p>
                       : message.type === 'room-card-gift' ? <div className="direct-message-card-gift">
@@ -1423,8 +1426,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
             {readError && <div><TransientError message={readError}><p className="form-error small">{readError}</p></TransientError><button className="secondary-button" onClick={() => setReadRetry((value) => value + 1)}>Tekrar dene</button></div>}
             {features?.['direct-messages'] === false && <p className="account-empty">Mesaj gönderme yönetici tarafından kapatıldı.</p>}
             <form className="direct-message-form" onSubmit={(event) => void sendMessage(event)}>
-              {directReplyTarget && <div className="message-reply-composer">
-                <MessageReplyQuote author={directReplyTarget.fromDisplayName} text={directReplyTarget.text} />
+              {reportedAccountsReady && directReplyTarget && <div className="message-reply-composer">
+                <MessageReplyQuote author={directReplyTarget.fromDisplayName} text={reportedAccountIds.has(directReplyTarget.fromAccountId) ? 'Raporlu kişinin mesajı gizlendi' : directReplyTarget.text} />
                 <button type="button" aria-label="Yanıtı iptal et" onClick={() => setDirectReplyTarget(null)}>×</button>
               </div>}
               {editingDirectMessageId && <div className="message-reply-composer"><span>Mesaj düzenleniyor</span>

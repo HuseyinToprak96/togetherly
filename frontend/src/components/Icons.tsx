@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-export type IconName = 'gift' | 'gold' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'blocked' | 'mute' | 'unmute' | 'time-extension' | 'listener' | 'headphones'
+export type IconName = 'gift' | 'gold' | 'moderator' | 'camera' | 'camera-off' | 'microphone' | 'microphone-off' | 'add-person' | 'report' | 'remove' | 'blocked' | 'unblock' | 'mute' | 'unmute' | 'time-extension' | 'listener' | 'headphones' | 'speaker-off'
 
 const microphone = <><rect x="9" y="2" width="6" height="12" rx="3" fill="currentColor" stroke="none" /><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" /></>
 const microphoneOff = <><path d="M9 6V5a3 3 0 0 1 6 0v5M9 9v2a3 3 0 0 0 5.1 2.1M5 11a7 7 0 0 0 11.6 5.3M19 11a7 7 0 0 1-.7 3M12 18v4M8 22h8M3 3l18 18" /></>
@@ -17,11 +17,13 @@ const icons: Record<IconName, ReactNode> = {
   report: <><path d="M5 21V4" /><path d="M5 5c5-4 9 4 14 0v11c-5 4-9-4-14 0" /></>,
   remove: <path d="M10 3H4v18h6M14 8l5 4-5 4M19 12H9" />,
   blocked: <><circle cx="12" cy="12" r="9" /><path d="m5.6 5.6 12.8 12.8" /></>,
+  unblock: <><path d="M20 12a8 8 0 1 1-3-6.2M20 3v5h-5" /><path d="m6.3 6.3 11.4 11.4" /></>,
   mute: microphoneOff,
   unmute: microphone,
   'time-extension': <><circle cx="10" cy="14" r="7" /><path d="M10 10v4l2.5 1.5M18 3v6m-3-3h6" /></>,
   listener: <><circle cx="9" cy="7" r="3" /><path d="M3 21v-1a6 6 0 0 1 12 0v1M19 4v13m-3-3 3 3 3-3" /></>,
   headphones: <><path d="M4 14v-2a8 8 0 0 1 16 0v2" /><rect x="3" y="13" width="4" height="7" rx="2" /><rect x="17" y="13" width="4" height="7" rx="2" /></>,
+  'speaker-off': <><path d="M3 9h4l5-4v14l-5-4H3z" /><path d="m16 9 5 6m0-6-5 6" /></>,
 }
 
 export function Icon({ name }: { name: IconName }) {

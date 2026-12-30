@@ -18,9 +18,10 @@ test('reported account state refreshes after reporting and can be withdrawn by t
   assert.match(api, /withdrawMemberReport[\s\S]*?method: 'DELETE'[\s\S]*?member-report-changed/)
   assert.match(api, /reportMember[\s\S]*?member-report-changed/)
   assert.match(room, /reportedAccountIds=\{reportedAccountIds\}/)
-  assert.match(room, /onWithdrawReport=\{withdrawReport\}/)
+  assert.match(room, /onWithdrawReport=\{\(accountId\) => void withdrawReport\(accountId\)\}/)
   assert.match(seats, /reportedAccountIds\.has\(occupant\.accountId\)/)
-  assert.match(seats, /onWithdrawReport\(reportedAccountId\)/)
+  assert.match(callPanel, /isReportedMember \? 'unblock' : 'blocked'/)
+  assert.match(callPanel, /if \(isReportedMember\) onWithdrawReport\?\.\(selectedMember\.accountId\)/)
 })
 
 test('only messages from an account reported by the current user receive the report marker', () => {

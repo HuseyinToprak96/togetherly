@@ -5,6 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import ts from 'typescript'
 import { iconsModule } from './helpers/icons.mjs'
+import { reportedOverlayModule } from './helpers/reportedOverlay.mjs'
 
 const source = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
@@ -37,6 +38,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/roomThemes'", `from '${themeStub}'`)
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
   .replace("from './Icons'", `from '${iconsModule}'`)
+  .replace("from './ReportedOverlay'", `from '${reportedOverlayModule}'`)
 const { CallPanel, RoomPeopleGrid, RoomGiftEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
 const giftsCompiled = ts.transpileModule(giftsSource, {
@@ -63,7 +65,21 @@ const seatsCompiled = ts.transpileModule(seatsSource, {
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(){return null};export function RoomGiftEffects(){return null}'")
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
   .replace("from './Icons'", `from '${iconsModule}'`)
+  .replace("from './ReportedOverlay'", `from '${reportedOverlayModule}'`)
 const { RoomSeats } = await import(`data:text/javascript;base64,${Buffer.from(seatsCompiled).toString('base64')}`)
+
+test('reported and locally muted public seat profiles show independent status indicators', () => {
+  const member = { connectionId: 'other', accountId: 'account', displayName: 'Deniz', seatIndex: 0 }
+  const render = (reported, muted) => renderToStaticMarkup(createElement(RoomSeats, {
+    seatCount: 1, members: [member], me: 'self',
+    reportedAccountIds: new Set(reported ? ['account'] : []),
+    locallyMutedAccountIds: new Set(muted ? ['account'] : []),
+  }))
+  assert.doesNotMatch(render(false, false), /reported-profile-overlay/)
+  assert.match(render(true, false), /aria-label="Raporlanan kişi"/)
+  assert.match(render(false, true), /aria-label="Susturdun"/)
+  assert.match(render(true, true), /aria-label="Raporlanan kişi, Susturdun"/)
+})
 
 test('room founder label is kept in room details and omitted from member names', () => {
   assert.equal(privateMemberName({ displayName: 'Kurucu', isRoomOwner: true, canKick: true }), 'Kurucu')

@@ -3,6 +3,7 @@ import { MobileAppsComingSoon } from './MobileAppsComingSoon'
 import { Capacitor } from '@capacitor/core'
 import { useAppName } from '../lib/appIdentity'
 import { directMessageText } from '../lib/roomCardGift'
+import { useReportedAccounts } from '../lib/useReportedAccounts'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback, type SyntheticEvent } from 'react'
 import {
   AUTH_TOKEN_KEY,
@@ -357,6 +358,7 @@ function CallHistory() {
 
 export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef, appearanceAvailable, modernAppearance, appearanceError, onChooseAppearance }: Props) {
   const appName = useAppName()
+  const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const nativeStoreBuild = Capacitor.isNativePlatform()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
@@ -2165,6 +2167,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           {messageCategory === 'direct' && messageListError && <div><TransientError message={messageListError}><p className="form-error">{messageListError}</p></TransientError><button className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:direct-messages-refresh'))}>Tekrar dene</button></div>}
           {messageCategory === 'groups' && groupMessageListError && <div><TransientError message={groupMessageListError}><p className="form-error">{groupMessageListError}</p></TransientError></div>}
           {messageCategory === 'direct' && unreadMessageError && <TransientError message={unreadMessageError}><p className="form-error">{unreadMessageError}</p></TransientError>}
+          {messageCategory === 'direct' && reportedAccountsError && <p className="form-error" role="alert">Raporlanan kişiler alınamadı: {reportedAccountsError}</p>}
           {goldEnabled && friends.some((friend) => messageAccessEntries[friend.id]?.error) && <div>
             <p className="form-error" role="alert">Bazı sohbet süreleri alınamadı.</p>
             <button type="button" className="secondary-button" onClick={() => window.dispatchEvent(new Event('togetherly:message-access-refresh'))}>Tekrar dene</button>
@@ -2194,8 +2197,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     <small className={`message-presence${friend.isOnline ? ' is-online' : ' is-offline'}`}>
                       {friend.isOnline ? 'Çevrim içi' : 'Çevrim dışı'}
                     </small>
-                    <small className="message-list-preview">{latestMessages[friend.id]
-                      ? `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${directMessageText(latestMessages[friend.id], latestMessages[friend.id].fromAccountId === accountId)}`
+                    <small className="message-list-preview">{!reportedAccountsReady ? 'Mesaj önizlemesi yükleniyor…' : latestMessages[friend.id]
+                      ? reportedAccountIds.has(latestMessages[friend.id].fromAccountId)
+                        ? '🚫 Raporlu kişinin mesajı gizlendi'
+                        : `${latestMessages[friend.id].fromAccountId === accountId ? 'Sen' : friend.displayName}: ${directMessageText(latestMessages[friend.id], latestMessages[friend.id].fromAccountId === accountId)}`
                       : 'Henüz mesaj yok'}</small>
                     {goldEnabled && (() => {
                       const entry = messageAccessEntries[friend.id]

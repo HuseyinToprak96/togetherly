@@ -27,11 +27,12 @@ type Props = {
   onClosePoll?: (id: string) => Promise<unknown>
   reportedAccountIds?: ReadonlySet<string>
   reportedAccountsError?: string | null
+  reportedAccountsReady?: boolean
 }
 
 export type RoomChatHandle = { closeForMinimize: () => void; openForPoll: () => void }
 
-export function RoomChat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, portalContainer, unreadCount, onOpenChange, onSelectMember, chatRef, poll, serverOffset = 0, connected = false, canVote = false, onVote, canClosePoll = false, onClosePoll, reportedAccountIds, reportedAccountsError }: Props) {
+export function RoomChat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, portalContainer, unreadCount, onOpenChange, onSelectMember, chatRef, poll, serverOffset = 0, connected = false, canVote = false, onVote, canClosePoll = false, onClosePoll, reportedAccountIds, reportedAccountsError, reportedAccountsReady = true }: Props) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -88,11 +89,11 @@ export function RoomChat({ messages, me, onSend, onEdit, onDelete, onReact, onTy
           </div>
           {onVote && poll?.poll && <RoomPollCard key={poll.poll.id} state={poll} serverOffset={serverOffset} connected={connected} canVote={canVote} onVote={onVote} canClose={canClosePoll} onClose={onClosePoll} />}
           {reportedAccountsError && <p className="form-error small" role="alert">Rapor işaretleri yüklenemedi: {reportedAccountsError}</p>}
-          <Chat messages={messages} me={me} onSend={onSend} onEdit={onEdit} onDelete={onDelete} onReact={onReact} onTyping={onTyping}
+          {reportedAccountsReady && <Chat messages={messages} me={me} onSend={onSend} onEdit={onEdit} onDelete={onDelete} onReact={onReact} onTyping={onTyping}
             typingNames={typingNames} reportedAccountIds={reportedAccountIds} onSelectMember={onSelectMember ? (connectionId) => {
               close()
               onSelectMember(connectionId)
-            } : undefined} visible={open} />
+            } : undefined} visible={open} />}
         </section>,
         portalContainer,
       )}

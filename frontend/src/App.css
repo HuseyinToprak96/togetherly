@@ -1287,6 +1287,31 @@ button.group-member-profile { cursor: pointer; }
 .room-report-panel > div { flex: 1; min-width: 190px; }
 .room-report-panel strong { color: #dedde1; font-size: 13px; }
 .room-report-panel input { flex: 1; }
+.reported-message-placeholder { color: var(--muted); font-style: italic; }
+.room-report-dialog { position: fixed; inset: 0; width: min(440px, calc(100% - 32px)); max-height: min(90dvh, 720px); overflow-y: auto; margin: auto; padding: 22px; border: 1px solid var(--line); border-radius: 20px; color: var(--ink); background: var(--panel); box-shadow: 0 24px 80px #0008; }
+.room-report-dialog::backdrop { background: #080c18bb; }
+.room-report-dialog form { display: grid; gap: 12px; }
+.room-report-dialog header { display: flex; align-items: center; gap: 12px; }
+.room-report-dialog header > div { flex: 1; min-width: 0; }
+.room-report-dialog h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.room-report-dialog p { margin: 0; }
+.room-report-dialog form > p:not(.form-error), .room-report-dialog small { color: var(--muted); font-size: 13px; }
+.room-report-dialog fieldset { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.room-report-dialog legend { font-weight: 700; padding: 0 0 8px; }
+.room-report-option { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.room-report-option input { width: auto; margin: 0; accent-color: #ef5c62; }
+.room-report-dialog textarea { width: 100%; min-height: 90px; resize: vertical; }
+.room-report-icon { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 12px; color: #ff7777; background: #d9383824; }
+.room-report-icon svg { width: 24px; height: 24px; }
+.room-report-close { flex: none; width: 40px; height: 40px; padding: 0; font-size: 24px; }
+.room-report-actions { display: flex; gap: 10px; }
+.room-report-actions button { flex: 1; min-height: 44px; }
+.reported-profile-overlay { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; gap: 4px; background: #090b12a8; pointer-events: none; }
+.reported-profile-overlay > span { display: grid; justify-items: center; width: min(60%, 96px); color: #fff; }
+.reported-profile-overlay .profile-reported-icon { color: #ff4848; }
+.reported-profile-overlay svg { width: 100%; height: auto; filter: drop-shadow(0 2px 6px #000); stroke-width: 2; }
+.profile-muted-icon small { color: #fff; font-size: clamp(10px, 2vw, 14px); font-weight: 700; }
+.room-person-avatar-wrap .profile-muted-icon small { display: none; }
 .admin-panel { position: relative; isolation: isolate; width: min(1480px, 100%); margin-top: 32px; padding: clamp(20px, 4vw, 36px); border: 1px solid rgba(var(--accent-rgb), .2); border-radius: 24px; background: radial-gradient(ellipse at 94% 0%, rgba(var(--accent-rgb), .11), transparent 34%), linear-gradient(155deg, #1b1c22, #141519 68%); box-shadow: 0 24px 70px rgba(0,0,0,.24); }
 .admin-panel::before { position: absolute; z-index: -1; top: 0; right: 0; width: min(360px, 100%); height: 300px; border-radius: inherit; background: radial-gradient(ellipse at top right, rgba(var(--accent-rgb), .08), transparent 68%); content: ""; pointer-events: none; }
 .admin-panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
@@ -2857,8 +2882,6 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seat small { color: var(--muted); font-size: 11px; }
 .room-seat button { padding: 6px 10px; font-size: 11px; }
 .room-seat .room-seat-person { display: flex; width: 100%; max-width: 100%; align-items: center; flex-direction: column; gap: 8px; border: 0; color: var(--ink); background: transparent; }
-.room-seat .reported-account-mark { position: absolute; top: var(--seat-inset, 8px); left: var(--seat-inset, 8px); z-index: 6; max-width: calc(100% - var(--seat-inset, 8px) * 2); overflow: hidden; padding: 3px 6px; border: 1px solid #d88a78; border-radius: 999px; color: #812b21; background: #fff1ed; font-size: clamp(9px, calc(var(--seat-unit, 1px) * 6), 11px); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
-.room-seat .reported-account-mark:disabled { opacity: .65; }
 .room-seat-details { display: flex; align-items: center; flex-direction: column; gap: 6px; }
 .room-seat .room-seat-person:focus-visible { border-radius: 10px; outline: 2px solid var(--lime); outline-offset: 3px; }
 .room-seat-avatar-wrap { position: relative; width: 96px; height: 96px; border-radius: 50%; }

@@ -774,10 +774,36 @@ async Task CheckGoldPartyAccess()
           { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> activeReports } } &&
           activeReports is [{ AccountId: var activeReportedId, DisplayName: "Rapor hedefi" }] && activeReportedId == reportTarget,
         "a newly submitted report immediately appears in the reporter's active reported-account list");
+    var reportAdminController = new ModerationController(isolatedDatabase, goldRooms,
+        new ModerationService(isolatedDatabase, config), reportPresence, null!, null!, new TestHubContext())
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, admin.ToString())], "test"))
+        } }
+    };
+    Check(await reportAdminController.ReviewReport(submittedReport.Id, default) is NoContentResult &&
+          await memberModerationController.MyReports(default) is
+              { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> reviewedReports } } &&
+          reviewedReports.Any(report => report.AccountId == reportTarget),
+        "reviewing a report does not remove the reporter's marker");
     Check(await memberModerationController.WithdrawReport(reportTarget, default) is NoContentResult &&
           await isolatedDatabase.GetAsync<FirebaseModerationReportRecord>($"moderation/reports/{submittedReport.Id:N}") is
-              { Status: "withdrawn" },
-        "a submitted report can be withdrawn without deleting its moderation history");
+              { Status: "reviewed", ReporterWithdrawn: true, ReviewedBy: not null, ReviewedAt: not null } &&
+          await memberModerationController.MyReports(default) is
+              { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> withdrawnReports } } &&
+          !withdrawnReports.Any(report => report.AccountId == reportTarget),
+        "withdrawing a reviewed report clears the marker while preserving review history");
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"moderation/reports/{reportId:N}"] = userReport with { Status = "withdrawn" }
+    });
+    Check(await reportAdminController.ReviewReport(reportId, default) is NoContentResult &&
+          await memberModerationController.MyReports(default) is
+              { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> legacyReports } } &&
+          !legacyReports.Any(report => report.AccountId == reportTarget),
+        "reviewing a withdrawn legacy report does not reactivate its marker");
     var gameRoomAccessController = new AdminGameRoomAccessController(isolatedDatabase,
         new ModerationService(isolatedDatabase, config), new RoomPresence(), new TestHubContext())
     {

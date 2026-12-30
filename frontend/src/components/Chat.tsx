@@ -57,8 +57,14 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
     <div className="chat">
       <div className="chat-list" ref={listRef}>
         {messages.length === 0 && <p className="chat-empty">Sohbeti başlat 👋</p>}
-        {messages.map((m) =>
-          m.system ? (
+        {messages.map((m) => {
+          const reported = Boolean(m.accountId && reportedAccountIds?.has(m.accountId))
+          const unknownSender = Boolean(!m.accountId && reportedAccountIds?.size)
+          const hidden = reported || unknownSender
+          const replyMessage = messages.find((message) => message.id === m.replyToMessageId)
+          const hiddenReply = Boolean(m.replyToMessageId && reportedAccountIds?.size &&
+            (!replyMessage?.accountId || reportedAccountIds.has(replyMessage.accountId)))
+          return m.system ? (
             <p className="chat-system" key={m.id}>
               {m.text}
             </p>
@@ -67,7 +73,7 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
               onPointerDown={() => {
                 cancelLongPress()
                 setMenuMessageId(null)
-                if (m.isDeleted) return
+                if (m.isDeleted || hidden) return
                 longPressTimer.current = window.setTimeout(() => {
                   setMenuMessageId(m.id)
                 }, 500)
@@ -75,9 +81,9 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
               onPointerUp={cancelLongPress}
               onPointerLeave={cancelLongPress}
               onPointerCancel={cancelLongPress}
-              tabIndex={m.isDeleted ? undefined : 0}
-              onKeyDown={(event) => { if (event.target === event.currentTarget && !m.isDeleted && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setMenuMessageId(m.id) } }}
-              onContextMenu={(event) => { event.preventDefault(); if (!m.isDeleted) setMenuMessageId(m.id) }}>
+              tabIndex={m.isDeleted || hidden ? undefined : 0}
+              onKeyDown={(event) => { if (event.target === event.currentTarget && !m.isDeleted && !hidden && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setMenuMessageId(m.id) } }}
+              onContextMenu={(event) => { event.preventDefault(); if (!m.isDeleted && !hidden) setMenuMessageId(m.id) }}>
               {onSelectMember ? <button type="button" className="chat-sender-avatar"
                 aria-label={`${m.displayName} profilini aç`}
                 onPointerDown={(event) => event.stopPropagation()}
@@ -91,16 +97,16 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
                   onClick={(event) => { event.stopPropagation(); onSelectMember(m.connectionId) }}>
                   {m.displayName}
                 </button> : <strong>{m.displayName}</strong>}
-                {m.accountId && reportedAccountIds?.has(m.accountId) && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
+                {reported && <small className="reported-message-mark">🚫 Raporlu kişi</small>}
                 <small>{formatTime(m.sentAt)}</small>
-                {m.replyToMessageId && m.replyToDisplayName && m.replyToText && (
-                  <MessageReplyQuote author={m.replyToDisplayName} text={m.replyToText} />
+                {!hidden && m.replyToMessageId && m.replyToDisplayName && m.replyToText && (
+                  <MessageReplyQuote author={m.replyToDisplayName} text={hiddenReply ? 'Raporlu kişinin mesajı gizlendi' : m.replyToText} />
                 )}
-                {m.isDeleted ? m.text
+                {hidden ? <p className="reported-message-placeholder">{reported ? 'Raporlu kişinin mesajı gizlendi.' : 'Göndereni doğrulanamayan mesaj gizlendi.'}</p> : m.isDeleted ? m.text
                   ? <p><MessageContent text={m.text} /><DeletedMessageMarker /></p>
                   : <p className="message-deleted-placeholder">Mesaj silindi</p>
                   : <p><MessageContent text={m.text} /></p>}
-                {!m.isDeleted && <MessageReactions reactions={m.reactions} open={menuMessageId === m.id}
+                {!hidden && !m.isDeleted && <MessageReactions reactions={m.reactions} open={menuMessageId === m.id}
                   onReact={(emoji) => {
                     if (reactionBusy.current) return
                     reactionBusy.current = true
@@ -109,7 +115,7 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
                       setReactionError(error instanceof Error ? error.message : 'Tepki gönderilemedi.'))
                       .finally(() => { reactionBusy.current = false })
                   }} />}
-                {!m.isDeleted && menuMessageId === m.id && (
+                {!hidden && !m.isDeleted && menuMessageId === m.id && (
                   <MessageActionIcons own={m.connectionId === me}
                     onReply={() => { setEditingMessageId(null); setReplyTarget(m); setMenuMessageId(null) }}
                     onEdit={() => { setReplyTarget(null); setEditingMessageId(m.id); setText(m.text); setMenuMessageId(null) }}
@@ -117,14 +123,14 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
                 )}
               </div>
             </div>
-          ),
-        )}
+          )
+        })}
       </div>
       {typingNames.length > 0 && <p className="chat-typing" role="status">{typingNames.join(', ')} yazıyor…</p>}
       {typingError && <TransientError message={typingError} onDismiss={() => setTypingError(null)}><p className="form-error small">{typingError}</p></TransientError>}
       {reactionError && <TransientError message={reactionError} onDismiss={() => setReactionError(null)}><p className="form-error small" role="alert">{reactionError}</p></TransientError>}
       {replyTarget && <div className="message-reply-composer">
-        <MessageReplyQuote author={replyTarget.displayName} text={replyTarget.text} />
+        <MessageReplyQuote author={replyTarget.displayName} text={reportedAccountIds?.size && (!replyTarget.accountId || reportedAccountIds.has(replyTarget.accountId)) ? 'Mesaj gizlendi' : replyTarget.text} />
         <button type="button" aria-label="Yanıtı iptal et" onClick={() => setReplyTarget(null)}>×</button>
       </div>}
       {editingMessageId && <div className="message-reply-composer"><span>Mesaj düzenleniyor</span>

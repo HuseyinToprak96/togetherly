@@ -6,6 +6,7 @@ import type { Member, RoomGiftEffect, RoomLikeEffect } from '../lib/types'
 import { MediaElement, RoomGiftEffects } from './CallPanel'
 import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
 import { Icon } from './Icons'
+import { ReportedOverlay } from './ReportedOverlay'
 
 type Props = {
   seatCount: number
@@ -30,11 +31,10 @@ type Props = {
   myAccountId?: string | null
   roomGiftEffects?: RoomGiftEffect[]
   reportedAccountIds?: ReadonlySet<string>
-  onWithdrawReport?: (accountId: string) => void
-  reportWithdrawBusy?: boolean
+  locallyMutedAccountIds?: ReadonlySet<string>
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId, roomGiftEffects = [], reportedAccountIds = new Set(), onWithdrawReport, reportWithdrawBusy = false }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId, roomGiftEffects = [], reportedAccountIds = new Set(), locallyMutedAccountIds }: Props) {
   const [busy, setBusy] = useState(false)
   const columns = seatCount <= 2 ? 1 : seatCount === 10 ? 2 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
@@ -79,6 +79,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${privateRoom ? privateMemberName(occupant) : occupant.displayName}, ${occupant.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, profilini aç`}>
                   <span className={`room-seat-avatar-wrap${videoStream?.getVideoTracks().length ? ' with-video' : isPhotoAvatarId(occupant.avatarId) ? ' with-photo-avatar' : ''}${occupant.connectionId === me && videoStream?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}>
                     {videoStream?.getVideoTracks().length ? <MediaElement stream={videoStream} kind="video" muted /> : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" fillFrame />}
+                    <ReportedOverlay reported={Boolean(reportedAccountId)} muted={Boolean(occupant.accountId && locallyMutedAccountIds?.has(occupant.accountId))} />
                   </span>
                   <span className="room-seat-name">
                     <strong>{privateRoom ? privateMemberName(occupant) : `${occupant.displayName}${occupant.connectionId === me ? ' (sen)' : ''}`}</strong>
@@ -87,11 +88,6 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                     </span>
                   </span>
                 </button>
-              )}
-              {reportedAccountId && onWithdrawReport && (
-                <button type="button" className="reported-account-mark" aria-label={`${occupant.displayName} için raporu kaldır`}
-                  title="Raporu kaldır" disabled={reportWithdrawBusy}
-                  onClick={() => onWithdrawReport(reportedAccountId)}>⚑ Raporlu · kaldır</button>
               )}
               {details}
               <div className="room-seat-reactions">

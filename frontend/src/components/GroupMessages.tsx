@@ -33,7 +33,7 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
   enabled: boolean
   onUnreadCountChange: (count: number) => void
 }) {
-  const { reportedAccountIds, error: reportedAccountsError } = useReportedAccounts(Boolean(accountId))
+  const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(accountId))
   const [groups, setGroups] = useState<GroupMessageSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
@@ -277,8 +277,9 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
           <article className={`owned-room${group.unreadCount ? ' message-unread' : ''}`} key={group.id}>
             <div className="owned-room-info">
               <strong>{group.name}{group.unreadCount > 0 ? ` · ${group.unreadCount} yeni` : ''}</strong>
-              <small>{group.memberIds.length} üye · {group.lastMessage
-                ? `${group.lastMessage.fromAccountId === accountId ? 'Sen' : group.lastMessage.fromDisplayName}: ${group.lastMessage.text}`
+              <small>{group.memberIds.length} üye · {!reportedAccountsReady ? 'Mesaj önizlemesi yükleniyor…' : group.lastMessage
+                ? reportedAccountIds.has(group.lastMessage.fromAccountId) ? '🚫 Raporlu kişinin mesajı gizlendi'
+                  : `${group.lastMessage.fromAccountId === accountId ? 'Sen' : group.lastMessage.fromDisplayName}: ${group.lastMessage.text}`
                 : 'Henüz mesaj yok'}</small>
               {group.access.active && group.access.expiresAt !== null &&
                 <small className="message-access-status is-active">Aktif · {messageAccessStatus(group.access, messageAccessClock)?.remaining}</small>}
@@ -396,21 +397,22 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
           <div className="direct-message-list group-message-list" ref={listRef} aria-live="polite">
             {loadingMessages && messages.length === 0 && <p className="account-empty">Mesajlar yükleniyor…</p>}
             {!loadingMessages && messages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
-            {messages.map((message) => <article className={`direct-message${message.fromAccountId === accountId ? ' own' : ''}`} key={message.id}
-              tabIndex={0}
-              onPointerDown={() => { cancelLongPress(); setReactionMenuId(null); longPressTimer.current = window.setTimeout(() => setReactionMenuId(message.id), 500) }}
+            {reportedAccountsReady && messages.map((message) => <article className={`direct-message${message.fromAccountId === accountId ? ' own' : ''}`} key={message.id}
+              tabIndex={reportedAccountIds.has(message.fromAccountId) ? undefined : 0}
+              onPointerDown={() => { cancelLongPress(); setReactionMenuId(null); if (!reportedAccountIds.has(message.fromAccountId)) longPressTimer.current = window.setTimeout(() => setReactionMenuId(message.id), 500) }}
               onPointerUp={cancelLongPress} onPointerLeave={cancelLongPress} onPointerCancel={cancelLongPress}
-              onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setReactionMenuId(message.id) } }}
-              onContextMenu={(event) => { event.preventDefault(); setReactionMenuId(message.id) }}>
+              onKeyDown={(event) => { if (!reportedAccountIds.has(message.fromAccountId) && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setReactionMenuId(message.id) } }}
+              onContextMenu={(event) => { event.preventDefault(); if (!reportedAccountIds.has(message.fromAccountId)) setReactionMenuId(message.id) }}>
               {message.fromAccountId !== accountId && <>
                 <strong className="direct-message-sender">{message.fromDisplayName}</strong>
-                {reportedAccountIds.has(message.fromAccountId) && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
+                {reportedAccountIds.has(message.fromAccountId) && <small className="reported-message-mark">🚫 Raporlu kişi</small>}
               </>}
-              <p><MessageContent text={message.text} /></p>
-              <MessageReactionPicker open={reactionMenuId === message.id}
+              {reportedAccountIds.has(message.fromAccountId) ? <p className="reported-message-placeholder">Raporlu kişinin mesajı gizlendi.</p> : <p><MessageContent text={message.text} /></p>}
+              {!reportedAccountIds.has(message.fromAccountId) && <MessageReactionPicker open={reactionMenuId === message.id}
                 onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />
+              }
               <div className="direct-message-meta">
-                <MessageReactionCounts reactions={message.reactions} onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />
+                {!reportedAccountIds.has(message.fromAccountId) && <MessageReactionCounts reactions={message.reactions} onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />}
                 <div className="direct-message-status"><time>{new Date(message.createdAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time></div>
               </div>
             </article>)}

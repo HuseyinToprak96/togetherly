@@ -13,6 +13,7 @@ import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } fro
 import { GameIcon } from './GameIcon'
 import { GameFullscreenButton } from './GameFullscreenButton'
 import { CallPanel, RoomPeopleGrid } from './CallPanel'
+import { ReportDialog } from './ReportDialog'
 import { Icon as MemberActionIcon } from './Icons'
 import { Backgammon } from './Backgammon'
 import { CoopGame } from './CoopGame'
@@ -310,9 +311,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [sendingGiftTo, setSendingGiftTo] = useState<string | null>(null)
   const [sendingRoomCardTo, setSendingRoomCardTo] = useState<string | null>(null)
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
-  const [reportReason, setReportReason] = useState('')
+  const [reportError, setReportError] = useState<string | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
-  const { reportedAccountIds, error: reportedAccountsError } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
+  const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
@@ -1242,18 +1243,18 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     } finally { setBlockedBusy(false) }
   }
 
-  const submitReport = async () => {
-    if (!reportTarget || !state) return
+  const submitReport = async (reason: string) => {
+    if (!state || !reportTarget || reportBusy) return
     setReportBusy(true)
     setSocialError(null)
+    setReportError(null)
     setSocialMessage(null)
     try {
-      const result = await reportMember(reportTarget.accountId, state.roomId, reportReason)
+      const result = await reportMember(reportTarget.accountId, state.roomId, reason)
       setSocialMessage({ text: result.detail })
       setReportTarget(null)
-      setReportReason('')
     } catch (e) {
-      setSocialError(e instanceof Error ? e.message : 'Rapor gönderilemedi.')
+      setReportError(e instanceof Error ? e.message : 'Rapor gönderilemedi.')
     } finally {
       setReportBusy(false)
     }
@@ -1376,8 +1377,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       likedMemberConnectionIds={state.likedMemberConnectionIds}
       myAccountId={me?.accountId}
       reportedAccountIds={reportedAccountIds}
-      onWithdrawReport={withdrawReport}
-      reportWithdrawBusy={reportBusy}
+      locallyMutedAccountIds={state.isPublic ? localVoiceMutes.accountIds : undefined}
       onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
       connected={status === 'online'}
     />
@@ -1824,6 +1824,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         </dialog>
       )}
       {status === 'reconnecting' && <div className="banner" role="status" aria-live="polite">Bağlantı koptu, yeniden bağlanılıyor…</div>}
+      {reportTarget && <ReportDialog name={reportTarget.displayName} busy={reportBusy} error={reportError}
+        onSubmit={(reason) => void submitReport(reason)} onCancel={() => { setReportTarget(null); setReportError(null) }} />}
       {publicBanTarget && <dialog ref={publicBanDialogRef} className="room-settings-panel" aria-labelledby="public-ban-title"
         onCancel={(event) => { if (publicBanBusy) event.preventDefault(); else setPublicBanTarget(null) }}>
         <form className="public-ban-form" onSubmit={(event) => void banPublicMember(event)}>
@@ -1852,26 +1854,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           </div>
         </form>
       </dialog>}
-      {reportTarget && (
-        <section className="room-report-panel">
-          <div>
-            <p className="eyebrow">RAPORLA</p>
-            <strong>{reportTarget.displayName} hakkında ne bildirmek istersin?</strong>
-          </div>
-          <input
-            autoFocus
-            maxLength={500}
-            minLength={5}
-            value={reportReason}
-            onChange={(event) => setReportReason(event.target.value)}
-            placeholder="Rapor nedenini yaz (5-500 karakter)"
-          />
-          <button className="secondary-button" disabled={reportBusy || reportReason.trim().length < 5} onClick={() => void submitReport()}>
-            {reportBusy ? 'Gönderiliyor…' : 'Raporu gönder'}
-          </button>
-          <button className="ghost-button" disabled={reportBusy} onClick={() => { setReportTarget(null); setReportReason('') }}>Vazgeç</button>
-        </section>
-      )}
       {showInvitePanel && (
         <section className="room-invite-panel">
           <div className="room-invite-heading">
@@ -2004,7 +1986,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             onRemoveSeat={canManageSeats && state.ownerAccountId && !state.isOneToOne ? room.removeCinemaSeat : undefined}
             onSelectMember={setSelectedMemberId} videoStreams={cameraEnabled ? call.streams : undefined}
               localStream={cameraEnabled && call.cam ? call.localStream : null} speakingMembers={call.speakingMembers}
-              roomGiftEffects={room.roomGiftEffects} />}
+              roomGiftEffects={room.roomGiftEffects} reportedAccountIds={reportedAccountIds}
+              locallyMutedAccountIds={state.isPublic ? localVoiceMutes.accountIds : undefined} />}
         </section>
       )}
       <ColorTurnScreen open={colorTurnOpen} onDismiss={() => setColorTurnHidden(true)}
@@ -2057,6 +2040,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         friendsLoaded={friendsLoaded}
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
+        reportedAccountIds={reportedAccountIds}
+        onWithdrawReport={(accountId) => void withdrawReport(accountId)}
+        reportWithdrawBusy={reportBusy}
         currentTime={clockNow + state.serverOffset}
         hideVoiceTimers={state.cardKind === 0}
         walletBalance={socialFeatures?.gold && !walletError ? room.walletBalance : null}
@@ -2160,7 +2146,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </svg>
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onReact={room.reactToChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} canClosePoll={Boolean(canModerate)} onClosePoll={room.closeRoomPoll}           reportedAccountIds={reportedAccountIds} reportedAccountsError={reportedAccountsError} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onReact={room.reactToChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} canClosePoll={Boolean(canModerate)} onClosePoll={room.closeRoomPoll} reportedAccountIds={reportedAccountIds} reportedAccountsError={reportedAccountsError} reportedAccountsReady={reportedAccountsReady} /> : undefined} />
         {state.isAdminControlRoom && (adminAccess
           ? canAccessAdminSection(adminAccess, 'public-rooms')
             ? <AdminControlRoom isPrimaryAdmin={adminAccess.isPrimaryAdmin}

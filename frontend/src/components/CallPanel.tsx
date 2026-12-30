@@ -1,4 +1,5 @@
 import { TransientError } from './TransientError'
+import { ReportedOverlay } from './ReportedOverlay'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Avatar } from '../lib/Avatar'
@@ -320,6 +321,9 @@ export function RoomPeopleGrid({
   friendsLoaded,
   canReport,
   onReport,
+  reportedAccountIds,
+  onWithdrawReport,
+  reportWithdrawBusy,
   locallyMutedAccountIds,
   onSetLocalMute,
   currentTime,
@@ -389,6 +393,9 @@ export function RoomPeopleGrid({
   friendsLoaded: boolean
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
+  reportedAccountIds?: ReadonlySet<string>
+  onWithdrawReport?: (accountId: string) => void
+  reportWithdrawBusy?: boolean
   locallyMutedAccountIds?: ReadonlySet<string>
   onSetLocalMute?: (accountId: string, muted: boolean) => void
   currentTime: number
@@ -533,9 +540,11 @@ export function RoomPeopleGrid({
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
+                    <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} />
                   </span>
                 ) : <span className="room-person-avatar-wrap">
                   <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
+                  <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} />
                   <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
                 </span>}
                 <span className="room-person-copy">
@@ -664,6 +673,7 @@ export function RoomPeopleGrid({
                   const canChangeModerator = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canChangeCamera = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
                   const canChangeMicrophone = !isOneToOne && isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
+                  const isReportedMember = Boolean(selectedMember.accountId && reportedAccountIds?.has(selectedMember.accountId))
                   const canReportMember = canReport && selectedMember.accountId && !isMe
                   const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
                   const canPublicBan = onPublicBan && !isMe && selectedMember.accountId &&
@@ -859,14 +869,18 @@ export function RoomPeopleGrid({
                         <button
                           type="button"
                           className="member-action icon-only action-report"
-                          aria-label={`${selectedMember.displayName} kişisini raporla`}
-                          title="Raporla"
+                          aria-label={isReportedMember ? `${selectedMember.displayName} için raporu kaldır` : `${selectedMember.displayName} kişisini raporla`}
+                          title={isReportedMember ? 'Raporu kaldır' : 'Raporla'}
+                          disabled={reportWithdrawBusy}
                           onClick={() => {
-                            if (selectedMember.accountId) onReport(selectedMember.accountId, selectedMember.displayName)
+                            if (selectedMember.accountId) {
+                              if (isReportedMember) onWithdrawReport?.(selectedMember.accountId)
+                              else onReport(selectedMember.accountId, selectedMember.displayName)
+                            }
                             onSelectMember(null)
                           }}
                         >
-                          <MemberActionIcon name="report" />
+                          <MemberActionIcon name={isReportedMember ? 'unblock' : 'blocked'} />
                         </button>
                       )}
                       {canRemoveMember && (
