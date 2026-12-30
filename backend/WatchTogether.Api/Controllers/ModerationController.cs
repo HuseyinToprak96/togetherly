@@ -235,7 +235,9 @@ public sealed class ModerationController(
                         }));
                 if (restrictionUpdates.Count > 0)
                     await db.PatchRootAsync(restrictionUpdates, cancellationToken);
-                presence.ApplyCommunityRestriction(request.RoomId, target.Id, until);
+                var restrictedMembers = presence.ApplyCommunityRestriction(request.RoomId, target.Id, until);
+                foreach (var member in restrictedMembers)
+                    await hub.Clients.Group($"room:{request.RoomId:N}").SendAsync("memberUpdated", member, cancellationToken);
             }
         }
         return Accepted(new { detail = "Rapor yönetim ekibine gönderildi." });

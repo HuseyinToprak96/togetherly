@@ -8,12 +8,17 @@ const overlay = await readFile(new URL('../src/components/ReportedOverlay.tsx', 
 const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const moderation = await readFile(new URL('../../backend/WatchTogether.Api/Controllers/ModerationController.cs', import.meta.url), 'utf8')
 const presence = await readFile(new URL('../../backend/WatchTogether.Api/Realtime/RoomPresence.cs', import.meta.url), 'utf8')
+const hub = await readFile(new URL('../../backend/WatchTogether.Api/Hubs/RoomHub.cs', import.meta.url), 'utf8')
 
 test('community report restriction is public-room only and uses 5 or 60 percent threshold', () => {
   assert.match(moderation, /GetPublicRoomReportStats\(request\.RoomId\)/)
   assert.match(moderation, /var threshold = Math\.Max\(5, \(int\)Math\.Ceiling\(otherMemberCount \* 0\.60d\)\)/)
   assert.match(moderation, /30 \* 60 \* 1000L/)
   assert.match(presence, /room\.IsPublic/)
+  assert.match(hub, /CommunityRestrictedUntil/)
+  assert.match(hub, /Toplu rapor kısıtlaması nedeniyle mesaj gönderemezsin/)
+  assert.match(hub, /Toplu rapor kısıtlaması nedeniyle.*koltuğa çıkamazsın/s)
+  assert.match(hub, /restrictedUntil <= LiveRoom\.Now/)
 })
 
 test('restriction profile card is explicit while private rooms receive no restriction overlay', () => {

@@ -496,13 +496,13 @@ public sealed class RoomPresence
         }
     }
 
-    public bool ApplyCommunityRestriction(Guid roomId, Guid targetAccountId, long until)
+    public LiveMember[] ApplyCommunityRestriction(Guid roomId, Guid targetAccountId, long until)
     {
-        if (!_rooms.TryGetValue(roomId, out var room)) return false;
+        if (!_rooms.TryGetValue(roomId, out var room)) return [];
         lock (room.Sync)
         {
-            if (!room.IsPublic) return false;
-            var changed = false;
+            if (!room.IsPublic) return [];
+            var changed = new List<LiveMember>();
             foreach (var member in room.Members.Values.Where(member => member.AccountId == targetAccountId).ToArray())
             {
                 var updated = member with
@@ -516,9 +516,9 @@ public sealed class RoomPresence
                 };
                 room.Members[member.ConnectionId] = updated;
                 room.CinemaSeats.Remove(member.ConnectionId);
-                changed = true;
+                changed.Add(updated);
             }
-            return changed;
+            return changed.ToArray();
         }
     }
 

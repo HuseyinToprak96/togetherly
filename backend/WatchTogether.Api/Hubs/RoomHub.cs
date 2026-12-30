@@ -644,6 +644,22 @@ public sealed partial class RoomHub(
                     ?? throw new HubException("Oda bulunamadı veya bu odaya erişim iznin yok.");
             }
 
+            long? communityRestrictedUntil = null;
+            if (live.IsPublic && accountId is { } restrictedAccountId && database is not null)
+            {
+                var restrictionReports = await database.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+                    "moderation/reports", Context.ConnectionAborted);
+                communityRestrictedUntil = restrictionReports?.Values
+                    .Where(report => report.TargetAccountId == restrictedAccountId &&
+                        report.RoomId == live.Id &&
+                        report.CommunityRestrictedUntil is > 0 &&
+                        report.CommunityRestrictedUntil > LiveRoom.Now())
+                    .Select(report => report.CommunityRestrictedUntil!.Value)
+                    .DefaultIfEmpty(0)
+                    .Max();
+                if (communityRestrictedUntil == 0) communityRestrictedUntil = null;
+            }
+
             LiveMember member;
             Dictionary<string, int>? joinedCinemaSeats = null;
             bool otherParticipantPresent;
@@ -670,12 +686,15 @@ public sealed partial class RoomHub(
                         ? cooldownUntil
                         : null,
                     CanUseCamera: room.CanUseCamera,
-                    SeatBlocked: reconnectingOwner?.SeatBlocked ?? false,
                     IsMuted: room.IsMuted,
                     CanUseMicrophone: accountId is { } microphoneAccountId &&
                         live.MicrophoneLockExceptions.Contains(microphoneAccountId),
                     IsHiddenFromListeners: isHiddenFromListeners,
-                    IsAdminMonitor: forceVisibleAdmin);
+                    IsAdminMonitor: forceVisibleAdmin,
+                    CommunityRestrictedUntil: communityRestrictedUntil,
+                    SeatBlocked: communityRestrictedUntil is not null || reconnectingOwner?.SeatBlocked == true);
+                if (communityRestrictedUntil is not null)
+                    member = member with { SeatIndex = null, Mic = false, Cam = false, ExpiresAt = null };
                 if (reconnectingVoice is { } restoredVoice)
                     member = member with { ExpiresAt = restoredVoice.ExpiresAt, SeatIndex = restoredVoice.SeatIndex, InTabooVoice = restoredVoice.InTabooVoice };
                 else if (live.IsDailyCardRoom && reconnectingOwner is not null && live.UsesVoiceSeats &&
@@ -685,6 +704,9 @@ public sealed partial class RoomHub(
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()), SeatIndex = 0 };
                 else if (!forceVisibleAdmin && live.HasVoiceLimit && !live.ListenerOnly && !live.UsesVoiceSeats && accountId is not null && voiceEntryError is null)
                     member = member with { ExpiresAt = live.NewVoiceExpiry(member, LiveRoom.Now()) };
+                if (communityRestrictedUntil is not null)
+                    member = member with { SeatIndex = null, Mic = false, Cam = false, ExpiresAt = null, InTabooVoice = false,
+                        CommunityRestrictedUntil = communityRestrictedUntil, SeatBlocked = true };
                 if (member.IsRoomOwner) live.OwnerInitialSeatPending = false;
                 live.Members[Context.ConnectionId] = member;
                 if (live.IsOneToOne && live.CanUseYouTube && live.CinemaMode &&
@@ -3871,6 +3893,13 @@ public sealed partial class RoomHub(
         {
             if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
                 throw new HubException("Önce odaya katılmalısın.");
+            if (live.IsPublic && me.CommunityRestrictedUntil is { } restrictedUntil)
+            {
+                if (restrictedUntil <= LiveRoom.Now())
+                    live.Members[me.ConnectionId] = me with { CommunityRestrictedUntil = null, SeatBlocked = false };
+                else
+                    throw new HubException($"Toplu rapor kısıtlaması nedeniyle mesaj gönderemezsin. {Math.Ceiling((restrictedUntil - LiveRoom.Now()) / 60000d):0} dakika kaldı.");
+            }
             return new(live.Poll?.View(), me.AccountId is { } id ? live.Poll?.VoteFor(id) : null);
         }
     }
@@ -3968,6 +3997,13 @@ public sealed partial class RoomHub(
             {
                 if (live.IsClosed || !live.Members.ContainsKey(me.ConnectionId))
                     throw new HubException("Önce odaya katılmalısın.");
+                if (live.IsPublic && me.CommunityRestrictedUntil is { } restrictedUntil)
+                {
+                    if (restrictedUntil <= LiveRoom.Now())
+                        live.Members[me.ConnectionId] = me with { CommunityRestrictedUntil = null, SeatBlocked = false };
+                    else
+                        throw new HubException($"Toplu rapor kısıtlaması nedeniyle mesaj düzenleyemezsin. {Math.Ceiling((restrictedUntil - LiveRoom.Now()) / 60000d):0} dakika kaldı.");
+                }
                 var repliedTo = replyToMessageId is null ? null : live.Chat.FirstOrDefault(item =>
                     item.Id == replyToMessageId && !item.System);
                 if (replyToMessageId is not null && repliedTo is null)
@@ -4481,6 +4517,16 @@ public sealed partial class RoomHub(
                     throw new HubException("Kamera açmak için oda kurucusunun izni gerekli.");
                 if (mic && current.IsMuted)
                     throw new HubException("Mikrofonun oda yöneticisi tarafından susturuldu.");
+                if (mic && live.IsPublic && current.CommunityRestrictedUntil is { } restrictedUntil)
+                {
+                    if (restrictedUntil <= now)
+                    {
+                        current = current with { CommunityRestrictedUntil = null, SeatBlocked = false };
+                        live.Members[current.ConnectionId] = current;
+                    }
+                    else
+                        throw new HubException($"Toplu rapor kısıtlaması nedeniyle {Math.Ceiling((restrictedUntil - now) / 60000d):0} dakika mikrofon kullanamazsın.");
+                }
                 if (mic && current.SeatBlocked)
                     throw new HubException("Ses süren dolduğu için tekrar katılamazsın.");
                 if (mic && live.MicrophoneLocked && !current.IsRoomOwner && !(live.IsOneToOne && current.CanKick) && !current.CanUseMicrophone)
@@ -5191,6 +5237,16 @@ public sealed partial class RoomHub(
                 if (live.IsClosed || !live.Members.TryGetValue(me.ConnectionId, out var current))
                     throw new HubException("Önce odaya katılmalısın.");
                 if (live.CinemaMode) throw new HubException("Film modunda ses koltukları kapalı.");
+                if (live.IsPublic && current.CommunityRestrictedUntil is { } restrictedUntil)
+                {
+                    if (restrictedUntil <= LiveRoom.Now())
+                    {
+                        current = current with { CommunityRestrictedUntil = null, SeatBlocked = false };
+                        live.Members[current.ConnectionId] = current;
+                    }
+                    else
+                        throw new HubException($"Toplu rapor kısıtlaması nedeniyle {Math.Ceiling((restrictedUntil - LiveRoom.Now()) / 60000d):0} dakika koltuğa çıkamazsın.");
+                }
                 if (current.SeatBlocked)
                     throw new HubException("Ses süren dolduğu için tekrar koltuğa oturamazsın.");
                 if (!live.SeatsRequired)

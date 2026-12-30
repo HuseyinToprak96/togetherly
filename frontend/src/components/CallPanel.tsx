@@ -512,6 +512,7 @@ export function RoomPeopleGrid({
       <div className={`room-people-grid${publicStyle ? ' public-listener-grid' : ''}`}>
         {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
+          const restricted = communityRestrictionsEnabled && Boolean(member.communityRestrictedUntil && member.communityRestrictedUntil > Date.now())
           const isMe = member.connectionId === me
           const canShowLikeButton = Boolean(onLikeMember) && !isListener(member.connectionId)
           const canLikeMember = canShowLikeButton && !isMe
@@ -530,7 +531,7 @@ export function RoomPeopleGrid({
                 className="room-person-trigger"
                 aria-haspopup="dialog"
                 aria-expanded={selected}
-                aria-label={`${privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}${showMemberMicrophoneStatus ? `, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}` : ''}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
+                aria-label={`${restricted ? 'Raporlanmış kişi' : privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}${showMemberMicrophoneStatus ? `, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}` : ''}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
                 onClick={() => {
                   onSelectMember(selected ? null : member.connectionId)
                   onCloseGuests?.()
@@ -550,7 +551,7 @@ export function RoomPeopleGrid({
                   <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
                 </span>}
                 <span className="room-person-copy">
-                  <strong>{privateRoom ? member.displayName : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  <strong>{restricted ? 'Raporlanmış kişi' : privateRoom ? member.displayName : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
                   {privateRoom && showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} /></span>}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
@@ -627,8 +628,10 @@ export function RoomPeopleGrid({
                 <h2 id="room-person-sheet-name">{selectedMember.displayName}{selectedMember.connectionId === me ? ' (sen)' : ''}</h2>
                 {communityRestrictionsEnabled && selectedMember.communityRestrictedUntil && selectedMember.communityRestrictedUntil > Date.now() && (
                   <div className="room-person-restricted-status" role="status">
-                    <strong>Raporlanmış</strong>
-                    <span>30 dk içinde mesaj gönderemez veya koltuğa çıkamaz.</span>
+                    <strong>{selectedMember.connectionId === me ? 'Rapor kısıtın aktif' : 'Raporlanmış'}</strong>
+                    {selectedMember.connectionId === me
+                      ? <span>{Math.max(1, Math.ceil((selectedMember.communityRestrictedUntil - Date.now()) / 60000))} dakika süren kaldı. Mesaj gönderemez veya koltuğa çıkamazsın.</span>
+                      : <span>Bu kişi toplu rapor kısıtlaması altında.</span>}
                   </div>
                 )}
                 <small>

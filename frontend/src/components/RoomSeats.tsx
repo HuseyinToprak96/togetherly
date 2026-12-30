@@ -43,6 +43,9 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
     '--seat-gap': seatCount < 10 ? '8px' : '4px',
   }
   const myMember = members.find((member) => member.connectionId === me)
+  const myRestrictedSeconds = communityRestrictionsEnabled && myMember?.communityRestrictedUntil && myMember.communityRestrictedUntil > Date.now()
+    ? Math.max(1, Math.ceil((myMember.communityRestrictedUntil - Date.now()) / 60000))
+    : 0
   const mySeat = myMember?.seatIndex
   const cooldownSeconds = myMember?.seatCooldownUntil != null && currentTime != null
     ? Math.max(0, Math.ceil((myMember.seatCooldownUntil - currentTime) / 1000))
@@ -59,6 +62,7 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
+          const restricted = communityRestrictionsEnabled && Boolean(occupant?.communityRestrictedUntil && occupant.communityRestrictedUntil > Date.now())
           const reportedAccountId = occupant?.accountId && reportedAccountIds.has(occupant.accountId)
             ? occupant.accountId
             : null
@@ -77,13 +81,13 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
               {cinemaSeats?.[occupant.connectionId] != null ? (
                 <span className="room-seat-cinema-reserved">Film koltuğunda</span>
               ) : (
-                <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${privateRoom ? privateMemberName(occupant) : occupant.displayName}, ${occupant.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, profilini aç`}>
+                <button type="button" className="room-seat-person" onClick={() => onSelectMember?.(occupant.connectionId)} aria-label={`${restricted ? 'Raporlanmış kişi' : privateRoom ? privateMemberName(occupant) : occupant.displayName}, ${occupant.mic ? 'mikrofon açık' : 'mikrofon kapalı'}, profilini aç`}>
                   <span className={`room-seat-avatar-wrap${videoStream?.getVideoTracks().length ? ' with-video' : isPhotoAvatarId(occupant.avatarId) ? ' with-photo-avatar' : ''}${occupant.connectionId === me && videoStream?.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}>
                     {videoStream?.getVideoTracks().length ? <MediaElement stream={videoStream} kind="video" muted /> : <Avatar avatarId={occupant.avatarId} name={occupant.displayName} className="room-seat-avatar" fillFrame />}
                     <ReportedOverlay reported={Boolean(reportedAccountId)} muted={Boolean(occupant.accountId && locallyMutedAccountIds?.has(occupant.accountId))} restrictedUntil={communityRestrictionsEnabled ? occupant.communityRestrictedUntil : null} />
                   </span>
                   <span className="room-seat-name">
-                    <strong>{privateRoom ? privateMemberName(occupant) : `${occupant.displayName}${occupant.connectionId === me ? ' (sen)' : ''}`}</strong>
+                    <strong>{restricted ? 'Raporlanmış kişi' : privateRoom ? privateMemberName(occupant) : `${occupant.displayName}${occupant.connectionId === me ? ' (sen)' : ''}`}</strong>
                     <span className={`room-seat-mic-indicator${occupant.mic ? ' is-open' : ''}`} role="img" aria-label={occupant.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}>
                       <Icon name={occupant.mic ? 'microphone' : 'microphone-off'} />
                     </span>
@@ -113,7 +117,8 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                 <span className="room-seat-empty" aria-hidden="true">＋</span>
                 <small>{index + 1}. koltuk · Boş</small>
                 {cooldownSeconds > 0 && <small className="room-person-expiry">{cooldownSeconds} saniye bekle</small>}
-                {onTakeSeat && <button type="button" className="secondary-button" aria-label={`${index + 1}. koltuğa otur`} disabled={disabled || busy || mySeat != null || cooldownSeconds > 0} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
+                {myRestrictedSeconds > 0 && <small className="room-person-expiry room-community-restriction">Rapor kısıtı · {myRestrictedSeconds} dk kaldı</small>}
+                {onTakeSeat && <button type="button" className="secondary-button" aria-label={`${index + 1}. koltuğa otur`} disabled={disabled || busy || mySeat != null || cooldownSeconds > 0 || myRestrictedSeconds > 0} onClick={() => void run(() => onTakeSeat(index))}>Otur</button>}
               </div>
             </div>
           )
