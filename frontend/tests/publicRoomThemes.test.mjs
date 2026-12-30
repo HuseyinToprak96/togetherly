@@ -40,10 +40,18 @@ test('public lobby layout separates featured rooms, games and remaining rooms', 
   assert.deepEqual(layout.remaining.map((item) => item.id), [
     'c0000000-0000-0000-0000-000000000003',
   ])
+  const goldDisabledLayout = publicRoomLayout([
+    room('c0000000-0000-0000-0000-000000000001', 'Dertleşme', 8, 20),
+    room(GOLD_PARTY_ROOM_ID, 'Oyun', 20, 5),
+  ], false)
+  assert.deepEqual(goldDisabledLayout.games, [])
+  assert.deepEqual(goldDisabledLayout.featured.map((item) => item.id), [
+    'c0000000-0000-0000-0000-000000000001',
+  ])
   assert.match(lobby, /publicRoomLayoutResult\.featured\.map/)
   assert.match(lobby, /public-game-strip/)
   assert.match(lobby, /publicRoomLayoutResult\.games\.map/)
-  assert.match(lobby, /canViewGameRooms && publicRoomLayoutResult\.games\.length > 0/)
+  assert.match(lobby, /goldEnabled && canViewGameRooms && publicRoomLayoutResult\.games\.length > 0/)
   assert.match(lobby, /canAccessGameRooms\(moderationAccess\)/)
   assert.doesNotMatch(lobby, /Çarkıfelek|Oyun Keyfi/)
   assert.match(lobby, /publicRoomLayoutResult\.remaining\.map/)

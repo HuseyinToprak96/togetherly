@@ -168,10 +168,11 @@ public sealed class RoomsController(
              await database.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), HttpContext.RequestAborted) ||
              await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted));
         var goldPartyPublic = await database.GetAsync<bool>(GoldParty.PublicAccessPath, HttpContext.RequestAborted);
+        var goldEnabled = await features.IsEnabledAsync(SocialFeatureSettings.Gold, HttpContext.RequestAborted);
         Response.Headers.CacheControl = "no-store";
         return Ok(publicRooms.Where(room => (room.Id != MeetingPoint.RoomId || allowed) &&
-                (room.Category != "Oyun" || canViewGameRooms || room.Id == GoldParty.RoomId && goldPartyPublic) &&
-                (room.Id != GoldParty.RoomId || canViewGameRooms || goldPartyPublic))
+                (room.Category != "Oyun" || goldEnabled && (canViewGameRooms || room.Id == GoldParty.RoomId && goldPartyPublic)) &&
+                (room.Id != GoldParty.RoomId || goldEnabled && (canViewGameRooms || goldPartyPublic)))
             .Select(room => WithVoicePreview(room)).ToArray());
     }
 

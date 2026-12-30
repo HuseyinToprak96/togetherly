@@ -677,6 +677,7 @@ async Task CheckGoldPartyAccess()
 {
     var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
         GoogleCredential.FromAccessToken("test"), config);
+    var goldFeatures = new SocialFeatureSettings(isolatedDatabase);
     var goldRooms = new RoomService(isolatedDatabase, Array.Empty<IMediaProvider>(), config);
     var roomsAdmin = Guid.NewGuid();
     var gameRoomsMember = Guid.NewGuid();
@@ -707,7 +708,7 @@ async Task CheckGoldPartyAccess()
         Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is null &&
               await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is null,
             "accounts without game-room or public-room permission cannot enter Altın Partisi");
-    var controller = new RoomsController(goldRooms, new RoomPresence(), null!, null!,
+    var controller = new RoomsController(goldRooms, new RoomPresence(), null!, goldFeatures,
         new ModerationService(isolatedDatabase, config), null!, isolatedDatabase, null!)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
@@ -823,6 +824,19 @@ async Task CheckGoldPartyAccess()
           await goldRooms.GetByCodeAsync(GoldParty.JoinCode) is null &&
           partyLive.Members.ContainsKey("party-admin") && !partyLive.Members.ContainsKey("party-member"),
         "turning off public access restores admin-only visibility and entry");
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        ["settings/socialFeatures/gold"] = false
+    });
+    controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+        [new Claim(ClaimTypes.NameIdentifier, roomsAdmin.ToString())], "test"));
+    Check(await controller.Public() is { Result: OkObjectResult { Value: IReadOnlyList<RoomSummaryDto> goldDisabledRooms } } &&
+          !goldDisabledRooms.Any(room => room.Category == "Oyun" || room.Id == GoldParty.RoomId),
+        "turning off the gold feature hides game rooms and Altın Partisi");
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        ["settings/socialFeatures/gold"] = true
+    });
 }
 
 async Task CheckMeetingPoint()
@@ -851,7 +865,7 @@ async Task CheckMeetingPoint()
     Check(await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, firstAccount) is not null &&
           await publicRooms.GetByCodeAsync(MeetingPoint.JoinCode, thirdAccount) is null,
         "the Buluşma Noktası allowlist grants only the selected account");
-    var publicRoomController = new RoomsController(publicRooms, new RoomPresence(), null!, null!, moderation, null!,
+    var publicRoomController = new RoomsController(publicRooms, new RoomPresence(), null!, isolatedFeatures, moderation, null!,
         isolatedDatabase, null!)
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext

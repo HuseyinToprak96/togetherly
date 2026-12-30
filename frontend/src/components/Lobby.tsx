@@ -681,7 +681,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const privateRooms = [...openPrivateRooms, ...oneToOneRooms]
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
-  const publicRoomLayoutResult = publicRoomLayout(publicRooms)
+  const publicRoomLayoutResult = publicRoomLayout(publicRooms, goldEnabled)
   const unreadMessageCount = unreadMessageSenders.length + unreadGroupMessageCount
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
   const messageAccessEntries = messageAccesses && messageAccesses.accountId === accountId ? messageAccesses.entries : {}
@@ -2004,7 +2004,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   </article>
                 ))}
             </div>
-            {canViewGameRooms && publicRoomLayoutResult.games.length > 0 && (
+            {goldEnabled && canViewGameRooms && publicRoomLayoutResult.games.length > 0 && (
               <section className="public-game-strip" aria-labelledby="public-game-strip-title">
                 <div className="public-game-strip-heading">
                   <div className="public-game-strip-title">

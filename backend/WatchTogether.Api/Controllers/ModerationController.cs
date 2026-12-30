@@ -36,11 +36,11 @@ public sealed class ModerationController(
         var isAdmin = isPrimaryAdmin || delegated is not null;
         var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
         var isInvisible = isAdmin && await moderation.IsInvisibleModeEnabledAsync(accountId, cancellationToken);
-        var canViewGameRooms = isPrimaryAdmin ||
+        var goldEnabled = await db.GetAsync<bool?>("settings/socialFeatures/gold", cancellationToken) ?? true;
+        var canViewGameRooms = goldEnabled && (isPrimaryAdmin ||
             delegated?.Menus?.Contains("game-rooms", StringComparer.Ordinal) == true ||
             await db.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), cancellationToken) ||
-            await db.GetAsync<bool>(GoldParty.PublicAccessPath, cancellationToken) ||
-            await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
+            await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken));
         Response.Headers.CacheControl = "no-store";
         return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes,
             isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? [], isInvisible,

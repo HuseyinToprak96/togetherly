@@ -8,11 +8,13 @@ export function sortRooms(rooms: RoomSummary[]): RoomSummary[] {
     (b.ownerExpiresAt ?? 0) - (a.ownerExpiresAt ?? 0))
 }
 
-export function publicRoomLayout(rooms: RoomSummary[]) {
+export function publicRoomLayout(rooms: RoomSummary[], goldEnabled = true) {
   const sorted = sortRooms(rooms)
-  const games = sorted.filter((room) =>
-    room.category === 'Oyun' || room.id.toLowerCase() === GOLD_PARTY_ROOM_ID)
-  const regular = sorted.filter((room) => !games.includes(room))
+  const games = goldEnabled ? sorted.filter((room) =>
+    room.category === 'Oyun' || room.id.toLowerCase() === GOLD_PARTY_ROOM_ID) : []
+  const regular = goldEnabled
+    ? sorted.filter((room) => !games.includes(room))
+    : sorted.filter((room) => room.category !== 'Oyun' && room.id.toLowerCase() !== GOLD_PARTY_ROOM_ID)
   const featured = regular.slice(0, 2)
   const featuredIds = new Set(featured.map((room) => room.id))
   const remaining = regular.filter((room) => !featuredIds.has(room.id))
