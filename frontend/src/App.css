@@ -1687,6 +1687,7 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-actions .action-room-card { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
 .room-card-send-icon { position: relative; display: inline-grid; width: 26px; height: 26px; place-items: center; font-size: 22px; line-height: 1; }
 .room-card-send-icon > svg { position: absolute; right: -5px; bottom: -3px; width: 14px; height: 14px; padding: 2px; border: 1px solid rgba(245,201,108,.55); border-radius: 50%; color: #17181d; background: #f5c96c; }
+.room-card-send-icon--action > svg { position: static; width: 26px; height: 26px; padding: 4px; }
 .room-person-actions .action-gold-tip { color: #f5c96c; border-color: rgba(245,201,108,.35); background: rgba(245,201,108,.1); }
 .room-person-actions .action-gold-tip.is-sent { color: #8de2b5; border-color: rgba(141,226,181,.35); background: rgba(141,226,181,.1); opacity: 1; }
 .gold-tip-spinner { display: inline-flex; animation: gold-tip-spin .65s linear infinite; }

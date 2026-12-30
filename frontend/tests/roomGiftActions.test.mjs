@@ -207,19 +207,21 @@ test('friend add icon is placed beside the profile like count, not in the action
   assert.doesNotMatch(markup.slice(actionRow), /aria-label="Arkadaş ekle"/)
 })
 
-test('room card actions combine the ticket and send icons while keeping card type accessible', () => {
+test('room card action shows no ticket until the available card options are opened', () => {
   const markup = render({
     roomCards: [{ day: 'today', expiresAt: null }, { day: 'tomorrow', expiresAt: 123 }],
     onSendRoomCard: noop,
   })
-  assert.match(markup, /class="member-action icon-only action-room-card" aria-label="Oda kartı gönder"[^]*class="room-card-send-icon" aria-hidden="true"[^]*>🎫/)
+  assert.match(markup, /class="member-action icon-only action-room-card" aria-label="Oda kartı gönder"[^]*class="room-card-send-icon room-card-send-icon--action" aria-hidden="true"><svg/)
+  assert.doesNotMatch(markup, /🎫|🎟️|room-card-gift-picker/)
+  assert.match(source, /permanent !== undefined && <span>\{permanent \? '🎫' : '🎟️'\}<\/span>/)
   assert.match(source, /aria-label=\{card\.expiresAt === null \? 'Kalıcı kartı gönder' : '24 saatlik kartı gönder'\}/)
   assert.match(source, /<RoomCardSendIcon permanent=\{card\.expiresAt === null\} \/>/)
   assert.match(source, /\{canSendRoomCard && roomCardMemberId !== selectedMember\.connectionId && \(/)
   assert.match(source, /setRoomCardMemberId\(null\)\s+onSendRoomCard\?\.\(selectedMember\.connectionId, selectedMember\.displayName, card\.day\)/)
   assert.doesNotMatch(source, /<strong>Oda kartını gönder<\/strong>/)
   assert.match(stylesSource, /\.room-card-gift-options button \{ display: grid; width: 38px; height: 38px;/)
-  assert.match(source, /className="room-card-send-icon" aria-hidden="true"/)
+  assert.match(source, /room-card-send-icon--action/)
   assert.doesNotMatch(markup, />Gönder<\/span>/)
 })
 

@@ -97,9 +97,9 @@ function CameraSwitchIcon() {
   return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9a8 8 0 0 1 13-3l2 2M19 3v5h-5M20 15a8 8 0 0 1-13 3l-2-2M5 21v-5h5" /><circle cx="12" cy="12" r="2" /></svg>
 }
 
-function RoomCardSendIcon({ permanent = false }: { permanent?: boolean }) {
-  return <span className="room-card-send-icon" aria-hidden="true">
-    <span>{permanent ? '🎫' : '🎟️'}</span>
+function RoomCardSendIcon({ permanent }: { permanent?: boolean }) {
+  return <span className={`room-card-send-icon${permanent === undefined ? ' room-card-send-icon--action' : ''}`} aria-hidden="true">
+    {permanent !== undefined && <span>{permanent ? '🎫' : '🎟️'}</span>}
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="m3 11 18-8-8 18-3-7-7-3Z" /><path d="m10 14 5-5" />
     </svg>
@@ -819,7 +819,7 @@ export function RoomPeopleGrid({
                             setRoomCardMemberId(selectedMember.connectionId)
                           }}
                         >
-                          <RoomCardSendIcon permanent />
+                          <RoomCardSendIcon />
                           <span className="member-action-label">Oda kartı</span>
                         </button>
                       )}
