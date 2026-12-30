@@ -32,16 +32,32 @@ class FakePeer {
   connectionState = 'connected'
   closed = false
   senders = []
+  transceivers = []
   remoteDescription = null
   candidates = []
   restartIceCalls = 0
   rollbacks = 0
   addTrack(track) {
+    const transceiver = this.transceivers.find((item) =>
+      item.sender.track === null && item.receiver.track.kind === track.kind && item.direction === 'recvonly')
+    const sender = transceiver?.sender ?? this.createSender(track)
+    if (transceiver) {
+      sender.track = track
+      transceiver.direction = 'sendrecv'
+    }
+    this.senders.push(sender)
+    return sender
+  }
+  createSender(track) {
     const sender = { track, parameters: null }
     sender.getParameters = function () { return this.parameters ?? { encodings: [] } }
     sender.setParameters = async function (parameters) { this.parameters = parameters }
-    this.senders.push(sender)
     return sender
+  }
+  addTransceiver(kind, { direction }) {
+    const transceiver = { sender: this.createSender(null), receiver: { track: { kind } }, direction }
+    this.transceivers.push(transceiver)
+    return transceiver
   }
   async setRemoteDescription(description) { this.remoteDescription = description }
   async setLocalDescription(descriptionOverride) {
@@ -56,10 +72,17 @@ class FakePeer {
   }
   async addIceCandidate(candidate) { this.candidates.push(candidate) }
   setConfiguration() {}
-  getTransceivers() { return [] }
+  getTransceivers() { return this.transceivers }
   restartIce() { this.restartIceCalls++ }
   async getStats() { return new Map() }
-  removeTrack(sender) { this.senders = this.senders.filter((item) => item !== sender) }
+  removeTrack(sender) {
+    const transceiver = this.transceivers.find((item) => item.sender === sender)
+    if (transceiver) {
+      sender.track = null
+      if (transceiver.direction === 'sendrecv') transceiver.direction = 'recvonly'
+    }
+    this.senders = this.senders.filter((item) => item !== sender)
+  }
   close() { this.closed = true; this.signalingState = 'closed' }
 }
 globalThis.RTCRtpSender = class { static getCapabilities() { return null } }
@@ -173,6 +196,16 @@ test('karaoke singer microphone keeps echo cancellation but avoids suppressing b
     autoGainControl: { ideal: false },
     channelCount: { ideal: 1 },
     sampleRate: { ideal: 48000 },
+  })
+
+  test('a listener establishes an audio receive channel before enabling the microphone', () => {
+    const room = harness({
+      members: [{ connectionId: 'speaker', accountId: 'speaker-account', mic: true }],
+      allowMicrophone: false,
+    })
+    assert.equal(room.peerConnections.length, 1)
+    assert.deepEqual(room.peerConnections[0].transceivers.map(({ receiver, direction }) =>
+      ({ kind: receiver.track.kind, direction })), [{ kind: 'audio', direction: 'recvonly' }])
   })
   assert.deepEqual(microphoneAudioConstraints(false), {
     echoCancellation: { ideal: true },

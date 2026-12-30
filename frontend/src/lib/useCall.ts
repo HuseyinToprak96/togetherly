@@ -258,6 +258,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
           }
         }
       }
+      pc.addTransceiver('audio', { direction: 'recvonly' })
       for (const track of local.current.getTracks()) {
         if (track.kind === 'video' && (audioOnlyPeersRef.current.includes(id) ||
           !peerIdsRef.current.includes(id) && !membersRef.current.some((member) => member.connectionId === id))) continue
@@ -416,7 +417,7 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     }
     const ids = new Set(peerIds)
     for (const id of [...peers.current.keys()]) if (!ids.has(id)) closePeer(id)
-    if (local.current.getTracks().length > 0) for (const id of peerIds) if (id !== me) getPeer(id)
+    for (const id of peerIds) if (id !== me) getPeer(id)
   }, [members, peerIds, me, closePeer, getPeer])
 
   useEffect(() => {

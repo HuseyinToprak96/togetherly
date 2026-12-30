@@ -184,8 +184,22 @@ public sealed class ModerationController(
 
         var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{request.TargetAccountId:N}", cancellationToken);
         if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        if (await moderation.IsAdministratorAsync(target.Id, cancellationToken))
+            return BadRequest(new { detail = "Yönetici hesapları raporlanamaz." });
+        var room = await db.GetAsync<FirebaseRoomRecord>($"rooms/{request.RoomId:N}", cancellationToken);
+        var ownerReportedGroupMember = room is { IsPublic: true, IsOneToOne: false } &&
+            room.OwnerAccountId == reporterId && room.OwnerAccountId != target.Id;
         var existingReports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
             "moderation/reports", cancellationToken);
+        if (ownerReportedGroupMember)
+        {
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"rooms/{request.RoomId:N}/ownerReportedAccounts/{target.Id:N}"] = true
+            }, cancellationToken);
+            foreach (var member in presence.ApplyOwnerReport(request.RoomId, target.Id, true))
+                await hub.Clients.Group($"room:{request.RoomId:N}").SendAsync("memberUpdated", member, cancellationToken);
+        }
         if (existingReports?.Values.Any(existing => existing.ReporterAccountId == reporterId &&
             existing.TargetAccountId == target.Id && existing.RoomId is not null &&
             !existing.ReporterWithdrawn && existing.Status != "withdrawn") == true)
@@ -280,6 +294,41 @@ public sealed class ModerationController(
             await db.UpdateAsync<FirebaseModerationReportRecord>($"moderation/reports/{key}", current =>
                 current with { ReporterWithdrawn = true,
                     Status = current.Status == "open" ? "withdrawn" : current.Status }, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpDelete("reports/rooms/{roomId:guid}/members/{targetAccountId:guid}")]
+    public async Task<IActionResult> WithdrawOwnerRoomReport(
+        Guid roomId, Guid targetAccountId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var reporterId)) return Unauthorized();
+        var room = await db.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+        if (room is not { IsPublic: true, IsOneToOne: false } || room.OwnerAccountId != reporterId)
+            return Forbid();
+
+        await db.DeleteAsync($"rooms/{roomId:N}/ownerReportedAccounts/{targetAccountId:N}", cancellationToken);
+        var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+            "moderation/reports", cancellationToken);
+        foreach (var entry in (reports ?? []).Where(entry =>
+                     entry.Value.ReporterAccountId == reporterId &&
+                     entry.Value.TargetAccountId == targetAccountId &&
+                     entry.Value.RoomId == roomId && !entry.Value.ReporterWithdrawn &&
+                     entry.Value.Status != "withdrawn"))
+        {
+            await db.UpdateAsync<FirebaseModerationReportRecord>($"moderation/reports/{entry.Key}", current =>
+                current with
+                {
+                    ReporterWithdrawn = true,
+                    Status = current.Status == "open" ? "withdrawn" : current.Status
+                }, cancellationToken);
+        }
+
+        var permission = room.Permissions.FirstOrDefault(item => item.AccountId == targetAccountId);
+        var canUseCamera = room.CameraAllowedAccountIds.Contains(targetAccountId);
+        foreach (var member in presence.ApplyOwnerReport(roomId, targetAccountId, false,
+                     permission?.CanInvite ?? false, permission?.CanKick ?? false, canUseCamera))
+            await hub.Clients.Group($"room:{roomId:N}").SendAsync("memberUpdated", member, cancellationToken);
+
         return NoContent();
     }
 

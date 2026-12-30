@@ -12,6 +12,7 @@ const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8'
 const localVoiceMutes = await readFile(new URL('../src/lib/useLocalVoiceMutes.ts', import.meta.url), 'utf8')
 const callPanel = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
 const roomComponent = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+const call = await readFile(new URL('../src/lib/useCall.ts', import.meta.url), 'utf8')
 
 test('reported account state refreshes after reporting and can be withdrawn by the reporter', () => {
   assert.match(api, /getMyReportedAccounts[\s\S]*?\/api\/moderation\/reports\/mine/)
@@ -40,5 +41,23 @@ test('voice mutes persist per account, mute matching audio streams, and can be l
   assert.match(callPanel, /aria-label=\{isMutedLocally \? 'Bu kişinin sesini aç' : 'Bu kişinin sesini sustur'\}/)
   assert.match(callPanel, /muted=\{mutedPeerIds\?\.includes\(id\)\}/)
   assert.match(roomComponent, /onSetLocalMute=\{state\.isPublic \? setLocalVoiceMute : undefined\}/)
-  assert.match(roomComponent, /const mutedPeerIds = !state\?\.isPublic/)
+  assert.match(roomComponent, /const mutedPeerIds = reportedAccountsReady &&/)
+  assert.match(roomComponent, /reportedAccountIds\.has\(member\.accountId\)/)
+  assert.match(roomComponent, /reportedAccountIds\.has\(peer\.accountId\)/)
+  assert.match(roomComponent, /const mutedPeerIds = reportedAccountsReady &&/)
+  assert.doesNotMatch(roomComponent, /const mutedPeerIds = !state\?\.isPublic/)
+})
+
+test('reported listeners are anonymized in listener cards and owner reports can be removed per room', () => {
+  assert.match(callPanel, /isRoomReportedByOwner \|\| member\.accountId && reportedAccountIds\?\.has\(member\.accountId\)/)
+  assert.match(callPanel, /reportedListener \? 'Raporlu kişi' : privateRoom \? member\.displayName/)
+  assert.match(callPanel, /onWithdrawOwnerReport\?\.\(selectedMember\.accountId\)/)
+  assert.match(api, /withdrawOwnerRoomReport[\s\S]*?reports\/rooms\/\$\{encodeURIComponent\(roomId\)\}\/members/)
+  assert.match(roomComponent, /onWithdrawOwnerReport=\{\(accountId\) => void withdrawOwnerReport\(accountId\)\}/)
+})
+
+test('voice peers receive audio even before the local microphone is enabled', () => {
+  assert.match(call, /pc\.addTransceiver\('audio', \{ direction: 'recvonly' \}\)/)
+  assert.match(call, /for \(const id of peerIds\) if \(id !== me\) getPeer\(id\)/)
+  assert.doesNotMatch(call, /if \(local\.current\.getTracks\(\)\.length > 0\) for \(const id of peerIds\)/)
 })

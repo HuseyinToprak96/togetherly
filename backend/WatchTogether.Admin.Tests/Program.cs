@@ -804,6 +804,62 @@ async Task CheckGoldPartyAccess()
               { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> legacyReports } } &&
           !legacyReports.Any(report => report.AccountId == reportTarget),
         "reviewing a withdrawn legacy report does not reactivate its marker");
+
+    var ownerReportRoomId = Guid.NewGuid();
+    var ownerReportOwnerId = Guid.NewGuid();
+    var ownerReportTargetId = Guid.NewGuid();
+    var ownerReportAdminId = Guid.NewGuid();
+    var ownerReportPresence = new RoomPresence();
+    var ownerReportLiveRoom = ownerReportPresence.GetOrCreate(ownerReportRoomId, true, false,
+        ownerReportOwnerId, false);
+    ownerReportLiveRoom.Members["owner"] = new LiveMember(
+        "owner", "Oda kurucusu", false, false, false, ownerReportOwnerId, IsRoomOwner: true);
+    ownerReportLiveRoom.Members["reported"] = new LiveMember(
+        "reported", "Moderatör", true, false, false, ownerReportTargetId, CanKick: true, SeatIndex: 0);
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{ownerReportTargetId:N}"] = new FirebaseAccountRecord(
+            ownerReportTargetId, "", "", "Moderatör", "", reportCreatedAt),
+        [$"accounts/{ownerReportAdminId:N}"] = new FirebaseAccountRecord(
+            ownerReportAdminId, "", "", "Admin", "", reportCreatedAt),
+        [$"moderation/admins/{ownerReportAdminId:N}"] =
+            new FirebaseDelegatedAdminRecord(ownerReportAdminId, ownerReportOwnerId, 0, ["reports"]),
+        [$"rooms/{ownerReportRoomId:N}"] = new FirebaseRoomRecord
+        {
+            Id = ownerReportRoomId,
+            IsPublic = true,
+            OwnerAccountId = ownerReportOwnerId,
+            Permissions = [new FirebaseRoomPermission(ownerReportTargetId, true, true)],
+            CameraAllowedAccountIds = [ownerReportTargetId]
+        }
+    });
+    var ownerReportController = new ModerationController(isolatedDatabase, goldRooms,
+        new ModerationService(isolatedDatabase, config), ownerReportPresence, null!, null!, new TestHubContext())
+    {
+        ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, ownerReportOwnerId.ToString())], "test"))
+        } }
+    };
+    Check(await ownerReportController.Report(new CreateUserReportRequest(
+              ownerReportTargetId, ownerReportRoomId, "Uygunsuz davranış"), default) is AcceptedResult &&
+          await isolatedDatabase.GetAsync<bool>(
+              $"rooms/{ownerReportRoomId:N}/ownerReportedAccounts/{ownerReportTargetId:N}") &&
+          ownerReportPresence.ForRoom(ownerReportRoomId)?.Members["reported"] is
+              { IsRoomReportedByOwner: true, SeatIndex: null, Mic: false, CanKick: false, SeatBlocked: true },
+        "a public group room owner's report persists and immediately demotes a moderator to listener");
+    Check(await ownerReportController.WithdrawOwnerRoomReport(
+              ownerReportRoomId, ownerReportTargetId, default) is NoContentResult &&
+          await isolatedDatabase.GetAsync<bool>(
+              $"rooms/{ownerReportRoomId:N}/ownerReportedAccounts/{ownerReportTargetId:N}") == false &&
+          ownerReportPresence.ForRoom(ownerReportRoomId)?.Members["reported"] is
+              { IsRoomReportedByOwner: false, CanKick: true, SeatBlocked: false },
+        "only the room owner can remove the persistent room report and restore moderation privileges");
+    Check(await ownerReportController.Report(new CreateUserReportRequest(
+              ownerReportAdminId, ownerReportRoomId, "Uygunsuz davranış"), default) is BadRequestObjectResult,
+        "administrator accounts cannot be reported");
+
     var gameRoomAccessController = new AdminGameRoomAccessController(isolatedDatabase,
         new ModerationService(isolatedDatabase, config), new RoomPresence(), new TestHubContext())
     {
@@ -10119,6 +10175,8 @@ async Task CheckPublicAccountModeration()
         live.Members[connection] = new LiveMember(connection, connection, false, false, false, account);
         testPresence.Track(connection, live.Id);
     }
+    live.Members["ban-other-admin"] = new LiveMember("ban-other-admin", "Another admin", false, false, false, admin);
+    testPresence.Track("ban-other-admin", live.Id);
     privateLive.Members["ban-private"] = new LiveMember("ban-private", "Private", false, false, false, target);
     testPresence.Track("ban-private", privateLive.Id);
     RoomHub TestBanHub(string connection, Guid account) => new(rooms, testPresence, usage, wallet, moderation, games,
@@ -10147,6 +10205,9 @@ async Task CheckPublicAccountModeration()
     await TestBanHub("ban-admin", admin).KickMember("ban-other");
     Check(!live.Members.ContainsKey("ban-other") && !await moderation.IsBannedAsync(unaffected),
         "public administrator kick removes a member without creating a ban");
+    try { await TestBanHub("ban-admin", admin).KickMember("ban-other-admin"); throw new Exception("Admin target was kicked"); }
+    catch (HubException) { }
+    Check(live.Members.ContainsKey("ban-other-admin"), "administrator accounts cannot be kicked from a room");
     await database.DeleteAsync($"moderation/bans/{target:N}");
     Check(!await moderation.IsBannedAsync(target), "existing account-ban removal lifts the new public ban");
 }

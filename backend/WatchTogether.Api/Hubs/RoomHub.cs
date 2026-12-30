@@ -603,9 +603,14 @@ public sealed partial class RoomHub(
                 presence.TryGetReconnectOwner(live, reconnectingAccountId, LiveRoom.Now(), out var restoredOwner)
                     ? restoredOwner
                     : null;
+            var isRoomReportedByOwner = live.IsGroupRoom && !live.IsOneToOne &&
+                accountId is { } reportedAccountId && database is not null &&
+                await database.GetAsync<bool?>(
+                    $"rooms/{live.Id:N}/ownerReportedAccounts/{reportedAccountId:N}", Context.ConnectionAborted) == true;
             var reconnectingVoice = !forceVisibleAdmin && accountId is { } reconnectingVoiceAccount
                 ? presence.TakeReconnectVoice(live, reconnectingVoiceAccount, LiveRoom.Now())
                 : null;
+            if (isRoomReportedByOwner) reconnectingVoice = null;
             if (!live.IsDailyCardRoom && live.IsGroupRoom && reconnectingOwner is not null && reconnectingVoice is null && accountId is { } returningOwner)
             {
                 if (!live.OwnerTimeExpired)
@@ -621,7 +626,7 @@ public sealed partial class RoomHub(
                     reconnectingVoice is null && !live.Members.Values.Any(existing => existing.SeatIndex == 0);
             var dailyUsage = (FirebaseDailyRoomUsageRecord?)null;
             string? voiceEntryError = null;
-            if (!forceVisibleAdmin && live.HasVoiceLimit && !live.ListenerOnly && accountId is { } voiceAccountId)
+            if (!forceVisibleAdmin && !isRoomReportedByOwner && live.HasVoiceLimit && !live.ListenerOnly && accountId is { } voiceAccountId)
             {
                 try
                 {
@@ -675,7 +680,8 @@ public sealed partial class RoomHub(
                 }
                 member = new LiveMember(
                     Context.ConnectionId, name, false, false, reconnectingOwner is not null || live.Members.Count == 0,
-                    accountId, room.CanInvite, room.CanKick, accountId is { } account && room.OwnerAccountId == account,
+                    accountId, room.CanInvite && !isRoomReportedByOwner, room.CanKick && !isRoomReportedByOwner,
+                    accountId is { } account && room.OwnerAccountId == account,
                     Context.User?.FindFirstValue("friend_code"),
                     null,
                     reconnectingOwner?.ExtensionsUsedToday ?? dailyUsage?.TimeExtensions ?? 0,
@@ -685,13 +691,15 @@ public sealed partial class RoomHub(
                     SeatCooldownUntil: accountId is { } memberId && live.SeatCooldowns.TryGetValue(memberId, out var cooldownUntil) && cooldownUntil > LiveRoom.Now()
                         ? cooldownUntil
                         : null,
-                    CanUseCamera: room.CanUseCamera,
+                    CanUseCamera: room.CanUseCamera && !isRoomReportedByOwner,
                     IsMuted: room.IsMuted,
                     CanUseMicrophone: accountId is { } microphoneAccountId &&
                         live.MicrophoneLockExceptions.Contains(microphoneAccountId),
                     IsHiddenFromListeners: isHiddenFromListeners,
                     IsAdminMonitor: forceVisibleAdmin,
                     CommunityRestrictedUntil: communityRestrictedUntil,
+                    IsRoomReportedByOwner: isRoomReportedByOwner,
+                    IsAdministrator: isAdministrator,
                     SeatBlocked: communityRestrictedUntil is not null || reconnectingOwner?.SeatBlocked == true);
                 if (communityRestrictedUntil is not null)
                     member = member with { SeatIndex = null, Mic = false, Cam = false, ExpiresAt = null };
@@ -707,6 +715,16 @@ public sealed partial class RoomHub(
                 if (communityRestrictedUntil is not null)
                     member = member with { SeatIndex = null, Mic = false, Cam = false, ExpiresAt = null, InTabooVoice = false,
                         CommunityRestrictedUntil = communityRestrictedUntil, SeatBlocked = true };
+                if (isRoomReportedByOwner)
+                    member = member with
+                    {
+                        SeatIndex = null,
+                        Mic = false,
+                        Cam = false,
+                        ExpiresAt = null,
+                        InTabooVoice = false,
+                        SeatBlocked = true
+                    };
                 if (member.IsRoomOwner) live.OwnerInitialSeatPending = false;
                 live.Members[Context.ConnectionId] = member;
                 if (live.IsOneToOne && live.CanUseYouTube && live.CinemaMode &&
@@ -5630,6 +5648,9 @@ public sealed partial class RoomHub(
                 live.Members.TryGetValue(targetConnectionId, out target);
             }
             if (target is null) return;
+            if (target.AccountId is { } protectedAdminId &&
+                await moderation.IsAdministratorAsync(protectedAdminId, Context.ConnectionAborted))
+                throw new HubException("Yönetici hesapları odadan çıkarılamaz.");
             if (publicAdmin && (target.AccountId == actorAccountId || target.AccountId is { } adminTarget &&
                 await moderation.IsAdministratorAsync(adminTarget, Context.ConnectionAborted)))
                 throw new HubException("Kendini veya başka bir admin hesabını çıkaramazsın.");

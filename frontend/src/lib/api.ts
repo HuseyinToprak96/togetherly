@@ -1237,6 +1237,13 @@ export const withdrawMemberReport = async (targetAccountId: string) => {
   await request<void>(`/api/moderation/reports/mine/${encodeURIComponent(targetAccountId)}`, { method: 'DELETE' })
   window.dispatchEvent(new Event('togetherly:member-report-changed'))
 }
+export const withdrawOwnerRoomReport = async (roomId: string, targetAccountId: string) => {
+  await request<void>(
+    `/api/moderation/reports/rooms/${encodeURIComponent(roomId)}/members/${encodeURIComponent(targetAccountId)}`,
+    { method: 'DELETE' },
+  )
+  window.dispatchEvent(new Event('togetherly:member-report-changed'))
+}
 export const getModerationReports = () => request<ModerationReport[]>('/api/moderation/reports')
 export const createAdminReport = (targetEmail: string, reason: string) =>
   request<{ detail: string }>('/api/moderation/admin/reports', {

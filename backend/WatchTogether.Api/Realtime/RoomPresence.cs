@@ -30,7 +30,9 @@ public sealed record LiveMember(
     bool CanUseMicrophone = false,
     bool IsHiddenFromListeners = false,
     bool IsAdminMonitor = false,
-    long? CommunityRestrictedUntil = null)
+    long? CommunityRestrictedUntil = null,
+    bool IsRoomReportedByOwner = false,
+    bool IsAdministrator = false)
 {
     [JsonIgnore]
     public Guid TaskSessionId { get; init; } = Guid.NewGuid();
@@ -516,6 +518,56 @@ public sealed class RoomPresence
                 };
                 room.Members[member.ConnectionId] = updated;
                 room.CinemaSeats.Remove(member.ConnectionId);
+                changed.Add(updated);
+            }
+            return changed.ToArray();
+        }
+    }
+
+    public LiveMember[] ApplyOwnerReport(Guid roomId, Guid targetAccountId, bool reported,
+        bool canInvite = false, bool canKick = false, bool canUseCamera = false)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return [];
+        lock (room.Sync)
+        {
+            if (!room.IsPublic || !room.IsGroupRoom || room.IsOneToOne ||
+                room.OwnerAccountId == targetAccountId)
+                return [];
+            var changed = new List<LiveMember>();
+            foreach (var member in room.Members.Values.Where(member => member.AccountId == targetAccountId).ToArray())
+            {
+                if (member.IsRoomReportedByOwner == reported) continue;
+                var updated = reported
+                    ? member with
+                    {
+                        IsRoomReportedByOwner = true,
+                        CanInvite = false,
+                        CanKick = false,
+                        CanUseCamera = false,
+                        SeatBlocked = true,
+                        SeatIndex = null,
+                        InTabooVoice = false,
+                        Mic = false,
+                        Cam = false,
+                        ExpiresAt = null
+                    }
+                    : member with
+                    {
+                        IsRoomReportedByOwner = false,
+                        CanInvite = canInvite,
+                        CanKick = canKick,
+                        CanUseCamera = canUseCamera,
+                        SeatBlocked = member.CommunityRestrictedUntil is not null,
+                        InTabooVoice = false,
+                        SeatIndex = null,
+                        Mic = false,
+                        Cam = false,
+                        ExpiresAt = null
+                    };
+                room.Members[member.ConnectionId] = updated;
+                room.CinemaSeats.Remove(member.ConnectionId);
+                if (reported && member.AccountId is { } accountId)
+                    room.DisconnectedVoice.Remove(accountId);
                 changed.Add(updated);
             }
             return changed.ToArray();

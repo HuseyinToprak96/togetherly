@@ -26,6 +26,8 @@ export type Member = {
   isHiddenFromListeners?: boolean
   isAdminMonitor?: boolean
   communityRestrictedUntil?: number | null
+  isRoomReportedByOwner?: boolean
+  isAdministrator?: boolean
   lastGift?: RoomGiftEffect | null
 }
 

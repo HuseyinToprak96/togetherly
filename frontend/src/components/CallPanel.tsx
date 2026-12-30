@@ -323,6 +323,7 @@ export function RoomPeopleGrid({
   onReport,
   reportedAccountIds,
   onWithdrawReport,
+  onWithdrawOwnerReport,
   reportWithdrawBusy,
   locallyMutedAccountIds,
   onSetLocalMute,
@@ -396,6 +397,7 @@ export function RoomPeopleGrid({
   onReport: (accountId: string, displayName: string) => void
   reportedAccountIds?: ReadonlySet<string>
   onWithdrawReport?: (accountId: string) => void
+  onWithdrawOwnerReport?: (accountId: string) => void
   reportWithdrawBusy?: boolean
   locallyMutedAccountIds?: ReadonlySet<string>
   onSetLocalMute?: (accountId: string, muted: boolean) => void
@@ -461,15 +463,19 @@ export function RoomPeopleGrid({
     const themeId = avatarOptions[displayId]?.themeId ?? null
     return roomThemeStyle(themeId, roomThemes)
   })()
+  const isListener = (connectionId: string) => listenerMemberIds?.includes(connectionId) ?? false
   const isSelectedMemberMe = selectedMember?.connectionId === me
   const isSelectedMemberSameAccount = Boolean(selectedMember?.accountId && myAccountId && selectedMember.accountId === myAccountId)
+  const isSelectedMemberReportedListener = Boolean(selectedMember && isListener(selectedMember.connectionId) &&
+    (selectedMember.isRoomReportedByOwner ||
+      selectedMember.accountId && reportedAccountIds?.has(selectedMember.accountId)))
   const selectedMemberAlreadyFriend = Boolean(selectedMember?.accountId && friendIds.includes(selectedMember.accountId))
   const selectedMemberRequestSent = Boolean(selectedMember?.accountId && outgoingFriendIds.includes(selectedMember.accountId))
-  const canShowSelectedFriend = Boolean(selectedMember && selectedMember.connectionId !== me && !isSelectedMemberSameAccount &&
+  const canShowSelectedFriend = Boolean(selectedMember && !isSelectedMemberReportedListener &&
+    selectedMember.connectionId !== me && !isSelectedMemberSameAccount &&
     selectedMember.accountId && friendsLoaded)
   const selectedFriendLabel = selectedMemberAlreadyFriend ? 'Arkadaşsınız' :
     selectedMemberRequestSent ? 'Arkadaşlık isteği gönderildi' : 'Arkadaş ekle'
-  const isListener = (connectionId: string) => listenerMemberIds?.includes(connectionId) ?? false
 
   useEffect(() => {
     if (guestsOpen) guestsDialogRef.current?.focus()
@@ -513,6 +519,8 @@ export function RoomPeopleGrid({
         {people.map((member) => {
           const selected = selectedMemberId === member.connectionId
           const restricted = communityRestrictionsEnabled && Boolean(member.communityRestrictedUntil && member.communityRestrictedUntil > Date.now())
+          const reportedListener = Boolean(isListener(member.connectionId) &&
+            (member.isRoomReportedByOwner || member.accountId && reportedAccountIds?.has(member.accountId)))
           const isMe = member.connectionId === me
           const canShowLikeButton = Boolean(onLikeMember) && !isListener(member.connectionId)
           const canLikeMember = canShowLikeButton && !isMe
@@ -531,7 +539,7 @@ export function RoomPeopleGrid({
                 className="room-person-trigger"
                 aria-haspopup="dialog"
                 aria-expanded={selected}
-                aria-label={`${restricted ? 'Raporlanmış kişi' : privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}${showMemberMicrophoneStatus ? `, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}` : ''}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
+                aria-label={`${restricted || reportedListener ? 'Raporlu kişi' : privateRoom ? privateMemberName(member) : member.displayName}${isMe ? ', sen' : ''}${showMemberMicrophoneStatus ? `, ${member.mic ? 'mikrofon açık' : 'mikrofon kapalı'}` : ''}, ${member.cam ? 'kamera açık' : 'kamera kapalı'}, profilini aç`}
                 onClick={() => {
                   onSelectMember(selected ? null : member.connectionId)
                   onCloseGuests?.()
@@ -542,16 +550,16 @@ export function RoomPeopleGrid({
                   <span className="room-person-visual">
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
-                      : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
-                    <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} restrictedUntil={communityRestrictionsEnabled ? member.communityRestrictedUntil : null} />
+                      : <Avatar avatarId={reportedListener ? DEFAULT_AVATAR_ID : member.avatarId} name={reportedListener ? 'Raporlu kişi' : member.displayName} className="room-person-avatar" fillFrame />}
+                    <ReportedOverlay reported={reportedListener || Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} restrictedUntil={communityRestrictionsEnabled ? member.communityRestrictedUntil : null} />
                   </span>
                 ) : <span className="room-person-avatar-wrap">
-                  <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
-                  <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} restrictedUntil={communityRestrictionsEnabled ? member.communityRestrictedUntil : null} />
+                  <Avatar avatarId={reportedListener ? DEFAULT_AVATAR_ID : member.avatarId} name={reportedListener ? 'Raporlu kişi' : member.displayName} className="room-person-avatar" />
+                  <ReportedOverlay reported={reportedListener || Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} restrictedUntil={communityRestrictionsEnabled ? member.communityRestrictedUntil : null} />
                   <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
                 </span>}
                 <span className="room-person-copy">
-                  <strong>{restricted ? 'Raporlanmış kişi' : privateRoom ? member.displayName : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  <strong>{restricted || reportedListener ? 'Raporlu kişi' : privateRoom ? member.displayName : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
                   {privateRoom && showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} /></span>}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
@@ -622,10 +630,12 @@ export function RoomPeopleGrid({
           <section className="room-person-sheet" style={selectedMemberThemeStyle} role="dialog" aria-modal="true" aria-labelledby="room-person-sheet-name">
             <div className="room-person-sheet-handle" aria-hidden="true" />
             <header className="room-person-sheet-header">
-              <Avatar avatarId={selectedMember.avatarId} name={selectedMember.displayName} className="room-person-sheet-avatar" />
+              <Avatar avatarId={isSelectedMemberReportedListener ? DEFAULT_AVATAR_ID : selectedMember.avatarId} name={isSelectedMemberReportedListener ? 'Raporlu kişi' : selectedMember.displayName} className="room-person-sheet-avatar" />
               <div className="room-person-sheet-identity">
                 <p className="eyebrow">KULLANICI PROFİLİ</p>
-                <h2 id="room-person-sheet-name">{selectedMember.displayName}{selectedMember.connectionId === me ? ' (sen)' : ''}</h2>
+                <h2 id="room-person-sheet-name">{isSelectedMemberReportedListener
+                  ? 'Raporlu kişi'
+                  : `${selectedMember.displayName}${selectedMember.connectionId === me ? ' (sen)' : ''}`}</h2>
                 {communityRestrictionsEnabled && selectedMember.communityRestrictedUntil && selectedMember.communityRestrictedUntil > Date.now() && (
                   <div className="room-person-restricted-status" role="status">
                     <strong>{selectedMember.connectionId === me ? 'Rapor kısıtın aktif' : 'Raporlanmış'}</strong>
@@ -635,7 +645,7 @@ export function RoomPeopleGrid({
                   </div>
                 )}
                 <small>
-                  {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
+                  {isSelectedMemberReportedListener ? 'Raporlu kişi' : selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
                 </small>
                 <div className="room-person-sheet-like-line">
                   <small className="room-person-sheet-like-count">❤️ {likeCounts[selectedMember.connectionId] ?? 0} beğeni</small>
@@ -670,24 +680,28 @@ export function RoomPeopleGrid({
             <div className="room-person-sheet-content">
               <section className="room-person-about">
                 <h3>Hakkında</h3>
-                <p>{selectedMember.about?.trim() || 'Bu kişi henüz hakkında bilgisi eklemedi.'}</p>
+                <p>{isSelectedMemberReportedListener
+                  ? 'Bu kişi raporlandı.'
+                  : selectedMember.about?.trim() || 'Bu kişi henüz hakkında bilgisi eklemedi.'}</p>
               </section>
-              <div className="room-person-actions" aria-label={`${selectedMember.displayName} işlemleri`}>
+              <div className="room-person-actions" aria-label={`${isSelectedMemberReportedListener ? 'Raporlu kişi' : selectedMember.displayName} işlemleri`}>
                 {(() => {
                   const isMe = selectedMember.connectionId === me
                   const sameAccount = Boolean(selectedMember.accountId && myAccountId && selectedMember.accountId === myAccountId)
-                  const canSendGift = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
-                  const canSendGoldTip = canSendGifts && !isMe && !sameAccount && Boolean(selectedMember.accountId) &&
+                  const canSendGift = canSendGifts && !isSelectedMemberReportedListener && !isMe && !sameAccount && Boolean(selectedMember.accountId) && !selectedMember.isGuest
+                  const canSendGoldTip = canSendGifts && !isSelectedMemberReportedListener && !isMe && !sameAccount && Boolean(selectedMember.accountId) &&
                     !selectedMember.isGuest && members.some((member) => member.connectionId === selectedMember.connectionId)
-                  const canSendRoomCard = Boolean(onSendRoomCard && roomCards?.length && !isMe && !sameAccount &&
+                  const canSendRoomCard = Boolean(onSendRoomCard && roomCards?.length && !isSelectedMemberReportedListener && !isMe && !sameAccount &&
                     Boolean(selectedMember.accountId) && !selectedMember.isGuest)
                   const canChangeModerator = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner
                   const canChangeCamera = !isOneToOne && isOwner && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleCameraPermission
                   const canChangeMicrophone = !isOneToOne && isOwner && microphoneLocked && selectedMember.accountId && !selectedMember.isRoomOwner && onToggleMicrophonePermission
-                  const isReportedMember = Boolean(selectedMember.accountId && reportedAccountIds?.has(selectedMember.accountId))
-                  const canReportMember = canReport && selectedMember.accountId && !isMe
-                  const canRemoveMember = canKick && !isMe && !selectedMember.isRoomOwner
-                  const canPublicBan = onPublicBan && !isMe && selectedMember.accountId &&
+                  const isReportedMember = Boolean(selectedMember.accountId &&
+                    (reportedAccountIds?.has(selectedMember.accountId) || selectedMember.isRoomReportedByOwner))
+                  const canReportMember = canReport && selectedMember.accountId && !selectedMember.isAdministrator && !isMe &&
+                    (!selectedMember.isRoomReportedByOwner || isOwner)
+                  const canRemoveMember = canKick && !selectedMember.isAdministrator && !isMe && !selectedMember.isRoomOwner
+                  const canPublicBan = onPublicBan && !selectedMember.isAdministrator && !isMe && selectedMember.accountId &&
                     members.some((member) => member.connectionId === selectedMember.connectionId)
                   const canMoveToListener = isOwner && !isMe && !sameAccount && selectedMember.seatIndex != null && onMoveToListener
                   const canRemoveFromTaboo = (isOwner || canKick) && !isMe && !sameAccount && !selectedMember.isRoomOwner &&
@@ -890,12 +904,15 @@ export function RoomPeopleGrid({
                         <button
                           type="button"
                           className="member-action icon-only action-report"
-                          aria-label={isReportedMember ? `${selectedMember.displayName} için raporu kaldır` : `${selectedMember.displayName} kişisini raporla`}
+                          aria-label={isReportedMember
+                            ? `${isSelectedMemberReportedListener ? 'Raporlu kişi' : selectedMember.displayName} için raporu kaldır`
+                            : `${selectedMember.displayName} kişisini raporla`}
                           title={isReportedMember ? 'Raporu kaldır' : 'Raporla'}
                           disabled={reportWithdrawBusy}
                           onClick={() => {
                             if (selectedMember.accountId) {
-                              if (isReportedMember) onWithdrawReport?.(selectedMember.accountId)
+                              if (selectedMember.isRoomReportedByOwner) onWithdrawOwnerReport?.(selectedMember.accountId)
+                              else if (isReportedMember) onWithdrawReport?.(selectedMember.accountId)
                               else onReport(selectedMember.accountId, selectedMember.displayName)
                             }
                             onSelectMember(null)

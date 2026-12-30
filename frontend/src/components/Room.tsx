@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, errorMessage, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getPublicRooms, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, withdrawMemberReport, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, errorMessage, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getPublicRooms, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, withdrawMemberReport, withdrawOwnerRoomReport, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
@@ -54,6 +54,7 @@ import type { Okey101TablePeer } from '../lib/types'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 import { AdminControlRoom } from './AdminControlRoom'
+import { type Season } from '../lib/season'
 import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
@@ -79,6 +80,7 @@ type Props = {
 
 const MEETING_POINT_ROOM_ID = 'c0000000-0000-0000-0000-000000000007'
 const MeetingPointRoom = lazy(() => import('./MeetingPointRoom').then((module) => ({ default: module.MeetingPointRoom })))
+const AdminPanel = lazy(() => import('./AdminPanel').then((module) => ({ default: module.AdminPanel })))
 const meetingPointTableForSeat = (seat: number | null | undefined) =>
   seat == null || seat < 0 || seat > 9 ? -1 : seat < 2 ? 0 : seat < 4 ? 1 : seat < 6 ? 2 : 3
 
@@ -203,23 +205,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     signalingReady: status === 'online',
     karaokeSinger: Boolean(state?.karaokeMode && state.karaokeSingerConnectionId === state.you),
   })
-  const mutedTablePeerIds = mutedTableConnections(
-    mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
-    pairTableActive ? Object.keys(call.streams) : [], room.hiddenPeerConnectionIds,
-  )
-  const mutedRoomPeerIds = state?.isPublic ? (roomMembers ?? [])
-    .filter((member) => member.accountId && localVoiceMutes.accountIds.has(member.accountId))
-    .map((member) => member.connectionId)
-    : []
-  const mutedTableAccountPeerIds = state?.isPublic ? mergeTablePeers(knownTablePeers, tablePeers ?? [])
-    .filter((peer) => localVoiceMutes.accountIds.has(peer.accountId))
-    .map((peer) => peer.connectionId)
-    : []
-  const mutedPeerIds = !state?.isPublic
-    ? mutedTablePeerIds
-    : localVoiceMutes.ready
-      ? [...new Set([...mutedTablePeerIds, ...mutedRoomPeerIds, ...mutedTableAccountPeerIds])]
-      : Object.keys(call.streams)
   const screen = useScreenShare({
     enabled: privateRoom && status === 'online' && !room.roomClosed && !room.roomRemoved && !room.roomExpired,
     me: state?.you,
@@ -294,6 +279,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const settingsDialogRef = useRef<HTMLDialogElement>(null)
   const gamesDialogRef = useRef<HTMLDialogElement>(null)
   const [showInvitePanel, setShowInvitePanel] = useState(false)
+  const [showAdminPanel, setShowAdminPanel] = useState(false)
+  const [adminSeasonPreview, setAdminSeasonPreview] = useState<Season | null>(null)
   const [friends, setFriends] = useState<Friend[]>([])
   const [friendIds, setFriendIds] = useState<string[]>([])
   const [outgoingFriendIds, setOutgoingFriendIds] = useState<string[]>([])
@@ -314,6 +301,24 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [reportError, setReportError] = useState<string | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
   const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
+  const mutedTablePeerIds = mutedTableConnections(
+    mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
+    pairTableActive ? Object.keys(call.streams) : [], room.hiddenPeerConnectionIds,
+  )
+  const tableAccountPeers = mergeTablePeers(knownTablePeers, tablePeers ?? [])
+  const mutedRoomPeerIds = (roomMembers ?? [])
+    .filter((member) => member.accountId && (
+      reportedAccountIds.has(member.accountId) ||
+      state?.isPublic && localVoiceMutes.accountIds.has(member.accountId)
+    ))
+    .map((member) => member.connectionId)
+  const mutedTableAccountPeerIds = tableAccountPeers
+    .filter((peer) => reportedAccountIds.has(peer.accountId) ||
+      state?.isPublic && localVoiceMutes.accountIds.has(peer.accountId))
+    .map((peer) => peer.connectionId)
+  const mutedPeerIds = reportedAccountsReady && (!state?.isPublic || localVoiceMutes.ready)
+    ? [...new Set([...mutedTablePeerIds, ...mutedRoomPeerIds, ...mutedTableAccountPeerIds])]
+    : Object.keys(call.streams)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
@@ -1273,6 +1278,19 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     }
   }
 
+  const withdrawOwnerReport = async (targetAccountId: string) => {
+    if (!state || reportBusy) return
+    setReportBusy(true)
+    setSocialError(null)
+    try {
+      await withdrawOwnerRoomReport(state.roomId, targetAccountId)
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Oda raporu kaldırılamadı.')
+    } finally {
+      setReportBusy(false)
+    }
+  }
+
   const returnLabel = returnToAdminRoom ? 'Yönetim odasına dön' : returnToAdmin ? 'Yönetim paneline dön' : 'Ana sayfaya dön'
   const addQueueItem = async (url: string) => {
     if (state?.listenerOnly && socialFeatures?.gold &&
@@ -1599,6 +1617,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             }} />}
           </>}
           {adminAccess?.isAdmin && (
+            <button type="button" className="room-settings-choice"
+              onClick={() => { setShowRoomSettings(false); setShowAdminPanel(true) }}>
+              <span className="room-choice-icon" aria-hidden="true">⚙</span>
+              <span><strong>Admin paneli</strong><small>Oda yönetimi ve diğer yönetici araçları</small></span>
+            </button>
+          )}
+          {adminAccess?.isAdmin && (
             <button type="button" className="room-settings-choice" disabled={adminVisibilityBusy || status !== 'online'}
               aria-pressed={adminAccess.isInvisible === true}
               onClick={() => void toggleAdminVisibility()}>
@@ -1825,6 +1850,23 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         </dialog>
       )}
       {status === 'reconnecting' && <div className="banner" role="status" aria-live="polite">Bağlantı koptu, yeniden bağlanılıyor…</div>}
+      {showAdminPanel && <div className="room-admin-panel-overlay">
+        <Suspense fallback={<p role="status">Yönetim paneli yükleniyor...</p>}>
+          <AdminPanel
+            notificationHostRef={notificationHostRef}
+            seasonPreview={adminSeasonPreview}
+            onSeasonPreviewChange={setAdminSeasonPreview}
+            onClose={() => { setAdminSeasonPreview(null); setShowAdminPanel(false) }}
+            onEnterRoom={async (joinCode, _roomName, returnToAdminRoomCode, isAdminControlRoom) => {
+              const entered = await onEnterRoom(
+                joinCode, returnToAdminRoomCode ?? state.joinCode, isAdminControlRoom,
+              )
+              if (entered) setShowAdminPanel(false)
+              return entered
+            }}
+          />
+        </Suspense>
+      </div>}
       {reportTarget && <ReportDialog name={reportTarget.displayName} busy={reportBusy} error={reportError}
         onSubmit={(reason) => void submitReport(reason)} onCancel={() => { setReportTarget(null); setReportError(null) }} />}
       {publicBanTarget && <dialog ref={publicBanDialogRef} className="room-settings-panel" aria-labelledby="public-ban-title"
@@ -2044,6 +2086,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         reportedAccountIds={reportedAccountIds}
         communityRestrictionsEnabled={state.isPublic}
         onWithdrawReport={(accountId) => void withdrawReport(accountId)}
+        onWithdrawOwnerReport={(accountId) => void withdrawOwnerReport(accountId)}
         reportWithdrawBusy={reportBusy}
         currentTime={clockNow + state.serverOffset}
         hideVoiceTimers={state.cardKind === 0}
