@@ -48,6 +48,12 @@ test('room seat previews have no edge shadows and room counts stay at the card t
   assert.match(lobbySource, /className="public-room-counts"><RoomCardCounts/)
 })
 
+test('room-list member avatars and labels stay clearly visible against card artwork', () => {
+  assert.match(styles, /\.private-room-member \.avatar-art \{[^}]*box-sizing: border-box; width: 44px; height: 44px;[^}]*border: 2px solid rgba\(255,255,255,\.88\);[^}]*box-shadow: 0 2px 7px rgba\(0,0,0,\.52\)/)
+  assert.match(styles, /\.private-room-member span \{[^}]*font-size: 11px; font-weight: 600/)
+  assert.match(styles, /@media \(max-width: 480px\)[\s\S]*?\.private-room-member \.avatar-art, \.private-room-member \.avatar-art\.avatar-photo, \.room-seat-avatar-empty \{[^}]*width: 40px; height: 40px;/)
+})
+
 test('seat and room-card portraits fill their frames while participant lists retain the wider framing', async (t) => {
   let chrome
   for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {

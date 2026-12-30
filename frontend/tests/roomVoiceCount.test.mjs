@@ -87,6 +87,11 @@ test('room cards show voice and listener counts with icons, without visible labe
   assert.doesNotMatch(markup, />[^<]*(?:seste|dinleyici|kişi içeride)/)
 })
 
+test('room-card count icons are sized and weighted for contrast on themed backgrounds', () => {
+  assert.match(appStyles, /\.room-card-counts svg \{[^}]*width: 19px; height: 19px;[^}]*stroke-width: 2\.2;[^}]*drop-shadow/)
+  assert.match(appStyles, /\.room-card-counts span \{[^}]*font-size: 13px; font-weight: 650;[^}]*text-shadow/)
+})
+
 test('room cards show the camera icon and count after headphones only when cameras are open', () => {
   const withoutCameras = renderToStaticMarkup(createElement(RoomCardCounts, {
     voiceCount: 1, voiceCapacity: 4, listenerCount: 2, cameraCount: 0,
