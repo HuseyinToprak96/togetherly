@@ -1,11 +1,13 @@
 import { TransientError } from './TransientError'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type RefCallback } from 'react'
-import { AUTH_TOKEN_KEY, SocialActionCancelled, errorMessage, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getPublicRooms, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
+import { AUTH_TOKEN_KEY, SocialActionCancelled, errorMessage, getFriends, getGifts, getModerationAccess, getOkey101Flags, getOperationTariffs, getPairRoomDurations, getPublicRooms, getRoomBlockedAccounts, getRoomPollSettings, getRoomRights, getRoomThemePrice, getWallet, giftRoomCard, inviteFriendToRoom, renameRoom as renameRoomRequest, reportMember, requestAdminRoomJoin, selectRoomTheme, sendFriendRequest, setAdminInvisibleMode, setAdminPublicRoomSeats, setPairVisibility, setRoomCameraPermission, setRoomPermissions, unblockRoomAccount, withdrawMemberReport, type Friend, type GiftTariff, type ModerationAccess, type OperationTariffs, type PairRoomDurationSettings, type RoomBlockedAccount, type RoomPollSettings, type RoomRights } from '../lib/api'
 import { canAccessAdminSection } from '../lib/adminPermissions'
 import { recordUiActivity } from '../lib/activityAudit'
 import { useCall } from '../lib/useCall'
 import { useRoom } from '../lib/useRoom'
+import { useReportedAccounts } from '../lib/useReportedAccounts'
+import { useLocalVoiceMutes } from '../lib/useLocalVoiceMutes'
 import { useGoldCreditEffect } from '../lib/useGoldCreditEffect'
 import { GAMES, PRIVATE_TEAM_GAME_IDS, type GameId, type PrivateTeamGameId } from '../lib/games'
 import { GameIcon } from './GameIcon'
@@ -121,6 +123,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     if (auditRoomId && !backgrounded) recordUiActivity('room', 'screen', auditRoomId)
   }, [auditRoomId, backgrounded])
   const me = state?.members.find((member) => member.connectionId === state.you)
+  const localVoiceMutes = useLocalVoiceMutes(me?.accountId)
   const gamesEnabled = socialFeatures?.['room-games'] !== false
   const youtubeEnabled = socialFeatures?.['room-youtube'] !== false
   const songModeEnabled = socialFeatures?.['room-song-mode'] !== false
@@ -197,6 +200,19 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
     pairTableActive ? Object.keys(call.streams) : [], room.hiddenPeerConnectionIds,
   )
+  const mutedRoomPeerIds = state?.isPublic ? (roomMembers ?? [])
+    .filter((member) => member.accountId && localVoiceMutes.accountIds.has(member.accountId))
+    .map((member) => member.connectionId)
+    : []
+  const mutedTableAccountPeerIds = state?.isPublic ? mergeTablePeers(knownTablePeers, tablePeers ?? [])
+    .filter((peer) => localVoiceMutes.accountIds.has(peer.accountId))
+    .map((peer) => peer.connectionId)
+    : []
+  const mutedPeerIds = !state?.isPublic
+    ? mutedTablePeerIds
+    : localVoiceMutes.ready
+      ? [...new Set([...mutedTablePeerIds, ...mutedRoomPeerIds, ...mutedTableAccountPeerIds])]
+      : Object.keys(call.streams)
   const screen = useScreenShare({
     enabled: privateRoom && status === 'online' && !room.roomClosed && !room.roomRemoved && !room.roomExpired,
     me: state?.you,
@@ -290,6 +306,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportReason, setReportReason] = useState('')
   const [reportBusy, setReportBusy] = useState(false)
+  const { reportedAccountIds, error: reportedAccountsError } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
@@ -886,6 +903,10 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     finally { setMutingMemberId(null) }
   }
 
+  const setLocalVoiceMute = (accountId: string, muted: boolean) => {
+    localVoiceMutes.setAccountMuted(accountId, muted)
+  }
+
   const extendMemberTime = async (connectionId: string, displayName: string) => {
     const price = operationTariffs?.memberTimeExtension
     if (price === undefined) { setSocialError('Ücretler henüz yüklenmedi.'); return }
@@ -1231,6 +1252,19 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     }
   }
 
+  const withdrawReport = async (targetAccountId: string) => {
+    if (reportBusy) return
+    setReportBusy(true)
+    setSocialError(null)
+    try {
+      await withdrawMemberReport(targetAccountId)
+    } catch (error) {
+      setSocialError(error instanceof Error ? error.message : 'Rapor kaldırılamadı.')
+    } finally {
+      setReportBusy(false)
+    }
+  }
+
   const returnLabel = returnToAdminRoom ? 'Yönetim odasına dön' : returnToAdmin ? 'Yönetim paneline dön' : 'Ana sayfaya dön'
   const addQueueItem = async (url: string) => {
     if (state?.listenerOnly && socialFeatures?.gold &&
@@ -1334,6 +1368,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       likeCounts={state.memberLikeCounts}
       likedMemberConnectionIds={state.likedMemberConnectionIds}
       myAccountId={me?.accountId}
+      reportedAccountIds={reportedAccountIds}
+      onWithdrawReport={withdrawReport}
+      reportWithdrawBusy={reportBusy}
       onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
       connected={status === 'online'}
     />
@@ -1378,6 +1415,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
           </div></TransientError>
         )}
         {!showRoomSettings && !colorTurnOpen && socialErrorNotice}
+        {reportedAccountsError && <p className="form-error small" role="alert">Rapor işaretleri yüklenemedi: {reportedAccountsError}</p>}
+        {state.isPublic && localVoiceMutes.error && <p className="form-error small" role="alert">{localVoiceMutes.error}</p>}
       </div>
       <header className={`topbar${state.isPublic ? ' public-room-topbar' : ''}`}>
         <div className="brand room-brand">
@@ -2042,6 +2081,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         onCloseGuests={() => setShowGuests(false)}
         selectedMemberId={selectedMemberId}
         onSelectMember={setSelectedMemberId}
+        locallyMutedAccountIds={state.isPublic ? localVoiceMutes.accountIds : undefined}
+        onSetLocalMute={state.isPublic ? setLocalVoiceMute : undefined}
         roomLikes={room.roomLikes}
         roomGiftEffects={room.roomGiftEffects}
         likeCounts={state.memberLikeCounts}
@@ -2096,7 +2137,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       <div className="room-content">
         <CallPanel call={call} members={cameraMembers} me={state.you} allowCamera={allowCamera} allowMicrophone={allowMicrophone}
           externalError={room.error} onDismissError={room.clearError}
-          mutedPeerIds={mutedTablePeerIds}
+          mutedPeerIds={mutedPeerIds}
           embedVideos={privateRoom && !(tabooActive && isGroupRoom && !canManageSeats) || state.isPublic && canUseYouTube && (state.cinemaMode || state.karaokeMode)}
           listenerMemberIds={listenerMemberIds}
           timeExtension={timeExtension} microphoneHint={microphoneLockedForMe ? 'Mikrofonlar oda kurucusu tarafından kilitlendi.' : state.listenerOnly ? 'Bu odada yalnızca dinleyici olarak bulunabilirsin.' : me?.isMuted ? 'Mikrofonun oda yöneticisi tarafından susturuldu.' : !me?.accountId && !state.isOneToOne ? 'Sese çıkmak için hesap veya misafir profili oluştur.' : undefined}
@@ -2112,7 +2153,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </svg>
             <span className="room-chat-count" aria-hidden="true">{listenerCount}</span>
           </button>}
-          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onReact={room.reactToChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} canClosePoll={Boolean(canModerate)} onClosePoll={room.closeRoomPoll} /> : undefined} />
+          chatControl={roomElement ? <RoomChat chatRef={roomChatRef} messages={state.chat} me={state.you} onSend={room.sendChat} onEdit={room.editChat} onDelete={room.deleteChat} onReact={room.reactToChat} onTyping={room.setChatTyping} typingNames={room.typingNames} portalContainer={roomElement} unreadCount={room.unreadChatCount} onOpenChange={room.setChatOpen} onSelectMember={setSelectedMemberId} poll={room.roomPoll} serverOffset={state.serverOffset} connected={status === 'online'} canVote={Boolean(me?.accountId)} onVote={room.voteRoomPoll} canClosePoll={Boolean(canModerate)} onClosePoll={room.closeRoomPoll}           reportedAccountIds={reportedAccountIds} reportedAccountsError={reportedAccountsError} /> : undefined} />
         {state.isAdminControlRoom && (adminAccess
           ? canAccessAdminSection(adminAccess, 'public-rooms')
             ? <AdminControlRoom isPrimaryAdmin={adminAccess.isPrimaryAdmin}

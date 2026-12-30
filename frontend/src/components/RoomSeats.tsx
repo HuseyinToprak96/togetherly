@@ -29,9 +29,12 @@ type Props = {
   connected?: boolean
   myAccountId?: string | null
   roomGiftEffects?: RoomGiftEffect[]
+  reportedAccountIds?: ReadonlySet<string>
+  onWithdrawReport?: (accountId: string) => void
+  reportWithdrawBusy?: boolean
 }
 
-export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId, roomGiftEffects = [] }: Props) {
+export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTakeSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, privateRoom, speakingMembers = [], cinemaSeats, hideVoiceTimers, roomLikes = [], likeCounts = {}, likedMemberConnectionIds = [], onLikeMember, connected = false, myAccountId, roomGiftEffects = [], reportedAccountIds = new Set(), onWithdrawReport, reportWithdrawBusy = false }: Props) {
   const [busy, setBusy] = useState(false)
   const columns = seatCount <= 2 ? 1 : seatCount === 10 ? 2 : seatCount < 10 ? 2 : 4
   const seatStyle: CSSProperties & { '--seat-columns': number; '--seat-rows': number; '--seat-gap': string } = {
@@ -55,6 +58,9 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
       <div className="room-seat-grid">
         {Array.from({ length: seatCount }, (_, index) => {
           const occupant = members.find((member) => member.seatIndex === index)
+          const reportedAccountId = occupant?.accountId && reportedAccountIds.has(occupant.accountId)
+            ? occupant.accountId
+            : null
           const canLikeOccupant = occupant && occupant.connectionId !== me
             && (!occupant.accountId || !myAccountId || occupant.accountId !== myAccountId)
           const remainingSeconds = !hideVoiceTimers && occupant?.expiresAt != null && currentTime != null ? Math.max(0, Math.ceil((occupant.expiresAt - currentTime) / 1000)) : null
@@ -81,6 +87,11 @@ export function RoomSeats({ seatCount, members, me, disabled, currentTime, onTak
                     </span>
                   </span>
                 </button>
+              )}
+              {reportedAccountId && onWithdrawReport && (
+                <button type="button" className="reported-account-mark" aria-label={`${occupant.displayName} için raporu kaldır`}
+                  title="Raporu kaldır" disabled={reportWithdrawBusy}
+                  onClick={() => onWithdrawReport(reportedAccountId)}>⚑ Raporlu · kaldır</button>
               )}
               {details}
               <div className="room-seat-reactions">

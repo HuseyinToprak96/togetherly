@@ -10,13 +10,13 @@ import { DeletedMessageMarker } from './DeletedMessageMarker'
 import { MessageContent } from './Stickers'
 import { MessageReactions } from './MessageReactions'
 
-export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, onSelectMember, visible = true }: {
+export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, onSelectMember, visible = true, reportedAccountIds }: {
   messages: ChatMessage[]; me: string; onSend: (text: string, replyToMessageId?: string) => void;
   onEdit?: (messageId: string, text: string) => Promise<unknown> | void;
   onDelete?: (messageId: string) => Promise<unknown> | void;
   onReact: (messageId: string, emoji: string) => Promise<unknown>;
   onTyping: (active: boolean) => Promise<unknown>; typingNames: string[];
-  onSelectMember?: (connectionId: string) => void; visible?: boolean
+  onSelectMember?: (connectionId: string) => void; visible?: boolean; reportedAccountIds?: ReadonlySet<string>
 }) {
   const [text, setText] = useState('')
   const [menuMessageId, setMenuMessageId] = useState<string | null>(null)
@@ -90,7 +90,9 @@ export function Chat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={(event) => { event.stopPropagation(); onSelectMember(m.connectionId) }}>
                   {m.displayName}
-                </button> : <strong>{m.displayName}</strong>} <small>{formatTime(m.sentAt)}</small>
+                </button> : <strong>{m.displayName}</strong>}
+                {m.accountId && reportedAccountIds?.has(m.accountId) && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
+                <small>{formatTime(m.sentAt)}</small>
                 {m.replyToMessageId && m.replyToDisplayName && m.replyToText && (
                   <MessageReplyQuote author={m.replyToDisplayName} text={m.replyToText} />
                 )}

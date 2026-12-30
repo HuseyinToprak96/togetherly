@@ -723,8 +723,16 @@ async Task CheckGoldPartyAccess()
               visible.Any(room => room.Id == GoldParty.RoomId) == expected,
             "Altın Partisi listing includes individually authorized members without granting access to games admins");
     }
+    var reportPresence = new RoomPresence();
+    var activeReportRoomId = Guid.NewGuid();
+    var activeReportRoom = reportPresence.GetOrCreate(activeReportRoomId, true, false, null, false);
+    activeReportRoom.Members["reporter-connection"] = new LiveMember(
+        "reporter-connection", "Game member", false, false, false, gameRoomsMember);
+    var reportTarget = Guid.NewGuid();
+    activeReportRoom.Members["target-connection"] = new LiveMember(
+        "target-connection", "Rapor hedefi", false, false, false, reportTarget);
     var memberModerationController = new ModerationController(isolatedDatabase, goldRooms,
-        new ModerationService(isolatedDatabase, config), new RoomPresence(), null!, null!, new TestHubContext())
+        new ModerationService(isolatedDatabase, config), reportPresence, null!, null!, new TestHubContext())
     {
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
         {
@@ -735,6 +743,41 @@ async Task CheckGoldPartyAccess()
     Check(await memberModerationController.Me(default) is
           { Result: OkObjectResult { Value: ModerationAccessDto { IsAdmin: false, CanViewGameRooms: true } } },
         "member access response exposes the game strip without granting admin status");
+    var reportId = Guid.NewGuid();
+    var reportCreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    var userReport = new FirebaseModerationReportRecord(reportId, gameRoomsMember, "Game member",
+        reportTarget, "Rapor hedefi", Guid.NewGuid(), "test reason", reportCreatedAt, "open");
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"accounts/{reportTarget:N}"] = new FirebaseAccountRecord(reportTarget, "", "", "Rapor hedefi", "", reportCreatedAt),
+        [$"moderation/reports/{reportId:N}"] = userReport
+    });
+    Check(await memberModerationController.MyReports(default) is
+          { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> myReports } } &&
+          myReports is [{ AccountId: var reportedId, DisplayName: "Rapor hedefi" }] && reportedId == reportTarget,
+        "members only receive the accounts they have reported");
+    Check(await memberModerationController.WithdrawReport(reportTarget, default) is NoContentResult &&
+          await isolatedDatabase.GetAsync<FirebaseModerationReportRecord>($"moderation/reports/{reportId:N}") is
+              { Status: "withdrawn" },
+        "withdrawing a report clears the member flag and marks the report withdrawn");
+    Check(await memberModerationController.Report(
+              new CreateUserReportRequest(reportTarget, activeReportRoomId, "Uygunsuz davranış"), default) is AcceptedResult,
+        "a room member can report another active member");
+    var submittedReports = await isolatedDatabase.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+        "moderation/reports");
+    var submittedReport = submittedReports!.Values.Single(report =>
+        report.ReporterAccountId == gameRoomsMember && report.TargetAccountId == reportTarget && report.Status == "open");
+    Check(await memberModerationController.Report(
+              new CreateUserReportRequest(reportTarget, activeReportRoomId, "Tekrar rapor"), default) is ConflictObjectResult,
+        "a reporter cannot create duplicate open reports for the same account");
+    Check(await memberModerationController.MyReports(default) is
+          { Result: OkObjectResult { Value: IReadOnlyList<ReportedAccountDto> activeReports } } &&
+          activeReports is [{ AccountId: var activeReportedId, DisplayName: "Rapor hedefi" }] && activeReportedId == reportTarget,
+        "a newly submitted report immediately appears in the reporter's active reported-account list");
+    Check(await memberModerationController.WithdrawReport(reportTarget, default) is NoContentResult &&
+          await isolatedDatabase.GetAsync<FirebaseModerationReportRecord>($"moderation/reports/{submittedReport.Id:N}") is
+              { Status: "withdrawn" },
+        "a submitted report can be withdrawn without deleting its moderation history");
     var gameRoomAccessController = new AdminGameRoomAccessController(isolatedDatabase,
         new ModerationService(isolatedDatabase, config), new RoomPresence(), new TestHubContext())
     {

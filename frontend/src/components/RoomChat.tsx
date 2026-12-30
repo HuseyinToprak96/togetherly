@@ -25,11 +25,13 @@ type Props = {
   onVote?: (id: string, option: number) => Promise<unknown>
   canClosePoll?: boolean
   onClosePoll?: (id: string) => Promise<unknown>
+  reportedAccountIds?: ReadonlySet<string>
+  reportedAccountsError?: string | null
 }
 
 export type RoomChatHandle = { closeForMinimize: () => void; openForPoll: () => void }
 
-export function RoomChat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, portalContainer, unreadCount, onOpenChange, onSelectMember, chatRef, poll, serverOffset = 0, connected = false, canVote = false, onVote, canClosePoll = false, onClosePoll }: Props) {
+export function RoomChat({ messages, me, onSend, onEdit, onDelete, onReact, onTyping, typingNames, portalContainer, unreadCount, onOpenChange, onSelectMember, chatRef, poll, serverOffset = 0, connected = false, canVote = false, onVote, canClosePoll = false, onClosePoll, reportedAccountIds, reportedAccountsError }: Props) {
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -85,8 +87,9 @@ export function RoomChat({ messages, me, onSend, onEdit, onDelete, onReact, onTy
             <button ref={closeRef} type="button" className="ghost-button" onClick={close} aria-label="Mesajları kapat">Kapat</button>
           </div>
           {onVote && poll?.poll && <RoomPollCard key={poll.poll.id} state={poll} serverOffset={serverOffset} connected={connected} canVote={canVote} onVote={onVote} canClose={canClosePoll} onClose={onClosePoll} />}
+          {reportedAccountsError && <p className="form-error small" role="alert">Rapor işaretleri yüklenemedi: {reportedAccountsError}</p>}
           <Chat messages={messages} me={me} onSend={onSend} onEdit={onEdit} onDelete={onDelete} onReact={onReact} onTyping={onTyping}
-            typingNames={typingNames} onSelectMember={onSelectMember ? (connectionId) => {
+            typingNames={typingNames} reportedAccountIds={reportedAccountIds} onSelectMember={onSelectMember ? (connectionId) => {
               close()
               onSelectMember(connectionId)
             } : undefined} visible={open} />

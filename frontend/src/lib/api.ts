@@ -1223,11 +1223,20 @@ export const grantGold = (target: { targetUsername?: string; targetEmail?: strin
     method: 'POST',
     body: JSON.stringify({ ...target, amount, operationId }),
   })
-export const reportMember = (targetAccountId: string, roomId: string, reason: string) =>
-  request<{ detail: string }>('/api/moderation/reports', {
+export const reportMember = async (targetAccountId: string, roomId: string, reason: string) => {
+  const result = await request<{ detail: string }>('/api/moderation/reports', {
     method: 'POST',
     body: JSON.stringify({ targetAccountId, roomId, reason }),
   })
+  window.dispatchEvent(new Event('togetherly:member-report-changed'))
+  return result
+}
+export const getMyReportedAccounts = () =>
+  request<{ accountId: string; displayName: string }[]>('/api/moderation/reports/mine')
+export const withdrawMemberReport = async (targetAccountId: string) => {
+  await request<void>(`/api/moderation/reports/mine/${encodeURIComponent(targetAccountId)}`, { method: 'DELETE' })
+  window.dispatchEvent(new Event('togetherly:member-report-changed'))
+}
 export const getModerationReports = () => request<ModerationReport[]>('/api/moderation/reports')
 export const createAdminReport = (targetEmail: string, reason: string) =>
   request<{ detail: string }>('/api/moderation/admin/reports', {

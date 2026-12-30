@@ -1038,6 +1038,11 @@ button.group-member-profile { cursor: pointer; }
 .direct-message { position: relative; align-self: flex-start; max-width: 82%; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px 12px 12px 3px; background: #24252b; touch-action: pan-y; }
 .direct-message.own { align-self: flex-end; border-color: rgba(var(--accent-rgb),.2); border-radius: 12px 12px 3px 12px; background: var(--season-surface-hover); }
 .direct-message-sender { display: block; margin-bottom: 4px; color: var(--lime); font-size: 11px; }
+.reported-account-label,
+.reported-message-mark { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 2px 6px; border: 1px solid #d88a78; border-radius: 999px; color: #812b21; background: #fff1ed; font-size: 10px; font-weight: 750; line-height: 1.2; white-space: nowrap; }
+.report-withdraw-button { display: block; margin-top: 5px; padding: 2px 0; border: 0; color: var(--muted); background: transparent; font-size: 11px; text-decoration: underline; }
+.report-withdraw-button:hover { color: var(--ink); }
+.report-withdraw-button:disabled { opacity: .65; }
 .direct-message-seen { color: var(--lime); font-size: 10px; }
 .direct-message p { margin: 0; color: var(--ink); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 .direct-message-card-gift { display: flex; align-items: center; gap: 7px; width: fit-content; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
@@ -2052,6 +2057,7 @@ select:focus { outline: 1px solid #6f7450; }
 .chat-sender-avatar:hover { opacity: .8; }
 .chat-sender-name { padding: 0; border: 0; color: #c9c8cd; background: transparent; font-size: 12px; font-weight: 600; cursor: pointer; }
 .chat-sender-name:hover { color: var(--lime); text-decoration: underline; }
+.chat-message-content > .reported-message-mark { margin-left: 5px; }
 .chat-message.mine strong { color: var(--lime); }
 .chat-message small { color: #5f5e64; font-size: 10px; }
 .chat-message p { margin: 3px 0 0; color: #b4b3b9; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -2851,6 +2857,8 @@ select:focus { outline: 1px solid #6f7450; }
 .room-seat small { color: var(--muted); font-size: 11px; }
 .room-seat button { padding: 6px 10px; font-size: 11px; }
 .room-seat .room-seat-person { display: flex; width: 100%; max-width: 100%; align-items: center; flex-direction: column; gap: 8px; border: 0; color: var(--ink); background: transparent; }
+.room-seat .reported-account-mark { position: absolute; top: var(--seat-inset, 8px); left: var(--seat-inset, 8px); z-index: 6; max-width: calc(100% - var(--seat-inset, 8px) * 2); overflow: hidden; padding: 3px 6px; border: 1px solid #d88a78; border-radius: 999px; color: #812b21; background: #fff1ed; font-size: clamp(9px, calc(var(--seat-unit, 1px) * 6), 11px); font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.room-seat .reported-account-mark:disabled { opacity: .65; }
 .room-seat-details { display: flex; align-items: center; flex-direction: column; gap: 6px; }
 .room-seat .room-seat-person:focus-visible { border-radius: 10px; outline: 2px solid var(--lime); outline-offset: 3px; }
 .room-seat-avatar-wrap { position: relative; width: 96px; height: 96px; border-radius: 50%; }

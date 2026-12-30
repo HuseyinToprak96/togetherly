@@ -1,5 +1,6 @@
 import { TransientError } from './TransientError'
 import { MobileAppsComingSoon } from './MobileAppsComingSoon'
+import { Capacitor } from '@capacitor/core'
 import { useAppName } from '../lib/appIdentity'
 import { directMessageText } from '../lib/roomCardGift'
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefCallback, type SyntheticEvent } from 'react'
@@ -356,6 +357,7 @@ function CallHistory() {
 
 export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef, appearanceAvailable, modernAppearance, appearanceError, onChooseAppearance }: Props) {
   const appName = useAppName()
+  const nativeStoreBuild = Capacitor.isNativePlatform()
   const { catalog: roomThemes, error: roomThemesError, refresh: refreshRoomThemes } = useRoomThemes()
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
@@ -1313,7 +1315,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const purchaseGold = (e: FormEvent) => {
     e.preventDefault()
-    if (!selectedGoldPackage) return
+    if (nativeStoreBuild || !selectedGoldPackage) return
     setWalletError(null)
     setCheckoutBusy(true)
     void startGoldCheckout({ packageId: selectedGoldPackage.id, ...buyer })
@@ -2579,42 +2581,48 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <li><span>Günlük oyunlarda birinci ol</span><strong>Birincilik başına +50 altın</strong></li>
                     </ol>
                   </section>
-                  {!goldPurchaseEnabled && <p className="account-empty">Altın satın alma şu anda kapalı. Mevcut bakiyeni kullanabilirsin.</p>}
-                  {goldPurchaseEnabled && <>
-                  <div className="gold-package-list">
-                    {(walletOverview?.packages ?? []).map((pack) => (
-                      <button
-                        key={pack.id}
-                        className={`gold-package${selectedGoldPackage?.id === pack.id ? ' selected' : ''}`}
-                        type="button"
-                        onClick={() => setSelectedGoldPackage((current) => current?.id === pack.id ? null : pack)}
-                      >
-                        <strong>{pack.gold.toLocaleString('tr-TR')} altın</strong>
-                        <span>₺{pack.price.toLocaleString('tr-TR')}</span>
-                      </button>
-                    ))}
-                  </div>
-                  {selectedGoldPackage && (
-                    <form className="gold-checkout-form" onSubmit={purchaseGold}>
-                      <p className="gold-checkout-title">
-                        {selectedGoldPackage.gold.toLocaleString('tr-TR')} altın · ₺{selectedGoldPackage.price.toLocaleString('tr-TR')}
-                      </p>
-                      <div className="gold-checkout-fields">
-                        <label>Ad<input value={buyer.firstName} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, firstName: e.target.value })} /></label>
-                        <label>Soyad<input value={buyer.lastName} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, lastName: e.target.value })} /></label>
-                        <label>T.C. kimlik no<input value={buyer.identityNumber} inputMode="numeric" maxLength={11} minLength={11} pattern="[0-9]{11}" required onChange={(e) => setBuyer({ ...buyer, identityNumber: e.target.value.replace(/\D/g, '') })} /></label>
-                        <label>Telefon<input value={buyer.phone} type="tel" maxLength={20} required onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })} placeholder="+90 5xx xxx xx xx" /></label>
-                        <label className="gold-checkout-wide">Fatura adresi<input value={buyer.address} maxLength={200} minLength={10} required onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} /></label>
-                        <label>Şehir<input value={buyer.city} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, city: e.target.value })} /></label>
-                      </div>
-                      <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran uygulamada saklanmaz.</p>
-                      <button className="primary-button" disabled={checkoutBusy}>
-                        {checkoutBusy ? 'Ödeme sayfası açılıyor…' : 'iyzico ile güvenli öde'}
-                      </button>
-                    </form>
+                  {nativeStoreBuild ? (
+                    <p className="account-empty">Mobil uygulamada altın satın alma şu anda kullanılamıyor. Mevcut bakiyeni kullanabilirsin.</p>
+                  ) : (
+                    <>
+                      {!goldPurchaseEnabled && <p className="account-empty">Altın satın alma şu anda kapalı. Mevcut bakiyeni kullanabilirsin.</p>}
+                      {goldPurchaseEnabled && <>
+                        <div className="gold-package-list">
+                          {(walletOverview?.packages ?? []).map((pack) => (
+                            <button
+                              key={pack.id}
+                              className={`gold-package${selectedGoldPackage?.id === pack.id ? ' selected' : ''}`}
+                              type="button"
+                              onClick={() => setSelectedGoldPackage((current) => current?.id === pack.id ? null : pack)}
+                            >
+                              <strong>{pack.gold.toLocaleString('tr-TR')} altın</strong>
+                              <span>₺{pack.price.toLocaleString('tr-TR')}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {selectedGoldPackage && (
+                          <form className="gold-checkout-form" onSubmit={purchaseGold}>
+                            <p className="gold-checkout-title">
+                              {selectedGoldPackage.gold.toLocaleString('tr-TR')} altın · ₺{selectedGoldPackage.price.toLocaleString('tr-TR')}
+                            </p>
+                            <div className="gold-checkout-fields">
+                              <label>Ad<input value={buyer.firstName} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, firstName: e.target.value })} /></label>
+                              <label>Soyad<input value={buyer.lastName} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, lastName: e.target.value })} /></label>
+                              <label>T.C. kimlik no<input value={buyer.identityNumber} inputMode="numeric" maxLength={11} minLength={11} pattern="[0-9]{11}" required onChange={(e) => setBuyer({ ...buyer, identityNumber: e.target.value.replace(/\D/g, '') })} /></label>
+                              <label>Telefon<input value={buyer.phone} type="tel" maxLength={20} required onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })} placeholder="+90 5xx xxx xx xx" /></label>
+                              <label className="gold-checkout-wide">Fatura adresi<input value={buyer.address} maxLength={200} minLength={10} required onChange={(e) => setBuyer({ ...buyer, address: e.target.value })} /></label>
+                              <label>Şehir<input value={buyer.city} maxLength={50} required onChange={(e) => setBuyer({ ...buyer, city: e.target.value })} /></label>
+                            </div>
+                            <p className="gold-checkout-disclosure">Bu bilgiler ödeme için iyzico’ya iletilir. Ödeme iyzico’nun güvenli sayfasında tamamlanır; kimlik numaran uygulamada saklanmaz.</p>
+                            <button className="primary-button" disabled={checkoutBusy}>
+                              {checkoutBusy ? 'Ödeme sayfası açılıyor…' : 'iyzico ile güvenli öde'}
+                            </button>
+                          </form>
+                        )}
+                        {paymentNotice && <p className="social-message">{paymentNotice}</p>}
+                      </>}
+                    </>
                   )}
-                  {paymentNotice && <p className="social-message">{paymentNotice}</p>}
-                  </>}
                   {walletError && <TransientError message={walletError}><p className="form-error">{walletError}</p></TransientError>}
                 </>
               )}

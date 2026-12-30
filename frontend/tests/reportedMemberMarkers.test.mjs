@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+const api = await readFile(new URL('../src/lib/api.ts', import.meta.url), 'utf8')
+const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+const seats = await readFile(new URL('../src/components/RoomSeats.tsx', import.meta.url), 'utf8')
+const chat = await readFile(new URL('../src/components/Chat.tsx', import.meta.url), 'utf8')
+const groupMessages = await readFile(new URL('../src/components/GroupMessages.tsx', import.meta.url), 'utf8')
+const notifications = await readFile(new URL('../src/components/Notifications.tsx', import.meta.url), 'utf8')
+const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const localVoiceMutes = await readFile(new URL('../src/lib/useLocalVoiceMutes.ts', import.meta.url), 'utf8')
+const callPanel = await readFile(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
+const roomComponent = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+
+test('reported account state refreshes after reporting and can be withdrawn by the reporter', () => {
+  assert.match(api, /getMyReportedAccounts[\s\S]*?\/api\/moderation\/reports\/mine/)
+  assert.match(api, /withdrawMemberReport[\s\S]*?method: 'DELETE'[\s\S]*?member-report-changed/)
+  assert.match(api, /reportMember[\s\S]*?member-report-changed/)
+  assert.match(room, /reportedAccountIds=\{reportedAccountIds\}/)
+  assert.match(room, /onWithdrawReport=\{withdrawReport\}/)
+  assert.match(seats, /reportedAccountIds\.has\(occupant\.accountId\)/)
+  assert.match(seats, /onWithdrawReport\(reportedAccountId\)/)
+})
+
+test('only messages from an account reported by the current user receive the report marker', () => {
+  assert.match(chat, /reportedAccountIds\?\.has\(m\.accountId\)/)
+  assert.match(groupMessages, /reportedAccountIds\.has\(message\.fromAccountId\)/)
+  assert.match(notifications, /reportedAccountIds\.has\(message\.fromAccountId\)/)
+  assert.match(notifications, /reportedAccountIds\.has\(messageToast\.fromAccountId\)/)
+  assert.match(notifications, /reportedAccountIds\.has\(conversation\.friendId\)/)
+  assert.match(styles, /\.reported-message-mark/)
+})
+
+test('voice mutes persist per account, mute matching audio streams, and can be lifted', () => {
+  assert.match(localVoiceMutes, /togetherly:voice-mutes:\$\{accountId \?\? 'guest'\}/)
+  assert.match(localVoiceMutes, /localStorage\.setItem\(key, JSON\.stringify\(\[\.\.\.accountIds\]\)\)/)
+  assert.match(callPanel, /locallyMutedAccountIds\?\.has\(selectedMember\.accountId\)/)
+  assert.match(callPanel, /aria-label=\{isMutedLocally \? 'Bu kişinin sesini aç' : 'Bu kişinin sesini sustur'\}/)
+  assert.match(callPanel, /muted=\{mutedPeerIds\?\.includes\(id\)\}/)
+  assert.match(roomComponent, /onSetLocalMute=\{state\.isPublic \? setLocalVoiceMute : undefined\}/)
+  assert.match(roomComponent, /const mutedPeerIds = !state\?\.isPublic/)
+})

@@ -320,6 +320,8 @@ export function RoomPeopleGrid({
   friendsLoaded,
   canReport,
   onReport,
+  locallyMutedAccountIds,
+  onSetLocalMute,
   currentTime,
   walletBalance,
   memberTimeExtensionPrice,
@@ -387,6 +389,8 @@ export function RoomPeopleGrid({
   friendsLoaded: boolean
   canReport: boolean
   onReport: (accountId: string, displayName: string) => void
+  locallyMutedAccountIds?: ReadonlySet<string>
+  onSetLocalMute?: (accountId: string, muted: boolean) => void
   currentTime: number
   walletBalance: number | null
   memberTimeExtensionPrice: number | null
@@ -670,12 +674,14 @@ export function RoomPeopleGrid({
                   const canAllowTaboo = (isOwner || isOneToOne && canKick) && selectedMember.accountId && tabooBlockedAccounts?.includes(selectedMember.accountId) && onAllowTabooPlayer
                   const canMuteMember = !isOneToOne && canModerate && onSetMuted && !isMe && !sameAccount && selectedMember.accountId &&
                     !selectedMember.isRoomOwner && (isOwner || !selectedMember.canInvite && !selectedMember.canKick)
+                  const canMuteLocally = Boolean(!isMe && !sameAccount && selectedMember.accountId && onSetLocalMute)
+                  const isMutedLocally = Boolean(selectedMember.accountId && locallyMutedAccountIds?.has(selectedMember.accountId))
                   const remainingSeconds = !hideVoiceTimers && selectedMember.expiresAt != null
                     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
                     : null
                   const canExtendTime = remainingSeconds !== null && remainingSeconds > 0 && !isMe && !sameAccount &&
                     (memberTimeExtensionPrice === 0 || walletBalance !== null)
-                  const hasActions = canShowSelectedFriend || canSendGift || canSendGoldTip || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember
+                  const hasActions = canShowSelectedFriend || canSendGift || canSendGoldTip || canSendRoomCard || canChangeModerator || canChangeCamera || canChangeMicrophone || canReportMember || canRemoveMember || canPublicBan || canExtendTime || canMoveToListener || canRemoveFromTaboo || canAllowTaboo || canMuteMember || canMuteLocally
 
                   return (
                     <>
@@ -838,6 +844,15 @@ export function RoomPeopleGrid({
                           title={selectedMember.isMuted ? 'Susturmayı kaldır' : 'Mikrofonu sustur'}
                           onClick={() => onSetMuted(selectedMember.connectionId, !selectedMember.isMuted)}>
                           <MemberActionIcon name={selectedMember.isMuted ? 'unmute' : 'mute'} />
+                        </button>
+                      )}
+                      {canMuteLocally && (
+                        <button type="button" className="member-action icon-only action-moderator"
+                          aria-label={isMutedLocally ? 'Bu kişinin sesini aç' : 'Bu kişinin sesini sustur'}
+                          aria-pressed={isMutedLocally}
+                          title={isMutedLocally ? 'Bu kişinin sesini aç' : 'Bu kişinin sesini sustur'}
+                          onClick={() => { if (selectedMember.accountId) onSetLocalMute?.(selectedMember.accountId, !isMutedLocally) }}>
+                          <MemberActionIcon name={isMutedLocally ? 'unmute' : 'mute'} />
                         </button>
                       )}
                       {canReportMember && selectedMember.accountId && (

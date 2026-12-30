@@ -19,6 +19,7 @@ import {
 import { SocialActionCancelled } from '../lib/api'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { Avatar } from '../lib/Avatar'
+import { useReportedAccounts } from '../lib/useReportedAccounts'
 import { TransientError } from './TransientError'
 import { MessageContent } from './Stickers'
 import { MessageReactionCounts, MessageReactionPicker } from './MessageReactions'
@@ -32,6 +33,7 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
   enabled: boolean
   onUnreadCountChange: (count: number) => void
 }) {
+  const { reportedAccountIds, error: reportedAccountsError } = useReportedAccounts(Boolean(accountId))
   const [groups, setGroups] = useState<GroupMessageSummary[]>([])
   const [error, setError] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
@@ -389,6 +391,7 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
                 ? `Yeni mesajlaşma dönemi ${selected.access.price} altın · ${selected.access.durationMinutes ?? 'sınırsız'} dakika`
                 : 'Mesajlaşma ücretsiz'}
           </div>
+          {reportedAccountsError && <p className="form-error small" role="alert">Rapor işaretleri yüklenemedi: {reportedAccountsError}</p>}
           {error && !membersView && <TransientError message={error}><p className="form-error small" role="alert">{error}</p></TransientError>}
           <div className="direct-message-list group-message-list" ref={listRef} aria-live="polite">
             {loadingMessages && messages.length === 0 && <p className="account-empty">Mesajlar yükleniyor…</p>}
@@ -399,7 +402,10 @@ export function GroupMessages({ accountId, friends, outgoingRequests, friendRequ
               onPointerUp={cancelLongPress} onPointerLeave={cancelLongPress} onPointerCancel={cancelLongPress}
               onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setReactionMenuId(message.id) } }}
               onContextMenu={(event) => { event.preventDefault(); setReactionMenuId(message.id) }}>
-              {message.fromAccountId !== accountId && <strong className="direct-message-sender">{message.fromDisplayName}</strong>}
+              {message.fromAccountId !== accountId && <>
+                <strong className="direct-message-sender">{message.fromDisplayName}</strong>
+                {reportedAccountIds.has(message.fromAccountId) && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
+              </>}
               <p><MessageContent text={message.text} /></p>
               <MessageReactionPicker open={reactionMenuId === message.id}
                 onReact={(emoji) => { void reactToMessage(message.id, emoji) }} />

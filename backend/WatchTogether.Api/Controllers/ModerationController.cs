@@ -184,6 +184,11 @@ public sealed class ModerationController(
 
         var target = await db.GetAsync<FirebaseAccountRecord>($"accounts/{request.TargetAccountId:N}", cancellationToken);
         if (target is null) return NotFound(new { detail = "Hesap bulunamadı." });
+        var existingReports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+            "moderation/reports", cancellationToken);
+        if (existingReports?.Values.Any(existing => existing.ReporterAccountId == reporterId &&
+            existing.TargetAccountId == target.Id && existing.RoomId is not null && existing.Status == "open") == true)
+            return Conflict(new { detail = "Bu kişiyi zaten raporladın. Raporunu kaldırmadan yeniden gönderemezsin." });
         var report = new FirebaseModerationReportRecord(
             Guid.NewGuid(), reporterId, CurrentDisplayName(), target.Id, target.DisplayName,
             request.RoomId, reason, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "open");
@@ -192,6 +197,44 @@ public sealed class ModerationController(
             [$"moderation/reports/{report.Id:N}"] = report
         }, cancellationToken);
         return Accepted(new { detail = "Rapor yönetim ekibine gönderildi." });
+    }
+
+    [HttpGet("reports/mine")]
+    public async Task<ActionResult<IReadOnlyList<ReportedAccountDto>>> MyReports(CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var reporterId)) return Unauthorized();
+        var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+            "moderation/reports", cancellationToken);
+        var targets = (reports?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationReportRecord>())
+            .Where(report => report.ReporterAccountId == reporterId && report.RoomId is not null && report.Status == "open")
+            .Select(report => report.TargetAccountId)
+            .Distinct()
+            .ToArray();
+        var accounts = await Task.WhenAll(targets.Select(accountId =>
+            db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken)));
+        var reportedAccounts = new List<ReportedAccountDto>();
+        for (var index = 0; index < targets.Length; index++)
+            if (accounts[index] is { } account)
+                reportedAccounts.Add(new ReportedAccountDto(targets[index], account.DisplayName));
+        Response.Headers.CacheControl = "no-store";
+        return Ok(reportedAccounts);
+    }
+
+    [HttpDelete("reports/mine/{targetAccountId:guid}")]
+    public async Task<IActionResult> WithdrawReport(Guid targetAccountId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAccount(out var reporterId)) return Unauthorized();
+        var reports = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+            "moderation/reports", cancellationToken);
+        var updates = (reports ?? [])
+            .Where(entry => entry.Value.ReporterAccountId == reporterId &&
+                entry.Value.TargetAccountId == targetAccountId &&
+                entry.Value.RoomId is not null && entry.Value.Status == "open")
+            .ToDictionary(entry => $"moderation/reports/{entry.Key}",
+                entry => (object?)(entry.Value with { Status = "withdrawn" }));
+        if (updates.Count == 0) return NoContent();
+        await db.PatchRootAsync(updates, cancellationToken);
+        return NoContent();
     }
 
     [HttpPost("admin/reports")]
@@ -465,6 +508,7 @@ public sealed record SetAdministratorRequest(string Email, string[]? Menus);
 public sealed record ModerationReportDto(
     Guid Id, string ReporterDisplayName, Guid TargetAccountId, string TargetDisplayName,
     Guid? RoomId, string Reason, long CreatedAt, string Status);
+public sealed record ReportedAccountDto(Guid AccountId, string DisplayName);
 public sealed record ModerationBanDto(Guid AccountId, string DisplayName, string Reason, long CreatedAt, long ExpiresAt);
 public sealed record BanModeratorDto(Guid AccountId, string DisplayName, string Email, long CreatedAt);
 public sealed record CreateUserReportRequest(Guid TargetAccountId, Guid RoomId, string Reason);

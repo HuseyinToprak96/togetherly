@@ -34,7 +34,7 @@ test('conversation reopening keeps session avatars and uses the selected friend 
 })
 
 test('long direct-message names cannot push header actions outside the dialog', () => {
-  assert.match(notifications, /<h2 title=\{conversation\.friendName\}>\{conversation\.friendName\}<\/h2>/)
+  assert.match(notifications, /<h2 title=\{conversation\.friendName\}>\{conversation\.friendName\}[\s\S]*?<\/h2>/)
   assert.match(css, /\.direct-message-dialog \{[^}]*min-width:\s*0/)
   assert.match(css, /\.direct-message-dialog:not\(\.group-message-dialog\) > \.direct-message-heading > div \{[^}]*min-width:\s*0/)
   assert.match(css, /\.direct-message-dialog:not\(\.group-message-dialog\) > \.direct-message-heading h2 \{[^}]*text-overflow:\s*ellipsis/)

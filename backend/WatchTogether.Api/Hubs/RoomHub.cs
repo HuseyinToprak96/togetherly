@@ -3981,7 +3981,8 @@ public sealed partial class RoomHub(
                     AvatarId: me.AvatarId,
                     ReplyToMessageId: repliedTo?.Id,
                     ReplyToDisplayName: repliedTo?.DisplayName,
-                    ReplyToText: repliedTo?.Text);
+                    ReplyToText: repliedTo?.Text,
+                    AccountId: me.AccountId);
                 live.AddChat(message);
                 reply = live.ReplyToGreeting(message.Text);
                 if (reply is not null) live.PendingReplies.Add(new PendingRoomReply(reply, LiveRoom.Now() + 5_000));
@@ -4153,12 +4154,12 @@ public sealed partial class RoomHub(
     private static ChatMessage ToChatMessage(FirebaseRoomChatMessageRecord message) => new(
         message.Id, message.ConnectionId, message.DisplayName, message.Text, message.SentAt,
         message.System, message.AvatarId, message.ReplyToMessageId, message.ReplyToDisplayName,
-        message.ReplyToText, message.IsDeleted, message.Reactions);
+        message.ReplyToText, message.IsDeleted, message.Reactions, message.AccountId);
 
     private static FirebaseRoomChatMessageRecord ToStoredChatMessage(ChatMessage message) => new(
         message.Id, message.ConnectionId, message.DisplayName, message.Text, message.SentAt,
         message.System, message.AvatarId, message.ReplyToMessageId, message.ReplyToDisplayName,
-        message.ReplyToText, message.IsDeleted, message.Reactions);
+        message.ReplyToText, message.IsDeleted, message.Reactions, message.AccountId);
 
     public async Task SetChatTyping(bool typing)
     {

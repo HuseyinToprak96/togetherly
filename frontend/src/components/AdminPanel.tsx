@@ -531,7 +531,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
                   {reports.length === 0 ? <p className="account-empty">Henüz rapor yok.</p> : reports.map((report) => (
                     <article className="admin-item" key={report.id}>
                       <div className="owned-room-info">
-                        <strong>{report.targetDisplayName} · {report.status === 'open' ? 'Açık' : 'İncelendi'}</strong>
+                        <strong>{report.targetDisplayName} · {report.status === 'open' ? 'Açık' : report.status === 'withdrawn' ? 'Raporlayan geri çekti' : 'İncelendi'}</strong>
                         <small>{report.reporterDisplayName} tarafından · {formatDate(report.createdAt)}</small>
                         <p>{report.reason}</p>
                       </div>

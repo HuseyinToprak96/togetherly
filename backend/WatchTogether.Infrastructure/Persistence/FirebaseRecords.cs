@@ -128,7 +128,8 @@ public sealed record FirebaseRoomChatMessageRecord(
     string? ReplyToDisplayName = null,
     string? ReplyToText = null,
     bool IsDeleted = false,
-    Dictionary<string, string>? Reactions = null);
+    Dictionary<string, string>? Reactions = null,
+    Guid? AccountId = null);
 
 public sealed class FirebasePlaylistRecord
 {

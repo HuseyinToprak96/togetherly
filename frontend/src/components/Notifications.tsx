@@ -32,6 +32,7 @@ import {
   getOkey101Flags,
   getRoom,
   getRoomInvitations,
+  withdrawMemberReport,
   joinOkey101Flag,
   markDirectMessagesRead,
   markNotificationsSeen,
@@ -66,6 +67,7 @@ import { DeletedMessageMarker } from './DeletedMessageMarker'
 import { CinemaFlagCard } from './CinemaFlagCard'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { useMessageOutbox } from '../lib/useMessageOutbox'
+import { useReportedAccounts } from '../lib/useReportedAccounts'
 import { refreshProfileLikesForSession, setMemberLikesTransport, updateProfileLikes, updateWatchedMemberLikes, type WatchedLikes } from '../lib/roomLikes'
 
 type Props = {
@@ -184,6 +186,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const featuresRef = useRef(features)
   const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY))
   const hasSession = Boolean(sessionToken)
+  const { reportedAccountIds, error: reportedAccountsError } = useReportedAccounts(hasSession)
   const [items, setItems] = useState<NotificationItem[]>([])
   const [friendRooms, setFriendRooms] = useState<FriendRoomOpenedNotification[]>([])
   const [roomArrivals, setRoomArrivals] = useState<NotificationItem[]>([])
@@ -208,6 +211,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
   const [directReplyTarget, setDirectReplyTarget] = useState<DirectMessage | null>(null)
   const [messageError, setMessageError] = useState<string | null>(null)
   const [messageBusy, setMessageBusy] = useState(false)
+  const [reportWithdrawBusy, setReportWithdrawBusy] = useState(false)
   const [roomRights, setRoomRights] = useState<RoomRights | null>(null)
   const [roomCardGiftOpen, setRoomCardGiftOpen] = useState(false)
   const [roomCardGiftBusy, setRoomCardGiftBusy] = useState(false)
@@ -1063,6 +1067,19 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     } finally { directReactionBusy.current = false }
   }
 
+  const withdrawConversationReport = async () => {
+    if (!conversation || reportWithdrawBusy) return
+    setReportWithdrawBusy(true)
+    setMessageError(null)
+    try {
+      await withdrawMemberReport(conversation.friendId)
+    } catch (failure) {
+      setMessageError(failure instanceof Error ? failure.message : 'Rapor kaldırılamadı.')
+    } finally {
+      setReportWithdrawBusy(false)
+    }
+  }
+
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!conversation) return
@@ -1215,7 +1232,9 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       {messageToast && features?.['notify-direct-messages'] !== false && createPortal(
         <div className="direct-message-toast" role="status">
           <Avatar avatarId={friendAvatars[messageToast.fromAccountId]} name={messageToast.fromDisplayName} />
-          <strong>Yeni mesaj · {messageToast.fromDisplayName}</strong>
+          <strong>Yeni mesaj · {messageToast.fromDisplayName}
+            {reportedAccountIds.has(messageToast.fromAccountId) && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
+          </strong>
           <span>{directMessageText(messageToast)}</span>
           <button
             type="button"
@@ -1249,13 +1268,20 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               <Avatar avatarId={friendAvatars[conversation.friendId]} name={conversation.friendName} />
               <div>
                 <p className="eyebrow">ÖZEL MESAJ</p>
-                <h2 title={conversation.friendName}>{conversation.friendName}</h2>
+                <h2 title={conversation.friendName}>{conversation.friendName}
+                  {reportedAccountIds.has(conversation.friendId) && <span className="reported-account-label">⚑ Raporladın</span>}
+                </h2>
                 <small className={`message-presence${friendPresence[conversation.friendId] === true ? ' is-online' : friendPresence[conversation.friendId] === false ? ' is-offline' : ''}`}>
                   <span className="message-presence-dot" aria-hidden="true" />
                   {!friendPresenceLoaded ? 'Çevrim içi durumu yükleniyor…'
                     : friendPresence[conversation.friendId] === true ? 'Çevrim içi'
                       : friendPresence[conversation.friendId] === false ? 'Çevrim dışı' : 'Durum bilinmiyor'}
                 </small>
+                {reportedAccountIds.has(conversation.friendId) && <button type="button" className="report-withdraw-button"
+                  disabled={reportWithdrawBusy} onClick={() => void withdrawConversationReport()}>
+                  {reportWithdrawBusy ? 'Kaldırılıyor…' : 'Raporu kaldır'}
+                </button>}
+                {reportedAccountsError && <small className="form-error" role="alert">Rapor işareti yüklenemedi: {reportedAccountsError}</small>}
               </div>
               {roomRights?.cards.length ? <button type="button" className="direct-room-card-gift-button"
                 aria-expanded={roomCardGiftOpen} onClick={() => {
@@ -1314,6 +1340,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
               {!messagesLoading && messages.length === 0 && pendingMessages.length === 0 && <p className="account-empty">Henüz mesaj yok. Sohbeti başlat.</p>}
               {messages.map((message) => {
                 const ownMessage = message.fromAccountId !== conversation.friendId
+                const reportedSender = !ownMessage && reportedAccountIds.has(message.fromAccountId)
                 const pending = pendingMessages.find((item) => (item.terms?.operationId ?? item.id) === message.id)
                 const canInteract = !message.isDeleted && !pending && message.type !== 'room-card-gift'
                 return (
@@ -1340,6 +1367,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
                     onKeyDown={(event) => { if (event.target === event.currentTarget && canInteract && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setDirectMessageMenuId(message.id) } }}
                     onContextMenu={(event) => { event.preventDefault(); if (canInteract) setDirectMessageMenuId(message.id) }}>
                     <strong className="direct-message-sender">{ownMessage ? 'Sen' : message.fromDisplayName}</strong>
+                    {reportedSender && <small className="reported-message-mark" role="img" aria-label="Raporladığın kişinin mesajı">⚑ Raporlu</small>}
                     {message.replyToMessageId && message.replyToDisplayName && message.replyToText && (
                       <MessageReplyQuote author={message.replyToDisplayName} text={message.replyToText} />
                     )}

@@ -47,7 +47,7 @@ public sealed record RoomGameCheckpoint(
 public sealed record ChatMessage(
     string Id, string ConnectionId, string DisplayName, string Text, long SentAt, bool System = false, string? AvatarId = null,
     string? ReplyToMessageId = null, string? ReplyToDisplayName = null, string? ReplyToText = null, bool IsDeleted = false,
-    Dictionary<string, string>? Reactions = null);
+    Dictionary<string, string>? Reactions = null, Guid? AccountId = null);
 public sealed record PendingRoomReply(ChatMessage Message, long DueAt);
 public sealed record TruthOrDareBottleView(string TargetConnectionId, long SpinId);
 public sealed record ScreenShareState(string ConnectionId, Guid ShareId);
