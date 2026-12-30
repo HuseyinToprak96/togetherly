@@ -710,6 +710,7 @@ export function RoomPeopleGrid({
                         aria-label="Public oda engeli" title="Public oda engeli"
                         onClick={() => onPublicBan?.(selectedMember.connectionId, selectedMember.displayName)}>
                         <MemberActionIcon name="blocked" />
+                        <span className="member-action-label">Public ban</span>
                       </button>}
                       {canSendGift && (
                         <button
@@ -722,6 +723,7 @@ export function RoomPeopleGrid({
                           onClick={() => setGiftMemberId(giftMemberId === selectedMember.connectionId ? null : selectedMember.connectionId)}
                         >
                           <MemberActionIcon name="gift" />
+                          <span className="member-action-label">Hediye</span>
                         </button>
                       )}
                       {canSendGoldTip && (
@@ -739,6 +741,7 @@ export function RoomPeopleGrid({
                               ? <span className="gold-tip-spinner"><MemberActionIcon name="gold" /></span>
                               : <span aria-hidden="true">✅</span>
                             : <MemberActionIcon name="gold" />}
+                          <span className="member-action-label">{goldTipState?.state === 'sent' && goldTipState.connectionId === selectedMember.connectionId ? 'Altın gönderildi' : 'Altın'}</span>
                         </button>
                       )}
                       {canSendGift && giftMemberId === selectedMember.connectionId && (
@@ -792,6 +795,7 @@ export function RoomPeopleGrid({
                           }}
                         >
                           <RoomCardSendIcon permanent />
+                          <span className="member-action-label">Oda kartı</span>
                         </button>
                       )}
                       {canSendRoomCard && roomCardMemberId === selectedMember.connectionId && (
@@ -820,6 +824,7 @@ export function RoomPeopleGrid({
                           onClick={() => onExtendTime(selectedMember.connectionId, selectedMember.displayName)}
                         >
                           <MemberActionIcon name="time-extension" />
+                          <span className="member-action-label">Süre uzat</span>
                         </button>
                       )}
                       {canChangeModerator && selectedMember.accountId && (
@@ -831,6 +836,7 @@ export function RoomPeopleGrid({
                           onClick={() => { if (selectedMember.accountId) onToggleModerator(selectedMember.accountId, !(selectedMember.canInvite || selectedMember.canKick)) }}
                         >
                           <MemberActionIcon name="moderator" />
+                          <span className="member-action-label">{selectedMember.canInvite || selectedMember.canKick ? 'Moderatörü kaldır' : 'Moderatör yap'}</span>
                         </button>
                       )}
                       {canChangeCamera && selectedMember.accountId && (
@@ -843,6 +849,7 @@ export function RoomPeopleGrid({
                           onClick={() => { if (selectedMember.accountId) onToggleCameraPermission(selectedMember.accountId, !selectedMember.canUseCamera) }}
                         >
                           <MemberActionIcon name={selectedMember.canUseCamera ? 'camera' : 'camera-off'} />
+                          <span className="member-action-label">{selectedMember.canUseCamera ? 'Kamera kapat' : 'Kamera aç'}</span>
                         </button>
                       )}
                       {canChangeMicrophone && selectedMember.accountId && (
@@ -855,6 +862,7 @@ export function RoomPeopleGrid({
                           onClick={() => { if (selectedMember.accountId) onToggleMicrophonePermission(selectedMember.accountId, !selectedMember.canUseMicrophone) }}
                         >
                           <MemberActionIcon name={selectedMember.canUseMicrophone ? 'microphone' : 'microphone-off'} />
+                          <span className="member-action-label">{selectedMember.canUseMicrophone ? 'Mikrofon kilidi kapat' : 'Mikrofon izni'}</span>
                         </button>
                       )}
                       {canMuteMember && (
@@ -865,6 +873,7 @@ export function RoomPeopleGrid({
                           title={selectedMember.isMuted ? 'Susturmayı kaldır' : 'Mikrofonu sustur'}
                           onClick={() => onSetMuted(selectedMember.connectionId, !selectedMember.isMuted)}>
                           <MemberActionIcon name={selectedMember.isMuted ? 'unmute' : 'mute'} />
+                          <span className="member-action-label">{selectedMember.isMuted ? 'Susturmayı aç' : 'Mikrofonu sustur'}</span>
                         </button>
                       )}
                       {canMuteLocally && (
@@ -874,6 +883,7 @@ export function RoomPeopleGrid({
                           title={isMutedLocally ? 'Bu kişinin sesini aç' : 'Bu kişinin sesini sustur'}
                           onClick={() => { if (selectedMember.accountId) onSetLocalMute?.(selectedMember.accountId, !isMutedLocally) }}>
                           <MemberActionIcon name={isMutedLocally ? 'unmute' : 'mute'} />
+                          <span className="member-action-label">{isMutedLocally ? 'Sesi aç' : 'Sesi sustur'}</span>
                         </button>
                       )}
                       {canReportMember && selectedMember.accountId && (
@@ -892,17 +902,20 @@ export function RoomPeopleGrid({
                           }}
                         >
                           <MemberActionIcon name={isReportedMember ? 'unblock' : 'blocked'} />
+                          <span className="member-action-label">{isReportedMember ? 'Raporu kaldır' : 'Raporla'}</span>
                         </button>
                       )}
                       {canRemoveMember && (
                         <button type="button" className="member-action icon-only danger action-remove" aria-label="Odadan çıkar" title="Odadan çıkar" onClick={() => onKick(selectedMember.connectionId)}>
                           <MemberActionIcon name="remove" />
+                          <span className="member-action-label">Odadan çıkar</span>
                         </button>
                       )}
                       {canMoveToListener && (
                         <button type="button" className="member-action icon-only action-listener"
                           aria-label="Dinleyiciye indir" title="Dinleyiciye indir" onClick={() => onMoveToListener(selectedMember.connectionId)}>
                           <MemberActionIcon name="listener" />
+                          <span className="member-action-label">Dinleyiciye indir</span>
                         </button>
                       )}
                       {canRemoveFromTaboo && (

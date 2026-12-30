@@ -27,4 +27,7 @@ test('restriction profile card is explicit while private rooms receive no restri
   assert.match(callPanel, /Raporlanmış/)
   assert.match(overlay, /profile-restricted-stamp/)
   assert.match(styles, /\.profile-restricted-stamp/)
+  assert.match(callPanel, /room-person-sheet-header/)
+  assert.match(callPanel, /room-person-actions/)
+  assert.match(styles, /grid-template-columns: repeat\(5/)
 })
