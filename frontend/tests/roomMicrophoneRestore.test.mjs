@@ -216,6 +216,24 @@ test('karaoke singer microphone keeps echo cancellation but avoids suppressing b
   })
 })
 
+test('reported or locally muted audio tracks stay silent until unmuted', () => {
+  const members = [{ connectionId: 'speaker', accountId: 'account', mic: true }]
+  const room = harness({ members })
+  const track = { kind: 'audio', readyState: 'live', enabled: true }
+  const stream = new FakeStream([track])
+  room.peerConnections[0].ontrack({ track, streams: [stream] })
+  assert.equal(track.enabled, true)
+  room.render({ mutedIncomingPeerIds: ['speaker'] })
+  assert.equal(track.enabled, false)
+  const newTrack = { kind: 'audio', readyState: 'live', enabled: true }
+  room.peerConnections[0].ontrack({ track: newTrack, streams: [new FakeStream([newTrack])] })
+  assert.equal(newTrack.enabled, false)
+  room.render({ mutedIncomingPeerIds: [] })
+  assert.equal(newTrack.enabled, true)
+  room.render({ members: [{ ...members[0], isMuted: true }] })
+  assert.equal(newTrack.enabled, false)
+})
+
 test('karaoke singer audio profile also updates an already-open microphone', async () => {
   installPage()
   const room = harness()

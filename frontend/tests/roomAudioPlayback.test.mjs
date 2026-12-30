@@ -15,7 +15,7 @@ const compiled = ts.transpile(declaration.getText(callPanel).replace(/^export\s+
 
 test('room audio retries autoplay after a user gesture and applies report mutes directly', () => {
   const document = new EventTarget()
-  const audio = {
+  const audio = Object.assign(new EventTarget(), {
     paused: true,
     muted: false,
     srcObject: null,
@@ -26,14 +26,15 @@ test('room audio retries autoplay after a user gesture and applies report mutes 
       this.paused = false
       return Promise.resolve()
     },
-  }
+  })
   const stream = new EventTarget()
   stream.getTracks = () => []
   let cleanup
-  const component = new Function('React', 'useRef', 'useEffect', 'document', `${compiled};return MediaElement;`)(
+  const component = new Function('React', 'useRef', 'useEffect', 'useLayoutEffect', 'document', `${compiled};return MediaElement;`)(
     { createElement: (type, props) => ({ type, props }) },
     () => ({ current: audio }),
     (effect) => { cleanup = effect() },
+    (effect) => { effect() },
     document,
   )
 

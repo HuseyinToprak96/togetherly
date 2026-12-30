@@ -33,6 +33,7 @@ type CallOptions = {
   members: Member[]
   signalPeerIds?: string[]
   audioOnlyPeerIds?: string[]
+  mutedIncomingPeerIds?: string[]
   signal: (to: string, payload: SignalPayload) => Promise<void>
   onSignal: (handler: SignalHandler) => () => void
   setMedia: (mic: boolean, cam: boolean) => Promise<void>
@@ -58,7 +59,7 @@ export function microphoneAudioConstraints(karaokeSinger: boolean): MediaTrackCo
  * Mesh WebRTC voice/video call between room members (fine for small rooms).
  * Signaling goes through the SignalR hub; media flows peer-to-peer using free public STUN (and optional TURN).
  */
-export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady, karaokeSinger = false }: CallOptions) {
+export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, mutedIncomingPeerIds = [], signal, onSignal, setMedia, allowCamera, allowMicrophone, voicePosition, microphoneMuted = false, signalingReady, karaokeSinger = false }: CallOptions) {
   const [mic, setMic] = useState(false)
   const [cam, setCam] = useState(false)
   const [busy, setBusy] = useState({ mic: false, cam: false })
@@ -82,6 +83,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
   const local = useRef(new MediaStream())
   const iceServers = useRef<RTCIceServer[]>([{ urls: 'stun:stun.l.google.com:19302' }])
   const membersRef = useRef(members)
+  const mutedIncomingPeersRef = useRef(mutedIncomingPeerIds)
+  mutedIncomingPeersRef.current = mutedIncomingPeerIds
   const peerIds = useMemo(
     () => [...new Set([...members.map((member) => member.connectionId), ...(signalPeerIds ?? [])])],
     [members, signalPeerIds],
@@ -223,7 +226,8 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
       }
       pc.ontrack = ({ track, streams: [stream] }) => {
         if (track.kind === 'audio')
-          track.enabled = !membersRef.current.find((member) => member.connectionId === id)?.isMuted
+          track.enabled = !mutedIncomingPeersRef.current.includes(id) &&
+            !membersRef.current.find((member) => member.connectionId === id)?.isMuted
         peer.stream = stream ?? peer.stream ?? new MediaStream()
         if (!peer.stream.getTracks().includes(track)) peer.stream.addTrack(track)
         peer.stream.onremovetrack = refreshStreams
@@ -412,13 +416,14 @@ export function useCall({ me, members, signalPeerIds, audioOnlyPeerIds, signal, 
     membersRef.current = members
     peerIdsRef.current = peerIds
     for (const [id, peer] of peers.current) {
-      const muted = members.find((member) => member.connectionId === id)?.isMuted === true
+      const muted = mutedIncomingPeerIds.includes(id) ||
+        members.find((member) => member.connectionId === id)?.isMuted === true
       peer.stream?.getAudioTracks().forEach((track) => { track.enabled = !muted })
     }
     const ids = new Set(peerIds)
     for (const id of [...peers.current.keys()]) if (!ids.has(id)) closePeer(id)
     for (const id of peerIds) if (id !== me) getPeer(id)
-  }, [members, peerIds, me, closePeer, getPeer])
+  }, [members, peerIds, me, closePeer, getPeer, mutedIncomingPeerIds])
 
   useEffect(() => {
     if (typeof window === 'undefined') return

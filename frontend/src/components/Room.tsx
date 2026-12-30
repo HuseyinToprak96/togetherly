@@ -50,6 +50,7 @@ import { useSocialFeatures } from '../lib/socialFeatures'
 import { YouTubeSearch } from './YouTubeSearch'
 import { hasActiveCinemaSeat, isVoiceMember, roomPresenceCounts } from '../lib/roomMembers'
 import { mergeTablePeers, mutedTableConnections } from '../lib/okey101Audio'
+import { mutedVoiceConnections } from '../lib/roomVoiceMute'
 import type { Okey101TablePeer } from '../lib/types'
 import type { MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
@@ -186,6 +187,22 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       setKnownTablePeers((known) => mergeTablePeers(known, tablePeers))
     }
   }
+  const [optimisticReportedAccountIds, setOptimisticReportedAccountIds] = useState<ReadonlySet<string>>(() => new Set())
+  const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
+  useEffect(() => {
+    if (!reportedAccountsReady) return
+    setOptimisticReportedAccountIds((current) => {
+      const next = new Set([...current].filter((id) => !reportedAccountIds.has(id)))
+      return next.size === current.size ? current : next
+    })
+  }, [reportedAccountIds, reportedAccountsReady])
+  const mutedIncomingPeerIds = useMemo(() => {
+    const peers = [...(roomMembers ?? []), ...mergeTablePeers(knownTablePeers, tablePeers ?? [])]
+    return [...new Set(mutedVoiceConnections(peers,
+      new Set([...reportedAccountIds, ...optimisticReportedAccountIds]),
+      localVoiceMutes.accountIds, state?.isPublic === true))]
+  }, [roomMembers, reportedAccountIds, optimisticReportedAccountIds, localVoiceMutes.accountIds,
+    state?.isPublic, knownTablePeers, tablePeers])
   const call = useCall({
     me: state?.you,
     members: isMeetingPoint
@@ -195,6 +212,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       : state?.members ?? [],
     signalPeerIds: signalPeers,
     audioOnlyPeerIds: audioOnlyPeers,
+    mutedIncomingPeerIds,
     signal: room.signal,
     onSignal: room.onSignal,
     setMedia: room.setMedia,
@@ -300,29 +318,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportError, setReportError] = useState<string | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
-  const [optimisticReportedAccountIds, setOptimisticReportedAccountIds] = useState<ReadonlySet<string>>(() => new Set())
-  const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
-  const reportedAccountsForAudio = useMemo(
-    () => new Set([...reportedAccountIds, ...optimisticReportedAccountIds]),
-    [reportedAccountIds, optimisticReportedAccountIds],
-  )
   const mutedTablePeerIds = mutedTableConnections(
     mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
     pairTableActive ? Object.keys(call.streams) : [], room.hiddenPeerConnectionIds,
   )
-  const tableAccountPeers = mergeTablePeers(knownTablePeers, tablePeers ?? [])
-  const mutedRoomPeerIds = (roomMembers ?? [])
-    .filter((member) => member.accountId && (
-      reportedAccountsForAudio.has(member.accountId) ||
-      state?.isPublic && localVoiceMutes.accountIds.has(member.accountId)
-    ))
-    .map((member) => member.connectionId)
-  const mutedTableAccountPeerIds = tableAccountPeers
-    .filter((peer) => reportedAccountsForAudio.has(peer.accountId) ||
-      state?.isPublic && localVoiceMutes.accountIds.has(peer.accountId))
-    .map((peer) => peer.connectionId)
   const mutedPeerIds = reportedAccountsReady && (!state?.isPublic || localVoiceMutes.ready)
-    ? [...new Set([...mutedTablePeerIds, ...mutedRoomPeerIds, ...mutedTableAccountPeerIds])]
+    ? [...new Set([...mutedTablePeerIds, ...mutedIncomingPeerIds])]
     : Object.keys(call.streams)
   const [extendBusy, setExtendBusy] = useState(false)
   const [operationTariffs, setOperationTariffs] = useState<OperationTariffs | null>(null)
@@ -1295,6 +1296,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setSocialError(null)
     try {
       await withdrawOwnerRoomReport(state.roomId, targetAccountId)
+      setOptimisticReportedAccountIds((current) => {
+        const next = new Set(current)
+        next.delete(targetAccountId)
+        return next
+      })
     } catch (error) {
       setSocialError(error instanceof Error ? error.message : 'Oda raporu kaldırılamadı.')
     } finally {

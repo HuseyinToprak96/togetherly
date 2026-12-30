@@ -108,15 +108,15 @@ function RoomCardSendIcon({ permanent = false }: { permanent?: boolean }) {
 
 export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kind: 'video' | 'audio'; muted?: boolean }) {
   const ref = useRef<HTMLVideoElement & HTMLAudioElement>(null)
+  useLayoutEffect(() => {
+    if (kind === 'audio' && ref.current) ref.current.muted = muted === true
+  }, [kind, muted])
   useEffect(() => {
     const el = ref.current
     if (!el) return
     if (el.srcObject !== stream) el.srcObject = stream
     // Remote tracks often arrive (or unmute) after srcObject is set, which leaves the element paused.
-    const tryPlay = () => {
-      if (kind === 'audio') el.muted = muted === true
-      if (el.paused) void el.play().catch(() => undefined)
-    }
+    const tryPlay = () => { if (el.paused) void el.play().catch(() => undefined) }
     const tracks = stream.getTracks()
     tryPlay()
     stream.addEventListener('addtrack', tryPlay)
@@ -133,7 +133,7 @@ export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kin
         document.removeEventListener('keydown', tryPlay, true)
       }
     }
-  }, [stream, kind, muted])
+  }, [stream, kind])
   return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
 }
 
