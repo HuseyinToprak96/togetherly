@@ -23,6 +23,10 @@
   import { createRoot } from 'react-dom/client'
   import { GoldWheel } from '/src/components/GoldWheel.tsx'
   import { goldWheelTargetRotation } from '/src/lib/goldWheel.ts'
+  if (new URLSearchParams(location.search).has('verify')) {
+    window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16)
+    window.cancelAnimationFrame = (id) => window.clearTimeout(id)
+  }
   const h = React.createElement
   function Preview() {
     const [bets, setBets] = React.useState({ red: 100, green: 50 })

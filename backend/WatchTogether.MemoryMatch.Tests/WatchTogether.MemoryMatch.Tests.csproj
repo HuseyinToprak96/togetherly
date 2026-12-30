@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="..\WatchTogether.Api\Realtime\MemoryMatch.cs" Link="MemoryMatch.cs" />
+    <ProjectReference Include="..\WatchTogether.Api\WatchTogether.Api.csproj" />
   </ItemGroup>
 </Project>

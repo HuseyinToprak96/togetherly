@@ -8,6 +8,9 @@
   import { createRoot } from 'react-dom/client'
   import { GoldWheel } from '/src/components/GoldWheel.tsx'
 
+  window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 16)
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id)
+
   const h = React.createElement
   const now = Date.now()
   const spinDuration = 10000

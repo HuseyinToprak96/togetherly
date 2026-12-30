@@ -262,42 +262,72 @@ public sealed partial class DailyGameService
 
     private static DailyGamePuzzleRecord CreateSudoku(StableRandom random, string difficulty)
     {
-        if (difficulty == "easy")
-            return CreateMiniSudoku(random) with { Difficulty = difficulty };
-
-        var clueLimit = difficulty == "medium" ? 3 : 2;
-        for (var attempt = 0; attempt < 1000; attempt++)
+        var emptyTarget = difficulty switch { "easy" => 10, "medium" => 14, _ => 18 };
+        for (var attempt = 0; attempt < 100; attempt++)
         {
             var solution = CreateMiniSudoku(random).SudokuSolution!;
-            var cells = new char[36];
-            Array.Fill(cells, '0');
-            var rowCounts = new int[6];
-            var columnCounts = new int[6];
-            var boxCounts = new int[6];
+            var cells = solution.ToCharArray();
+            var rowCounts = Enumerable.Repeat(6, 6).ToArray();
+            var columnCounts = Enumerable.Repeat(6, 6).ToArray();
+            var boxCounts = Enumerable.Repeat(6, 6).ToArray();
             var order = Enumerable.Range(0, 36).ToArray();
             for (var index = order.Length - 1; index > 0; index--)
             {
                 var swap = random.Next(index + 1);
                 (order[index], order[swap]) = (order[swap], order[index]);
             }
-            var clueCount = 0;
+            var emptyCount = 0;
             foreach (var index in order)
             {
                 var row = index / 6;
                 var column = index % 6;
                 var box = row / 2 * 2 + column / 3;
-                if (rowCounts[row] == clueLimit || columnCounts[column] == clueLimit ||
-                    boxCounts[box] == clueLimit) continue;
-                cells[index] = solution[index];
-                rowCounts[row]++;
-                columnCounts[column]++;
-                boxCounts[box]++;
-                if (++clueCount == clueLimit * 6) break;
+                if (rowCounts[row] <= 2 || columnCounts[column] <= 2 || boxCounts[box] <= 2) continue;
+                cells[index] = '0';
+                if (!CanSolveSudokuWithSingles(cells))
+                {
+                    cells[index] = solution[index];
+                    continue;
+                }
+                rowCounts[row]--;
+                columnCounts[column]--;
+                boxCounts[box]--;
+                if (++emptyCount == emptyTarget)
+                    return new DailyGamePuzzleRecord("sudoku", null, new string(cells), solution, difficulty);
             }
-            if (clueCount == clueLimit * 6 && SolveSudoku(new string(cells)).Count == 1)
-                return new DailyGamePuzzleRecord("sudoku", null, new string(cells), solution, difficulty);
         }
         throw new InvalidOperationException("Seçilen zorlukta bulmaca üretilemedi; tekrar dene.");
+    }
+
+    private static bool CanSolveSudokuWithSingles(char[] puzzle)
+    {
+        var cells = (char[])puzzle.Clone();
+        while (true)
+        {
+            var emptyCount = 0;
+            var progress = false;
+            for (var cell = 0; cell < cells.Length; cell++)
+            {
+                if (cells[cell] != '0') continue;
+                emptyCount++;
+                var row = cell / 6;
+                var column = cell % 6;
+                var candidates = 0b1111110;
+                for (var i = 0; i < 6; i++)
+                {
+                    candidates &= ~(1 << (cells[row * 6 + i] - '0'));
+                    candidates &= ~(1 << (cells[i * 6 + column] - '0'));
+                    candidates &= ~(1 << (cells[(row / 2 * 2 + i / 3) * 6 + column / 3 * 3 + i % 3] - '0'));
+                }
+                if (candidates == 0) return false;
+                if ((candidates & (candidates - 1)) != 0) continue;
+                for (var digit = 1; digit <= 6; digit++)
+                    if (candidates == 1 << digit) cells[cell] = (char)('0' + digit);
+                progress = true;
+            }
+            if (emptyCount == 0) return true;
+            if (!progress) return false;
+        }
     }
 }
 

@@ -1343,25 +1343,42 @@ Check(!DailyGameStreakReminderService.IsReminderWindow(DateTimeOffset.Parse("204
 foreach (var difficulty in new[] { "easy", "medium", "hard" })
 {
     var zipDraft = DailyGameService.GenerateDraft("zip", difficulty);
-    var sudokuDraft = DailyGameService.GenerateDraft("sudoku", difficulty);
-    var maxCluesPerUnit = difficulty switch { "medium" => 3, "hard" => 2, _ => 6 };
-    var sudokuClues = sudokuDraft.SudokuPuzzle!;
-    var rowsRespectLimit = Enumerable.Range(0, 6)
-        .All(row => sudokuClues.Skip(row * 6).Take(6).Count(value => value != '0') <= maxCluesPerUnit);
-    var columnsRespectLimit = Enumerable.Range(0, 6)
-        .All(column => Enumerable.Range(0, 6).Count(row => sudokuClues[row * 6 + column] != '0') <= maxCluesPerUnit);
-    var boxesRespectLimit = Enumerable.Range(0, 3).SelectMany(boxRow =>
-            Enumerable.Range(0, 2).Select(boxColumn => (boxRow, boxColumn)))
-        .All(box => Enumerable.Range(0, 2).SelectMany(row => Enumerable.Range(0, 3)
-                .Select(column => sudokuClues[(box.boxRow * 2 + row) * 6 + box.boxColumn * 3 + column]))
-            .Count(value => value != '0') <= maxCluesPerUnit);
     Check(DailyGameService.ValidateDraft("zip", zipDraft).ZipCheckpoints!.Count(x => x > 0) ==
           13 &&
-          zipDraft.ZipCheckpoints!.Length == (difficulty == "easy" ? 25 : difficulty == "medium" ? 36 : 49) &&
-          DailyGameService.ValidateDraft("sudoku", sudokuDraft).SudokuSolution == sudokuDraft.SudokuSolution &&
-          rowsRespectLimit && columnsRespectLimit && boxesRespectLimit &&
-          sudokuDraft.SudokuPuzzle!.Count(x => x == '0') == (difficulty == "easy" ? 12 : difficulty == "medium" ? 18 : 24),
-        $"{difficulty} daily Sudoku has one solution and respects its per-region clue limit");
+          zipDraft.ZipCheckpoints!.Length == (difficulty == "easy" ? 25 : difficulty == "medium" ? 36 : 49),
+        $"{difficulty} daily Zip has the expected size and clues");
+    for (var sample = 0; sample < 40; sample++)
+    {
+        var draft = DailyGameService.GenerateDraft("sudoku", difficulty);
+        var clues = draft.SudokuPuzzle!;
+        var units = Enumerable.Range(0, 6).Select(row => Enumerable.Range(0, 6).Select(column => row * 6 + column).ToArray())
+            .Concat(Enumerable.Range(0, 6).Select(column => Enumerable.Range(0, 6).Select(row => row * 6 + column).ToArray()))
+            .Concat(Enumerable.Range(0, 3).SelectMany(boxRow => Enumerable.Range(0, 2)
+                .Select(boxColumn => Enumerable.Range(0, 6)
+                    .Select(index => (boxRow * 2 + index / 3) * 6 + boxColumn * 3 + index % 3).ToArray())))
+            .ToArray();
+        var remaining = clues.ToCharArray();
+        while (true)
+        {
+            var changed = false;
+            for (var cell = 0; cell < remaining.Length; cell++)
+            {
+                if (remaining[cell] != '0') continue;
+                var used = units.Where(unit => unit.Contains(cell)).SelectMany(unit => unit)
+                    .Select(index => remaining[index]).ToHashSet();
+                var candidates = "123456".Where(digit => !used.Contains(digit)).ToArray();
+                if (candidates.Length != 1) continue;
+                remaining[cell] = candidates[0];
+                changed = true;
+            }
+            if (!changed) break;
+        }
+        Check(clues.Count(value => value == '0') == (difficulty == "easy" ? 10 : difficulty == "medium" ? 14 : 18) &&
+              units.All(unit => unit.Count(index => clues[index] != '0') >= 2) &&
+              new string(remaining) == draft.SudokuSolution &&
+              DailyGameService.ValidateDraft("sudoku", draft).SudokuSolution == draft.SudokuSolution,
+            $"{difficulty} Sudoku sample {sample + 1} has balanced clues and a unique singles-only solution");
+    }
 }
 foreach (var size in new[] { 5, 6, 7 })
 {

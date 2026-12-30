@@ -11,7 +11,7 @@ using WatchTogether.Application.Contracts;
 var presence = new RoomPresence();
 var matchmaking = new Okey101MatchmakingService();
 var owner = Guid.NewGuid();
-var room = presence.GetOrCreate(Guid.NewGuid(), true, false, owner, false, 6, true);
+var room = presence.GetOrCreate(Guid.NewGuid(), false, false, owner, false, 6, true);
 room.ActiveGame = "okey101";
 var flag = matchmaking.PostFlag(room.Id, "Room", "FLAG01", owner, "Owner")!;
 var players = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
@@ -35,10 +35,10 @@ Check(presence.IsGameFlagAvailable(room.Id, "pisti") &&
     "group-room flags track the selected team game rather than being limited to Okey 101");
 room.ActiveGame = "okey101";
 var closeFlag = matchmaking.PostFlag(room.Id, "Room", "FLAG01", owner, "Owner")!;
-presence.RequestClose(room, owner);
+Check(presence.BeginAdminClose(room), "an administrator can close a private group room");
 Check(presence.RemoveUnavailableOkey101Flag(closeFlag, matchmaking) &&
       !presence.IsOkey101FlagAvailable(room.Id), "closing a room removes its flag");
-var smallRoom = presence.GetOrCreate(Guid.NewGuid(), true, false, owner, false, 2, true);
+var smallRoom = presence.GetOrCreate(Guid.NewGuid(), false, false, owner, false, 2, true);
 smallRoom.ActiveGame = "okey101";
 var smallFlag = matchmaking.PostFlag(smallRoom.Id, "Room", "FLAG02", owner, "Owner")!;
 smallRoom.Members["one"] = new LiveMember("one", "One", false, false, false, players[0], SeatIndex: 0);
@@ -47,7 +47,7 @@ Check(presence.RemoveUnavailableOkey101Flag(smallFlag, matchmaking),
     "a room with fewer than four seats removes its flag when all seats are occupied");
 var rooms = DispatchProxy.Create<IRoomService, RoomServiceStub>();
 ((RoomServiceStub)rooms).Room = new RoomDto(smallRoom.Id, "Room", "FLAG02", [], [],
-    IsPublic: true, OwnerAccountId: owner);
+    IsPublic: false, OwnerAccountId: owner);
 var hub = new TestHub();
 var controller = new Okey101MatchmakingController(matchmaking, rooms, null!, null!, null!, presence, hub)
 {

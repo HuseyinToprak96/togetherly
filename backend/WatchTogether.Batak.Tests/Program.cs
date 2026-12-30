@@ -198,11 +198,17 @@ Check(nextDrawing.Round == 2 && nextDrawing.CurrentArtist == players[1] && nextD
 var quizGame = PrivateTeamGame.Create("team-quiz", players);
 Reject(() => quizGame.AnswerQuiz(players[1], 0), "Yanıt sırası olmayan oyuncu soruyu cevaplayamamalı.");
 quizGame.AnswerQuiz(players[0], 1);
-Check(((TeamQuizMatchView)quizGame.Snapshot(players[0]).State) is { Phase: "revealed", TeamScores: [1, 0] },
-    "Doğru bilgi yarışması yanıtı takıma puan vermeli.");
+var quizAnswer = (TeamQuizMatchView)quizGame.Snapshot(players[0]).State;
+Check(quizAnswer.Phase == "revealed" && quizAnswer.CorrectOption is not null &&
+      quizAnswer.TeamScores.SequenceEqual([quizAnswer.CorrectOption == 1 ? 1 : 0, 0]),
+    "Bilgi yarışması yanıtı yalnızca doğruysa takıma puan vermeli.");
 quizGame.AdvanceQuiz(players[0]);
 Check(((TeamQuizMatchView)quizGame.Snapshot(players[1]).State).Turn == players[1],
     "Sonraki soru sıradaki oyuncuya geçmeli.");
+var fixedQuiz = new TeamQuizMatch(players, _ => 0);
+fixedQuiz.Answer(players[0], 0);
+Check(fixedQuiz.Snapshot(players[0]) is { Phase: "revealed", CorrectOption: 0, TeamScores: [1, 0] },
+    "Doğru bilgi yarışması yanıtı takıma puan vermeli.");
 
 var wordGame = PrivateTeamGame.Create("word-chain", players);
 wordGame.SubmitWord(players[0], "zebra");
@@ -234,8 +240,10 @@ for (var attempt = 0; attempt < 100 && ((TeamLudoMatchView)ludoGame.Snapshot(lud
 Check(((TeamLudoMatchView)ludoGame.Snapshot(players[0]).State).Players.Any(player => player.Tokens.Any(token => token >= 0)),
     "Altı atan oyuncu taşını oyun yoluna çıkarabilmeli.");
 
-Reject(() => PrivateTeamGame.Create("pisti", players.Take(3).ToArray()),
-    "Dört kişi tamamlanmadan takım oyunu başlatılamamalı.");
+Reject(() => PrivateTeamGame.Create("batak", players.Take(3).ToArray()),
+    "Dört kişi tamamlanmadan Batak başlatılamamalı.");
+Check(PrivateTeamGame.Create("pisti", players.Take(3).ToArray()).Players.Count == 3,
+    "Pişti üç kişiyle de başlatılabilmeli.");
 Check(PrivateTeamGame.IsAllowedInRoom("batak", players[0]) &&
       !PrivateTeamGame.IsAllowedInRoom("batak", null),
     "Takım oyunları yalnızca kurucusu olan ikili veya grup odalarında kullanılmalı.");
