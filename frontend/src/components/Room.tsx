@@ -300,7 +300,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const [reportTarget, setReportTarget] = useState<{ accountId: string; displayName: string } | null>(null)
   const [reportError, setReportError] = useState<string | null>(null)
   const [reportBusy, setReportBusy] = useState(false)
+  const [optimisticReportedAccountIds, setOptimisticReportedAccountIds] = useState<ReadonlySet<string>>(() => new Set())
   const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
+  const reportedAccountsForAudio = useMemo(
+    () => new Set([...reportedAccountIds, ...optimisticReportedAccountIds]),
+    [reportedAccountIds, optimisticReportedAccountIds],
+  )
   const mutedTablePeerIds = mutedTableConnections(
     mergeTablePeers(knownTablePeers, tablePeers ?? []), mutedOpponents, (roomMembers ?? []).map((member) => member.connectionId),
     pairTableActive ? Object.keys(call.streams) : [], room.hiddenPeerConnectionIds,
@@ -308,12 +313,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const tableAccountPeers = mergeTablePeers(knownTablePeers, tablePeers ?? [])
   const mutedRoomPeerIds = (roomMembers ?? [])
     .filter((member) => member.accountId && (
-      reportedAccountIds.has(member.accountId) ||
+      reportedAccountsForAudio.has(member.accountId) ||
       state?.isPublic && localVoiceMutes.accountIds.has(member.accountId)
     ))
     .map((member) => member.connectionId)
   const mutedTableAccountPeerIds = tableAccountPeers
-    .filter((peer) => reportedAccountIds.has(peer.accountId) ||
+    .filter((peer) => reportedAccountsForAudio.has(peer.accountId) ||
       state?.isPublic && localVoiceMutes.accountIds.has(peer.accountId))
     .map((peer) => peer.connectionId)
   const mutedPeerIds = reportedAccountsReady && (!state?.isPublic || localVoiceMutes.ready)
@@ -1256,6 +1261,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setSocialMessage(null)
     try {
       const result = await reportMember(reportTarget.accountId, state.roomId, reason)
+      setOptimisticReportedAccountIds((current) => new Set([...current, reportTarget.accountId]))
       setSocialMessage({ text: result.detail })
       setReportTarget(null)
     } catch (e) {
@@ -1271,6 +1277,11 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     setSocialError(null)
     try {
       await withdrawMemberReport(targetAccountId)
+      setOptimisticReportedAccountIds((current) => {
+        const next = new Set(current)
+        next.delete(targetAccountId)
+        return next
+      })
     } catch (error) {
       setSocialError(error instanceof Error ? error.message : 'Rapor kaldırılamadı.')
     } finally {

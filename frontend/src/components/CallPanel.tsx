@@ -113,16 +113,27 @@ export function MediaElement({ stream, kind, muted }: { stream: MediaStream; kin
     if (!el) return
     if (el.srcObject !== stream) el.srcObject = stream
     // Remote tracks often arrive (or unmute) after srcObject is set, which leaves the element paused.
-    const tryPlay = () => void el.play().catch(() => undefined)
+    const tryPlay = () => {
+      if (kind === 'audio') el.muted = muted === true
+      if (el.paused) void el.play().catch(() => undefined)
+    }
     const tracks = stream.getTracks()
     tryPlay()
     stream.addEventListener('addtrack', tryPlay)
     tracks.forEach((t) => t.addEventListener('unmute', tryPlay))
+    if (kind === 'audio') {
+      document.addEventListener('pointerdown', tryPlay, true)
+      document.addEventListener('keydown', tryPlay, true)
+    }
     return () => {
       stream.removeEventListener('addtrack', tryPlay)
       tracks.forEach((t) => t.removeEventListener('unmute', tryPlay))
+      if (kind === 'audio') {
+        document.removeEventListener('pointerdown', tryPlay, true)
+        document.removeEventListener('keydown', tryPlay, true)
+      }
     }
-  }, [stream])
+  }, [stream, kind, muted])
   return kind === 'video' ? <video ref={ref} autoPlay playsInline muted /> : <audio ref={ref} autoPlay muted={muted} />
 }
 

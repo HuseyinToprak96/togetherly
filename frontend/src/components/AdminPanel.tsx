@@ -105,6 +105,21 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
     }
   }
 
+  const toggleSeasonalWeather = async (enabled: boolean) => {
+    setBusy('seasonal-weather')
+    setError(null)
+    setMessage(null)
+    try {
+      await setSocialFeature('seasonal-weather', enabled)
+      setMessage(enabled ? 'Mevsimsel kar ve yağmur efektleri açıldı.' : 'Mevsimsel kar ve yağmur efektleri kapatıldı.')
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Mevsimsel efekt ayarı değiştirilemedi.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   useEffect(() => {
     const onPop = () => { setSection(getSection()); setRecoveryCode(null); setMessage(null); setError(null) }
     window.addEventListener('popstate', onPop)
@@ -433,6 +448,11 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
                   Yeni görünümü kullanıcıların seçimine aç
                 </label>
                 <h2 className="admin-season-heading">Mevsim temaları</h2>
+                <label className="welcome-popup-enabled">
+                  <input type="checkbox" checked={features?.['seasonal-weather'] !== false} disabled={!features || busy !== null}
+                    onChange={(event) => void toggleSeasonalWeather(event.target.checked)} />
+                  Mevsimsel kar ve yağmur efektlerini tüm kullanıcılara aç
+                </label>
                 <p className="account-empty">Bir tema seçerek bu tarayıcıda önizle. Diğer kullanıcıların otomatik teması değişmez; sayfayı yenileyince önizleme sona erer.</p>
                 <div className="admin-season-options" role="group" aria-label="Mevsim teması önizlemesi">
                   <button type="button" className={`admin-season-option${seasonPreview === null ? ' selected' : ''}`} aria-pressed={seasonPreview === null} onClick={() => onSeasonPreviewChange(null)}>

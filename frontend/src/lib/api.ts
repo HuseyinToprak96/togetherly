@@ -293,7 +293,7 @@ export type ButtonFeatureId =
 export type NotificationFeatureId =
   | 'notify-friend-requests' | 'notify-room-invites' | 'notify-room-arrivals'
   | 'notify-friend-pokes' | 'notify-missed-calls' | 'notify-direct-messages' | 'notify-friend-public-rooms'
-export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold' | 'gold-purchase' | 'modern-appearance', boolean>
+export type SocialFeatures = Record<SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold' | 'gold-purchase' | 'modern-appearance' | 'seasonal-weather', boolean>
 export type AdminRoomJoinRequest = {
   id: string
   roomId: string
@@ -771,7 +771,7 @@ export const setCallDuration = (durationMinutes: number | null) =>
     method: 'PUT',
     body: JSON.stringify({ durationMinutes }),
   })
-export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold' | 'gold-purchase' | 'modern-appearance', enabled: boolean) =>
+export const setSocialFeature = (feature: SocialFeatureId | RoomFeatureId | RoomCreationFeatureId | ButtonFeatureId | NotificationFeatureId | 'gold' | 'gold-purchase' | 'modern-appearance' | 'seasonal-weather', enabled: boolean) =>
   request<SocialFeatures>(`/api/admin/social/features/${encodeURIComponent(feature)}`, {
     method: 'PUT',
     body: JSON.stringify({ enabled }),

@@ -348,7 +348,7 @@ public sealed class SocialFeaturesController(
     public async Task<IActionResult> Set(string feature, SocialFeatureRequest request, CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId)) return Forbid();
-        var canManage = feature == SocialFeatureSettings.ModernAppearance
+        var canManage = feature is SocialFeatureSettings.ModernAppearance or SocialFeatureSettings.SeasonalWeather
             ? await moderation.CanAccessAdminMenuAsync(accountId, "themes", cancellationToken)
             : SocialFeatureSettings.IsButtonFeature(feature)
             ? await moderation.CanAccessAdminMenuAsync(accountId, "buttons", cancellationToken)

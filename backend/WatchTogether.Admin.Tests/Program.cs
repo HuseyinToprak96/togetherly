@@ -4844,6 +4844,12 @@ var persistedFeatures = await new SocialFeatureSettings(database).GetAsync();
 Check(!persistedFeatures[SocialFeatureSettings.RoomLock] && persistedFeatures[SocialFeatureSettings.ScreenShare] &&
       hub.Proxy.Events.Count(name => name == "socialFeaturesChanged") == roomFeatureEvents + 2 + roomModeFeatures.Length * 2,
     "room feature visibility persists and is broadcast");
+Check(await socialFeatures.IsEnabledAsync(SocialFeatureSettings.SeasonalWeather) &&
+      await socialController.Set(SocialFeatureSettings.SeasonalWeather, new(false), default) is OkObjectResult &&
+      !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.SeasonalWeather) &&
+      await socialController.Set(SocialFeatureSettings.SeasonalWeather, new(true), default) is OkObjectResult &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.SeasonalWeather),
+    "seasonal weather effects are enabled by default and can be toggled in theme settings");
 var notificationFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
 Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, new(false), default) is OkObjectResult &&
       !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPublicRooms),

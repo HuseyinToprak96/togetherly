@@ -34,7 +34,7 @@ const localTheme = import.meta.env.DEV
 const weatherParticles = Array.from({ length: 48 }, (_, index) => index)
 
 function App() {
-  const { appearanceEnabled } = useSocialFeatures()
+  const { appearanceEnabled, features } = useSocialFeatures()
   const appearance = useAppearance(appearanceEnabled)
   useEffect(() => observeAppViewportHeight(document.documentElement, window), [])
   const [welcomePopupActive, setWelcomePopupActive] = useState(true)
@@ -60,6 +60,7 @@ function App() {
   const [notificationHost, setNotificationHost] = useState<HTMLDivElement | null>(null)
   const [displayHost, setDisplayHost] = useState<HTMLDivElement | null>(null)
   const displayedSeason = seasonPreview ?? localTheme ?? season
+  const seasonWeatherEnabled = features?.['seasonal-weather'] !== false
   const restoreRoomButtonRef = useRef<HTMLButtonElement>(null)
   const handleCallStatusChange = useCallback((active: boolean) => {
     callActiveRef.current = active
@@ -269,7 +270,7 @@ function App() {
     <>
       <WelcomePopup onVisibilityChange={setWelcomePopupActive} />
       <UpdateNotesPopup blocked={welcomePopupActive} />
-      {(displayedSeason === 'winter' || displayedSeason === 'autumn') && (
+      {seasonWeatherEnabled && (displayedSeason === 'winter' || displayedSeason === 'autumn') && (
         <div className={`season-weather season-weather-${displayedSeason}`} aria-hidden="true">
           {weatherParticles.map((particle) => (
             <span
