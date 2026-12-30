@@ -1,11 +1,38 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import ts from 'typescript'
 
 const roomSource = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
 const cssSource = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
 const lobbySource = await readFile(new URL('../src/components/PrivateTeamGameLobby.tsx', import.meta.url), 'utf8')
 const pistiSource = await readFile(new URL('../src/components/TeamPistiTable.tsx', import.meta.url), 'utf8')
+
+test('returning from pair matchmaking hides the screen without cancelling the game', () => {
+  const pairLobby = roomSource.slice(roomSource.indexOf('<PairGameLobby'), roomSource.indexOf('{groupTwoPlayerGameActive &&'))
+  assert.match(pairLobby, /hidden=\{pairLobbyHidden \|\| backgrounded\}/)
+  assert.match(pairLobby, /onClose=\{\(\) => setPairLobbyHidden\(true\)\}/)
+  assert.doesNotMatch(pairLobby, /onClose=\{[^}]*selectGame/)
+  assert.match(pairLobby, /onClick=\{\(\) => setPairLobbyHidden\(false\)\}/)
+})
+
+test('pair-room exit asks for confirmation before disconnecting', async () => {
+  const source = ts.transpileModule(
+    roomSource.slice(roomSource.indexOf('const leaveRoom = () => {'), roomSource.indexOf('const minimizeRoom =')),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } },
+  ).outputText
+  for (const accepted of [false, true]) {
+    const calls = []
+    const leaveRoom = new Function('state', 'window', 'isOwner', 'isGroupRoom', 'room', 'stopAllMedia', 'onLeave', 'setSocialError',
+      `${source}; return leaveRoom` )(
+      { isOneToOne: true }, { confirm: () => { calls.push('confirm'); return accepted } }, false, false,
+      { leave: async () => { calls.push('leave') } },
+      () => calls.push('stop-media'), () => calls.push('on-leave'), (error) => { throw new Error(error) })
+    leaveRoom()
+    await Promise.resolve()
+    assert.deepEqual(calls, accepted ? ['confirm', 'leave', 'stop-media', 'on-leave'] : ['confirm'])
+  }
+})
 
 test('inline games apply the full room game layout', () => {
   assert.match(roomSource, /const roomGameActive = Boolean/)

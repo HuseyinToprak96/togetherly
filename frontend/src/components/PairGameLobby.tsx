@@ -33,6 +33,7 @@ type Props = {
   friendsLoaded: boolean
   onAddFriend: (accountId: string) => void
   onClose: () => void
+  hidden?: boolean
   activeMatches?: PairGameMatchListItem[]
 }
 
@@ -87,6 +88,7 @@ export function PairGameLobby({
   connected, onSelectGame, onJoinSeat, onStart, onStartLocal, onReady, onCancelQueue, friendRequestsEnabled,
   friendIds, outgoingFriendIds, friendRequestBusy, friendsLoaded,   onAddFriend, onClose, activeMatches = [],
   onRematch, serverOffset,
+  hidden = false,
 }: Props) {
   const appName = useAppName()
   const [busy, setBusy] = useState(false)
@@ -130,7 +132,7 @@ export function PairGameLobby({
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Bir hata oluştu.') }
     finally { setBusy(false) }
   }
-  return <section className="pair-lobby" aria-label={`${gameInfo.title} eşleşme odası`}>
+  return <section className={`pair-lobby${hidden ? ' is-hidden' : ''}`} aria-label={`${gameInfo.title} eşleşme odası`}>
     <header className="pair-lobby-header">
       <div className="pair-lobby-brand"><span>👑</span> {appName}</div>
       <span className="pair-lobby-online">{connected ? '● Bağlı' : '○ Bağlantı bekleniyor'}</span>

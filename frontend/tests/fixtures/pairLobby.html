@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    const params = new URL(location.href).searchParams
+    if (params.has('host')) {
+      const frame = document.createElement('iframe')
+      frame.style.width = `${params.get('width')}px`
+      frame.style.height = `${params.get('height')}px`
+      frame.src = `/tests/fixtures/pairLobby.html?width=${params.get('width')}`
+      document.body.append(frame)
+      const timer = setInterval(() => {
+        const result = frame.contentDocument?.body?.dataset.result
+        if (result) {
+          clearInterval(timer)
+          document.body.dataset.result = result
+        }
+      }, 20)
+    } else {
+      const React = await import('react')
+      const { createRoot } = await import('react-dom/client')
+      const { PairGameLobby } = await import('/src/components/PairGameLobby.tsx')
+      const noop = async () => {}
+      const members = ['Deniz Uzun Kullanıcı Adı', 'Ege Uzun Kullanıcı Adı'].map((displayName, index) => ({
+        connectionId: `p${index}`, accountId: `a${index}`, displayName, mic: false, cam: false, isHost: false,
+      }))
+      function PairLobbyHost() {
+        const [hidden, setHidden] = React.useState(false)
+        return React.createElement(React.Fragment, null, React.createElement(PairGameLobby, {
+        game: 'backgammon', members, myAccountId: 'a0', participantAccountIds: ['a0'], queue: null, table: null,
+        waitingPlayers: {}, availableGames: ['backgammon', 'memory-match'], connected: true,
+        onSelectGame: noop, onJoinSeat: noop, onStart: noop, onStartLocal: noop, onReady: noop,
+        onRematch: noop, onCancelQueue: noop, serverOffset: 0, friendRequestsEnabled: true,
+        friendIds: [], outgoingFriendIds: [], friendRequestBusy: null, friendsLoaded: true,
+        onAddFriend: noop, onClose: () => setHidden(true), hidden,
+        }), hidden && React.createElement('button', { id: 'reopen', onClick: () => setHidden(false) }, 'Eşleşme ekranına dön'))
+      }
+      createRoot(document.getElementById('root')).render(React.createElement(PairLobbyHost))
+      try {
+        for (let attempt = 0; attempt < 120 && !document.querySelector('.pair-lobby'); attempt++)
+          await new Promise(resolve => setTimeout(resolve, 20))
+        const lobby = document.querySelector('.pair-lobby')
+        if (!lobby) throw new Error('Eşleşme ekranı açılmadı')
+        if (lobby.scrollWidth > lobby.clientWidth + 1) throw new Error('Yatay taşma var')
+        const footer = lobby.querySelector('.pair-lobby-back')
+        footer.scrollIntoView({ block: 'center' })
+        const rect = footer.getBoundingClientRect()
+        const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        if (!footer.contains(target)) throw new Error('Odaya dön düğmesi erişilemiyor')
+        for (const button of lobby.querySelectorAll('button:not(:disabled)')) {
+          const bounds = button.getBoundingClientRect()
+          if (bounds.height < 44 || bounds.width < 44) throw new Error('Dokunma hedefi 44 pikselden küçük')
+          button.scrollIntoView({ block: 'center' })
+          const targetBounds = button.getBoundingClientRect()
+          const hit = document.elementFromPoint(targetBounds.x + targetBounds.width / 2, targetBounds.y + targetBounds.height / 2)
+          if (!button.contains(hit)) throw new Error('Eşleşme düğmesi erişilemiyor')
+        }
+        footer.click()
+        await new Promise(resolve => setTimeout(resolve, 30))
+        if (getComputedStyle(lobby).display !== 'none') throw new Error('Odaya dönüş ekranı gizlemedi')
+        document.getElementById('reopen').click()
+        await new Promise(resolve => setTimeout(resolve, 30))
+        if (getComputedStyle(lobby).display === 'none') throw new Error('Eşleşme ekranı yeniden açılmadı')
+        document.body.dataset.result = 'ok'
+      } catch (error) {
+        document.body.dataset.result = error.message
+      }
+    }
+  </script>
+</body>
+</html>

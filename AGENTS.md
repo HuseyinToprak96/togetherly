@@ -8,6 +8,9 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Arayüzü dar ekranlarda yatay taşma olmadan çalıştır; ikonları ve sayaçları orantılı tut. İç içe sekmelerden kaçın, aynı seviyedeki seçenekleri tek ve anlaşılır bir gezinme düzeninde sun.
 - Aynı gruptaki popup ve geçici bildirimlerden aynı anda yalnızca biri açık kalmalı. Yeni popup açılırken önceki kapanmalı; özellikle profil açıklamalarında ve oda uyarılarında üst üste binme olmamalı.
 - Renk Sırası ikili ve grup odalarında tam ekran oyun görünümünde açılır; oda üyelerine ve ses koltuklarına açılabilir bölümden erişilir. Odaya dönmek oyuncuyu masadan ayırmaz veya oyunu bitirmez.
+- İkili oda eşleşme ekranı kısa ve yatay ekranlarda dikey kaydırılabilir olmalı; oyun ve odaya dönüş düğmeleri en az 44 × 44 piksel dokunma alanı sunmalı.
+- İkili oda eşleşmesinde Odaya dön yalnızca ekranı gizler; oyunu ve rakip aramayı iptal etmez. Kullanıcı odadan eşleşme ekranını yeniden açabilir.
+- İkili odalarda çıkış düğmesi ayrılmadan önce onay sorar; vazgeçildiğinde oda ve ses bağlantısı korunur.
 - Geçici uyarı ve bildirimler 3 saniye içinde kapanmalı ve her birinde erişilebilir bir `×` kapatma düğmesi bulunmalı. Metin kısa, açık ve bu sürede okunabilir olmalı. Tekrar dene gibi eylemler korunmalı.
 - Alan doğrulama hataları, devam eden bağlantı durumu ve kalıcı oyun/oda bilgileri geçici popup gibi ele alınmamalı; yalnızca gerçekten geçici bildirimler zaman aşımına uğratılmalı.
 - Çizim etkileşimi aktifken sayfanın dokunma veya sürükleme ile kaymasını engelle. Benzer tam ekran etkileşimlerde sayfa kaymasını ayrıca değerlendir.

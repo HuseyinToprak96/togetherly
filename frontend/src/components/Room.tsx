@@ -142,6 +142,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') &&
     state.pairGameTable?.started !== true &&
     (state.pairGameTable != null || !state.backgammon && !state.memoryMatch))
+  const [pairLobbyHidden, setPairLobbyHidden] = useState(false)
+  const [previousPairLobbyGame, setPreviousPairLobbyGame] = useState(state?.activeGame)
+  if (previousPairLobbyGame !== state?.activeGame || !pairGameLobbyActive && pairLobbyHidden) {
+    setPreviousPairLobbyGame(state?.activeGame)
+    setPairLobbyHidden(false)
+  }
   const hasCinemaSeat = Boolean(canUseYouTube && (state?.cinemaMode || state?.karaokeMode) && state?.cinemaSeats[state.you] != null)
   const pairManager = Boolean(state?.isOneToOne && me?.canKick)
   const microphoneLockedForMe = Boolean(state?.microphoneLocked && !me?.isRoomOwner && !pairManager && !me?.canUseMicrophone)
@@ -808,6 +814,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const extensionPrice = roomRights === null ? undefined : freeExtensionsRemaining ? 0 : operationTariffs?.timeExtension
   const canPayForExtension = extensionPrice !== undefined && (room.walletBalance ?? 0) >= extensionPrice
   const leaveRoom = () => {
+    if (state?.isOneToOne && !window.confirm('İkili odadan ayrılmak istiyor musun?')) return
     if (isOwner && state?.cardKind === 0 &&
       !window.confirm('30 saniye içinde dönmezsen oda kuruculuğu devredilir. Devam edilsin mi?')) return
     if (isOwner && isGroupRoom && state?.cardKind !== 0) {
@@ -2271,8 +2278,13 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             friendRequestBusy={friendRequestBusy}
             friendsLoaded={friendsLoaded}
             onAddFriend={(accountId) => void addFriend(accountId)}
-            onClose={() => void selectGame(null)}
+            hidden={pairLobbyHidden || backgrounded}
+            onClose={() => setPairLobbyHidden(true)}
           />
+        )}
+        {gamesEnabled && pairGameLobbyActive && pairLobbyHidden && (
+          <button type="button" className="secondary-button"
+            onClick={() => setPairLobbyHidden(false)}>Eşleşme ekranına dön</button>
         )}
         {groupTwoPlayerGameActive && isGroupTwoPlayerRoom && (state.activeGame === 'backgammon' || state.activeGame === 'memory-match') && (
           <GroupTournament game={state.activeGame} mode={state.groupTwoPlayerMode ?? null}
