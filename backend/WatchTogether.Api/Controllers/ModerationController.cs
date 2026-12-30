@@ -197,6 +197,47 @@ public sealed class ModerationController(
         {
             [$"moderation/reports/{report.Id:N}"] = report
         }, cancellationToken);
+        var roomStats = presence.GetPublicRoomReportStats(request.RoomId);
+        if (roomStats.ActiveAccountIds.Length > 0)
+        {
+            var reportsAfterSubmit = await db.GetAsync<Dictionary<string, FirebaseModerationReportRecord>>(
+                "moderation/reports", cancellationToken);
+            var activeIds = roomStats.ActiveAccountIds.ToHashSet();
+            var reporterIds = (reportsAfterSubmit?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseModerationReportRecord>())
+                .Where(existing => existing.RoomId == request.RoomId &&
+                    existing.TargetAccountId == target.Id &&
+                    !existing.ReporterWithdrawn &&
+                    existing.Status != "withdrawn")
+                .Select(existing => existing.ReporterAccountId)
+                .Where(activeIds.Contains)
+                .Distinct()
+                .Count();
+            var otherMemberCount = activeIds.Count(id => id != target.Id);
+            var threshold = Math.Max(5, (int)Math.Ceiling(otherMemberCount * 0.60d));
+            if (reporterIds >= threshold)
+            {
+                var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var until = now + 30 * 60 * 1000L;
+                var restrictionUpdates = (reportsAfterSubmit ?? [])
+                    .Where(entry => entry.Value.RoomId == request.RoomId &&
+                        entry.Value.TargetAccountId == target.Id &&
+                        !entry.Value.ReporterWithdrawn &&
+                        entry.Value.Status != "withdrawn")
+                    .ToDictionary(entry => $"moderation/reports/{entry.Key}",
+                        entry => (object?)(entry.Value with
+                        {
+                            CommunityRestrictedAt = entry.Value.CommunityRestrictedAt ?? now,
+                            CommunityRestrictedUntil = entry.Value.CommunityRestrictedUntil is { } existingUntil && existingUntil > until
+                                ? existingUntil
+                                : until,
+                            RoomMemberCountAtRestriction = otherMemberCount,
+                            RoomReportCountAtRestriction = reporterIds
+                        }));
+                if (restrictionUpdates.Count > 0)
+                    await db.PatchRootAsync(restrictionUpdates, cancellationToken);
+                presence.ApplyCommunityRestriction(request.RoomId, target.Id, until);
+            }
+        }
         return Accepted(new { detail = "Rapor yönetim ekibine gönderildi." });
     }
 

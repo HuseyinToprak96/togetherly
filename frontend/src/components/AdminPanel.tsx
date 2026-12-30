@@ -111,8 +111,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  const isPrimaryAdminAccount = access?.isPrimaryAdmin === true &&
-    currentAccount?.displayName.toLocaleLowerCase('tr-TR') === 'admin'
+  const isPrimaryAdminAccount = access?.isPrimaryAdmin === true
 
   useEffect(() => {
     if (!isPrimaryAdminAccount) {

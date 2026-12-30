@@ -29,7 +29,8 @@ public sealed record LiveMember(
     bool IsMuted = false,
     bool CanUseMicrophone = false,
     bool IsHiddenFromListeners = false,
-    bool IsAdminMonitor = false)
+    bool IsAdminMonitor = false,
+    long? CommunityRestrictedUntil = null)
 {
     [JsonIgnore]
     public Guid TaskSessionId { get; init; } = Guid.NewGuid();
@@ -481,6 +482,44 @@ public sealed class RoomPresence
     {
         if (!_rooms.TryGetValue(roomId, out var room)) return 0;
         lock (room.Sync) return room.IsClosed ? 0 : room.Members.Values.Count(member => member.SeatIndex is not null);
+    }
+
+    public (int OtherAccountCount, Guid[] ActiveAccountIds) GetPublicRoomReportStats(Guid roomId)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return (0, []);
+        lock (room.Sync)
+        {
+            if (!room.IsPublic) return (0, []);
+            var ids = room.Members.Values.Where(member => member.AccountId is not null)
+                .Select(member => member.AccountId!.Value).Distinct().ToArray();
+            return (ids.Length, ids);
+        }
+    }
+
+    public bool ApplyCommunityRestriction(Guid roomId, Guid targetAccountId, long until)
+    {
+        if (!_rooms.TryGetValue(roomId, out var room)) return false;
+        lock (room.Sync)
+        {
+            if (!room.IsPublic) return false;
+            var changed = false;
+            foreach (var member in room.Members.Values.Where(member => member.AccountId == targetAccountId).ToArray())
+            {
+                var updated = member with
+                {
+                    CommunityRestrictedUntil = until,
+                    SeatBlocked = true,
+                    SeatIndex = null,
+                    Mic = false,
+                    Cam = false,
+                    ExpiresAt = null
+                };
+                room.Members[member.ConnectionId] = updated;
+                room.CinemaSeats.Remove(member.ConnectionId);
+                changed = true;
+            }
+            return changed;
+        }
     }
 
     public IReadOnlyList<Okey101FlagPlayer> GetOkey101FlagPlayers(Guid roomId)

@@ -1377,6 +1377,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       likedMemberConnectionIds={state.likedMemberConnectionIds}
       myAccountId={me?.accountId}
       reportedAccountIds={reportedAccountIds}
+      communityRestrictionsEnabled={state.isPublic}
       locallyMutedAccountIds={state.isPublic ? localVoiceMutes.accountIds : undefined}
       onLikeMember={(connectionId) => { void room.likeMember(connectionId).catch(() => undefined) }}
       connected={status === 'online'}
@@ -2041,6 +2042,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
         canReport={Boolean(localStorage.getItem(AUTH_TOKEN_KEY))}
         onReport={(accountId, displayName) => setReportTarget({ accountId, displayName })}
         reportedAccountIds={reportedAccountIds}
+        communityRestrictionsEnabled={state.isPublic}
         onWithdrawReport={(accountId) => void withdrawReport(accountId)}
         reportWithdrawBusy={reportBusy}
         currentTime={clockNow + state.serverOffset}

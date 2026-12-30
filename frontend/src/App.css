@@ -1653,6 +1653,11 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-sheet-identity .room-person-sheet-like-count { color: #ff6a83; }
 .room-person-sheet-like-line { display: flex; align-items: center; gap: 7px; }
 .room-person-sheet-identity .room-person-sheet-like-line .room-person-sheet-like-count { margin-top: 4px; }
+.room-person-restricted-status { display: grid; gap: 2px; margin-top: 6px; padding: 7px 9px; border: 1px solid #ff4b55; border-radius: 8px; color: #fff; background: #4a1519; }
+.room-person-restricted-status strong { color: #ff6868; font-size: 12px; letter-spacing: .04em; }
+.room-person-restricted-status span { color: #f1d9da; font-size: 10px; line-height: 1.25; }
+.reported-profile-overlay.is-community-restricted { flex-direction: column; background: #080a12b8; }
+.profile-restricted-stamp { width: 92% !important; margin: 0; transform: rotate(-8deg); border: 4px solid #ff3b43; border-radius: 8px; color: #ff3b43 !important; background: #160b10de; font-size: clamp(12px, 3vw, 22px); line-height: 1.05; letter-spacing: .02em; font-weight: 950; text-align: center; padding: 5px 3px; text-shadow: 0 2px 2px #000; box-shadow: 0 3px 12px #0009; }
 .room-person-sheet-friend { display: grid; flex: none; width: 30px; height: 30px; place-items: center; padding: 5px; border-radius: 8px; color: #80d5f1; border-color: rgba(128,213,241,.35); background: rgba(128,213,241,.1); }
 .room-person-sheet-friend svg { width: 18px; height: 18px; }
 .room-person-sheet-friend.is-friend { color: var(--lime); border-color: rgba(var(--accent-rgb),.35); background: var(--season-surface); opacity: 1; }

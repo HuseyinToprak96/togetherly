@@ -326,6 +326,7 @@ export function RoomPeopleGrid({
   reportWithdrawBusy,
   locallyMutedAccountIds,
   onSetLocalMute,
+  communityRestrictionsEnabled = false,
   currentTime,
   walletBalance,
   memberTimeExtensionPrice,
@@ -398,6 +399,7 @@ export function RoomPeopleGrid({
   reportWithdrawBusy?: boolean
   locallyMutedAccountIds?: ReadonlySet<string>
   onSetLocalMute?: (accountId: string, muted: boolean) => void
+  communityRestrictionsEnabled?: boolean
   currentTime: number
   walletBalance: number | null
   memberTimeExtensionPrice: number | null
@@ -540,11 +542,11 @@ export function RoomPeopleGrid({
                     {videoStream?.getVideoTracks().length
                       ? <span className={`room-person-video${isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment' ? ' self' : ''}`}><MediaElement stream={videoStream} kind="video" muted /></span>
                       : <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" fillFrame />}
-                    <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} />
+                    <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} restrictedUntil={communityRestrictionsEnabled ? member.communityRestrictedUntil : null} />
                   </span>
                 ) : <span className="room-person-avatar-wrap">
                   <Avatar avatarId={member.avatarId} name={member.displayName} className="room-person-avatar" />
-                  <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} />
+                  <ReportedOverlay reported={Boolean(member.accountId && reportedAccountIds?.has(member.accountId))} muted={Boolean(member.accountId && locallyMutedAccountIds?.has(member.accountId))} restrictedUntil={communityRestrictionsEnabled ? member.communityRestrictedUntil : null} />
                   <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
                 </span>}
                 <span className="room-person-copy">
@@ -623,6 +625,12 @@ export function RoomPeopleGrid({
               <div className="room-person-sheet-identity">
                 <p className="eyebrow">KULLANICI PROFİLİ</p>
                 <h2 id="room-person-sheet-name">{selectedMember.displayName}{selectedMember.connectionId === me ? ' (sen)' : ''}</h2>
+                {communityRestrictionsEnabled && selectedMember.communityRestrictedUntil && selectedMember.communityRestrictedUntil > Date.now() && (
+                  <div className="room-person-restricted-status" role="status">
+                    <strong>Raporlanmış</strong>
+                    <span>30 dk içinde mesaj gönderemez veya koltuğa çıkamaz.</span>
+                  </div>
+                )}
                 <small>
                   {selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
                 </small>

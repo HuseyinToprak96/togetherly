@@ -48,7 +48,11 @@ public sealed record FirebaseModerationReportRecord(
     string Status,
     Guid? ReviewedBy = null,
     long? ReviewedAt = null,
-    bool ReporterWithdrawn = false);
+    bool ReporterWithdrawn = false,
+    long? CommunityRestrictedAt = null,
+    long? CommunityRestrictedUntil = null,
+    int RoomMemberCountAtRestriction = 0,
+    int RoomReportCountAtRestriction = 0);
 public sealed record FirebaseModerationBanRecord(
     Guid Id,
     Guid AccountId,
