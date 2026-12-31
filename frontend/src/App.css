@@ -517,7 +517,7 @@ textarea::placeholder { color: #5f5e66; }
 .room-voice-member .avatar-art { width: 22px; height: 22px; }
 .room-voice-member .avatar-photo { width: 36px; height: 36px; }
 .public-rooms-card { width: min(720px, 100%); padding: 22px; border: 0; background: transparent; }
-.public-rooms-intro { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; overflow: hidden; margin: 8px 0 18px; padding: 18px; border: 1px solid rgba(220,232,255,.17); border-radius: 18px; background: radial-gradient(ellipse at 86% 20%, rgba(84,157,191,.32), transparent 40%), radial-gradient(ellipse at 8% 100%, rgba(160,60,78,.32), transparent 48%), linear-gradient(132deg, #1d273b, #222039 58%, #182b36); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 14px 32px rgba(0,0,0,.18); isolation: isolate; }
+.public-rooms-intro { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px; overflow: hidden; margin: 8px 0 10px; padding: 18px; border: 1px solid rgba(220,232,255,.17); border-radius: 18px; background: radial-gradient(ellipse at 86% 20%, rgba(84,157,191,.32), transparent 40%), radial-gradient(ellipse at 8% 100%, rgba(160,60,78,.32), transparent 48%), linear-gradient(132deg, #1d273b, #222039 58%, #182b36); box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 14px 32px rgba(0,0,0,.18); isolation: isolate; }
 .public-rooms-intro::before { position: absolute; z-index: -1; inset: -100% 0 0; background-image: radial-gradient(circle, rgba(255,255,255,.92) 0 1px, transparent 1.8px), radial-gradient(circle, rgba(217,239,255,.72) 0 1.2px, transparent 2px), radial-gradient(circle, rgba(255,255,255,.64) 0 .8px, transparent 1.6px); background-size: 47px 53px, 83px 91px, 117px 79px; content: ""; opacity: .58; animation: public-rooms-snowfall 13s linear infinite; pointer-events: none; }
 .public-rooms-intro::after { position: absolute; z-index: -1; top: 0; right: 12%; width: 130px; height: 130px; border-radius: 50%; background: radial-gradient(circle, rgba(232,246,255,.13), transparent 68%); content: ""; pointer-events: none; }
 .public-rooms-intro > div { position: relative; z-index: 2; }
@@ -582,6 +582,7 @@ dialog.new-year-wish-dialog::backdrop { background: rgba(9,12,22,.72); backdrop-
 .public-room-hero .room-card-counts span { font-size: 11px; }
 .public-room-hero .room-card-counts svg { width: 15px; height: 15px; }
 .public-room-hero .room-voice-members, .public-room-hero .private-room-members { max-width: 100%; }
+.public-room-hero .private-room-members-wrap { height: 68px; min-height: 68px; }
 .public-room-hero .room-voice-member { color: #fff; text-shadow: 0 1px 3px #000; }
 .public-room-featured-arrow { position: absolute; z-index: 2; right: 15px; bottom: 15px; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 11px; color: #20241a; background: #d7ed9f; pointer-events: none; }
 .public-room-featured-arrow svg { width: 19px; height: 19px; }

@@ -233,7 +233,13 @@ function ActionMenu({ label, children }: { label: string; children: ReactNode })
   </details>
 }
 
-function VoicePreview({ preview, compactCounts = false, showEmptySeats = true, onJoin }: { preview: RoomVoicePreview; compactCounts?: boolean; showEmptySeats?: boolean; onJoin?: () => void }) {
+function VoicePreview({ preview, compactCounts = false, showEmptySeats = true, reserveMemberRow = false, onJoin }: {
+  preview: RoomVoicePreview
+  compactCounts?: boolean
+  showEmptySeats?: boolean
+  reserveMemberRow?: boolean
+  onJoin?: () => void
+}) {
   return (
     <div className="room-voice-preview">
       {compactCounts
@@ -247,7 +253,7 @@ function VoicePreview({ preview, compactCounts = false, showEmptySeats = true, o
       </div>}
       {showEmptySeats && preview.voiceCapacity != null && preview.voiceCapacity > 0
         ? <RoomMembersCarousel members={preview.voiceMembers} capacity={preview.voiceCapacity} onJoin={onJoin} />
-        : preview.voiceMembers.length > 0
+        : reserveMemberRow || preview.voiceMembers.length > 0
           ? <RoomMembersCarousel members={preview.voiceMembers} onJoin={onJoin} />
           : null}
     </div>
@@ -2010,7 +2016,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 <div className="new-year-wish-card">
                   <button type="button" className="new-year-wish-close" aria-label="Dilek penceresini kapat"
                     onClick={() => newYearWishDialogRef.current?.close()}>×</button>
-                  <span className="new-year-wish-kicker">TOGETHERLY'DEN SANA · 2027</span>
+                  <span className="new-year-wish-kicker">MIMO'DAN SANA · 2027</span>
                   <span className="new-year-wish-icon" aria-hidden="true">{NEW_YEAR_WISHES[newYearWishIndex].icon}</span>
                   <h2 id="new-year-wish-title">Yeni yıl dileğin</h2>
                   <p className="new-year-wish-message" aria-live="polite">{NEW_YEAR_WISHES[newYearWishIndex].text}</p>
@@ -2052,7 +2058,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <span className="public-room-featured-label">✦ ÖNE ÇIKAN ODA</span>
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
                       <strong>{room.name}</strong>
-                      <VoicePreview preview={room} compactCounts showEmptySeats={false} onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
+                      <VoicePreview preview={room} compactCounts showEmptySeats={false} reserveMemberRow onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
                     </div>
                     <span className="public-room-featured-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M7 7h10v10" /></svg></span>
                   </article>
