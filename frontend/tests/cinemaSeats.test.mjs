@@ -18,6 +18,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './CallPanel'", "from 'data:text/javascript,export function MediaElement(props){globalThis.cinemaVideos?.push(props);return null};export function RoomGiftEffects(){return null}'")
   .replace("from './Icons'", `from '${iconsModule}'`)
   .replace("from './ReportedOverlay'", `from '${reportedOverlayModule}'`)
+  .replace("from './PairCameraExpand'", "from 'data:text/javascript,export function PairCameraExpand(){return null}'")
 const { CinemaSeats } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 const members = [

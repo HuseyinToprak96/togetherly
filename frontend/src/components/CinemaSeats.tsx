@@ -4,6 +4,7 @@ import type { Member, RoomGiftEffect } from '../lib/types'
 import { MediaElement, RoomGiftEffects } from './CallPanel'
 import { Icon } from './Icons'
 import { ReportedOverlay } from './ReportedOverlay'
+import { PairCameraExpand } from './PairCameraExpand'
 
 type Props = {
   members: Member[]
@@ -24,9 +25,10 @@ type Props = {
   roomGiftEffects?: RoomGiftEffect[]
   reportedAccountIds?: ReadonlySet<string>
   locallyMutedAccountIds?: ReadonlySet<string>
+  isOneToOne?: boolean
 }
 
-export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [], reportedAccountIds, locallyMutedAccountIds }: Props) {
+export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabled, founderCannotLeave = false, onSelectSeat, onAddSeat, onRemoveSeat, onSelectMember, videoStreams, localStream, speakingMembers = [], hideVoiceTimers, roomGiftEffects = [], reportedAccountIds, locallyMutedAccountIds, isOneToOne = false }: Props) {
   const [busy, setBusy] = useState(false)
   const run = async (action: () => Promise<void | undefined>) => {
     if (busy) return
@@ -79,6 +81,10 @@ export function CinemaSeats({ members, seats, me, seatCount, currentTime, disabl
                 </small>
                 {occupant && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={occupant.connectionId} />}
               </button>
+              {isOneToOne && occupant && videoStream?.getVideoTracks().some((track) => track.readyState !== 'ended') && (
+                <PairCameraExpand stream={videoStream} name={occupant.displayName} mirror={Boolean(isMirrored)}
+                  video={<MediaElement stream={videoStream} kind="video" muted />} />
+              )}
               {onRemoveSeat && !occupant?.isRoomOwner && (
                 <button type="button" className="seat-manage-remove" aria-label={`${label} sinema koltuğunu kapat`} title="Sinema koltuğunu kapat"
                   disabled={disabled || busy || seatCount <= 1}

@@ -11,6 +11,7 @@ import type { Member, RoomGiftEffect, RoomLikeEffect, RoomListener } from '../li
 import type { useCall } from '../lib/useCall'
 import { RoomLikeButton, RoomLikeCount, RoomLikeEffects } from './RoomLikeReaction'
 import { Icon as MemberActionIcon } from './Icons'
+import { PairCameraExpand } from './PairCameraExpand'
 
 type Call = ReturnType<typeof useCall>
 export function GiftArt({ art }: { art: string }) {
@@ -589,6 +590,11 @@ export function RoomPeopleGrid({
                   </i>}
                 </span>}
               </button>
+              {isOneToOne && privateRoom && videoStream?.getVideoTracks().some((track) => track.readyState !== 'ended') && (
+                <PairCameraExpand stream={videoStream} name={member.displayName}
+                  mirror={isMe && videoStream.getVideoTracks()[0]?.getSettings().facingMode !== 'environment'}
+                  video={<MediaElement stream={videoStream} kind="video" muted />} />
+              )}
               {privateRoom && <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />}
               {privateRoom ? (
                 <div className="room-seat-reactions">

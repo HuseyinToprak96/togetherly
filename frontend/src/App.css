@@ -1604,6 +1604,17 @@ select:focus { outline: 1px solid #6f7450; }
 .room-person-video { display: block; flex: none; width: 96px; height: 76px; overflow: hidden; border-radius: 10px; background: #000; }
 .room-person-video video { width: 100%; height: 100%; object-fit: contain; }
 .room-person-video.self video { transform: scaleX(-1); }
+.pair-camera-expand { position: absolute; z-index: 6; top: 8px; right: 8px; display: grid; width: 44px; height: 44px; place-items: center; padding: 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 12px; color: #fff; background: rgba(15,17,24,.82); }
+.pair-camera-expand svg { width: 22px; height: 22px; }
+.pair-camera-expand:focus-visible, .pair-camera-dialog button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pair-camera-dialog { width: min(960px, calc(100vw - 24px)); max-width: none; height: min(760px, calc(100dvh - 24px)); max-height: none; margin: auto; padding: 12px; border: 1px solid rgba(255,255,255,.2); border-radius: 18px; color: #fff; background: #101114; }
+.pair-camera-dialog::backdrop { background: rgba(0,0,0,.82); }
+.pair-camera-dialog header { display: flex; height: 44px; align-items: center; justify-content: space-between; gap: 12px; }
+.pair-camera-dialog header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pair-camera-dialog header button { width: 44px; height: 44px; flex: none; border: 1px solid rgba(255,255,255,.25); border-radius: 10px; color: #fff; background: #252831; font-size: 26px; }
+.pair-camera-dialog-video { width: 100%; height: calc(100% - 52px); margin-top: 8px; overflow: hidden; border-radius: 12px; background: #000; }
+.pair-camera-dialog-video video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pair-camera-dialog-video.self video { transform: scaleX(-1); }
 .room-person-trigger:hover { background: #1e1f25; }
 .room-person-trigger:focus-visible { outline: 2px solid var(--lime); outline-offset: -2px; }
 .room-person-avatar { width: 54px; height: 54px; }
@@ -3396,6 +3407,20 @@ select:focus { outline: 1px solid #6f7450; }
   .lobby-topbar-actions { flex-wrap: wrap; }
   .topbar { height: auto; padding-top: calc(12px + env(safe-area-inset-top)); padding-right: max(14px, env(safe-area-inset-right)); padding-left: max(14px, env(safe-area-inset-left)); }
   .top-actions { min-width: 0; max-width: 100%; }
+}
+
+@media (max-width: 640px) {
+  .app-shell[data-room-one-to-one] > .topbar { height: auto; min-height: 60px; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left)); }
+  .app-shell[data-room-one-to-one] > .topbar .room-brand { order: 0; flex: 1 1 120px; justify-content: flex-start; }
+  .app-shell[data-room-one-to-one] > .topbar .top-actions { order: 1; width: auto; flex: 0 1 auto; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+  .app-shell[data-room-one-to-one] > .topbar .top-actions > .room-toolbar-icon,
+  .app-shell[data-room-one-to-one] > .topbar .notification-host .notification-bell { width: 44px; height: 44px; }
+  .app-shell[data-room-one-to-one] > .topbar .room-header-name { max-width: 100%; }
+  .app-shell[data-room-one-to-one]:not(.room-game-active) .private-room-people .room-people-grid { max-width: 400px; gap: 8px; }
+  .app-shell[data-room-one-to-one]:not(.room-game-active) .private-room-people .room-person-card { min-height: 0; }
+  .app-shell[data-room-one-to-one] .room-call-dock { max-width: calc(100vw - 24px); bottom: calc(12px + env(safe-area-inset-bottom) + var(--app-viewport-bottom-inset, 0px)); }
+  .app-shell[data-room-one-to-one] .room-call-dock .call-button { min-width: 44px; height: 44px; min-height: 44px; }
+  .pair-camera-dialog { position: fixed; inset: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); width: auto; height: auto; }
 }
 
 @media (max-width: 640px), (hover: none) and (pointer: coarse) {

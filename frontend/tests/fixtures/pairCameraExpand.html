@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/src/index.css">
+  <link rel="stylesheet" href="/src/App.css">
+</head>
+<body>
+  <div id="root"></div>
+  <script type="module">
+    import React from 'react'
+    import { flushSync } from 'react-dom'
+    import { createRoot } from 'react-dom/client'
+    import { RoomPeopleGrid } from '/src/components/CallPanel.tsx'
+    import { CinemaSeats } from '/src/components/CinemaSeats.tsx'
+
+    const e = React.createElement
+    const canvas = document.createElement('canvas')
+    const stream = canvas.captureStream()
+    const track = stream.getVideoTracks()[0]
+    const member = { connectionId: 'one', accountId: 'one', displayName: 'Deniz', mic: false, cam: true }
+    let selected = null
+    const noop = () => {}
+    const root = createRoot(document.getElementById('root'))
+    function render({ pair = true, camera = true, cinema = false } = {}) {
+      const current = { ...member, cam: camera }
+      flushSync(() => root.render(e('main', { className: 'app-shell', 'data-room-one-to-one': pair ? '' : undefined },
+        e('header', { className: 'topbar' },
+          e('div', { className: 'brand room-brand' }, e('span', { className: 'live-dot online' }), e('span', { className: 'room-header-name' }, 'Başka Şubemiz Yoktur!')),
+          e('div', { className: 'top-actions' }, ...Array.from({ length: 4 }, (_, i) => e('button', { key: i, className: 'room-toolbar-icon' }, '⋯')))),
+        e('div', { className: 'room-main-flow' }, cinema
+          ? e(CinemaSeats, { members: [current], seats: { one: 0 }, me: 'one', seatCount: 2, currentTime: 0, isOneToOne: pair, onSelectSeat: noop, onSelectMember: noop, localStream: stream })
+          : e(RoomPeopleGrid, { members: [current], me: 'one', isOneToOne: pair, videoStreams: {}, localStream: stream,
+            selectedMemberId: null, onSelectMember: (id) => { selected = id }, friendIds: [], outgoingFriendIds: [], currentTime: 0 })))))
+    }
+    function check(condition, message) { if (!condition) throw new Error(message) }
+    try {
+      for (const theme of ['day', 'night']) {
+        document.documentElement.dataset.appTheme = theme
+        render()
+        const header = document.querySelector('.topbar').getBoundingClientRect()
+        const card = document.querySelector('.room-person-card').getBoundingClientRect()
+        check(document.documentElement.scrollWidth <= innerWidth, `${theme}: horizontal overflow`)
+        check(header.height < 130, `${theme}: header too tall`)
+        check(card.width <= (innerWidth <= 640 ? 200 : 280) && card.height <= (innerWidth <= 640 ? 280 : 380), `${theme}: card too large`)
+        if (innerWidth <= 640) check(document.querySelector('.room-toolbar-icon').getBoundingClientRect().width >= 44, `${theme}: small toolbar target`)
+        flushSync(() => document.querySelector('.room-person-trigger').click())
+        check(selected === 'one', `${theme}: profile action lost`)
+        flushSync(() => document.querySelector('.pair-camera-expand').click())
+        let dialog = document.querySelector('.pair-camera-dialog')
+        check(dialog?.open && dialog.matches(':modal'), `${theme}: camera did not open modally`)
+        check(dialog.querySelector('video')?.muted, `${theme}: camera video not muted`)
+        const bounds = dialog.getBoundingClientRect()
+        check(bounds.width > card.width && bounds.right <= innerWidth && bounds.bottom <= innerHeight, `${theme}: expanded camera bounds`)
+        flushSync(() => dialog.dispatchEvent(new Event('cancel', { cancelable: true })))
+        check(!document.querySelector('.pair-camera-dialog'), `${theme}: cancel did not close`)
+      }
+      render({ pair: false })
+      check(!document.querySelector('.pair-camera-expand'), 'group room offers pair camera expansion')
+      render({ camera: false })
+      check(!document.querySelector('.pair-camera-expand'), 'camera-off card offers expansion')
+      render({ cinema: true })
+      check(document.querySelector('.pair-camera-expand'), 'pair cinema camera missing expansion')
+      flushSync(() => document.querySelector('.pair-camera-expand').click())
+      check(document.querySelector('.pair-camera-dialog')?.open, 'cinema expansion did not open')
+      flushSync(() => track.dispatchEvent(new Event('ended')))
+      check(!document.querySelector('.pair-camera-dialog'), 'ended camera did not close')
+      render()
+      flushSync(() => document.querySelector('.pair-camera-expand').click())
+      render({ camera: false })
+      check(!document.querySelector('.pair-camera-dialog'), 'camera-off did not close expansion')
+      document.body.dataset.result = 'ok'
+    } catch (error) {
+      document.body.dataset.result = error.message
+    } finally {
+      track.stop()
+    }
+  </script>
+</body>
+</html>

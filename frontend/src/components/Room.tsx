@@ -1464,7 +1464,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       <header className={`topbar${state.isPublic ? ' public-room-topbar' : ''}`}>
         <div className="brand room-brand">
           {!privateRoom && <span className="brand-mark">◒</span>}
-          <span className={`live-dot ${status}`} aria-hidden="true" />
+          <span className={`live-dot ${status}`} role="img"
+            aria-label={status === 'online' ? 'Bağlı' : status === 'offline' ? 'Bağlantı kesildi' : 'Bağlanıyor'} />
           {hasAdminRoomBackground && (
             <span className="room-admin-presence" role="img" aria-label="Oda yöneticisi odada" title="Oda yöneticisi odada">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -2039,6 +2040,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             </button>
           )}
           {(state.cinemaMode || state.karaokeMode) && <CinemaSeats members={cameraMembers} seats={state.cinemaSeats} me={state.you} seatCount={state.cinemaSeatCount}
+            isOneToOne={state.isOneToOne}
             currentTime={clockNow + state.serverOffset} disabled={status !== 'online'} founderCannotLeave={isOwner}
             hideVoiceTimers={state.cardKind === 0}
             onSelectSeat={room.selectCinemaSeat}

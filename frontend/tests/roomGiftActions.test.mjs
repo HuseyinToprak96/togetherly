@@ -39,6 +39,7 @@ const compiled = ts.transpileModule(source, {
   .replace("from './RoomLikeReaction'", "from 'data:text/javascript,export function RoomLikeButton(){return null};export function RoomLikeCount(){return null};export function RoomLikeEffects(){return null}'")
   .replace("from './Icons'", `from '${iconsModule}'`)
   .replace("from './ReportedOverlay'", `from '${reportedOverlayModule}'`)
+  .replace("from './PairCameraExpand'", "from 'data:text/javascript,export function PairCameraExpand(){return null}'")
 const { CallPanel, RoomPeopleGrid, RoomGiftEffects } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 const giftsSource = await readFile(new URL('../src/lib/roomGifts.ts', import.meta.url), 'utf8')
 const giftsCompiled = ts.transpileModule(giftsSource, {
