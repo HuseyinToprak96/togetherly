@@ -85,6 +85,7 @@ import { DailyGames } from './DailyGames'
 import { publicRoomLayout, sortRooms } from '../lib/roomSorting'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
+import { NEW_YEAR_WISHES, randomNewYearWishIndex } from '../lib/newYearWishes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
 import { canAccessAdminSection, canAccessGameRooms } from '../lib/adminPermissions'
@@ -429,6 +430,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => { if (showCreateForm) void loadPairDurations() }, [showCreateForm, loadPairDurations])
   const [roomCardChoice, setRoomCardChoice] = useState<RoomCardChoice | null>(null)
   const createDialogRef = useRef<HTMLDialogElement>(null)
+  const newYearWishDialogRef = useRef<HTMLDialogElement>(null)
+  const [newYearWishIndex, setNewYearWishIndex] = useState(0)
   const creationRequestRef = useRef(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
@@ -481,6 +484,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
+  const showNewYearWish = () => {
+    setNewYearWishIndex((current) => randomNewYearWishIndex(current))
+    const dialog = newYearWishDialogRef.current
+    if (dialog && !dialog.open) dialog.showModal()
+  }
   const loadRoomRights = useCallback((accountId: string, revision: number) =>
     getRoomRights().then((rights) => {
       if (revision === roomRightsRequest.current) setRoomRightsState({ accountId, rights, error: null })
@@ -1982,12 +1990,41 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   <p>Sohbet, müzik ve oyun için bir oda seç.</p>
                 </div>
                 <div className="public-rooms-tools">
-                  {publicRooms.length > 0 && <span className="public-rooms-live"><i aria-hidden="true" />{publicActiveCount} kişi aktif</span>}
+                  <div className="public-rooms-live-group">
+                    {publicRooms.length > 0 && <span className="public-rooms-live"><i aria-hidden="true" />{publicActiveCount} kişi aktif</span>}
+                    <button type="button" className="new-year-wish-trigger" onClick={showNewYearWish}>
+                      <span className="new-year-wish-trigger-icon" aria-hidden="true">✦</span>
+                      <span><strong>Yeni yıl dileğin</strong><small>Sana özel güzel bir dilek aç</small></span>
+                      <span className="new-year-wish-trigger-arrow" aria-hidden="true">↗</span>
+                    </button>
+                  </div>
                 </div>
                 <span className="public-rooms-festive-art" aria-hidden="true">
                   <span>🦌</span><span>🦌</span><span>🦌</span><b>🎅</b><i>🛷</i>
                 </span>
               </header>
+            )}
+            {newYearModeEnabled && (
+              <dialog ref={newYearWishDialogRef} className="new-year-wish-dialog" aria-labelledby="new-year-wish-title"
+                onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close() }}>
+                <div className="new-year-wish-card">
+                  <button type="button" className="new-year-wish-close" aria-label="Dilek penceresini kapat"
+                    onClick={() => newYearWishDialogRef.current?.close()}>×</button>
+                  <span className="new-year-wish-kicker">TOGETHERLY'DEN SANA · 2027</span>
+                  <span className="new-year-wish-icon" aria-hidden="true">{NEW_YEAR_WISHES[newYearWishIndex].icon}</span>
+                  <h2 id="new-year-wish-title">Yeni yıl dileğin</h2>
+                  <p className="new-year-wish-message" aria-live="polite">{NEW_YEAR_WISHES[newYearWishIndex].text}</p>
+                  <div className="new-year-wish-actions">
+                    <button type="button" className="new-year-wish-again" onClick={() =>
+                      setNewYearWishIndex((current) => randomNewYearWishIndex(current))}>
+                      Başka bir dilek
+                    </button>
+                    <button type="button" className="new-year-wish-done" onClick={() => newYearWishDialogRef.current?.close()}>
+                      Teşekkürler ✨
+                    </button>
+                  </div>
+                </div>
+              </dialog>
             )}
             <div className="public-room-list">
                 {publicRoomLayoutResult.featured.slice(0, 1).map((room) => (
