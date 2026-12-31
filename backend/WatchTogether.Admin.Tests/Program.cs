@@ -5268,12 +5268,23 @@ Check(await roomsController.SetMicrophoneMode(Guid.NewGuid(), new(false), defaul
     "non-admin cannot change microphone mode");
 Check(await roomsController.SetDetails(Guid.NewGuid(), new("Forbidden", "Müzik"), default) is ForbidResult,
     "non-admin cannot edit public room details");
+Check(await roomsController.SetFeatured(Guid.NewGuid(), new(true), default) is ForbidResult,
+    "non-admin cannot select a featured public room");
 As(roomsController, admin);
 Check(await roomsController.Create(new("Test room", 1)) is BadRequestObjectResult, "invalid seat count rejected");
 Check(await roomsController.Create(new("Invalid category", 10, Category: "Invalid")) is BadRequestObjectResult,
     "admin cannot create a room with an unknown category");
 var openMicRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Open microphone", 10, false, Category: "Müzik"))).Value!;
 Check(!(await rooms.GetByCodeAsync(openMicRoom.JoinCode))!.SeatsRequired, "open microphone mode is stored on creation");
+Check(await roomsController.SetFeatured(openMicRoom.Id, new(true), default) is NoContentResult &&
+      await FeaturedPublicRoom.GetAsync(database, default) == openMicRoom.Id,
+    "admin can persist a featured public room selection");
+var adminFeaturedRooms = (AdminPublicRoom[])((OkObjectResult)await roomsController.List(default)).Value!;
+Check(adminFeaturedRooms.Single(room => room.Id == openMicRoom.Id).IsFeaturedPublicRoom,
+    "admin public-room list identifies the selected featured room");
+Check(await roomsController.SetFeatured(openMicRoom.Id, new(false), default) is NoContentResult &&
+      await FeaturedPublicRoom.GetAsync(database, default) is null,
+    "admin can clear the featured public room selection");
 var chatNow = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 var oldRoomMessage = new FirebaseRoomChatMessageRecord("old-room-message", "former", "Former", "Old", chatNow - 16 * 60 * 1000);
 var deletedRoomMessage = new FirebaseRoomChatMessageRecord("deleted-room-message", "former", "Former", "Review text",

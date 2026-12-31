@@ -81,7 +81,8 @@ public record RoomSummaryDto(
     RoomCardKind? CardKind = null,
     long? CardRoomExpiresAt = null,
     int CameraCount = 0,
-    long? PairRoomExpiresAt = null);
+    long? PairRoomExpiresAt = null,
+    bool IsFeaturedPublicRoom = false);
 public record RoomVoiceMemberDto(string DisplayName, string? AvatarId);
 public record RoomCardMemberDto(string DisplayName, string? AvatarId, bool IsOwner, bool IsInRoom = false);
 public record RoomVoicePreviewDto(int VoiceCount, int ListenerCount, IReadOnlyList<RoomVoiceMemberDto> VoiceMembers,

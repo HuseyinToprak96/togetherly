@@ -6,6 +6,7 @@ using WatchTogether.Api.Hubs;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
 using WatchTogether.Application.Contracts;
+using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Controllers;
@@ -28,10 +29,11 @@ public sealed class AdminPublicRoomsController(
         if (!await IsAdmin(cancellationToken)) return Forbid();
         await rooms.GetPublicRoomsAsync();
         var records = await database.GetAsync<Dictionary<string, FirebaseRoomRecord>>("rooms", cancellationToken);
+        var featuredRoomId = await FeaturedPublicRoom.GetAsync(database, cancellationToken);
         Response.Headers.CacheControl = "no-store";
         return Ok((records?.Values.AsEnumerable() ?? []).Where(room => !room.IsAdminControlRoom && room.IsPublic && (!room.IsClosed || room.ClosedByAdmin))
             .OrderBy(room => room.Name)
-            .Select(ProjectRoom)
+            .Select(room => ProjectRoom(room, room.Id == featuredRoomId))
             .ToArray());
     }
 
@@ -48,7 +50,7 @@ public sealed class AdminPublicRoomsController(
             .Where(record => !record.IsAdminControlRoom && !record.IsPublic && record.OwnerAccountId is not null && !record.IsClosed)
             .Where(record => presence.ForRoom(record.Id) is { IsClosed: false })
             .OrderBy(record => record.Name)
-            .Select(ProjectRoom)
+            .Select(room => ProjectRoom(room))
             .ToArray());
     }
 
@@ -354,6 +356,36 @@ public sealed class AdminPublicRoomsController(
         finally { presence.AdminRoomChange.Release(); }
     }
 
+    [HttpPut("{roomId:guid}/featured")]
+    public async Task<IActionResult> SetFeatured(Guid roomId, SetAdminPublicRoomFeaturedRoomRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (request.Featured is null) return BadRequest(new { detail = "Öne çıkarma seçimi belirtilmeli." });
+
+        await presence.AdminRoomChange.WaitAsync(cancellationToken);
+        try
+        {
+            if (request.Featured.Value)
+            {
+                var record = await database.GetAsync<FirebaseRoomRecord>($"rooms/{roomId:N}", cancellationToken);
+                if (record is null || !record.IsPublic || record.IsClosed || record.OwnerAccountId is not null ||
+                    record.Id == MeetingPoint.RoomId || record.Id == GoldParty.RoomId ||
+                    record.Category == "Oyun" || record.ActiveGame is not null)
+                    return BadRequest(new { detail = "Yalnızca açık platform odaları öne çıkarılabilir." });
+
+                await FeaturedPublicRoom.SetAsync(database, roomId, cancellationToken);
+                return NoContent();
+            }
+
+            var currentFeaturedRoomId = await FeaturedPublicRoom.GetAsync(database, cancellationToken);
+            if (currentFeaturedRoomId == roomId)
+                await FeaturedPublicRoom.SetAsync(database, null, cancellationToken);
+            return NoContent();
+        }
+        finally { presence.AdminRoomChange.Release(); }
+    }
+
     [HttpPut("{roomId:guid}/microphone-mode")]
     public async Task<IActionResult> SetMicrophoneMode(Guid roomId, SetMicrophoneModeRequest request, CancellationToken cancellationToken)
     {
@@ -568,7 +600,7 @@ public sealed class AdminPublicRoomsController(
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
         await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
 
-    private AdminPublicRoom ProjectRoom(FirebaseRoomRecord record)
+    private AdminPublicRoom ProjectRoom(FirebaseRoomRecord record, bool isFeaturedPublicRoom = false)
     {
         var live = presence.ForRoom(record.Id);
         var participants = Array.Empty<AdminPublicRoomParticipant>();
@@ -606,7 +638,8 @@ public sealed class AdminPublicRoomsController(
             CurrentTrackTitle: isClosed ? null : preview.CurrentTrackTitle,
             IsPublic: record.IsPublic, IsOneToOne: record.IsOneToOne,
             TestGameIds: record.TestGameIds.ToArray(),
-            IsMeetingPoint: record.Id == MeetingPoint.RoomId);
+            IsMeetingPoint: record.Id == MeetingPoint.RoomId,
+            IsFeaturedPublicRoom: isFeaturedPublicRoom);
     }
 
     private static bool IsCategoryValid(string? category) =>
@@ -618,6 +651,7 @@ public sealed record CreateAdminPublicRoomRequest(
 public sealed record SetAdminPublicRoomActiveGameRequest(string? ActiveGame);
 public sealed record SetAdminPrivateRoomTestGamesRequest(string[]? GameIds);
 public sealed record SetAdminPublicRoomDetailsRequest(string? Name, string? Category);
+public sealed record SetAdminPublicRoomFeaturedRoomRequest(bool? Featured);
 public sealed record SetMicrophoneModeRequest(bool? SeatsRequired);
 public sealed record SetAdminPublicRoomClosedRequest(bool? Closed);
 public sealed record SetAdminPublicRoomSeatsRequest(int? SeatCount);
@@ -628,7 +662,7 @@ public sealed record AdminPublicRoom(
     AdminPublicRoomParticipant[]? Participants = null, int VoiceCount = 0, int? VoiceCapacity = null,
     int ListenerCount = 0, RoomVoiceMemberDto[]? VoiceMembers = null, string? Activity = null,
     string? CurrentTrackTitle = null, int CameraCount = 0, bool IsPublic = true, bool IsOneToOne = false,
-    string[]? TestGameIds = null, bool IsMeetingPoint = false);
+    string[]? TestGameIds = null, bool IsMeetingPoint = false, bool IsFeaturedPublicRoom = false);
 public sealed record AdminPublicRoomParticipant(
     string DisplayName, string? AvatarId, bool Mic, bool Cam, int? SeatIndex, bool IsInVoice);
 public sealed record PublicRoomReportSummary(Guid RoomId, int ParticipantCount, PublicRoomReportedMember[] Targets);

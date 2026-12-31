@@ -48,7 +48,24 @@ test('public lobby layout separates featured rooms, games and remaining rooms', 
   assert.deepEqual(goldDisabledLayout.featured.map((item) => item.id), [
     'c0000000-0000-0000-0000-000000000001',
   ])
+  const microphoneRoomId = 'c0000000-0000-0000-0000-000000000004'
+  const emptyRoomLayout = publicRoomLayout([
+    room('c0000000-0000-0000-0000-000000000001', 'Dertleşme', 0, 0),
+    room(microphoneRoomId, 'Müzik', 0, 0),
+  ])
+  assert.equal(emptyRoomLayout.featured[0].id, microphoneRoomId)
+  const adminSelectedLayout = publicRoomLayout([
+    { ...room('c0000000-0000-0000-0000-000000000001', 'Dertleşme', 30, 0), isFeaturedPublicRoom: true },
+    room(microphoneRoomId, 'Müzik', 0, 0),
+  ])
+  assert.equal(adminSelectedLayout.featured[0].id, 'c0000000-0000-0000-0000-000000000001')
+  const participantDrivenLayout = publicRoomLayout([
+    room('c0000000-0000-0000-0000-000000000001', 'Dertleşme', 2, 0),
+    room(microphoneRoomId, 'Müzik', 0, 0),
+  ])
+  assert.equal(participantDrivenLayout.featured[0].id, 'c0000000-0000-0000-0000-000000000001')
   assert.match(lobby, /publicRoomLayoutResult\.featured\.slice\(0, 1\)\.map/)
+  assert.match(lobby, /RoomMembersCarousel members=\{preview\.voiceMembers\} onJoin=\{onJoin\}/)
   assert.match(lobby, /public-game-strip/)
   assert.match(lobby, /publicRoomLayoutResult\.games\.map/)
   const gameCards = lobby.slice(lobby.indexOf('publicRoomLayoutResult.games.map'), lobby.indexOf('adminControlRoom &&', lobby.indexOf('publicRoomLayoutResult.games.map')))
@@ -69,16 +86,9 @@ test('public lobby layout separates featured rooms, games and remaining rooms', 
   assert.match(css, /public-room\.public-room-featured/)
 })
 
-test('public room holiday music is opt-in and cleans up audio', () => {
-  const control = lobby.slice(lobby.indexOf('function HolidayMusicControl()'), lobby.indexOf('\nfunction ActionMenu'))
-  assert.match(control, /onClick=\{\(\) => void toggle\(\)\}/)
-  assert.match(control, /aria-pressed=\{playing\}/)
-  assert.match(control, /aria-label=\{`Yılbaşı müziğini \$\{playing \? 'kapat' : 'aç'\}`\}/)
-  assert.match(control, /window\.setInterval\(\(\) => playPhrase\(context\), 5000\)/)
-  assert.match(control, /window\.clearInterval\(timer\.current\)/)
-  assert.match(control, /audioContext\.current\.close\(\)/)
-  assert.match(control, /role="status"/)
-  assert.match(css, /\.public-rooms-music:focus-visible/)
+test('public room banner does not include holiday music', () => {
+  assert.doesNotMatch(lobby, /HolidayMusicControl|Yılbaşı müziği/)
+  assert.doesNotMatch(css, /\.public-rooms-music/)
 })
 
 test('New Year mode defaults on, is admin-configurable, and gates festive lobby elements', async () => {
@@ -216,6 +226,77 @@ test('public room artwork reaches card and room styles while admin background ta
         assert.ok(images[i * 4 + 2].includes('admin-room-background.jpg'), images[i * 4 + 2])
         assert.ok(images[i * 4 + 3].includes('admin-room-background.jpg'), images[i * 4 + 3])
       })
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('public room cards and festive banner remain readable and clickable on narrow screens', async (t) => {
+  let chrome
+  for (const candidate of [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean)) {
+    try { await access(candidate); chrome = candidate; break } catch { /* Try the next browser. */ }
+  }
+  if (!chrome) return t.skip('Chrome is not installed')
+  const dir = await mkdtemp(join(tmpdir(), 'togetherly-public-layout-'))
+  try {
+    const file = join(dir, 'layout.html')
+    await writeFile(file, `<!doctype html><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
+      <link rel="stylesheet" href="${new URL('../src/index.css', import.meta.url)}">
+      <link rel="stylesheet" href="${new URL('../src/App.css', import.meta.url)}">
+      <link rel="stylesheet" href="${new URL('../src/modernAppearance.css', import.meta.url)}">
+      <main class="public-rooms-card">
+        <header class="public-rooms-intro public-rooms-festive">
+          <div class="public-rooms-intro-copy"><span class="public-rooms-eyebrow">HOŞ GELDİN 2027</span><h1>Yeni yılda da birlikte</h1><p>Sohbet, müzik ve oyun için bir oda seç.</p></div>
+          <div class="public-rooms-tools"><span class="public-rooms-live"><i></i>0 kişi aktif</span></div>
+          <span class="public-rooms-festive-art"><span>🦌</span><span>🦌</span><span>🦌</span><b>🎅</b><i>🛷</i></span>
+        </header>
+        <div class="public-room-list"><article class="public-room public-room-featured public-room-hero topic-support-room">
+          <button class="public-room-entry" aria-label="Odaya gir"></button><div class="public-room-icon">☁</div>
+          <div class="public-room-info"><span class="public-room-featured-label">✦ ÖNE ÇIKAN ODA</span><small class="public-room-category">DERTLEŞME</small><strong>Biraz Dertleşelim</strong>
+            <div class="room-voice-preview"><div class="public-room-counts"><div class="room-card-counts"><span>🎙 0/4</span><span>♬ 0</span></div></div></div>
+          </div><span class="public-room-featured-arrow"><svg viewBox="0 0 24 24"><path d="M7 17 17 7"/></svg></span>
+        </article></div>
+        <div class="public-room-list public-room-list-remaining"><article class="public-room public-room-compact topic-relationships-room">
+          <button class="public-room-entry" aria-label="Odaya gir"></button><div class="public-room-icon">♡</div>
+          <div class="public-room-info"><small class="public-room-category">İLİŞKİLER</small><strong>Gönül İşleri</strong>
+            <div class="room-voice-preview"><div class="public-room-counts"><div class="room-card-counts"><span>🎙 1/4</span><span>♬ 0</span></div></div>
+              <div class="room-voice-members" role="region" tabindex="0" aria-label="Sesteki kişiler"><span class="room-voice-member">Deniz</span><span class="room-voice-member">Ece</span></div>
+            </div>
+          </div>
+        </article></div>
+      </main><pre id="result"></pre><script>
+        const results = [];
+        const rect = selector => document.querySelector(selector).getBoundingClientRect();
+        const overlaps = (a,b) => a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+        const hit = selector => { const r = rect(selector); return document.elementFromPoint((r.left+r.right)/2, (r.top+r.bottom)/2)?.className; };
+        for (const width of [320, 390, 720]) for (const theme of ['night', 'day']) for (const appearance of ['classic', 'modern']) {
+          document.documentElement.dataset.appTheme = theme; document.documentElement.dataset.appearance = appearance;
+          document.querySelector('main').style.width = width + 'px';
+          const intro = document.querySelector('.public-rooms-intro');
+          results.push({width, theme, appearance,
+            artCopyOverlap: overlaps(rect('.public-rooms-festive-art'), rect('.public-rooms-intro-copy')),
+            artCountOverlap: overlaps(rect('.public-rooms-festive-art'), rect('.public-rooms-live')),
+            countTitleOverlap: overlaps(rect('.public-room-hero .public-room-counts'), rect('.public-room-hero strong')),
+            introOverflow: intro.scrollWidth > intro.clientWidth + 1,
+            heroHit: hit('.public-room-hero strong'), compactHit: hit('.public-room-compact strong'),
+            memberHit: hit('.room-voice-member')});
+        }
+        document.querySelector('#result').textContent = JSON.stringify(results);
+      </script>`)
+    const result = spawnSync(chrome, ['--headless', '--disable-gpu', '--disable-dev-shm-usage',
+      ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--window-size=500,1200',
+      `--user-data-dir=${join(dir, 'profile')}`, '--dump-dom', pathToFileURL(file).href],
+    { encoding: 'utf8', timeout: 30000 })
+    assert.equal(result.status, 0, result.stderr)
+    const results = JSON.parse(result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1] ?? 'null')
+    assert.ok(results, 'browser did not return layout measurements')
+    for (const layout of results) {
+      const label = `${layout.width}px ${layout.theme} ${layout.appearance}`
+      assert.equal(layout.artCopyOverlap || layout.artCountOverlap || layout.countTitleOverlap || layout.introOverflow, false, label)
+      assert.equal(layout.heroHit, 'public-room-entry', label)
+      assert.equal(layout.compactHit, 'public-room-entry', label)
+      assert.equal(layout.memberHit, 'room-voice-member', label)
     }
   } finally {
     await rm(dir, { recursive: true, force: true })

@@ -80,6 +80,7 @@ export type RoomVoicePreview = {
 }
 export type RoomSummary = RoomInfo & RoomVoicePreview & {
   createdAt: string
+  isFeaturedPublicRoom?: boolean
   memberCount?: number
   ownerExpiresAt?: number | null
   isOwner?: boolean
@@ -460,6 +461,7 @@ export type AdminPublicRoom = {
   testGameIds?: GameId[]
   ownerAccountId?: string | null; participants?: AdminPublicRoomParticipant[] | null
   isMeetingPoint?: boolean
+  isFeaturedPublicRoom?: boolean
   voiceCount?: number; voiceCapacity?: number | null; listenerCount?: number; cameraCount?: number
   voiceMembers?: { displayName: string; avatarId?: string | null }[] | null
   activity?: string | null; currentTrackTitle?: string | null
@@ -1115,6 +1117,8 @@ export const createAdminPublicRoom = (name: string, seatCount: number, seatsRequ
   request<AdminPublicRoom>('/api/admin/public-rooms', { method: 'POST', body: JSON.stringify({ name, seatCount, seatsRequired, activity, game, category }) })
 export const setAdminPublicRoomDetails = (id: string, name: string, category: string | null) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/details`, { method: 'PUT', body: JSON.stringify({ name, category }) })
+export const setAdminPublicRoomFeatured = (id: string, featured: boolean) =>
+  request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/featured`, { method: 'PUT', body: JSON.stringify({ featured }) })
 export const setAdminPublicRoomMicrophoneMode = (id: string, seatsRequired: boolean) =>
   request<void>(`/api/admin/public-rooms/${encodeURIComponent(id)}/microphone-mode`, { method: 'PUT', body: JSON.stringify({ seatsRequired }) })
 export const setAdminPublicRoomSeats = (id: string, seatCount: number) =>

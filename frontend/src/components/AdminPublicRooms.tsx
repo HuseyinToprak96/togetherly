@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
-import { createAdminPublicRoom, getAdminPublicRooms, getGameRoomAccessMembers, getGameVisibility, getGoldPartyPublicAccess, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setGameRoomAccess, setGoldPartyPublicAccess, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type GameRoomAccessMember, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
+import { createAdminPublicRoom, getAdminPublicRooms, getGameRoomAccessMembers, getGameVisibility, getGoldPartyPublicAccess, getMeetingPointAccessSettings, getMeetingPointMembers, getPublicRoomBots, refreshPublicRoomBotAvatars, setAdminPublicRoomClosed, setAdminPublicRoomDetails, setAdminPublicRoomFeatured, setAdminPublicRoomMicrophoneMode, setAdminPublicRoomSeats, setGameRoomAccess, setGoldPartyPublicAccess, setMeetingPointAccess, setMeetingPointAllUsersAccess, setPublicRoomBots, type AdminPublicRoom, type GameRoomAccessMember, type MeetingPointAccessMember, type PublicRoomBotOverview } from '../lib/api'
 import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
@@ -426,6 +426,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
       setError('Koltuk sayısı 2 ile 20 arasında olmalı.')
       return
     }
+
     setBusy(room.id)
     setError(null)
     setMessage(null)
@@ -435,6 +436,23 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
       setMessage('Koltuk sayısı güncellendi.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Koltuk sayısı değiştirilemedi.')
+    } finally { setBusy(null) }
+  }
+
+  const toggleFeatured = async (room: AdminPublicRoom) => {
+    const featured = !room.isFeaturedPublicRoom
+    setBusy(room.id)
+    setError(null)
+    setMessage(null)
+    try {
+      await setAdminPublicRoomFeatured(room.id, featured)
+      setRooms((current) => current?.map((item) => ({
+        ...item,
+        isFeaturedPublicRoom: featured && item.id === room.id,
+      })) ?? null)
+      setMessage(featured ? `${room.name} öne çıkan oda olarak seçildi.` : 'Öne çıkan oda seçimi kaldırıldı.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Öne çıkan oda seçimi güncellenemedi.')
     } finally { setBusy(null) }
   }
 
@@ -457,7 +475,7 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
     <section className="admin-section admin-public-rooms">
       <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} canViewReports={canViewReports} onEnterRoom={onEnterRoom} />
       <h2>Public odalar</h2>
-      <p className="account-empty">Odaları oluştur, görünümlerini düzenle ve ses ayarlarını yönet.</p>
+      <p className="account-empty">Odalar katılımcı sayısına göre öne çıkarılır. Odalar boşken Şarkı Söyle varsayılan olur; istersen bir platform odasını elle seçebilirsin.</p>
       <GoldPartyPublicAccessManager />
       <GameRoomAccessManager />
       <MeetingPointAccessManager />
@@ -535,6 +553,15 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
                 <small>{room.isClosed ? 'Kapalı' : `Açık · ${room.memberCount} kişi`} · {room.isMeetingPoint ? 'İzinli test odası' : room.canManage === false ? 'Kullanıcı odası' : 'Platform odası'} · Kod: {room.joinCode} · {room.activeGame ? `Oyun: ${GAMES.find((item) => item.id === room.activeGame)?.name ?? room.activeGame}` : room.canUseYouTube ? 'YouTube' : 'Sohbet'} · {room.listenerOnly ? 'Yalnızca dinleyici' : room.seatsRequired ? `Ses: ${room.occupiedSeats}/${room.seatCount}` : 'Herkes konuşabilir'}</small>
               </div>
               </div>
+              {room.canManage !== false && !room.isMeetingPoint && room.category !== 'Oyun' && !room.activeGame &&
+                <div className="admin-featured-room-control">
+                  <span>{room.isFeaturedPublicRoom ? '✦ Öne çıkan oda' : 'Otomatik sıralama'}</span>
+                  <button type="button" className={room.isFeaturedPublicRoom ? 'secondary-button' : 'ghost-button'}
+                    disabled={busy !== null || room.isClosed && !room.isFeaturedPublicRoom}
+                    onClick={() => void toggleFeatured(room)}>
+                    {busy === room.id ? 'Kaydediliyor…' : room.isFeaturedPublicRoom ? 'Seçimi kaldır' : 'Öne çıkar'}
+                  </button>
+                </div>}
               {room.isMeetingPoint ? <><p className="account-empty">Oda erişimini yukarıdaki test erişimi bölümünden yönet. Masa ses ve koltuk ayarları bu odada sabittir.</p>
                 <button type="button" className="secondary-button" disabled={busy !== null}
                   onClick={() => void toggle(room)}>{busy === room.id ? 'Kaydediliyor…' : room.isClosed ? 'Yeniden aç' : 'Test odasını kapat'}</button>

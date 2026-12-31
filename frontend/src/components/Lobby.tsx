@@ -205,72 +205,6 @@ function toPairGameMatchListItem(match: ActivePairGame): PairGameMatchListItem {
   }
 }
 
-function HolidayMusicControl() {
-  const audioContext = useRef<AudioContext | null>(null)
-  const timer = useRef<number | null>(null)
-  const [playing, setPlaying] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => () => {
-    if (timer.current !== null) window.clearInterval(timer.current)
-    if (audioContext.current && audioContext.current.state !== 'closed')
-      void audioContext.current.close().catch((reason: unknown) => console.error('Yılbaşı sesi kapatılamadı.', reason))
-  }, [])
-
-  const playPhrase = (context: AudioContext) => {
-    const notes = [
-      [523.25, 0], [659.25, .42], [783.99, .84], [659.25, 1.26],
-      [698.46, 1.9], [880, 2.32], [1046.5, 2.74], [880, 3.16], [783.99, 3.58],
-    ] as const
-    for (const [frequency, offset] of notes) {
-      const start = context.currentTime + offset
-      const oscillator = context.createOscillator()
-      const volume = context.createGain()
-      oscillator.type = 'sine'
-      oscillator.frequency.setValueAtTime(frequency, start)
-      volume.gain.setValueAtTime(.0001, start)
-      volume.gain.exponentialRampToValueAtTime(.11, start + .025)
-      volume.gain.exponentialRampToValueAtTime(.0001, start + .38)
-      oscillator.connect(volume)
-      volume.connect(context.destination)
-      oscillator.start(start)
-      oscillator.stop(start + .4)
-    }
-  }
-
-  const toggle = async () => {
-    try {
-      if (!audioContext.current) audioContext.current = new AudioContext()
-      const context = audioContext.current
-      if (playing) {
-        if (timer.current !== null) window.clearInterval(timer.current)
-        timer.current = null
-        await context.suspend()
-        setPlaying(false)
-        return
-      }
-      await context.resume()
-      playPhrase(context)
-      timer.current = window.setInterval(() => playPhrase(context), 5000)
-      setPlaying(true)
-      setError(null)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Yılbaşı melodisi başlatılamadı.')
-      setPlaying(false)
-    }
-  }
-
-  return <>
-    <button type="button" className={`public-rooms-music${playing ? ' is-playing' : ''}`}
-      aria-label={`Yılbaşı müziğini ${playing ? 'kapat' : 'aç'}`} aria-pressed={playing}
-      title={`Yılbaşı müziğini ${playing ? 'kapat' : 'aç'}`} onClick={() => void toggle()}>
-      <span aria-hidden="true">{playing ? '♫' : '♪'}</span>
-      <span>{playing ? 'Müzik açık' : 'Yılbaşı müziği'}</span>
-    </button>
-    {error && <span className="public-rooms-music-error" role="status">{error}</span>}
-  </>
-}
-
 function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
   const menuRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -298,7 +232,7 @@ function ActionMenu({ label, children }: { label: string; children: ReactNode })
   </details>
 }
 
-function VoicePreview({ preview, compactCounts = false, onJoin }: { preview: RoomVoicePreview; compactCounts?: boolean; onJoin?: () => void }) {
+function VoicePreview({ preview, compactCounts = false, showEmptySeats = true, onJoin }: { preview: RoomVoicePreview; compactCounts?: boolean; showEmptySeats?: boolean; onJoin?: () => void }) {
   return (
     <div className="room-voice-preview">
       {compactCounts
@@ -310,18 +244,11 @@ function VoicePreview({ preview, compactCounts = false, onJoin }: { preview: Roo
           <span className="room-now-playing-track"><span>{preview.currentTrackTitle}</span><span>{preview.currentTrackTitle}</span></span>
         </span>
       </div>}
-      {preview.voiceCapacity != null && preview.voiceCapacity > 0 ? (
-        <RoomMembersCarousel members={preview.voiceMembers} capacity={preview.voiceCapacity} onJoin={onJoin} />
-      ) : preview.voiceMembers.length > 0 && (
-        <div className="room-voice-members" role="region" tabIndex={0} aria-label="Sesteki kişiler">
-          {preview.voiceMembers.map((member, index) => (
-            <span className="room-voice-member" key={`${member.displayName}-${index}`}>
-              <Avatar avatarId={member.avatarId} name={member.displayName} />
-              <span>{member.displayName}</span>
-            </span>
-          ))}
-        </div>
-      )}
+      {showEmptySeats && preview.voiceCapacity != null && preview.voiceCapacity > 0
+        ? <RoomMembersCarousel members={preview.voiceMembers} capacity={preview.voiceCapacity} onJoin={onJoin} />
+        : preview.voiceMembers.length > 0
+          ? <RoomMembersCarousel members={preview.voiceMembers} onJoin={onJoin} />
+          : null}
     </div>
   )
 }
@@ -2049,14 +1976,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <section className="public-rooms-card">
             {newYearModeEnabled && (
               <header className="public-rooms-intro public-rooms-festive">
-                <div>
+                <div className="public-rooms-intro-copy">
                   <span className="public-rooms-eyebrow">HOŞ GELDİN 2027</span>
                   <h1>Yeni yılda da birlikte</h1>
                   <p>Sohbet, müzik ve oyun için bir oda seç.</p>
                 </div>
                 <div className="public-rooms-tools">
                   {publicRooms.length > 0 && <span className="public-rooms-live"><i aria-hidden="true" />{publicActiveCount} kişi aktif</span>}
-                  <HolidayMusicControl />
                 </div>
                 <span className="public-rooms-festive-art" aria-hidden="true">
                   <span>🦌</span><span>🦌</span><span>🦌</span><b>🎅</b><i>🛷</i>
@@ -2089,9 +2015,9 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <span className="public-room-featured-label">✦ ÖNE ÇIKAN ODA</span>
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
                       <strong>{room.name}</strong>
-                      <VoicePreview preview={room} compactCounts onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
+                      <VoicePreview preview={room} compactCounts showEmptySeats={false} onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
                     </div>
-                    <span className="public-room-featured-arrow" aria-hidden="true">↗</span>
+                    <span className="public-room-featured-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M7 7h10v10" /></svg></span>
                   </article>
                 ))}
             </div>
@@ -2114,7 +2040,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <div className="public-room-info">
                         <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
                         <strong>{room.name}</strong>
-                        <VoicePreview preview={room} compactCounts onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
+                        <VoicePreview preview={room} compactCounts showEmptySeats={false} onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
                       </div>
                     </article>
                   ))}
