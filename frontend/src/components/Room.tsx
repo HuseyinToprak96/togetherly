@@ -52,13 +52,15 @@ import { hasActiveCinemaSeat, isVoiceMember, roomPresenceCounts } from '../lib/r
 import { mergeTablePeers, mutedTableConnections } from '../lib/okey101Audio'
 import { mutedVoiceConnections } from '../lib/roomVoiceMute'
 import type { Okey101TablePeer } from '../lib/types'
-import type { MinimizedRoomSummary } from './MinimizedRoomBar'
+import type { MinimizedRoomMicrophone, MinimizedRoomPlayback, MinimizedRoomSummary } from './MinimizedRoomBar'
 import { PlaylistLibrary } from './PlaylistLibrary'
 import { AdminControlRoom } from './AdminControlRoom'
 import { type Season } from '../lib/season'
 import { TruthOrDareGame } from './TruthOrDareGame'
 import { observeRoomTitleOverflow } from '../lib/roomTitleOverflow'
 import { formatDailyGameTime } from '../lib/dailyGameTime'
+import { minimizedPlaybackNavigation } from '../lib/minimizedPlaybackNavigation'
+import { canToggleMinimizedMicrophone } from '../lib/minimizedMicrophone'
 import { canStartPublicRoomSwipe, publicRoomSwipeDirection, nextPublicRoom } from '../lib/publicRoomSwipe'
 import { BI_KAHVE_ROOM_ID, GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 
@@ -596,6 +598,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   }, [updateWalletBalance])
 
   const current = state?.currentItem ?? state?.queue.find((q) => q.id === state.playback.itemId) ?? null
+  const { updatePlayback, playItem, next: nextRoomTrack, setMedia: setRoomMedia } = room
+  const isOwner = me?.isRoomOwner === true
+  const canManageRoom = isOwner || me?.canKick === true
   const tabooActive = gamesEnabled && state?.activeGame === 'taboo'
   const serverNow = state ? clockNow + state.serverOffset : clockNow
   const pairRoomSecondsRemaining = state?.isOneToOne && state.pairRoomExpiresAt != null
@@ -648,19 +653,53 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const minimizedThemeTone = minimizedTheme ? minimizedTheme.isDark ? 'dark' : 'light' : undefined
   const minimizedGame = gamesEnabled ? state?.activeGame ?? null : null
   const minimizedYouTube = canUseYouTube
+  const minimizedPlayback = useMemo<MinimizedRoomPlayback | null>(() => {
+    if (!state || !current || !minimizedYouTube) return null
+    const { previousTrackId, hasNextTrack } = minimizedPlaybackNavigation(
+      state.queue, current.position, state.listenerOnly, canManageRoom, me?.accountId, current.addedByAccountId)
+    const currentPlayback = state.playback
+    return {
+      playing: currentPlayback.playing,
+      canToggle: !state.listenerOnly || state.canManageCinema,
+      canPrevious: previousTrackId !== null,
+      canNext: hasNextTrack,
+      toggle: () => {
+        const position = Math.max(0, currentPlayback.position +
+          (currentPlayback.playing ? (Date.now() + state.serverOffset - currentPlayback.updatedAt) / 1000 : 0))
+        updatePlayback(!currentPlayback.playing, position)
+      },
+      previous: () => {
+        if (previousTrackId) playItem(previousTrackId)
+      },
+      next: () => nextRoomTrack(current.id),
+    }
+  }, [state, current, minimizedYouTube, me?.accountId, canManageRoom, updatePlayback, playItem, nextRoomTrack])
+  const minimizedMicrophone = useMemo<MinimizedRoomMicrophone | null>(() => {
+    if (!state || !me || state.listenerOnly) return null
+    return {
+      enabled: me.mic,
+      canToggle: canToggleMinimizedMicrophone(me.mic, allowMicrophone, status === 'online'),
+      toggle: async () => {
+        try {
+          await setRoomMedia(!me.mic, me.cam)
+        } catch (error) {
+          setSocialError(error instanceof Error ? error.message : 'Mikrofon durumu değiştirilemedi.')
+        }
+      },
+    }
+  }, [state, me, status, allowMicrophone, setRoomMedia])
   useEffect(() => {
     if (roomName === undefined || voiceCount === undefined || minimizedListenerCount === undefined) return
     onRoomSummaryChange({
       name: roomName, displayName, avatarId, voiceCount, voiceCapacity, listenerCount: minimizedListenerCount, cameraCount,
       activeGame: minimizedGame, canUseYouTube: minimizedYouTube,
+      playback: minimizedPlayback, microphone: minimizedMicrophone,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
       themeTone: minimizedThemeTone,
     })
-  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, cameraCount, minimizedGame, minimizedYouTube, minimizedThemeId, minimizedThemeTone, roomThemes, onRoomSummaryChange])
+  }, [roomName, displayName, avatarId, voiceCount, voiceCapacity, minimizedListenerCount, cameraCount, minimizedGame, minimizedYouTube, minimizedPlayback, minimizedMicrophone, minimizedThemeId, minimizedThemeTone, roomThemes, onRoomSummaryChange])
 
   const { addToQueue, playYouTubeNow, next, trackEnded, clearCountdown } = room
-  const isOwner = me?.isRoomOwner === true
-  const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
   const canSearchYouTube = !isGroupRoom || canModerate
   const colorTurnAccountId = me && !me.isGuest && !me.isAdminMonitor && !me.isHiddenFromListeners &&
@@ -845,6 +884,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     onMinimize({
       name: state.name, displayName, avatarId, voiceCount: counts.voiceCount, voiceCapacity, listenerCount: counts.listenerCount, cameraCount,
       activeGame: gamesEnabled ? state.activeGame : null, canUseYouTube,
+      playback: minimizedPlayback, microphone: minimizedMicrophone,
       themeStyle: roomThemeStyle(minimizedThemeId, roomThemes),
       themeTone: minimizedThemeTone,
     })

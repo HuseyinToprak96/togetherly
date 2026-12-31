@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Mimo · Küçültülmüş Oda Ön İzlemesi</title>
+    <style>
+      body { margin: 0; }
+      .minimized-seed-preview { min-height: 100vh; color: #f4f1ed; background: radial-gradient(ellipse at 50% 43%, #263143 0, #171b26 45%, #101114 100%); }
+      .minimized-seed-preview > header { display: flex; justify-content: space-between; align-items: center; padding: 26px 5vw; color: #aeb5c0; font-size: 11px; letter-spacing: .14em; }
+      .preview-brand { color: #d8ee8b; font-size: 22px; font-weight: 800; letter-spacing: -.05em; }
+      .preview-room { width: min(570px, 86vw); margin: 14vh auto 0; }
+      .preview-room-heading { color: #d8ee8b; font-size: 11px; font-weight: 700; letter-spacing: .15em; }
+      .preview-live-dot { display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: #d8ee8b; box-shadow: 0 0 12px #d8ee8b; }
+      .preview-room h1 { margin: 22px 0 10px; font-size: clamp(30px, 5vw, 52px); letter-spacing: -.045em; line-height: 1.08; }
+      .preview-room p { margin: 0; color: #adb4bf; font-size: 15px; }
+      .preview-track { display: flex; align-items: center; gap: 16px; margin-top: 46px; padding: 18px; border: 1px solid #ffffff18; border-radius: 18px; background: #ffffff08; }
+      .preview-album { display: grid; width: 56px; height: 56px; place-items: center; border-radius: 13px; color: #e8e6de; background: linear-gradient(145deg, #755e91, #293b50); font-size: 27px; }
+      .preview-track > div:nth-child(2) { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
+      .preview-track small { color: #d8ee8b; font-size: 9px; letter-spacing: .12em; }
+      .preview-track strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+      .preview-track span { color: #aab1bd; font-size: 11px; }
+      .preview-equalizer { display: flex; height: 24px; align-items: center; gap: 3px; margin-left: auto; }
+      .preview-equalizer i { width: 3px; border-radius: 3px; background: #d8ee8b; animation: preview-wave .7s ease-in-out infinite alternate; }
+      .preview-equalizer i:nth-child(1) { height: 10px; }.preview-equalizer i:nth-child(2) { height: 21px; animation-delay: .2s; }.preview-equalizer i:nth-child(3) { height: 14px; animation-delay: .1s; }.preview-equalizer i:nth-child(4) { height: 7px; animation-delay: .3s; }
+      @keyframes preview-wave { to { transform: scaleY(.45); } }
+      .preview-members { display: flex; align-items: center; margin-top: 28px; }
+      .preview-members > span { display: grid; width: 31px; height: 31px; place-items: center; margin-right: -7px; border: 2px solid #1a1e29; border-radius: 50%; color: #e7e5e1; background: #56667b; font-size: 9px; font-weight: 700; }
+      .preview-members > span:nth-child(2) { background: #825f74; }.preview-members > span:nth-child(3) { background: #637a62; }.preview-members > span:nth-child(4) { color: #e5e5e5; background: #3a3e49; }
+      .preview-members div { display: flex; flex-direction: column; gap: 3px; margin-left: 18px; font-size: 11px; }.preview-members small, .minimized-seed-preview > footer { color: #969eaa; }
+      .minimized-seed-preview > footer { position: fixed; bottom: 25px; left: 0; width: 100%; text-align: center; font-size: 11px; }
+      .restore-preview { position: fixed; right: 24px; bottom: 24px; padding: 10px 14px; border: 1px solid #ffffff22; border-radius: 10px; color: #f4f1ed; background: #20232d; }
+      @media (max-width: 480px) { .minimized-seed-preview > header { padding: 20px; }.preview-room { margin-top: 18vh; }.preview-room h1 { max-width: 320px; }.minimized-seed-preview > footer { bottom: 13px; padding: 0 15px; box-sizing: border-box; } }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/minimizedRoomSeedPreview.tsx"></script>
+  </body>
+</html>

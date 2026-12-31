@@ -1196,7 +1196,7 @@ button.group-member-profile { cursor: pointer; }
 .app-shell.biraz-dertleselim-room:not(.room-admin-background) { background: linear-gradient(#150a2980, #150a2966), url("/room-themes/biraz-dertleselim.png") center / cover no-repeat, var(--bg); }
 .app-shell.gonul-isleri-room:not(.room-admin-background) { background: linear-gradient(#260a2080, #260a2066), url("/room-themes/gonul-isleri.png") center / cover no-repeat, var(--bg); }
 .room-stage-minimized { display: none; }
-.minimized-room-bar { position: fixed; z-index: 30; bottom: calc(76px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; width: min(460px, calc(100vw - 24px)); padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background-color: rgba(22,23,28,.97); background-position: center; background-size: cover; box-shadow: 0 16px 44px rgba(0,0,0,.5); backdrop-filter: blur(16px); }
+.minimized-room-bar { position: fixed; z-index: 30; bottom: calc(76px + env(safe-area-inset-bottom)); left: 50%; display: flex; align-items: center; gap: 12px; width: min(600px, calc(100vw - 24px)); padding: 12px 14px; transform: translateX(-50%); border: 1px solid var(--line); border-radius: 14px; background-color: rgba(22,23,28,.97); background-position: center; background-size: cover; box-shadow: 0 16px 44px rgba(0,0,0,.5); backdrop-filter: blur(16px); }
 .minimized-room-drag { flex: none; align-self: stretch; min-width: 24px; padding: 0; border: 0; border-radius: 6px; color: var(--muted); background: transparent; cursor: grab; touch-action: none; font-size: 19px; line-height: 1; }
 .minimized-room-drag:active { cursor: grabbing; }
 .minimized-room-drag:focus-visible { outline: 2px solid var(--lime); }
@@ -1205,11 +1205,29 @@ button.group-member-profile { cursor: pointer; }
 .minimized-room-heading { display: flex; min-width: 0; align-items: center; gap: 8px; }
 .minimized-room-info strong { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .minimized-room-counts { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.minimized-room-counts .room-card-counts-stack { min-width: 0; max-width: 100%; }
+.minimized-room-counts .room-card-counts-stack { min-width: 0; max-width: 100%; align-items: center; flex-direction: row; gap: 6px; }
 .minimized-room-counts .room-card-counts { max-width: 100%; flex-wrap: wrap; gap: 4px 10px; }
 .minimized-room-unread { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--lime); font-size: 12px; }
 .minimized-room-unread svg { width: 17px; height: 17px; }
+.minimized-room-playback { display: flex; flex: none; align-items: center; gap: 4px; }
+.minimized-room-playback-button { display: grid; width: 32px; height: 36px; flex: none; place-items: center; padding: 0; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); background: rgba(255,255,255,.06); cursor: pointer; }
+.minimized-room-playback-button svg { width: 16px; height: 16px; }
+.minimized-room-playback-toggle { width: 36px; color: var(--lime); background: rgba(var(--accent-rgb),.12); }
+.minimized-room-microphone { color: var(--muted); }
+.minimized-room-microphone.is-on { color: #f28b8b; border-color: rgba(242,139,139,.45); background: rgba(242,139,139,.1); }
+.minimized-room-playback-button:hover:not(:disabled) { border-color: var(--lime); background: rgba(var(--accent-rgb),.16); }
+.minimized-room-playback-button:disabled { opacity: .38; cursor: not-allowed; }
+.minimized-room-playback-button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
 .minimized-room-bar .secondary-button { flex: none; padding: 9px 12px; }
+@media (max-width: 480px) {
+  .minimized-room-bar { gap: 4px; width: calc(100vw - 16px); padding: 9px; }
+  .minimized-room-bar .minimized-room-avatar { width: 34px; height: 34px; }
+  .minimized-room-counts { display: none; }
+  .minimized-room-playback { gap: 2px; }
+  .minimized-room-playback-button { width: 27px; height: 34px; }
+  .minimized-room-playback-toggle { width: 31px; }
+  .minimized-room-bar .secondary-button { padding: 8px 9px; font-size: 11px; }
+}
 .loading-screen { min-height: 100vh; display: flex; flex-direction: column; gap: 16px; align-items: center; justify-content: center; color: var(--muted); background: var(--bg); }
 .spin { display: inline-block; animation: spin 1.2s linear infinite; font-size: 36px; }
 @keyframes spin { to { transform: rotate(360deg); } }
