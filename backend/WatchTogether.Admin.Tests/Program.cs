@@ -4850,6 +4850,13 @@ Check(await socialFeatures.IsEnabledAsync(SocialFeatureSettings.SeasonalWeather)
       await socialController.Set(SocialFeatureSettings.SeasonalWeather, new(true), default) is OkObjectResult &&
       await socialFeatures.IsEnabledAsync(SocialFeatureSettings.SeasonalWeather),
     "seasonal weather effects are enabled by default and can be toggled in theme settings");
+Check(SocialFeatureSettings.IsKnown(SocialFeatureSettings.NewYearMode) &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NewYearMode) &&
+      await socialController.Set(SocialFeatureSettings.NewYearMode, new(false), default) is OkObjectResult &&
+      !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NewYearMode) &&
+      await socialController.Set(SocialFeatureSettings.NewYearMode, new(true), default) is OkObjectResult &&
+      await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NewYearMode),
+    "New Year mode is enabled by default and can be toggled in theme settings");
 var notificationFeatureEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
 Check(await socialController.Set(SocialFeatureSettings.NotifyFriendPublicRooms, new(false), default) is OkObjectResult &&
       !await socialFeatures.IsEnabledAsync(SocialFeatureSettings.NotifyFriendPublicRooms),

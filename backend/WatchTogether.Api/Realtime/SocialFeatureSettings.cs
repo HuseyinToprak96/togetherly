@@ -72,6 +72,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     public const string PairRoomCreation = "pair-room-creation";
     public const string ModernAppearance = "modern-appearance";
     public const string SeasonalWeather = "seasonal-weather";
+    public const string NewYearMode = "new-year-mode";
     private static readonly string[] TariffFeatures = [Calls, Pokes, Messages, GroupMessages, FriendRequests];
     private static readonly string[] ButtonFeatures =
         [AdminRoomRequests, RoomGames, RoomYouTube, RoomCamera, RoomSongMode, RoomCinemaMode, RoomKaraokeMode, VsRoomsTab];
@@ -82,7 +83,7 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     ];
     private static readonly string[] Features =
         [Calls, Pokes, Messages, GroupMessages, FriendRequests, Gold, GoldPurchase, RoomLock, ScreenShare,
-            PublicRoomCreation, PairRoomCreation, ModernAppearance, SeasonalWeather, .. NotificationFeatures, .. ButtonFeatures];
+            PublicRoomCreation, PairRoomCreation, ModernAppearance, SeasonalWeather, NewYearMode, .. NotificationFeatures, .. ButtonFeatures];
     private static readonly GiftTariff[] DefaultGifts =
     [
         new("rocket", "Roket", 1500, 75), new("galaxy", "Galaksi", 1000, 50),

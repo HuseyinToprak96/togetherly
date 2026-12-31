@@ -120,6 +120,21 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
     }
   }
 
+  const toggleNewYearMode = async (enabled: boolean) => {
+    setBusy('new-year-mode')
+    setError(null)
+    setMessage(null)
+    try {
+      await setSocialFeature('new-year-mode', enabled)
+      setMessage(enabled ? 'Yılbaşı modu tüm kullanıcılara açıldı.' : 'Yılbaşı modu tüm kullanıcılar için kapatıldı.')
+      window.dispatchEvent(new Event('togetherly:social-features-changed'))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Yılbaşı modu değiştirilemedi.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   useEffect(() => {
     const onPop = () => { setSection(getSection()); setRecoveryCode(null); setMessage(null); setError(null) }
     window.addEventListener('popstate', onPop)
@@ -448,6 +463,11 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
                   Yeni görünümü kullanıcıların seçimine aç
                 </label>
                 <h2 className="admin-season-heading">Mevsim temaları</h2>
+                <label className="welcome-popup-enabled">
+                  <input type="checkbox" checked={features?.['new-year-mode'] !== false} disabled={!features || busy !== null}
+                    onChange={(event) => void toggleNewYearMode(event.target.checked)} />
+                  Yılbaşı modunu tüm kullanıcılara aç
+                </label>
                 <label className="welcome-popup-enabled">
                   <input type="checkbox" checked={features?.['seasonal-weather'] !== false} disabled={!features || busy !== null}
                     onChange={(event) => void toggleSeasonalWeather(event.target.checked)} />

@@ -205,6 +205,72 @@ function toPairGameMatchListItem(match: ActivePairGame): PairGameMatchListItem {
   }
 }
 
+function HolidayMusicControl() {
+  const audioContext = useRef<AudioContext | null>(null)
+  const timer = useRef<number | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => () => {
+    if (timer.current !== null) window.clearInterval(timer.current)
+    if (audioContext.current && audioContext.current.state !== 'closed')
+      void audioContext.current.close().catch((reason: unknown) => console.error('Yılbaşı sesi kapatılamadı.', reason))
+  }, [])
+
+  const playPhrase = (context: AudioContext) => {
+    const notes = [
+      [523.25, 0], [659.25, .42], [783.99, .84], [659.25, 1.26],
+      [698.46, 1.9], [880, 2.32], [1046.5, 2.74], [880, 3.16], [783.99, 3.58],
+    ] as const
+    for (const [frequency, offset] of notes) {
+      const start = context.currentTime + offset
+      const oscillator = context.createOscillator()
+      const volume = context.createGain()
+      oscillator.type = 'sine'
+      oscillator.frequency.setValueAtTime(frequency, start)
+      volume.gain.setValueAtTime(.0001, start)
+      volume.gain.exponentialRampToValueAtTime(.11, start + .025)
+      volume.gain.exponentialRampToValueAtTime(.0001, start + .38)
+      oscillator.connect(volume)
+      volume.connect(context.destination)
+      oscillator.start(start)
+      oscillator.stop(start + .4)
+    }
+  }
+
+  const toggle = async () => {
+    try {
+      if (!audioContext.current) audioContext.current = new AudioContext()
+      const context = audioContext.current
+      if (playing) {
+        if (timer.current !== null) window.clearInterval(timer.current)
+        timer.current = null
+        await context.suspend()
+        setPlaying(false)
+        return
+      }
+      await context.resume()
+      playPhrase(context)
+      timer.current = window.setInterval(() => playPhrase(context), 5000)
+      setPlaying(true)
+      setError(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Yılbaşı melodisi başlatılamadı.')
+      setPlaying(false)
+    }
+  }
+
+  return <>
+    <button type="button" className={`public-rooms-music${playing ? ' is-playing' : ''}`}
+      aria-label={`Yılbaşı müziğini ${playing ? 'kapat' : 'aç'}`} aria-pressed={playing}
+      title={`Yılbaşı müziğini ${playing ? 'kapat' : 'aç'}`} onClick={() => void toggle()}>
+      <span aria-hidden="true">{playing ? '♫' : '♪'}</span>
+      <span>{playing ? 'Müzik açık' : 'Yılbaşı müziği'}</span>
+    </button>
+    {error && <span className="public-rooms-music-error" role="status">{error}</span>}
+  </>
+}
+
 function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
   const menuRef = useRef<HTMLDetailsElement>(null)
   useEffect(() => {
@@ -364,6 +430,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const { features: socialFeatures, error: socialFeaturesError, refresh: refreshSocialFeatures } = useSocialFeatures()
   const goldEnabled = socialFeatures?.gold === true
   const goldPurchaseEnabled = socialFeatures?.['gold-purchase'] === true
+  const newYearModeEnabled = socialFeatures?.['new-year-mode'] !== false
   const vsTabEnabled = socialFeatures?.['vs-rooms-tab'] === true
   const { removed: removedAvatars, customAvatars, groups: avatarCatalogGroups, options: avatarOptions, error: avatarSettingsError } = useAvatarSettings()
   const [activeTab, setActiveTab] = useState<'rooms' | 'messages' | 'tasks' | 'games' | 'profile'>(
@@ -686,6 +753,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const visiblePrivateRoomSection = oneToOneRooms.length > 0 ? privateRoomSection : 'open'
   const visiblePrivateRooms = visiblePrivateRoomSection === 'oneToOne' ? oneToOneRooms : openPrivateRooms
   const publicRoomLayoutResult = publicRoomLayout(publicRooms, goldEnabled)
+  const publicRoomsForGrid = [...publicRoomLayoutResult.featured.slice(1), ...publicRoomLayoutResult.remaining]
+  const publicActiveCount = publicRooms.reduce((total, room) => total + room.voiceCount + room.listenerCount, 0)
   const unreadMessageCount = unreadMessageSenders.length + unreadGroupMessageCount
   const latestMessages = messageSummaries && messageSummaries.accountId === accountId ? messageSummaries.messages : {}
   const messageAccessEntries = messageAccesses && messageAccesses.accountId === accountId ? messageAccesses.entries : {}
@@ -1978,9 +2047,25 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       ) : visibleRoomSection === 'public' ? (
         <>
           <section className="public-rooms-card">
+            {newYearModeEnabled && (
+              <header className="public-rooms-intro public-rooms-festive">
+                <div>
+                  <span className="public-rooms-eyebrow">HOŞ GELDİN 2027</span>
+                  <h1>Yeni yılda da birlikte</h1>
+                  <p>Sohbet, müzik ve oyun için bir oda seç.</p>
+                </div>
+                <div className="public-rooms-tools">
+                  {publicRooms.length > 0 && <span className="public-rooms-live"><i aria-hidden="true" />{publicActiveCount} kişi aktif</span>}
+                  <HolidayMusicControl />
+                </div>
+                <span className="public-rooms-festive-art" aria-hidden="true">
+                  <span>🦌</span><span>🦌</span><span>🦌</span><b>🎅</b><i>🛷</i>
+                </span>
+              </header>
+            )}
             <div className="public-room-list">
-                {publicRoomLayoutResult.featured.map((room) => (
-                  <article className={`public-room public-room-featured ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
+                {publicRoomLayoutResult.featured.slice(0, 1).map((room) => (
+                  <article className={`public-room public-room-featured public-room-hero ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
                     data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
                     {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
                       aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
@@ -2001,13 +2086,41 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       ) : publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
                     </div>
                     <div className="public-room-info">
+                      <span className="public-room-featured-label">✦ ÖNE ÇIKAN ODA</span>
                       <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
                       <strong>{room.name}</strong>
                       <VoicePreview preview={room} compactCounts onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
                     </div>
+                    <span className="public-room-featured-arrow" aria-hidden="true">↗</span>
                   </article>
                 ))}
             </div>
+            {publicRoomsForGrid.length > 0 && (
+              <>
+                <div className="public-room-section-heading">
+                  <h2>Senin için odalar</h2>
+                  <span>{publicRoomsForGrid.length} oda · herkese açık</span>
+                </div>
+                <div className="public-room-list public-room-list-remaining">
+                  {publicRoomsForGrid.map((room) => (
+                    <article className={`public-room public-room-compact ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
+                      data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
+                      {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
+                        aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
+                      <button type="button" className="public-room-entry" aria-label={`${room.name} odasına gir`}
+                        disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
+                        onClick={() => requestRoomJoin(room)} />
+                      <div className="public-room-icon" aria-hidden="true">{publicRoomTheme(room.category, room.id)?.icon ?? '☻'}</div>
+                      <div className="public-room-info">
+                        <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
+                        <strong>{room.name}</strong>
+                        <VoicePreview preview={room} compactCounts onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
             {goldEnabled && canViewGameRooms && publicRoomLayoutResult.games.length > 0 && (
               <section className="public-game-strip" aria-labelledby="public-game-strip-title">
                 <div className="public-game-strip-heading">
@@ -2046,33 +2159,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                           </>
                         ) : <span>🎮</span>}
                       </span>
+                      <VoicePreview preview={{ ...room, voiceCapacity: null }} />
                       <strong>{room.name}</strong>
                     </article>
                   ))}
                 </div>
               </section>
-            )}
-            {publicRoomLayoutResult.remaining.length > 0 && (
-              <div className="public-room-list public-room-list-remaining">
-                {publicRoomLayoutResult.remaining.map((room) => (
-                  <article className={`public-room public-room-compact ${publicRoomTheme(room.category, room.id)?.className ?? 'topic-default'}`}
-                    data-admin-background={room.adminBackgroundEnabled ? 'true' : undefined} key={room.id}>
-                    {room.adminBackgroundEnabled && <span className="admin-room-background-mark" role="img"
-                      aria-label="Asıl Admin bu odaya girdi" title="Asıl Admin bu odaya girdi">Admin girdi</span>}
-                    <button type="button" className="public-room-entry" aria-label={`${room.name} odasına gir`}
-                      disabled={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique)}
-                      onClick={() => requestRoomJoin(room)} />
-                    <div className="public-room-icon" aria-hidden="true">
-                      {publicRoomTheme(room.category, room.id)?.icon ?? '☻'}
-                    </div>
-                    <div className="public-room-info">
-                      <small className="public-room-category">{room.category ?? 'Topluluk'}</small>
-                      <strong>{room.name}</strong>
-                      <VoicePreview preview={room} compactCounts onJoin={busy || accountLoading || Boolean(account && !account.isGuest && !account.usernameUnique) ? undefined : () => requestRoomJoin(room)} />
-                    </div>
-                  </article>
-                ))}
-              </div>
             )}
             {adminControlRoom && (
               <div className="public-room-list public-room-list-remaining">

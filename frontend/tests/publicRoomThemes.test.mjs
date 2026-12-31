@@ -48,15 +48,45 @@ test('public lobby layout separates featured rooms, games and remaining rooms', 
   assert.deepEqual(goldDisabledLayout.featured.map((item) => item.id), [
     'c0000000-0000-0000-0000-000000000001',
   ])
-  assert.match(lobby, /publicRoomLayoutResult\.featured\.map/)
+  assert.match(lobby, /publicRoomLayoutResult\.featured\.slice\(0, 1\)\.map/)
   assert.match(lobby, /public-game-strip/)
   assert.match(lobby, /publicRoomLayoutResult\.games\.map/)
+  const gameCards = lobby.slice(lobby.indexOf('publicRoomLayoutResult.games.map'), lobby.indexOf('adminControlRoom &&', lobby.indexOf('publicRoomLayoutResult.games.map')))
+  assert.match(gameCards, /<VoicePreview preview=\{\{ \.\.\.room, voiceCapacity: null \}\} \/>/)
   assert.match(lobby, /goldEnabled && canViewGameRooms && publicRoomLayoutResult\.games\.length > 0/)
   assert.match(lobby, /canAccessGameRooms\(moderationAccess\)/)
   assert.doesNotMatch(lobby, /Çarkıfelek|Oyun Keyfi/)
-  assert.match(lobby, /publicRoomLayoutResult\.remaining\.map/)
+  assert.match(lobby, /publicRoomsForGrid\.map/)
+  assert.match(lobby, /publicRoomsForGrid = \[\.\.\.publicRoomLayoutResult\.featured\.slice\(1\), \.\.\.publicRoomLayoutResult\.remaining\]/)
+  assert.match(lobby, /HOŞ GELDİN 2027[\s\S]*Yeni yılda da birlikte[\s\S]*Senin için odalar/)
+  assert.match(lobby, /publicActiveCount = publicRooms\.reduce/)
+  assert.match(lobby, /public-rooms-festive-art/)
+  assert.match(lobby, /<VoicePreview preview=\{room\} compactCounts/)
+  assert.match(css, /\.public-room-compact \.room-voice-members, \.public-room-compact \.private-room-members/)
+  assert.match(css, /\.public-room-list-remaining \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: 9px;/)
   assert.match(css, /\.public-game-strip-list \{[^}]*repeat\(3/)
+  assert.match(css, /\.public-game-card \.room-voice-preview \{[^}]*z-index: 4/)
   assert.match(css, /public-room\.public-room-featured/)
+})
+
+test('public room holiday music is opt-in and cleans up audio', () => {
+  const control = lobby.slice(lobby.indexOf('function HolidayMusicControl()'), lobby.indexOf('\nfunction ActionMenu'))
+  assert.match(control, /onClick=\{\(\) => void toggle\(\)\}/)
+  assert.match(control, /aria-pressed=\{playing\}/)
+  assert.match(control, /aria-label=\{`Yılbaşı müziğini \$\{playing \? 'kapat' : 'aç'\}`\}/)
+  assert.match(control, /window\.setInterval\(\(\) => playPhrase\(context\), 5000\)/)
+  assert.match(control, /window\.clearInterval\(timer\.current\)/)
+  assert.match(control, /audioContext\.current\.close\(\)/)
+  assert.match(control, /role="status"/)
+  assert.match(css, /\.public-rooms-music:focus-visible/)
+})
+
+test('New Year mode defaults on, is admin-configurable, and gates festive lobby elements', async () => {
+  const adminPanel = await readFile(new URL('../src/components/AdminPanel.tsx', import.meta.url), 'utf8')
+  assert.match(lobby, /socialFeatures\?\.\['new-year-mode'\] !== false/)
+  assert.match(lobby, /\{newYearModeEnabled && \(\s*<header className="public-rooms-intro public-rooms-festive">/)
+  assert.match(adminPanel, /setSocialFeature\('new-year-mode', enabled\)/)
+  assert.match(adminPanel, /Yılbaşı modunu tüm kullanıcılara aç/)
 })
 
 test('other rooms retain their category theme', () => {
