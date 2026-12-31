@@ -63,7 +63,7 @@ test('two-person games are offered in pair and public rooms', () => {
 })
 
 test('public private-room YouTube search is only shown to the owner and moderators', () => {
-  assert.match(roomSource, /const canSearchYouTube = !\(state\?\.isPublic && state\.ownerAccountId\) \|\| canModerate/)
+  assert.match(roomSource, /const canSearchYouTube = !isGroupRoom \|\| canModerate/)
   const activity = roomSource.slice(roomSource.indexOf('<section className="room-activity" aria-label="YouTube">'), roomSource.indexOf('<div className="section-heading">', roomSource.indexOf('<section className="room-activity" aria-label="YouTube">')))
   assert.match(activity, /\{canSearchYouTube && \(showYouTubeSearch \? \(\s*<YouTubeSearch/)
   assert.match(activity, /<button className="search-open-button"/)
