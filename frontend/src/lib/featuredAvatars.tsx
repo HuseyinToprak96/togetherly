@@ -106,8 +106,8 @@ export function FeaturedAvatar({ option }: { option: FeaturedAvatarOption }) {
 
   return (
     <svg viewBox="0 0 100 100" focusable="false">
-      <circle cx="50" cy="50" r="50" fill={option.background} />
-      <circle cx="50" cy="50" r="44" fill="#fff" opacity=".12" />
+      <rect width="100" height="100" rx="14" fill={option.background} />
+      <rect x="6" y="6" width="88" height="88" rx="10" fill="#fff" opacity=".12" />
       {face}
     </svg>
   )

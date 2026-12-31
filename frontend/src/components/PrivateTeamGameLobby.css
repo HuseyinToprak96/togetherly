@@ -38,7 +38,7 @@
 .card-game-lobby-player small { color: #b8c5db; font-size: 10px; }
 .card-game-lobby-player.is-ready { border-color: #b9e8a8; }
 .card-game-lobby-player.is-ready small { color: #b9edbc; }
-.card-game-lobby-avatar { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; overflow: hidden; border: 1px solid #ffffff45; border-radius: 50%; }
+.card-game-lobby-avatar { display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center; overflow: hidden; border: 1px solid #ffffff45; border-radius: 8px; }
 .card-game-lobby-placeholder { color: #cbd6f0; background: #394963; font-size: 18px; }
 .card-game-lobby-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #e6d6a5; }
 .card-game-lobby-center > strong { margin-top: 5px; font-size: 21px; letter-spacing: .14em; }

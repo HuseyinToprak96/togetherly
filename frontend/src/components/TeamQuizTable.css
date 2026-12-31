@@ -14,7 +14,7 @@
 .teamquiz-player > div { display: grid; gap: 3px; }
 .teamquiz-player strong { font-size: 11px; }
 .teamquiz-player div > span { color: #c1c4c0; font-size: 9px; }
-.teamquiz-avatar { width: 30px; height: 30px; overflow: hidden; border-radius: 50%; }
+.teamquiz-avatar { width: 30px; height: 30px; overflow: hidden; border-radius: 7px; }
 .teamquiz-done { color: #85d9a3; font-weight: 800; }
 .teamquiz-question { max-width: 760px; margin: 0 auto; padding: 24px clamp(14px, 5vw, 48px); border: 1px solid #ffffff1f; border-radius: 18px; background: radial-gradient(ellipse at top, #35332b, #222329 72%); }
 .teamquiz-question-meta { display: flex; justify-content: space-between; align-items: center; color: #e7ce8c; font-size: 11px; font-weight: 700; }

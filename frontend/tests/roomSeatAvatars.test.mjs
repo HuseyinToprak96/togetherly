@@ -11,6 +11,8 @@ import ts from 'typescript'
 
 const source = await readFile(new URL('../src/components/RoomSeatAvatars.tsx', import.meta.url), 'utf8')
 const styles = await readFile(new URL('../src/App.css', import.meta.url), 'utf8')
+const avatarSource = await readFile(new URL('../src/lib/Avatar.tsx', import.meta.url), 'utf8')
+const featuredAvatarSource = await readFile(new URL('../src/lib/featuredAvatars.tsx', import.meta.url), 'utf8')
 const lobbySource = await readFile(new URL('../src/components/Lobby.tsx', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -52,6 +54,15 @@ test('room-list member avatars and labels stay clearly visible against card artw
   assert.match(styles, /\.private-room-member \.avatar-art \{[^}]*box-sizing: border-box; width: 44px; height: 44px;[^}]*border: 2px solid rgba\(255,255,255,\.88\);[^}]*box-shadow: 0 2px 7px rgba\(0,0,0,\.52\)/)
   assert.match(styles, /\.private-room-member span \{[^}]*font-size: 11px; font-weight: 600/)
   assert.match(styles, /@media \(max-width: 480px\)[\s\S]*?\.private-room-member \.avatar-art, \.private-room-member \.avatar-art\.avatar-photo, \.room-seat-avatar-empty \{[^}]*width: 40px; height: 40px;/)
+})
+
+test('avatar artwork and shared avatar frames use rounded-square shapes', () => {
+  assert.match(styles, /\.avatar-art \{[^}]*border-radius: 22%/)
+  assert.match(styles, /\.profile-avatar-button \{[^}]*border-radius: 18px/)
+  assert.match(styles, /\.room-seat-avatar-wrap \{[^}]*border-radius: 16px/)
+  assert.match(avatarSource, /<rect width="100" height="100" rx="14" fill=\{option\.background\}/)
+  assert.match(avatarSource, /<rect width="64" height="64" rx="9" fill=\{option\.background\}/)
+  assert.match(featuredAvatarSource, /<rect x="6" y="6" width="88" height="88" rx="10"/)
 })
 
 test('seat and room-card portraits fill their frames while participant lists retain the wider framing', async (t) => {

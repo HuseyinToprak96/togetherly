@@ -22,7 +22,7 @@
 .pair-lobby-opponent { border-color: #ef66ed; background: linear-gradient(155deg,#9b18b5ed,#28113d); box-shadow: 0 0 0 4px #a445c264, 0 0 24px #e132ff94; }
 .pair-lobby-side h2 { margin: 0 0 10px; font-size: clamp(15px, 1.8vw, 24px); }
 .pair-lobby-person { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 8px; padding: 9px; border: 1px solid #ffffff25; border-radius: 15px; background: #030e3c88; }
-.pair-lobby-avatar, .pair-lobby-placeholder { flex: 0 0 auto; display: grid; place-items: center; width: clamp(38px, 5vw, 68px); height: clamp(38px, 5vw, 68px); border: 2px solid #a8d7ff; border-radius: 50%; overflow: hidden; }
+.pair-lobby-avatar, .pair-lobby-placeholder { flex: 0 0 auto; display: grid; place-items: center; width: clamp(38px, 5vw, 68px); height: clamp(38px, 5vw, 68px); border: 2px solid #a8d7ff; border-radius: 14px; overflow: hidden; }
 .pair-lobby-person-info { min-width: 0; flex: 1; }.pair-lobby-person-info strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(12px,1.3vw,18px); }
 .pair-lobby-person-info span { display: block; color: #c4deff; font-size: clamp(10px,1vw,13px); }
 .pair-lobby-person.is-player { border-color: #76f4a5; box-shadow: inset 0 0 12px #42d8792b; }
@@ -49,7 +49,7 @@
 .pair-live-roster { display: grid; grid-template-columns: repeat(auto-fit,minmax(120px,1fr)); align-content: start; gap: 5px; min-width: 0; }
 .pair-live-roster h3 { grid-column: 1/-1; margin: 0; color: #b7c8ff; font-size: 11px; }
 .pair-live-member { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 6px; border: 1px solid #ffffff24; border-radius: 10px; background: #ffffff0b; }
-.pair-live-avatar { flex: 0 0 auto; width: 25px; height: 25px; border: 1px solid #a8d7ff; border-radius: 50%; }
+.pair-live-avatar { flex: 0 0 auto; width: 25px; height: 25px; border: 1px solid #a8d7ff; border-radius: 6px; }
 .pair-live-member strong { overflow: hidden; min-width: 0; color: #fff; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .pair-live-member > span { flex: 0 0 auto; color: #b7c8ff; font-size: 8px; }
 .pair-live-member .pair-lobby-friend { width: 24px; height: 24px; margin-left: auto; font-size: 16px; }
@@ -74,7 +74,7 @@
 .pair-match-list-game { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 9px; background: #263678; }
 .pair-match-list-game svg { width: 20px; height: 20px; }
 .pair-match-list-player { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.pair-match-list-avatar { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; }
+.pair-match-list-avatar { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 7px; }
 .pair-match-list-player strong { overflow: hidden; min-width: 0; color: #fff; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .pair-match-list-vs { display: grid; place-items: center; color: #ffcf69; line-height: 1; }
 .pair-match-list-vs strong { font-size: 11px; }.pair-match-list-vs span { margin-top: 3px; color: #fff; font-size: 9px; }

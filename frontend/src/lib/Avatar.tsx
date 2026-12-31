@@ -13,7 +13,7 @@ function PinkCatAvatar() {
           <stop offset="100%" stopColor="#f875a0" />
         </linearGradient>
       </defs>
-      <circle cx="50" cy="50" r="50" fill="#fff2fb" />
+      <rect width="100" height="100" rx="14" fill="#fff2fb" />
       <path d="M37 67c-7 4-9 12-8 19 1 4 5 5 10 3l11 1 11-1c5 2 9 1 10-3 1-7-1-15-8-19z" fill="#1b102c" />
       <ellipse cx="50" cy="78" rx="14" ry="12" fill={`url(#${gradientId})`} />
       <ellipse cx="37" cy="88" rx="7" ry="4" fill="#1b102c" />
@@ -38,7 +38,7 @@ function PinkCatAvatar() {
 function DefaultAvatar() {
   return (
     <svg viewBox="0 0 64 64" focusable="false">
-      <circle cx="32" cy="32" r="31" fill="#e5d8f3" />
+      <rect width="64" height="64" rx="9" fill="#e5d8f3" />
       <path d="M10 55c3-10 11-14 22-14v20a30 30 0 0 1-22-6z" fill="#b46d9c" />
       <path d="M54 55c-3-10-11-14-22-14v20a30 30 0 0 0 22-6z" fill="#6688bb" />
       <path d="M14 37c0-17 5-26 18-26v38H14z" fill="#534052" />
@@ -55,7 +55,7 @@ function DefaultAvatar() {
 function HeroAvatar({ option }: { option: Extract<typeof AVATAR_OPTIONS[number], { shape: 'hero' }> }) {
   return (
     <svg viewBox="0 0 100 100" focusable="false">
-      <circle cx="50" cy="50" r="50" fill={option.background} />
+      <rect width="100" height="100" rx="14" fill={option.background} />
       <path d="M32 63c-12 5-15 17-17 25 7 3 14 2 20-1h30c6 3 13 4 20 1-2-8-5-20-17-25z" fill={option.fur} />
       <path d="M28 90c1-15 9-23 22-23s21 8 22 23c-6 4-14 6-22 6s-16-2-22-6z" fill={option.fur} />
       <path d="M38 68 50 75l12-7" fill="none" stroke={option.accent} strokeLinejoin="round" strokeWidth="4" />
@@ -81,7 +81,7 @@ function HeroAvatar({ option }: { option: Extract<typeof AVATAR_OPTIONS[number],
 function CustomAvatar({ option }: { option: Extract<typeof AVATAR_OPTIONS[number], { shape: 'custom' }> }) {
   return (
     <svg viewBox="0 0 64 64" focusable="false">
-      <circle cx="32" cy="32" r="31" fill={option.background} />
+      <rect width="64" height="64" rx="9" fill={option.background} />
       {option.id === 'astronaut' ? (
         <>
           <path d="M15 54c2-9 8-13 17-13s15 4 17 13a30 30 0 0 1-34 0z" fill={option.accent} />
@@ -186,7 +186,7 @@ export function Avatar({ avatarId, name, className = '', showRemoved = false, fi
   return (
     <span className={`avatar-art ${className}`} style={frameStyle} aria-hidden="true">
       {option.id === DEFAULT_AVATAR_ID ? <DefaultAvatar /> : option.id === 'pink-cat' ? <PinkCatAvatar /> : option.shape === 'hero' ? <HeroAvatar option={option} /> : option.shape === 'custom' ? <CustomAvatar option={option} /> : option.shape === 'featured' ? <FeaturedAvatar option={option} /> : <svg viewBox="0 0 64 64" focusable="false">
-        <circle cx="32" cy="32" r="31" fill={option.background} />
+        <rect width="64" height="64" rx="9" fill={option.background} />
         {option.shape === 'long' ? (
           <g fill={option.fur}>
             <ellipse cx="23" cy="14" rx="7" ry="15" transform="rotate(-12 23 14)" />

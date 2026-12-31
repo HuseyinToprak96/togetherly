@@ -388,8 +388,8 @@
         }
         const avatarSources = scene.querySelectorAll('.color-turn-avatar-sources [data-account-id]')
         check(avatarSources.length === roundPlayers.length &&
-          scene.querySelector('[data-account-id="deniz"] svg circle')?.getAttribute('fill') === '#f5b561' &&
-          scene.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
+          scene.querySelector('[data-account-id="deniz"] svg rect')?.getAttribute('fill') === '#f5b561' &&
+          scene.querySelector('[data-account-id="ece"] svg rect')?.getAttribute('fill') === '#a99aff',
           'Sahnede gerçek oyuncu avatarları eşleşmedi')
         await wait(() => Number(scene.querySelector('.color-turn-phaser-arena')?.dataset.avatarCount) === roundPlayers.length,
           'Oyuncu avatarları Phaser dokularına yüklenmedi')
@@ -486,7 +486,7 @@
           drawEffect: { version: 3, accountId: 'ece', count: 2, startedAt: penaltyStart, endsAt: penaltyStart + 600 } }
         render(afterPenalty, 'viewer', voiceMembers.filter((member) => member.accountId !== 'ece'))
         await wait(() => arena.querySelector('.color-turn-draw-count')?.textContent === '+2', 'Ceza animasyonu başlamadı')
-        check(arena.querySelector('[data-account-id="ece"] svg circle')?.getAttribute('fill') === '#a99aff',
+        check(arena.querySelector('[data-account-id="ece"] svg rect')?.getAttribute('fill') === '#a99aff',
           'Bağlantısı kopan oyuncunun avatarı korunmadı')
         const eceSeat = [...arena.querySelectorAll('li')].find((seat) => seat.querySelector('strong')?.textContent === 'Ece')
         check(arena.querySelectorAll('.color-turn-draw-card').length === 2 &&

@@ -15,7 +15,7 @@
 .drawguess-player > div { display: grid; gap: 3px; }
 .drawguess-player strong { font-size: 11px; }
 .drawguess-player div > span { color: #c1c4c0; font-size: 9px; }
-.drawguess-player .drawguess-avatar { width: 30px; height: 30px; overflow: hidden; border-radius: 50%; }
+.drawguess-player .drawguess-avatar { width: 30px; height: 30px; overflow: hidden; border-radius: 7px; }
 .drawguess-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; }
 .drawguess-canvas { position: relative; display: grid; place-items: center; overflow: hidden; min-height: 300px; container-type: size; border: 1px solid #d8d2c4; border-radius: 14px; background: #d8d2c4; }
 .drawguess-canvas svg { display: block; width: min(100cqw, calc(100cqh * 16 / 9)); max-width: 100%; max-height: 100%; height: auto; aspect-ratio: 16 / 9; touch-action: none; user-select: none; }
