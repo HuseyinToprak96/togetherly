@@ -662,6 +662,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
   const canModerate = isOwner || me?.canInvite === true || me?.canKick === true
+  const canSearchYouTube = !(state?.isPublic && state.ownerAccountId) || canModerate
   const colorTurnAccountId = me && !me.isGuest && !me.isAdminMonitor && !me.isHiddenFromListeners &&
     (!state?.isOneToOne || canManageRoom) ? me.accountId : null
   const canManageColorTurn = Boolean(colorTurnAccountId && canManageRoom)
@@ -2537,7 +2538,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               />
             )}
 
-            {showYouTubeSearch ? (
+            {canSearchYouTube && (showYouTubeSearch ? (
               <YouTubeSearch
                 onAdd={addQueueItem}
                 onPlayNow={async (result) => await playYouTubeNow(result.videoId, result.title, result.channelTitle)}
@@ -2548,7 +2549,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               <button className="search-open-button" onClick={() => setShowYouTubeSearch(true)}>
                 ▶ <span>YouTube'da video ara</span>
               </button>
-            )}
+            ))}
 
             <div className="section-heading">
               <h2>

@@ -62,6 +62,14 @@ test('two-person games are offered in pair and public rooms', () => {
   assert.match(pistiSource, /twoPlayer \? '2 OYUNCU · İKİLİ PİŞTİ'/)
 })
 
+test('public private-room YouTube search is only shown to the owner and moderators', () => {
+  assert.match(roomSource, /const canSearchYouTube = !\(state\?\.isPublic && state\.ownerAccountId\) \|\| canModerate/)
+  const activity = roomSource.slice(roomSource.indexOf('<section className="room-activity" aria-label="YouTube">'), roomSource.indexOf('<div className="section-heading">', roomSource.indexOf('<section className="room-activity" aria-label="YouTube">')))
+  assert.match(activity, /\{canSearchYouTube && \(showYouTubeSearch \? \(\s*<YouTubeSearch/)
+  assert.match(activity, /<button className="search-open-button"/)
+  assert.match(roomSource, /const canModerate = isOwner \|\| me\?\.canInvite === true \|\| me\?\.canKick === true/)
+})
+
 test('public private-room two-player games offer two seats without the pair matchmaking lobby', () => {
   assert.match(roomSource, /isGroupRoom && \(state\?\.activeGame === 'backgammon' \|\| state\?\.activeGame === 'memory-match'\) \? 2 : 4/)
   assert.match(roomSource, /state\.publicGameParticipantAccountIds\.length >= seatPromptCapacity/)
