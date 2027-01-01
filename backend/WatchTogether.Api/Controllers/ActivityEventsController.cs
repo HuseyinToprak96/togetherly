@@ -61,16 +61,16 @@ public sealed class ActivityEventsController(ActivityAuditService audit, RoomPre
     }
 
     [HttpPost("new-year-wish")]
-    [AllowAnonymous]
     [EnableRateLimiting("ui-activity")]
     public async Task<IActionResult> RecordWish(NewYearWishViewRequest request)
     {
         if (request.Index < 0 || request.Index >= Wishes.Length ||
             request.Text != Wishes[request.Index].Text) return BadRequest();
-        Guid? account = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Unauthorized();
+        if (!bool.TryParse(User.FindFirstValue("is_guest"), out var isGuest) || isGuest) return Forbid();
+        Guid? account = id;
         if (request.AccountId != account) return Conflict();
-        var name = account is null ? "Oturum açılmamış ziyaretçi" : User.FindFirstValue(ClaimTypes.Name);
-        var written = await audit.RecordAsync(account, name, null, null, "ui", "lobby.new-year-wish",
+        var written = await audit.RecordAsync(account, User.FindFirstValue(ClaimTypes.Name), null, null, "ui", "lobby.new-year-wish",
             "observed", wishText: Wishes[request.Index].Text);
         return written ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable);
     }

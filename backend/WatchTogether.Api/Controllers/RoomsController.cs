@@ -156,6 +156,7 @@ public sealed class RoomsController(
         }
     }
 
+    [Authorize]
     [HttpGet("public")]
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Public()
     {
@@ -187,6 +188,7 @@ public sealed class RoomsController(
         return Ok(await WithRoomPreviewsAsync(ownedRooms, room => !room.IsPublic));
     }
 
+    [Authorize]
     [HttpGet("groups")]
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> Groups()
     {
@@ -195,6 +197,7 @@ public sealed class RoomsController(
         return Ok(await WithRoomPreviewsAsync(groupRooms, _ => true));
     }
 
+    [Authorize]
     [HttpGet("visible-pairs")]
     public async Task<ActionResult<IReadOnlyList<RoomSummaryDto>>> VisiblePairs()
     {
@@ -202,6 +205,7 @@ public sealed class RoomsController(
         return Ok(await WithRoomPreviewsAsync(pairRooms, _ => true));
     }
 
+    [Authorize]
     [HttpGet("active-pair-games")]
     public ActionResult<IReadOnlyList<ActivePairGameDto>> ActivePairGames()
     {

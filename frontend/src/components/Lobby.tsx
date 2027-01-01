@@ -496,6 +496,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
   const logNewYearWish = (index: number) => {
+    if (!account || account.isGuest) return
     const requestId = ++wishRequestRef.current
     const accountId = account?.id ?? null
     void recordNewYearWish(index, NEW_YEAR_WISHES[index].text, accountId).catch((error: unknown) => {
@@ -520,12 +521,17 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
   const chooseNewYearWish = () => {
+    if (!account || account.isGuest) return
     const index = randomNewYearWishIndex(newYearWishIndexRef.current)
     newYearWishIndexRef.current = index
     setNewYearWishIndex(index)
     logNewYearWish(index)
   }
   const showNewYearWish = () => {
+    if (!account || account.isGuest) {
+      openAuthDialog('login')
+      return
+    }
     const dialog = newYearWishDialogRef.current
     if (dialog && !dialog.open) {
       dialog.showModal()
@@ -979,6 +985,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     let cancelled = false
     let timer = 0
+    if (!hasMemberSession) {
+      setPublicRooms([])
+      return
+    }
     const refresh = () => {
       getPublicRooms()
         .then((rooms) => { if (!cancelled) setPublicRooms(rooms) })
@@ -992,7 +1002,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [])
+  }, [hasMemberSession])
 
   useEffect(() => {
     let cancelled = false
@@ -1013,6 +1023,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   useEffect(() => {
     let cancelled = false
     let timer = 0
+    if (!hasMemberSession) {
+      setGroupRooms([])
+      return
+    }
     const refresh = () => {
       getGroupRooms()
         .then((rooms) => { if (!cancelled) setGroupRooms(rooms) })
@@ -1021,13 +1035,18 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [])
+  }, [hasMemberSession])
 
   useEffect(() => {
     if (!vsTabEnabled) setRoomSection((section) => section === 'vs' ? 'public' : section)
   }, [vsTabEnabled])
 
   useEffect(() => {
+    if (!hasMemberSession) {
+      setVsMatches([])
+      setVsMatchesLoading(false)
+      return
+    }
     if (!vsTabEnabled) return
     let cancelled = false
     let timer = 0
@@ -1049,11 +1068,15 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [vsMatchesRefresh, vsTabEnabled])
+  }, [hasMemberSession, vsMatchesRefresh, vsTabEnabled])
 
   useEffect(() => {
     let cancelled = false
     let timer = 0
+    if (!hasMemberSession) {
+      setVisiblePairRooms([])
+      return
+    }
     const refresh = () => {
       getVisiblePairRooms()
         .then((rooms) => { if (!cancelled) setVisiblePairRooms(rooms) })
@@ -1062,10 +1085,13 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [])
+  }, [hasMemberSession])
 
   useEffect(() => {
-    if (!accountId) return
+    if (!hasMemberSession || !accountId) {
+      setOwnedRooms([])
+      return
+    }
     let cancelled = false
     let timer = 0
     const refresh = async () => {
@@ -1080,7 +1106,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
     void refresh()
     return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [accountId])
+  }, [accountId, hasMemberSession])
 
   useEffect(() => {
     const handleNotificationsUpdated = (event: Event) => {
@@ -2037,7 +2063,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     {publicRooms.length > 0 && <span className="public-rooms-live"><i aria-hidden="true" />{publicActiveCount} kişi aktif</span>}
                     <button type="button" className="new-year-wish-trigger" disabled={accountLoading} onClick={showNewYearWish}>
                       <span className="new-year-wish-trigger-icon" aria-hidden="true">✦</span>
-                      <span><strong>Yeni yıl dileğin</strong><small>Sana özel güzel bir dilek aç</small></span>
+                      <span><strong>{account && !account.isGuest ? 'Yeni yıl dileğin' : 'Giriş yap, dileğini gör'}</strong><small>{account && !account.isGuest ? 'Sana özel güzel bir dilek aç' : 'Dileğini görmek için hesabına giriş yap'}</small></span>
                       <span className="new-year-wish-trigger-arrow" aria-hidden="true">↗</span>
                     </button>
                   </div>

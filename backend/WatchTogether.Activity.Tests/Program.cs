@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Google.Apis.Auth.OAuth2;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
@@ -78,10 +79,23 @@ var uiController = new ActivityEventsController(audit, new RoomPresence())
     {
         HttpContext = new DefaultHttpContext
         {
-            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, primary.ToString())], "test"))
+            User = new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim(ClaimTypes.NameIdentifier, primary.ToString()),
+                new Claim("is_guest", "false"),
+                new Claim(ClaimTypes.Name, "Owner")
+            ], "test"))
         }
     }
 };
+Check(new[]
+    {
+        nameof(RoomsController.Public),
+        nameof(RoomsController.Groups),
+        nameof(RoomsController.VisiblePairs),
+        nameof(RoomsController.ActivePairGames)
+    }.All(action => typeof(RoomsController).GetMethod(action)!
+        .GetCustomAttributes(typeof(AuthorizeAttribute), inherit: true).Length > 0),
+    "all room-list endpoints require an authenticated session");
 Check(await uiController.Record(new UiActivityRequest("room", "game-okey101", null)) is StatusCodeResult { StatusCode: 503 },
     "client receives an explicit failure when its event cannot be saved");
 Check(await uiController.Record(new UiActivityRequest("room", "arbitrary-sensitive-text", null)) is BadRequestResult,
@@ -92,7 +106,18 @@ Check(await uiController.RecordWish(new NewYearWishViewRequest(0, "arbitrary-sen
 var firstWish = "Yeni yılda kalbinin istediği güzellikler birer birer kapını çalsın.";
 Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, other)) is ConflictResult &&
       await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, null)) is ConflictResult,
-    "wish events cannot be attributed to a different or anonymous account");
+    "wish events cannot be attributed to a different or missing account");
+uiController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, primary.ToString()),
+    new Claim("is_guest", "true")
+], "test"));
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is ForbidResult,
+    "guest accounts cannot record wish views");
+uiController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([
+    new Claim(ClaimTypes.NameIdentifier, primary.ToString()),
+    new Claim("is_guest", "false"),
+    new Claim(ClaimTypes.Name, "Owner")
+], "test"));
 Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is StatusCodeResult { StatusCode: 503 },
     "failed wish audit writes return an explicit failure");
 handler.FailWrites = false;
@@ -102,14 +127,8 @@ var wishAudit = await audit.QueryAsync(day, primary, null, false, null, default)
 Check(wishAudit.Entries.Any(entry => entry.Action == "lobby.new-year-wish" && entry.WishText == firstWish &&
       entry.AccountId == primary), "wish audit entries preserve the authenticated user and exact wish");
 uiController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
-Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is ConflictResult,
-    "a signed-in user's failed wish cannot be retried anonymously");
-Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, null)) is NoContentResult,
-    "anonymous wish views are recorded without inventing an account");
-var anonymousAudit = await audit.QueryAsync(day, null, null, false, null, default);
-Check(anonymousAudit.Entries.Any(entry => entry.Action == "lobby.new-year-wish" && entry.AccountId is null &&
-      entry.AccountName == "Oturum açılmamış ziyaretçi" && entry.WishText == firstWish),
-    "anonymous wish records are labeled and include their wish");
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is UnauthorizedResult,
+    "anonymous wish views are rejected");
 var controller = new AdminActivityController(audit, new ModerationService(db, config), db)
 {
     ControllerContext = new ControllerContext
