@@ -1,11 +1,14 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
-  getAdminDailyLoginNotifications, getAdminMembers, grantRoomCard,
-  type AdminDailyLoginNotification, type AdminDailyLoginNotificationPage, type AdminMember, type AdminMembersPage,
+  getAdminDailyLoginNotifications, getAdminMembers, getCustomRoles, grantRoomCard,
+  type AdminDailyLoginNotification, type AdminDailyLoginNotificationPage, type AdminMember, type AdminMembersPage, type CustomRole,
 } from '../lib/api'
 import { useSocialFeatures } from '../lib/socialFeatures'
 import { AdminBulkRights } from './AdminBulkRights'
+import { AdminMemberRoles } from './AdminMemberRoles'
+import { Avatar } from '../lib/Avatar'
+import { RoleBadge } from './RoleBadge'
 
 type MemberAction = 'gold' | 'recovery' | 'ban'
 
@@ -21,10 +24,12 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [result, setResult] = useState<AdminMembersPage | null>(null)
+  const [roleCatalog, setRoleCatalog] = useState<CustomRole[]>([])
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [revision, setRevision] = useState(0)
   const [cardTarget, setCardTarget] = useState<AdminMember | null>(null)
+  const [roleTarget, setRoleTarget] = useState<string | null>(null)
   const [cardUnlimited, setCardUnlimited] = useState(false)
   const [cardBusy, setCardBusy] = useState(false)
   const [cardMessage, setCardMessage] = useState<string | null>(null)
@@ -33,12 +38,15 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
   const [dailyLoginsError, setDailyLoginsError] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
-    getAdminMembers(search, page)
-      .then((value) => { if (!cancelled) setResult(value) })
+    const loadMembers = isPrimaryAdmin
+      ? Promise.all([getAdminMembers(search, page), getCustomRoles()])
+      : getAdminMembers(search, page).then((value) => [value, [] as CustomRole[]] as const)
+    loadMembers
+      .then(([value, roles]) => { if (!cancelled) { setResult(value); setRoleCatalog(roles) } })
       .catch((e: unknown) => { if (!cancelled) setError(e instanceof Error ? e.message : 'Üyeler alınamadı.') })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [search, page, revision])
+  }, [search, page, revision, isPrimaryAdmin])
   useEffect(() => {
     if (!isPrimaryAdmin) return
     let cancelled = false
@@ -121,22 +129,27 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
           <p className="account-empty">{result.total.toLocaleString('tr-TR')} hesap</p>
           <div className="admin-table-scroll">
             <table className="admin-table">
-              <thead><tr><th>Kullanıcı</th><th>Hesap türü</th><th>Oluşturulma</th><th>İşlemler</th></tr></thead>
+              <thead><tr><th>Kullanıcı</th><th>E-posta</th><th>Roller</th><th>İşlemler</th></tr></thead>
               <tbody>{result.members.map((member) => (
                 <tr key={member.id}>
-                  <td><strong>{member.displayName}</strong><br /><small>{member.email || 'E-posta yok'}</small><br /><small>{member.id}</small></td>
-                  <td>{member.isGuest ? 'Misafir' : 'Üye'}</td>
-                  <td>{member.createdAt > 0 ? new Date(member.createdAt).toLocaleDateString('tr-TR') : 'Bilinmiyor'}</td>
-                  <td>{!member.isGuest && <div className="admin-member-actions">
-                    <button className="secondary-button" onClick={() => {
+                  <td><div className="admin-member-identity"><Avatar avatarId={member.avatarId} name={member.displayName} className="admin-member-avatar" /><div><strong>{member.displayName}</strong><br /><small>{member.isGuest ? 'Misafir' : 'Üye'} · {member.id}</small><br /><small>{member.createdAt > 0 ? new Date(member.createdAt).toLocaleDateString('tr-TR') : 'Bilinmiyor'}</small></div></div></td>
+                  <td>{member.email || '—'}</td>
+                  <td><div className="admin-member-roles">{member.roles.map((role) =>
+                    <RoleBadge key={role.id} role={role} />)}</div></td>
+                  <td><div className="admin-member-actions">
+                    {isPrimaryAdmin && <AdminMemberRoles key={`${member.id}:${member.roles.map((role) => role.id).join(',')}`}
+                      member={member} roles={roleCatalog} open={roleTarget === member.id}
+                      onOpen={() => setRoleTarget(member.id)} onClose={() => setRoleTarget(null)}
+                      onSaved={() => { setLoading(true); setRevision((value) => value + 1) }} />}
+                    {!member.isGuest && <button className="secondary-button" onClick={() => {
                       if (!globalThis.crypto?.randomUUID) { setError('Kart tanımlamak için HTTPS gerekli.'); return }
                       setCardTarget(member); setCardUnlimited(false); setCardMessage(null); setError(null)
                       setCardOperationId(globalThis.crypto.randomUUID())
-                    }}>Oda kartı</button>
-                    {features?.gold && allowedActions.includes('gold') && <button className="secondary-button" onClick={() => onAction('gold', member)}>Altın</button>}
-                    {allowedActions.includes('recovery') && <button className="secondary-button" onClick={() => onAction('recovery', member)}>Kurtarma</button>}
-                    {allowedActions.includes('ban') && <button className="secondary-button" onClick={() => onAction('ban', member)}>Ban</button>}
-                  </div>}</td>
+                    }}>Oda kartı</button>}
+                    {!member.isGuest && features?.gold && allowedActions.includes('gold') && <button className="secondary-button" onClick={() => onAction('gold', member)}>Altın</button>}
+                    {!member.isGuest && allowedActions.includes('recovery') && <button className="secondary-button" onClick={() => onAction('recovery', member)}>Kurtarma</button>}
+                    {!member.isGuest && allowedActions.includes('ban') && <button className="secondary-button" onClick={() => onAction('ban', member)}>Ban</button>}
+                  </div></td>
                 </tr>
               ))}</tbody>
             </table>

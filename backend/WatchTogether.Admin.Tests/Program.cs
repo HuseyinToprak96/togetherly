@@ -33,6 +33,7 @@ using WatchTogether.Domain.Entities;
 using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
+await CustomRoleTests.Run();
 GoldWheelRulesTests.Run();
 
 foreach (var playerCount in Enumerable.Range(3, 14))

@@ -2083,7 +2083,6 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   <span className="new-year-wish-icon" aria-hidden="true">{NEW_YEAR_WISHES[newYearWishIndex].icon}</span>
                   <h2 id="new-year-wish-title">Yeni yıl dileğin</h2>
                   <p className="new-year-wish-message" aria-live="polite">{NEW_YEAR_WISHES[newYearWishIndex].text}</p>
-                  <small>Dilek görüntülemeleri işlem günlüğüne kaydedilir.</small>
                   {failedWishViews.length > 0 && <p role="status">{failedWishViews.length} dilek görüntüleme kaydı gönderilemedi. Tekrar denemek için aynı hesap açık olmalı. <button type="button" disabled={wishRetryBusy} onClick={() => void retryWishViews()}>Tekrar dene</button></p>}
                   <div className="new-year-wish-actions">
                     <button type="button" className="new-year-wish-again" onClick={chooseNewYearWish}>

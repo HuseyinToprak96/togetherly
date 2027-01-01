@@ -2,6 +2,7 @@ import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import { getAdministrators, removeAdministrator, setAdministrator, type DelegatedAdmin } from '../lib/api'
 import { ADMIN_SECTIONS } from '../lib/adminPermissions'
+import { AdminCustomRoles } from './AdminCustomRoles'
 
 export function AdminAdministrators() {
   const [administrators, setAdministrators] = useState<DelegatedAdmin[]>([])
@@ -60,6 +61,7 @@ export function AdminAdministrators() {
     <section className="admin-section">
       <h2>Admin yönetimi</h2>
       <p className="account-empty">Yalnızca Asıl Admin admin atayabilir ve yetkilerini değiştirebilir. Seçilmeyen menüler ve ilgili işlemler erişime kapalıdır.</p>
+      <AdminCustomRoles />
       <form className="account-form" onSubmit={(event) => void submit(event)}>
         <h3>{editing ? `${editing.displayName} · Yetkileri düzenle` : 'Yeni admin ata'}</h3>
         <label>E-posta<input type="email" required disabled={busy || loading || editing !== null} value={email} onChange={(event) => setEmail(event.target.value)} /></label>

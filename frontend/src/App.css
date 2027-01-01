@@ -1573,6 +1573,17 @@ button.group-member-profile { cursor: pointer; }
 .admin-log-card details { margin-top: 9px; color: var(--muted); font-size: 12px; }
 .admin-log-card summary { cursor: pointer; }
 .admin-member-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.admin-member-identity { display: flex; align-items: center; gap: 9px; min-width: 150px; }
+.admin-member-avatar { width: 36px; height: 36px; flex: none; overflow: hidden; border-radius: 50%; }
+.admin-member-roles { display: flex; flex-wrap: wrap; gap: 5px; min-width: 100px; }
+.admin-role-badge { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; color: var(--role-text, #fff); background: var(--role-color, #64748b); font-size: 11px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.admin-role-picker { position: relative; }
+.admin-role-picker-menu { display: grid; gap: 8px; width: min(250px, 70vw); margin-top: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface, #202127); }
+.admin-role-options { display: grid; gap: 6px; min-width: 0; max-height: 200px; overflow: auto; padding: 0; border: 0; }
+.admin-role-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.admin-role-option input { width: auto; flex: none; margin: 0; }
+.admin-role-picker-actions { display: flex; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.admin-role-picker-actions button { min-width: 0; padding: 7px 10px; }
 .admin-permission-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; padding: 12px; }
 .admin-permission-options label { display: flex; align-items: center; gap: 8px; }
 .admin-permission-options input[type="checkbox"] { width: auto; margin: 0; }

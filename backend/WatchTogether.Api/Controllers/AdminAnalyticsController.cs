@@ -27,6 +27,11 @@ public sealed class AdminAnalyticsController(
         if (page < 1 || (search?.Length ?? 0) > 100)
             return BadRequest(new { detail = "Geçersiz arama veya sayfa." });
         var accounts = await db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
+        var customRolesTask = db.GetAsync<Dictionary<string, CustomRoleAssignment>>("customRoles/accounts", cancellationToken);
+        var roleCatalogTask = db.GetAsync<CustomRoleCatalog>("customRoles/catalog", cancellationToken);
+        await Task.WhenAll(customRolesTask, roleCatalogTask);
+        var roleCatalog = roleCatalogTask.Result?.Roles ?? [];
+        var assignedRoles = customRolesTask.Result ?? [];
         var query = (search ?? "").Trim();
         var matches = (accounts?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseAccountRecord>())
             .Where(account => !account.IsBot && (query.Length == 0 ||
@@ -39,7 +44,13 @@ public sealed class AdminAnalyticsController(
         const int pageSize = 25;
         var members = matches.Skip((int)Math.Min((long)(page - 1) * pageSize, int.MaxValue))
             .Take(pageSize)
-            .Select(account => new AdminMemberDto(account.Id, account.DisplayName ?? "", account.Email ?? "", account.IsGuest, account.CreatedAt))
+            .Select(account => new AdminMemberDto(
+                account.Id, account.DisplayName ?? "", account.Email ?? "", account.IsGuest, account.CreatedAt,
+                account.AvatarId,
+                assignedRoles.TryGetValue(account.Id.ToString("N"), out var assignment)
+                    ? (assignment.RoleIds ?? []).Select(id => roleCatalog.GetValueOrDefault(id.ToString("N")))
+                        .OfType<CustomRole>().ToArray()
+                    : []))
             .ToArray();
         Response.Headers.CacheControl = "no-store";
         return Ok(new { members, total = matches.Length, page, pageSize });
@@ -229,7 +240,8 @@ public sealed class AdminAnalyticsController(
     }
 }
 
-public sealed record AdminMemberDto(Guid Id, string DisplayName, string Email, bool IsGuest, long CreatedAt);
+public sealed record AdminMemberDto(Guid Id, string DisplayName, string Email, bool IsGuest, long CreatedAt,
+    string? AvatarId, CustomRole[] Roles);
 public sealed record AdminTopicMetric(string Name, int Rooms, int Occupants);
 public sealed class AdminDailyMetric(string date)
 {
