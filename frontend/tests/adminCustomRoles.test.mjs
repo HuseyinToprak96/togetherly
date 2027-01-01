@@ -11,8 +11,10 @@ const react = moduleUrl(`
 const api = moduleUrl(`
   export const createCustomRole = (...args) => globalThis.roleTestApi.create(...args)
   export const getCustomRoles = (...args) => globalThis.roleTestApi.list(...args)
+  export const setCustomRoleMenus = (...args) => globalThis.roleTestApi.setMenus(...args)
   export const setAccountCustomRoles = (...args) => globalThis.roleTestApi.set(...args)
 `)
+const permissions = moduleUrl(`export const ADMIN_SECTIONS = [['members', 'Üyeler'], ['social', 'Sosyal özellikler']]`)
 const error = moduleUrl('export const TransientError = ({ children }) => children')
 const badgeSource = await readFile(new URL('../src/components/RoleBadge.tsx', import.meta.url), 'utf8')
 const badge = moduleUrl(ts.transpileModule(badgeSource, { compilerOptions: {
@@ -26,6 +28,7 @@ async function load(path) {
     .replace('from "react/jsx-runtime"', `from "${import.meta.resolve('react/jsx-runtime')}"`)
     .replace("from 'react'", `from '${react}'`)
     .replace("from '../lib/api'", `from '${api}'`)
+    .replace("from '../lib/adminPermissions'", `from '${permissions}'`)
     .replace("from './TransientError'", `from '${error}'`)
     .replace("from './RoleBadge'", `from '${badge}'`)
   return import(moduleUrl(compiled))
@@ -63,6 +66,26 @@ test('creating a role sends the trimmed name', async () => {
   const tree = AdminCustomRoles()
   await tree.props.children[2].props.onSubmit({ preventDefault() {} })
   assert.deepEqual(calls, [['create', 'Destek', '#64748b']])
+})
+
+test('role menu editor saves the selected menus for the role', async () => {
+  const role = { id: 'a', name: 'Destek', color: '#123456', menus: ['members'] }
+  const calls = []
+  globalThis.roleTestApi = {
+    list: async () => [role],
+    setMenus: async (id, menus) => { calls.push([id, menus]); return { ...role, menus } },
+  }
+  const rerender = states([[role], '', '#64748b', false, false, 0, null])
+  let tree = AdminCustomRoles()
+  find(tree, (node) => node.type === 'button' && node.props.children === 'Menüleri düzenle').props.onClick()
+  rerender()
+  tree = AdminCustomRoles()
+  find(tree, (node) => node.type === 'input' && node.props.type === 'checkbox' && !node.props.checked).props.onChange({ target: { checked: true } })
+  rerender()
+  tree = AdminCustomRoles()
+  find(tree, (node) => node.type === 'button' && node.props.children === 'Yetkileri kaydet').props.onClick()
+  await new Promise(setImmediate)
+  assert.deepEqual(calls, [['a', ['members', 'social']]])
 })
 
 test('saving user roles sends selected IDs and closes only after success', async () => {

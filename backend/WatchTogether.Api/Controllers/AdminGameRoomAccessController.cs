@@ -61,8 +61,8 @@ public sealed class AdminGameRoomAccessController(
             }, cancellationToken);
             if (!request.Allowed &&
                 !await database.GetAsync<bool>(GoldParty.PublicAccessPath, cancellationToken) &&
-                !await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken) &&
-                !await moderation.CanAccessAdminMenuAsync(accountId, "game-rooms", cancellationToken))
+                !await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", cancellationToken) &&
+                !await moderation.CanAccessAdminRoomMenuAsync(accountId, "game-rooms", cancellationToken))
                 await RemoveActiveConnections(accountId, cancellationToken);
         }
         finally { presence.AdminRoomChange.Release(); }
@@ -99,7 +99,7 @@ public sealed class AdminGameRoomAccessController(
 
     private async Task<bool> IsAuthorized(CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
-        await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
+        await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", cancellationToken);
 }
 
 public sealed record GameRoomAccessMember(Guid Id, string DisplayName, string Email, bool Allowed);

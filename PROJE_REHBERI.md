@@ -61,7 +61,7 @@ Bu ayrımı yeni özellik tasarımında göz önünde bulundurun: sunucu belleğ
 
 ## 4. Frontend akışı
 
-Asıl Admin, Admin yönetimi bölümünde renk seçerek özel roller oluşturabilir ve Üyeler bölümünden bir kullanıcıya birden fazla rol atayıp kaldırabilir. Kullanıcı listesinde avatar, kullanıcı adı, e-posta ve rol renkleriyle rozetler görünür; Yetki ver açılır çoklu seçiminden roller kaydedilir. Özel roller Firebase'de saklanır; üyelik türünü değiştirmez ve yönetim ya da başka bir yetki vermez. Botlara atanamaz; rol yönetimi yalnızca Asıl Admin'e açıktır.
+Asıl Admin, Admin yönetiminde renkli roller oluşturup her rolün erişebileceği yönetim menülerini seçebilir; Üyeler bölümünden bir kullanıcıya birden fazla rol atanabilir. Kullanıcı listesinde avatar, kullanıcı adı, e-posta ve renkli rol rozetleri görünür. Kullanıcının rol menüleri birleşir; bir yönetim menüsü yetkisi varsa panelde yalnızca yetkili olduğu bölümleri görür. Admin'e özgü özellikler ayrıca sistem Admin rolünü gerektirir; oda giriş yetkileri bu ayrımı korur. Eski kişiye bağlı admin atamaları ve menü izinleri otomatik aktarılmaz. Botlara rol, misafirlere Admin rolü atanamaz; rol yönetimi yalnızca Asıl Admin'e açıktır.
 
 - `main.tsx` React uygulamasını başlatır.
 - `App.tsx` Lobby, Room, mesaj/profil ve `/admin` ekranları arasındaki üst düzey geçişi yönetir.

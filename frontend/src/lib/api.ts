@@ -1019,10 +1019,12 @@ export const setAdministrator = (email: string, menus: string[]) =>
   request<void>('/api/moderation/admins', { method: 'PUT', body: JSON.stringify({ email, menus }) })
 export const removeAdministrator = (accountId: string) =>
   request<void>(`/api/moderation/admins/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
-export type CustomRole = { id: string; name: string; color: string }
+export type CustomRole = { id: string; name: string; color: string; menus?: string[] | null; isSystem?: boolean }
 export const getCustomRoles = () => request<CustomRole[]>('/api/admin/custom-roles', { cache: 'no-store' })
 export const createCustomRole = (name: string, color: string) =>
   request<CustomRole>('/api/admin/custom-roles', { method: 'POST', body: JSON.stringify({ name, color }) })
+export const setCustomRoleMenus = (roleId: string, menus: string[]) =>
+  request<CustomRole>(`/api/admin/custom-roles/${encodeURIComponent(roleId)}/menus`, { method: 'PUT', body: JSON.stringify({ menus }) })
 export const getAccountCustomRoles = (accountId: string) =>
   request<string[]>(`/api/admin/custom-roles/accounts/${encodeURIComponent(accountId)}`, { cache: 'no-store' })
 export const setAccountCustomRoles = (accountId: string, roleIds: string[]) =>

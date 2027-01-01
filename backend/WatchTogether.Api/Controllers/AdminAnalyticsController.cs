@@ -28,9 +28,9 @@ public sealed class AdminAnalyticsController(
             return BadRequest(new { detail = "Geçersiz arama veya sayfa." });
         var accounts = await db.GetAsync<Dictionary<string, FirebaseAccountRecord>>("accounts", cancellationToken);
         var customRolesTask = db.GetAsync<Dictionary<string, CustomRoleAssignment>>("customRoles/accounts", cancellationToken);
-        var roleCatalogTask = db.GetAsync<CustomRoleCatalog>("customRoles/catalog", cancellationToken);
+        var roleCatalogTask = new RoleAuthorizationStore(db).GetCatalogAsync(cancellationToken);
         await Task.WhenAll(customRolesTask, roleCatalogTask);
-        var roleCatalog = roleCatalogTask.Result?.Roles ?? [];
+        var roleCatalog = roleCatalogTask.Result;
         var assignedRoles = customRolesTask.Result ?? [];
         var query = (search ?? "").Trim();
         var matches = (accounts?.Values.AsEnumerable() ?? Enumerable.Empty<FirebaseAccountRecord>())

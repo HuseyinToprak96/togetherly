@@ -144,7 +144,7 @@ public sealed class AdminMeetingPointController(
 
     private async Task<bool> IsAuthorized(CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
-        await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
+        await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", cancellationToken);
 }
 
 public sealed record MeetingPointAccessRequest(bool Allowed);

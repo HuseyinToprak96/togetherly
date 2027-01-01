@@ -89,7 +89,7 @@ import { GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 import { NEW_YEAR_WISHES, randomNewYearWishIndex } from '../lib/newYearWishes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
 import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
-import { canAccessAdminSection, canAccessGameRooms } from '../lib/adminPermissions'
+import { ADMIN_SECTIONS, canAccessAdminSection, canAccessGameRooms } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
 import { GroupMessages } from './GroupMessages'
@@ -2439,7 +2439,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                             <ActionIcon name={moderationAccess.isInvisible ? 'eye' : 'eyeOff'} />
                             <span>{moderationAccess.isInvisible ? 'Görünmez modu kapat' : 'Görünmez modu aç'}</span>
                           </button>}
-                          {(moderationAccess?.isAdmin || moderationAccess?.canBan) && <a href="/admin">
+                          {ADMIN_SECTIONS.some(([key]) => canAccessAdminSection(moderationAccess, key)) && <a href="/admin">
                             <ActionIcon name="admin" /><span>Yönetim paneli</span>
                           </a>}
                           <button type="button" onClick={() => setSignOutDialogOpen(true)}>

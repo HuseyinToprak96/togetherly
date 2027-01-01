@@ -9,5 +9,5 @@ export function RoleBadge({ role }: { role: CustomRole }) {
   })
   const luminance = 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
   const style = { '--role-color': color, '--role-text': luminance > 0.179 ? '#000' : '#fff' } as CSSProperties
-  return <span className="admin-role-badge" style={style}>{role.name}</span>
+  return <span className="admin-role-badge" style={style}>{role.name}{role.isSystem ? ' · Sistem' : ''}</span>
 }

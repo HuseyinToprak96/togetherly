@@ -305,12 +305,13 @@ function GoldPartyPublicAccessManager() {
 }
 
 type Props = {
+  isAdmin: boolean
   isPrimaryAdmin: boolean
   canViewReports: boolean
   onEnterRoom: (joinCode: string, returnToAdminRoomCode?: string, isAdminControlRoom?: boolean) => Promise<boolean>
 }
 
-export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }: Props) {
+export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEnterRoom }: Props) {
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
@@ -473,12 +474,14 @@ export function AdminPublicRooms({ isPrimaryAdmin, canViewReports, onEnterRoom }
 
   return (
     <section className="admin-section admin-public-rooms">
-      <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} canViewReports={canViewReports} onEnterRoom={onEnterRoom} />
+      {isAdmin && <AdminControlRoom isPrimaryAdmin={isPrimaryAdmin} canViewReports={canViewReports} onEnterRoom={onEnterRoom} />}
       <h2>Public odalar</h2>
       <p className="account-empty">Odalar katılımcı sayısına göre öne çıkarılır. Odalar boşken Şarkı Söyle varsayılan olur; istersen bir platform odasını elle seçebilirsin.</p>
-      <GoldPartyPublicAccessManager />
-      <GameRoomAccessManager />
-      <MeetingPointAccessManager />
+      {isAdmin && <>
+        <GoldPartyPublicAccessManager />
+        <GameRoomAccessManager />
+        <MeetingPointAccessManager />
+      </>}
       {isPrimaryAdmin && <AdminAllRooms onEnterRoom={onEnterRoom} />}
       <div className="admin-public-room-create">
       <h3>Yeni public oda</h3>

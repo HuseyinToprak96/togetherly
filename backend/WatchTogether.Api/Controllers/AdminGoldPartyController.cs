@@ -61,8 +61,8 @@ public sealed class AdminGoldPartyController(
             {
                 var allowed = member.AccountId is { } accountId &&
                     (moderation.IsAdmin(accountId) ||
-                     await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken) ||
-                     await moderation.CanAccessAdminMenuAsync(accountId, "game-rooms", cancellationToken) ||
+                     await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", cancellationToken) ||
+                     await moderation.CanAccessAdminRoomMenuAsync(accountId, "game-rooms", cancellationToken) ||
                      await database.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), cancellationToken));
                 if (!allowed && presence.Untrack(member.ConnectionId) is not null)
                 {
@@ -82,7 +82,7 @@ public sealed class AdminGoldPartyController(
 
     private async Task<bool> IsAuthorized(CancellationToken cancellationToken) =>
         Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) &&
-        await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken);
+        await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", cancellationToken);
 }
 
 public sealed record GoldPartyPublicAccess(bool Enabled);

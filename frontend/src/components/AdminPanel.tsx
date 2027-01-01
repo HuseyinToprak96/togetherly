@@ -228,7 +228,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
         if (cancelled) return
         setCurrentAccount(account)
         setAccess(currentAccess)
-        if (currentAccess.isAdmin) {
+        if (sections.some(([key]) => canAccessAdminSection(currentAccess, key))) {
           const [nextReports, nextBans, nextModerators] = await Promise.all([
             canAccessAdminSection(currentAccess, 'reports') ? getModerationReports() : [],
             canAccessAdminSection(currentAccess, 'bans') ? getModerationBans() : [],
@@ -408,18 +408,18 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             <h1>Yönetim paneli</h1>
             <p className="admin-panel-description">Uygulama ayarlarını, kullanıcıları ve odaları tek yerden yönetin.</p>
           </div>
-          {access && (access.isAdmin || access.canBan) && (
+          {access && allowedSections.length > 0 && (
             <span className="admin-role-chip">
               <span aria-hidden="true" />
-              {access.isPrimaryAdmin ? 'Asıl Admin' : access.isAdmin ? 'Admin' : 'Ban moderatörü'}
+              {access.isPrimaryAdmin ? 'Asıl Admin' : access.isAdmin ? 'Admin' : 'Yetkili'}
             </span>
           )}
         </header>
         {loading ? <p className="account-empty">Yetkiler kontrol ediliyor…</p> : null}
-        {!loading && access && !access.isAdmin && !access.canBan && (
-          <p className="form-error">Bu paneli kullanma yetkin yok. Yönetici hesabı yapılandırılmamış veya hesabına ban yetkisi verilmemiş.</p>
+        {!loading && access && allowedSections.length === 0 && (
+          <p className="form-error">Bu paneli kullanma yetkin yok. Hesabına yönetim menüsü yetkisi verilmemiş.</p>
         )}
-        {access && (access.isAdmin || access.canBan) && (
+        {access && allowedSections.length > 0 && (
           <div className="admin-panel-layout">
             <AdminNavigation allowedSections={allowedSections} section={section} busy={busy !== null}
               membersBadgeCount={isPrimaryAdminAccount ? newMemberUnreadCount : 0} onNavigate={navigate} />
@@ -428,31 +428,32 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
             {access.isPrimaryAdmin && section === 'administrators' && <AdminAdministrators />}
             {access.isPrimaryAdmin && section === 'activity' && <AdminActivity />}
             {access.isPrimaryAdmin && section === 'service-requests' && <AdminServiceRequests />}
-            {access.isAdmin && section === 'overview' && <AdminAnalytics
+            {section === 'overview' && <AdminAnalytics
               isPrimaryAdmin={isPrimaryAdminAccount}
             />}
-            {access.isAdmin && section === 'games' && <AdminGames />}
-            {access.isAdmin && section === 'daily-games' && <AdminDailyGames />}
-            {access.isAdmin && section === 'daily-tasks' && <AdminDailyTasks />}
-            {access.isAdmin && section === 'social' && <>
+            {section === 'games' && <AdminGames />}
+            {section === 'daily-games' && <AdminDailyGames />}
+            {section === 'daily-tasks' && <AdminDailyTasks />}
+            {section === 'social' && <>
               <AdminAppIdentity />
               <AdminSocialFeatures />
               <AdminMobileApps />
             </>}
-            {access.isAdmin && section === 'buttons' && <AdminButtons
+            {section === 'buttons' && <AdminButtons
               accountName={currentAccount?.displayName ?? 'Admin'}
               onEnterRoom={(code, name) => onEnterRoom(code, name)}
             />}
-            {access.isAdmin && section === 'avatars' && <AdminAvatars />}
-            {access.isAdmin && section === 'room-themes' && <AdminRoomThemes />}
-            {access.isAdmin && section === 'bot-settings' && <AdminBotSettings />}
-            {access.isAdmin && section === 'public-rooms' && <AdminPublicRooms
+            {section === 'avatars' && <AdminAvatars />}
+            {section === 'room-themes' && <AdminRoomThemes />}
+            {section === 'bot-settings' && <AdminBotSettings />}
+            {section === 'public-rooms' && <AdminPublicRooms
+              isAdmin={access.isAdmin}
               isPrimaryAdmin={access.isPrimaryAdmin}
               canViewReports={canAccessAdminSection(access, 'reports')}
               onEnterRoom={(code, returnToAdminRoomCode, isAdminControlRoom) =>
                 onEnterRoom(code, currentAccount?.displayName ?? 'Asıl Admin', returnToAdminRoomCode, isAdminControlRoom)}
             />}
-            {access.isAdmin && section === 'themes' && (
+            {section === 'themes' && (
               <section className="admin-section">
                 <h2>Uygulama görünümü</h2>
                 <p className="account-empty">Yeni görünüm açıldığında kullanıcılar profil menüsünden klasik veya yeni görünümü seçebilir. Gündüz ve gece saatlere göre otomatik değişir.</p>
@@ -487,7 +488,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
                 <p className="account-empty">Sitenin tamamını görmek için “Siteye dön” düğmesini kullanabilirsin.</p>
               </section>
             )}
-            {access.isAdmin && section === 'members' && <AdminMembers
+            {section === 'members' && <AdminMembers
               accountId={currentAccount?.id ?? null}
               isPrimaryAdmin={isPrimaryAdminAccount}
               newMemberNotifications={newMemberNotifications}
@@ -516,7 +517,7 @@ export function AdminPanel({ onClose, onEnterRoom, seasonPreview, onSeasonPrevie
               </form>
             </section>}
 
-            {access.isAdmin && (
+            {section && (
               <>
                 {section === 'recovery' && <section className="admin-section">
                   <h2>Hesap kurtarma</h2>

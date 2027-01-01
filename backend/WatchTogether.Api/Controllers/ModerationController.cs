@@ -34,16 +34,18 @@ public sealed class ModerationController(
         var isPrimaryAdmin = moderation.IsAdmin(accountId);
         var delegated = isPrimaryAdmin ? null : await moderation.GetDelegatedAdminAsync(accountId, cancellationToken);
         var isAdmin = isPrimaryAdmin || delegated is not null;
+        var menus = isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() :
+            await new RoleAuthorizationStore(db).GetMenusAsync(accountId, cancellationToken);
         var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
         var isInvisible = isAdmin && await moderation.IsInvisibleModeEnabledAsync(accountId, cancellationToken);
         var goldEnabled = await db.GetAsync<bool?>("settings/socialFeatures/gold", cancellationToken) ?? true;
         var canViewGameRooms = goldEnabled && (isPrimaryAdmin ||
             delegated?.Menus?.Contains("game-rooms", StringComparer.Ordinal) == true ||
             await db.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), cancellationToken) ||
-            await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken));
+            await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", cancellationToken));
         Response.Headers.CacheControl = "no-store";
         return Ok(new ModerationAccessDto(isAdmin, maximumBanMinutes > 0, maximumBanMinutes,
-            isPrimaryAdmin, isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() : delegated?.Menus ?? [], isInvisible,
+            isPrimaryAdmin, menus, isInvisible,
             canViewGameRooms));
     }
 
@@ -115,14 +117,18 @@ public sealed class ModerationController(
     public async Task<IActionResult> Administrators(CancellationToken cancellationToken)
     {
         if (!IsAdmin()) return Forbid();
-        var records = await db.GetAsync<Dictionary<string, FirebaseDelegatedAdminRecord>>("moderation/admins", cancellationToken);
-        var administrators = (records?.Values.AsEnumerable() ?? []).Where(record => !moderation.IsAdmin(record.AccountId)).ToArray();
+        var assignments = await db.GetAsync<Dictionary<string, CustomRoleAssignment>>("customRoles/accounts", cancellationToken);
+        var administrators = (assignments ?? [])
+            .Where(item => item.Value?.RoleIds?.Contains(RoleAuthorizationStore.AdminRoleId) == true &&
+                Guid.TryParseExact(item.Key, "N", out var id) && !moderation.IsAdmin(id))
+            .Select(item => Guid.ParseExact(item.Key, "N")).ToArray();
         var accounts = await Task.WhenAll(administrators.Select(record =>
-            db.GetAsync<FirebaseAccountRecord>($"accounts/{record.AccountId:N}", cancellationToken)));
+            db.GetAsync<FirebaseAccountRecord>($"accounts/{record:N}", cancellationToken)));
+        var permissions = await Task.WhenAll(administrators.Select(id => moderation.GetDelegatedAdminAsync(id, cancellationToken)));
         Response.Headers.CacheControl = "no-store";
         return Ok(administrators.Select((record, index) => new
         {
-            record.AccountId, menus = record.Menus ?? [], record.CreatedAt,
+            accountId = record, menus = permissions[index]?.Menus ?? [], createdAt = 0,
             displayName = accounts[index]?.DisplayName ?? "Hesap bulunamadı",
             email = accounts[index]?.Email ?? ""
         }).ToArray());
@@ -133,39 +139,16 @@ public sealed class ModerationController(
     {
         if (!TryGetAccount(out var actorId)) return Unauthorized();
         if (!moderation.IsAdmin(actorId)) return Forbid();
-        if (request.Menus is null || request.Menus.Any(menu => !AdminPermissions.Menus.Contains(menu)))
-            return BadRequest(new { detail = "Geçerli yönetim menüleri seç." });
-        var account = await FindAccountByEmailAsync(request.Email, cancellationToken);
-        if (account is null) return NotFound(new { detail = "Bu e-posta ile kayıtlı hesap bulunamadı." });
-        if (moderation.IsAdmin(account.Id))
-            return BadRequest(new { detail = "Asıl Admin yetkileri bu ekrandan değiştirilemez." });
-        if (account.IsGuest || account.IsBot)
-            return BadRequest(new { detail = "Yalnızca üye hesaplarına adminlik atanabilir." });
-        var path = $"moderation/admins/{account.Id:N}";
-        var previous = await moderation.GetDelegatedAdminAsync(account.Id, cancellationToken);
-        await db.PatchRootAsync(new Dictionary<string, object?>
-        {
-            [path] = new FirebaseDelegatedAdminRecord(account.Id, actorId,
-                previous?.CreatedAt ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                request.Menus.Distinct(StringComparer.Ordinal).Order().ToArray()),
-            [$"moderation/adminHistory/{account.Id:N}"] = true
-        }, cancellationToken);
-        return NoContent();
+        await Task.CompletedTask;
+        return StatusCode(StatusCodes.Status410Gone, new { detail = "Admin atamaları ve menü yetkileri artık rollerden yönetilir." });
     }
 
     [HttpDelete("admins/{accountId:guid}")]
     public async Task<IActionResult> RemoveAdministrator(Guid accountId, CancellationToken cancellationToken)
     {
         if (!IsAdmin()) return Forbid();
-        if (moderation.IsAdmin(accountId))
-            return BadRequest(new { detail = "Asıl Admin yetkileri kaldırılamaz." });
-        if (await moderation.GetDelegatedAdminAsync(accountId, cancellationToken) is not null)
-            await db.PatchRootAsync(new Dictionary<string, object?>
-            {
-                [$"moderation/admins/{accountId:N}"] = null,
-                [$"moderation/adminHistory/{accountId:N}"] = true
-            }, cancellationToken);
-        return NoContent();
+        await Task.CompletedTask;
+        return StatusCode(StatusCodes.Status410Gone, new { detail = "Admin atamaları artık rollerden yönetilir." });
     }
 
     [HttpPost("reports")]

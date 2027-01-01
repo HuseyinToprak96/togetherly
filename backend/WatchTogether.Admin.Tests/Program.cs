@@ -685,14 +685,32 @@ async Task CheckGoldPartyAccess()
     var gameRoomsAdmin = Guid.NewGuid();
     var gamesAdmin = Guid.NewGuid();
     var otherAdmin = Guid.NewGuid();
-    await isolatedDatabase.TryCreateAsync($"moderation/admins/{roomsAdmin:N}",
-        new FirebaseDelegatedAdminRecord(roomsAdmin, admin, 0, ["public-rooms"]));
-    await isolatedDatabase.TryCreateAsync($"moderation/admins/{gameRoomsAdmin:N}",
-        new FirebaseDelegatedAdminRecord(gameRoomsAdmin, admin, 0, ["game-rooms"]));
-    await isolatedDatabase.TryCreateAsync($"moderation/admins/{gamesAdmin:N}",
-        new FirebaseDelegatedAdminRecord(gamesAdmin, admin, 0, ["games"]));
-    await isolatedDatabase.TryCreateAsync($"moderation/admins/{otherAdmin:N}",
-        new FirebaseDelegatedAdminRecord(otherAdmin, admin, 0, ["reports"]));
+    var menuOnlyMember = Guid.NewGuid();
+    await SetAdminFixtureAsync(isolatedDatabase, roomsAdmin, "public-rooms");
+    await SetAdminFixtureAsync(isolatedDatabase, gameRoomsAdmin, "game-rooms");
+    await SetAdminFixtureAsync(isolatedDatabase, gamesAdmin, "games");
+    await SetAdminFixtureAsync(isolatedDatabase, otherAdmin, "reports");
+    await SetAdminFixtureAsync(isolatedDatabase, menuOnlyMember, "public-rooms", "game-rooms");
+    await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"customRoles/accounts/{menuOnlyMember:N}"] = new CustomRoleAssignment([menuOnlyMember])
+    });
+    Check(await new ModerationService(isolatedDatabase, config).CanAccessAdminMenuAsync(menuOnlyMember, "public-rooms"),
+        "a role can grant public room management without admin identity");
+    var menuOnlyModeration = new ModerationService(isolatedDatabase, config);
+    var menuOnlyPresence = new RoomPresence();
+    var menuOnlyHub = new TestHubContext();
+    var gameAccess = new AdminGameRoomAccessController(isolatedDatabase, menuOnlyModeration, menuOnlyPresence, menuOnlyHub);
+    var goldAccess = new AdminGoldPartyController(isolatedDatabase, menuOnlyModeration, menuOnlyPresence, menuOnlyHub);
+    var meetingAccess = new AdminMeetingPointController(isolatedDatabase, menuOnlyModeration, menuOnlyPresence, menuOnlyHub);
+    As(gameAccess, menuOnlyMember);
+    As(goldAccess, menuOnlyMember);
+    As(meetingAccess, menuOnlyMember);
+    Check(await gameAccess.SetAccess(menuOnlyMember, new(true), default) is ForbidResult &&
+          await goldAccess.SetPublicAccess(new(true), default) is ForbidResult &&
+          await meetingAccess.SetAccess(menuOnlyMember, new(true), default) is ForbidResult &&
+          await meetingAccess.SetAllUsersAccess(new(true), default) is ForbidResult,
+        "panel access alone cannot grant restricted room access");
     await isolatedDatabase.TryCreateAsync($"accounts/{gameRoomsMember:N}",
         new FirebaseAccountRecord(gameRoomsMember, "", "", "Game member", "", 0));
     await isolatedDatabase.PatchRootAsync(new Dictionary<string, object?>
@@ -705,7 +723,7 @@ async Task CheckGoldPartyAccess()
         Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is not null &&
               await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is not null,
             "primary, public-room and game-room authorized members can enter Altın Partisi");
-    foreach (var account in new Guid?[] { null, other, gamesAdmin, otherAdmin })
+    foreach (var account in new Guid?[] { null, other, gamesAdmin, otherAdmin, menuOnlyMember })
         Check(await goldRooms.GetAsync(GoldParty.RoomId, account) is null &&
               await goldRooms.GetByCodeAsync(GoldParty.JoinCode, account) is null,
             "accounts without game-room or public-room permission cannot enter Altın Partisi");
@@ -715,7 +733,7 @@ async Task CheckGoldPartyAccess()
         ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
     };
     foreach (var (account, expected) in new[]
-             { (admin, true), (roomsAdmin, true), (gameRoomsAdmin, true), (gameRoomsMember, true), (gamesAdmin, false), (otherAdmin, false), (other, false) })
+             { (admin, true), (roomsAdmin, true), (gameRoomsAdmin, true), (gameRoomsMember, true), (gamesAdmin, false), (otherAdmin, false), (menuOnlyMember, false), (other, false) })
     {
         controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, account.ToString())], "test"));
@@ -823,8 +841,6 @@ async Task CheckGoldPartyAccess()
             ownerReportTargetId, "", "", "Moderatör", "", reportCreatedAt),
         [$"accounts/{ownerReportAdminId:N}"] = new FirebaseAccountRecord(
             ownerReportAdminId, "", "", "Admin", "", reportCreatedAt),
-        [$"moderation/admins/{ownerReportAdminId:N}"] =
-            new FirebaseDelegatedAdminRecord(ownerReportAdminId, ownerReportOwnerId, 0, ["reports"]),
         [$"rooms/{ownerReportRoomId:N}"] = new FirebaseRoomRecord
         {
             Id = ownerReportRoomId,
@@ -834,6 +850,7 @@ async Task CheckGoldPartyAccess()
             CameraAllowedAccountIds = [ownerReportTargetId]
         }
     });
+    await SetAdminFixtureAsync(isolatedDatabase, ownerReportAdminId, "reports");
     var ownerReportController = new ModerationController(isolatedDatabase, goldRooms,
         new ModerationService(isolatedDatabase, config), ownerReportPresence, null!, null!, new TestHubContext())
     {
@@ -1993,6 +2010,13 @@ void Check(bool valid, string message)
     if (!valid) throw new Exception(message);
     Console.WriteLine($"PASS {message}");
 }
+static Task SetAdminFixtureAsync(FirebaseRealtimeDatabase db, Guid accountId, params string[] menus) =>
+    db.PatchRootAsync(new Dictionary<string, object?>
+    {
+        [$"customRoles/catalog/roles/{accountId:N}"] = new CustomRole(accountId, "Test role", "#64748B", menus),
+        [$"customRoles/accounts/{accountId:N}"] = new CustomRoleAssignment([RoleAuthorizationStore.AdminRoleId, accountId]),
+        [$"moderation/adminHistory/{accountId:N}"] = true
+    });
 {
     var bottlePresence = new RoomPresence();
     var bottleClients = new TestCallerClients(hub.Proxy);
@@ -2109,10 +2133,9 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"accounts/{dailySeenMember:N}"] = new FirebaseAccountRecord(dailySeenMember, "", "", "Member", "", 0),
     [$"accounts/{dailySeenOther:N}"] = new FirebaseAccountRecord(dailySeenOther, "", "", "Other", "", 0),
     [$"accounts/{dailySeenGuest:N}"] = new FirebaseAccountRecord(dailySeenGuest, "", "", "Guest", "", 0, IsGuest: true),
-    [$"wallets/{dailySeenMember:N}"] = new FirebaseWalletRecord { Balance = 42, DailyTasksSeenPeriod = "task-period" },
-    [$"moderation/admins/{dailySeenOther:N}"] = new FirebaseDelegatedAdminRecord(
-        dailySeenOther, dailySeenMember, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), [])
+    [$"wallets/{dailySeenMember:N}"] = new FirebaseWalletRecord { Balance = 42, DailyTasksSeenPeriod = "task-period" }
 });
+await SetAdminFixtureAsync(database, dailySeenOther);
 var dailyGamesController = new DailyGamesController(dailyGames, database, moderation);
 As(dailyGamesController, dailySeenMember);
 bool IsNew(IActionResult result) => JsonSerializer.SerializeToElement(((OkObjectResult)result).Value)
@@ -2195,9 +2218,9 @@ async Task CheckBulkRights()
         {
             Balance = 50,
             DailyUsage = new() { [day] = new FirebaseDailyRoomUsageRecord { PublicRoomJoins = 20, TimeExtensions = 8, FriendRequests = 3 } }
-        },
-        [$"moderation/admins/{memberAdmin:N}"] = new FirebaseDelegatedAdminRecord(memberAdmin, admin, 0, ["members"])
+        }
     });
+    await SetAdminFixtureAsync(db, memberAdmin, "members");
     await settings.SetOperationTariffsAsync(new OperationTariffs(VoiceEntry: 2, TimeExtension: 3));
     var id = Guid.NewGuid();
     var amounts = new BulkRightsAmounts(2, 2, 2, 3, 2, 10);
@@ -2757,11 +2780,11 @@ var analyticsDelegate = Guid.NewGuid();
 var unconfiguredAdminName = Guid.NewGuid();
 await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
 {
-    [$"moderation/admins/{analyticsDelegate:N}"] = new FirebaseDelegatedAdminRecord(analyticsDelegate, admin, 1, ["overview"]),
     [$"accounts/{admin:N}"] = new FirebaseAccountRecord(admin, "", "", "Admin", "", 0),
     [$"accounts/{analyticsDelegate:N}"] = new FirebaseAccountRecord(analyticsDelegate, "", "", "Yetkili admin", "", 0),
     [$"accounts/{unconfiguredAdminName:N}"] = new FirebaseAccountRecord(unconfiguredAdminName, "", "", "Admin", "", 0)
 });
+await SetAdminFixtureAsync(reportTestDatabase, analyticsDelegate, "overview");
 var hiddenAnalyticsMatch = Guid.NewGuid();
 var hiddenAnalyticsOpponent = Guid.NewGuid();
 await gameAnalytics.RecordStartedAsync(hiddenAnalyticsMatch, "team-quiz", "oyuncu-eşleşmesi", analyticsRoomId,
@@ -2987,13 +3010,13 @@ var reportsOnlyAdmin = Guid.NewGuid();
 var roomsAndReportsAdmin = Guid.NewGuid();
 await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
 {
-    [$"moderation/admins/{roomsOnlyAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsOnlyAdmin, admin, 1, ["public-rooms"]),
-    [$"moderation/admins/{reportsOnlyAdmin:N}"] = new FirebaseDelegatedAdminRecord(reportsOnlyAdmin, admin, 1, ["reports"]),
-    [$"moderation/admins/{roomsAndReportsAdmin:N}"] = new FirebaseDelegatedAdminRecord(roomsAndReportsAdmin, admin, 1, ["public-rooms", "reports"]),
     [$"rooms/{reportRoomId:N}"] = new FirebaseRoomRecord { Id = reportRoomId, Name = "Public test", IsPublic = true },
     [$"rooms/{groupPublicRoomId:N}"] = new FirebaseRoomRecord { Id = groupPublicRoomId, Name = "Group test", IsPublic = true, OwnerAccountId = Guid.NewGuid() },
     [$"rooms/{Guid.Empty:N}"] = new FirebaseRoomRecord { Id = Guid.Empty, Name = "Private test", IsPublic = false }
 });
+await SetAdminFixtureAsync(reportTestDatabase, roomsOnlyAdmin, "public-rooms");
+await SetAdminFixtureAsync(reportTestDatabase, reportsOnlyAdmin, "reports");
+await SetAdminFixtureAsync(reportTestDatabase, roomsAndReportsAdmin, "public-rooms", "reports");
 As(reportRoomsController, roomsOnlyAdmin);
 Check(await reportRoomsController.ReportAlerts(default) is ForbidResult,
     "room report alerts require reports permission as well as public rooms permission");
@@ -3025,17 +3048,13 @@ var filteredDelegateTimeline = (ActivityAuditPage)((OkObjectResult)await activit
 Check(filteredDelegateTimeline.Entries.Length == 0, "account filtering cannot reveal a protected administrator");
 await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
 {
-    [$"moderation/admins/{roomsAndReportsAdmin:N}"] = null,
+    [$"customRoles/accounts/{roomsAndReportsAdmin:N}"] = null,
     [$"moderation/adminHistory/{roomsAndReportsAdmin:N}"] = true
 });
 var formerAdminTimeline = (ActivityAuditPage)((OkObjectResult)await activityController.Get(
     DateTime.UtcNow.ToString("yyyy-MM-dd"), roomsAndReportsAdmin, groupPublicRoomId, false, null, default)).Value!;
 Check(formerAdminTimeline.Entries.Length == 0, "former administrators remain protected in room timelines");
-await reportTestDatabase.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/admins/{roomsAndReportsAdmin:N}"] =
-        new FirebaseDelegatedAdminRecord(roomsAndReportsAdmin, admin, 1, ["public-rooms", "reports"])
-});
+await SetAdminFixtureAsync(reportTestDatabase, roomsAndReportsAdmin, "public-rooms", "reports");
 Check(await activityController.Get(DateTime.UtcNow.ToString("yyyy-MM-dd"), null, Guid.Empty,
         false, null, default) is ForbidResult,
     "public-room administrators cannot use the scoped activity timeline for private rooms");
@@ -3531,10 +3550,7 @@ using (var botServices = new ServiceCollection()
     Check(musicLive.Playback.Playing && Math.Abs(musicLive.Playback.Position - beforeAdminPause) < 0.1,
         "primary administrators can resume without seeking");
     var delegatedMusicAdmin = Guid.NewGuid();
-    await database.PatchRootAsync(new Dictionary<string, object?>
-    {
-        [$"moderation/admins/{delegatedMusicAdmin:N}"] = new FirebaseDelegatedAdminRecord(delegatedMusicAdmin, admin, 0, [])
-    });
+    await SetAdminFixtureAsync(database, delegatedMusicAdmin);
     await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, 40));
     musicLive.Members["music-admin"] = musicLive.Members["music-admin"] with { AccountId = delegatedMusicAdmin };
     await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, 20));
@@ -3903,11 +3919,7 @@ As(socialController, other);
 Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(true), default) is ForbidResult,
     "non-admins cannot enable the VS rooms tab");
 var vsButtonsAdmin = Guid.NewGuid();
-await database.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/admins/{vsButtonsAdmin:N}"] = new FirebaseDelegatedAdminRecord(
-        vsButtonsAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["buttons"])
-});
+await SetAdminFixtureAsync(database, vsButtonsAdmin, "buttons");
 As(socialController, vsButtonsAdmin);
 var vsEvents = hub.Proxy.Events.Count(name => name == "socialFeaturesChanged");
 Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(true), default) is OkObjectResult &&
@@ -3917,7 +3929,7 @@ Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(true), de
 Check(await socialController.Set(SocialFeatureSettings.VsRoomsTab, new(false), default) is OkObjectResult &&
       !await new SocialFeatureSettings(database).IsEnabledAsync(SocialFeatureSettings.VsRoomsTab),
     "button administrators can hide the VS tab again");
-await database.PatchRootAsync(new Dictionary<string, object?> { [$"moderation/admins/{vsButtonsAdmin:N}"] = null });
+await database.PatchRootAsync(new Dictionary<string, object?> { [$"customRoles/accounts/{vsButtonsAdmin:N}"] = null });
 Check(!await socialFeatures.IsEnabledAsync(SocialFeatureSettings.ModernAppearance) &&
       !(await socialFeatures.GetAsync())[SocialFeatureSettings.ModernAppearance],
     "modern appearance is disabled by default");
@@ -3935,13 +3947,8 @@ Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(fal
     "modern appearance can be disabled again");
 var appearanceThemeAdmin = Guid.NewGuid();
 var appearanceSocialAdmin = Guid.NewGuid();
-await database.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/admins/{appearanceThemeAdmin:N}"] = new FirebaseDelegatedAdminRecord(
-        appearanceThemeAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["themes"]),
-    [$"moderation/admins/{appearanceSocialAdmin:N}"] = new FirebaseDelegatedAdminRecord(
-        appearanceSocialAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["social"])
-});
+await SetAdminFixtureAsync(database, appearanceThemeAdmin, "themes");
+await SetAdminFixtureAsync(database, appearanceSocialAdmin, "social");
 As(socialController, appearanceSocialAdmin);
 Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(true), default) is ForbidResult,
     "social permission alone cannot manage modern appearance");
@@ -3951,8 +3958,8 @@ Check(await socialController.Set(SocialFeatureSettings.ModernAppearance, new(tru
     "delegated theme administrators can manage modern appearance");
 await database.PatchRootAsync(new Dictionary<string, object?>
 {
-    [$"moderation/admins/{appearanceThemeAdmin:N}"] = null,
-    [$"moderation/admins/{appearanceSocialAdmin:N}"] = null
+    [$"customRoles/accounts/{appearanceThemeAdmin:N}"] = null,
+    [$"customRoles/accounts/{appearanceSocialAdmin:N}"] = null
 });
 Check(await socialFeatures.GetDailyRoomUsageLimitsAsync() == new DailyRoomUsageLimits(10, 5),
     "daily room usage limits retain the existing default values");
@@ -5579,10 +5586,7 @@ foreach (var avatarId in new[] { "admin-gold", "admin-crimson", "admin-sovereign
     try { await publicPlayerHub.SetAvatar(avatarId); throw new Exception("non-admin selected an admin avatar in a room"); }
     catch (HubException) { }
 }
-await database.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/admins/{publicPlayerOne:N}"] = new FirebaseDelegatedAdminRecord(publicPlayerOne, admin, 0, [])
-});
+await SetAdminFixtureAsync(database, publicPlayerOne);
 foreach (var avatarId in new[] { "admin-gold", "admin-crimson" })
 {
     await publicPlayerHub.SetAvatar(avatarId);
@@ -5599,7 +5603,7 @@ await publicPlayerHub.SetAvatar("aurora-fox");
 Check(publicGameLive.Members["public-player-one"].AvatarId == "aurora-fox",
     "delegated admins can select paid avatars in a room without owning them");
 await database.DeleteAsync("settings/avatarOptions/aurora-fox");
-await database.DeleteAsync($"moderation/admins/{publicPlayerOne:N}");
+await database.DeleteAsync($"customRoles/accounts/{publicPlayerOne:N}");
 foreach (var avatarId in new[] { "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
     await wallet.AddAvatarAsync(publicPlayerOne, avatarId, purchase: false);
 foreach (var avatarId in new[] { "hero-star", "hero-lightning", "hero-moon", "hero-nature", "astronaut", "wizard", "pirate", "ghost", "bee", "mushroom", "octopus", "aurora-fox", "moon-cat", "panda-star", "coral-axolotl", "cloud-dragon", "neon-robot", "berry-frog", "star-owl", "cosmic-whale", "meadow-bunny" })
@@ -6196,11 +6200,7 @@ Check(privateRoomOwnerClients.GroupEvents.Where(e => e.Method == "privateRoomPar
     "owner arrival is sent to the absent invitee's account group");
 await privateRoomOwnerHub.SetRoomLocked(true);
 var buttonAdmin = Guid.NewGuid();
-await database.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/admins/{buttonAdmin:N}"] =
-        new FirebaseDelegatedAdminRecord(buttonAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["buttons"])
-});
+await SetAdminFixtureAsync(database, buttonAdmin, "buttons");
 Check(await moderation.CanAccessAdminMenuAsync(buttonAdmin, "buttons"),
     "delegated administrators can receive button-settings permissions");
 var adminRoomRequest = await adminRoomJoinRequests.CreateAsync(previewOwner, "Owner", privatePreviewRoom.Id);
@@ -8133,11 +8133,7 @@ Check(sharedAdminLiveRoom is { IsClosed: false } &&
       (await rooms.GetAdminControlRoomAsync(admin)).Id == sharedAdminRoom.Id,
     "the shared admin room remains available when its last member leaves");
 var publicRoomControlAdmin = Guid.NewGuid();
-await database.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/admins/{publicRoomControlAdmin:N}"] =
-        new FirebaseDelegatedAdminRecord(publicRoomControlAdmin, admin, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), ["public-rooms"])
-});
+await SetAdminFixtureAsync(database, publicRoomControlAdmin, "public-rooms");
 var delegatedControlHub = ManagedHub("delegated-control-room", publicRoomControlAdmin);
 var delegatedControlSnapshot = await delegatedControlHub.JoinRoom(sharedAdminRoom.JoinCode, "Admin");
 Check(delegatedControlSnapshot.RoomId == sharedAdminRoom.Id && delegatedControlSnapshot.IsAdminControlRoom &&
@@ -10141,14 +10137,14 @@ Check((await authController.MarkUpdateNotesSeen(new UpdateNotesSeenRequest("bad.
           await roleController.Administrators(default) is ForbidResult,
         "non-admins cannot change invisible mode or manage administrators");
     As(roleController, admin);
-    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["administrators"]), default) is BadRequestObjectResult,
-        "admin-management permission cannot be delegated");
-    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["avatars"]), default) is NoContentResult &&
-          await moderation.IsAdministratorAsync(delegatedId) && !moderation.IsAdmin(delegatedId) &&
+    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["administrators"]), default) is ObjectResult { StatusCode: 410 },
+        "legacy administrator assignment is disabled");
+    await SetAdminFixtureAsync(database, delegatedId, "avatars");
+    Check(await moderation.IsAdministratorAsync(delegatedId) && !moderation.IsAdmin(delegatedId) &&
           await moderation.CanAccessAdminMenuAsync(delegatedId, "avatars") &&
           !await moderation.CanAccessAdminMenuAsync(delegatedId, "gold") &&
           !await moderation.CanBanAsync(delegatedId),
-        "root assigns only the selected menu without granting root or ban rights");
+        "admin role grants only the selected menu without granting root or ban rights");
     As(roleController, delegatedId);
     var delegatedAccess = (ModerationAccessDto)((OkObjectResult)(await roleController.Me(default)).Result!).Value!;
     Check(delegatedAccess.IsAdmin && !delegatedAccess.IsPrimaryAdmin && delegatedAccess.Menus.SequenceEqual(["avatars"]) &&
@@ -10183,18 +10179,20 @@ Check((await authController.MarkUpdateNotesSeen(new UpdateNotesSeenRequest("bad.
           await moderation.CanSelectAvatarAsync(delegatedId, "upload-0123456789abcdef0123456789abcdef"),
         "primary and delegated administrators can select regular, admin-only, and uploaded avatars");
     As(roleController, admin);
-    Check(await roleController.SetAdministrator(new("registration-test@example.invalid", ["members", "ban"]), default) is NoContentResult &&
-          !await moderation.CanAccessAdminMenuAsync(delegatedId, "avatars") &&
+    await SetAdminFixtureAsync(database, delegatedId, "members", "ban");
+    Check(!await moderation.CanAccessAdminMenuAsync(delegatedId, "avatars") &&
           await moderation.CanAccessAdminMenuAsync(delegatedId, "members") &&
           await moderation.MaximumBanMinutesAsync(delegatedId) == 1440,
         "permission edits revoke old menus and enable new menus immediately");
     As(avatarController, delegatedId);
     Check(await avatarController.Add("Test avatar", null, default) is ForbidResult,
         "revoked menu is rejected on the next request");
-    Check(await roleController.RemoveAdministrator(admin, default) is BadRequestObjectResult &&
+    Check(await roleController.RemoveAdministrator(admin, default) is ObjectResult { StatusCode: 410 } &&
           await moderation.IsAdministratorAsync(admin),
         "configured root administrators cannot be removed");
-    Check(await roleController.RemoveAdministrator(delegatedId, default) is NoContentResult &&
+    var customRolesController = new AdminCustomRolesController(database, moderation);
+    As(customRolesController, admin);
+    Check(await customRolesController.SetAccountRoles(delegatedId, new([]), default) is NoContentResult &&
           !await moderation.IsAdministratorAsync(delegatedId) &&
           !await moderation.CanAccessAdminMenuAsync(delegatedId, "members") &&
           (await moderation.GetProtectedAdminAccountsAsync()).Contains(delegatedId),

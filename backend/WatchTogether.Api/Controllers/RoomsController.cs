@@ -165,9 +165,9 @@ public sealed class RoomsController(
             (await database.GetAsync<bool>(MeetingPoint.AllUsersAccessPath, HttpContext.RequestAborted) ||
              await database.GetAsync<bool>(MeetingPoint.AccessPath(accountId), HttpContext.RequestAborted));
         var canViewGameRooms = accountId != Guid.Empty &&
-            (await moderation.CanAccessAdminMenuAsync(accountId, "game-rooms", HttpContext.RequestAborted) ||
+            (await moderation.CanAccessAdminRoomMenuAsync(accountId, "game-rooms", HttpContext.RequestAborted) ||
              await database.GetAsync<bool>(GameRoomAccess.AccessPath(accountId), HttpContext.RequestAborted) ||
-             await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted));
+             await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted));
         var goldPartyPublic = await database.GetAsync<bool>(GoldParty.PublicAccessPath, HttpContext.RequestAborted);
         var goldEnabled = await features.IsEnabledAsync(SocialFeatureSettings.Gold, HttpContext.RequestAborted);
         var featuredRoomId = await FeaturedPublicRoom.GetAsync(database, HttpContext.RequestAborted);
@@ -361,7 +361,7 @@ public sealed class RoomsController(
         Guid? accountId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var idValue) ? idValue : null;
         if (accountId is { } controlRoomAdmin &&
             await rooms.GetByCodeForAdminControlRoomAsync(code, controlRoomAdmin) is { } controlRoom)
-            return await moderation.CanAccessAdminMenuAsync(controlRoomAdmin, "public-rooms")
+            return await moderation.CanAccessAdminRoomMenuAsync(controlRoomAdmin, "public-rooms")
                 ? Ok(controlRoom with { Members = [] })
                 : NotFound();
         var room = accountId is { } adminId && moderation.IsAdmin(adminId)
@@ -382,7 +382,7 @@ public sealed class RoomsController(
         var isPrimaryAdmin = moderation.IsAdmin(accountId);
         var controlRoom = await rooms.GetByCodeForAdminControlRoomAsync(code, accountId);
         if (controlRoom is not null)
-            return await moderation.CanAccessAdminMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted)
+            return await moderation.CanAccessAdminRoomMenuAsync(accountId, "public-rooms", HttpContext.RequestAborted)
                 ? Ok(controlRoom with { Members = [] })
                 : NotFound();
         var existing = isPrimaryAdmin

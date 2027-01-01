@@ -25,9 +25,7 @@ export function canAccessAdminSection(access: ModerationAccess | null, section: 
   if (!access) return false
   if (access.isPrimaryAdmin) return true
   if (section === 'administrators' || section === 'activity' || section === 'service-requests') return false
-  return access.isAdmin
-    ? access.menus.includes(section === 'bot-settings' ? 'public-rooms' : section === 'daily-games' || section === 'daily-tasks' ? 'social' : section)
-    : section === 'ban' && access.canBan
+  return access.menus.includes(section === 'bot-settings' ? 'public-rooms' : section === 'daily-games' || section === 'daily-tasks' ? 'social' : section)
 }
 
 export function canAccessGameRooms(access: ModerationAccess | null): boolean {

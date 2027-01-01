@@ -16,6 +16,7 @@ internal static class CustomRoleTests
         var guest = Guid.NewGuid();
         var bot = Guid.NewGuid();
         var delegated = Guid.NewGuid();
+        var oldNamedAdmin = Guid.NewGuid();
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Firebase:DatabaseUrl"] = "https://example.test",
@@ -31,9 +32,14 @@ internal static class CustomRoleTests
             [$"accounts/{member:N}"] = Account(member) with { AvatarId = "fox" },
             [$"accounts/{guest:N}"] = Account(guest) with { IsGuest = true },
             [$"accounts/{bot:N}"] = Account(bot) with { IsBot = true },
+            [$"accounts/{delegated:N}"] = Account(delegated),
+            [$"customRoles/catalog/roles/{oldNamedAdmin:N}"] = new CustomRole(oldNamedAdmin, "Admin", "#112233"),
             [$"moderation/admins/{delegated:N}"] = new FirebaseDelegatedAdminRecord(delegated, admin, 0, ["members"])
         });
 
+        Check(!await moderation.IsAdministratorAsync(delegated) &&
+              !await moderation.CanAccessAdminMenuAsync(delegated, "members"),
+            "legacy administrator records do not grant access");
         Check(await unauthorized.List(default) is ForbidResult, "non-admin cannot list roles");
         Check(await unauthorized.Create(new("x", "#123456"), default) is ForbidResult, "non-admin cannot create roles");
         Check(await unauthorized.GetAccountRoles(member, default) is ForbidResult, "non-admin cannot read assignments");
@@ -45,6 +51,13 @@ internal static class CustomRoleTests
         Check(await controller.Create(new("Satır\nSonu", "#123456"), default) is BadRequestObjectResult, "control characters are rejected");
         Check(await controller.Create(new("Rol", "red"), default) is BadRequestObjectResult, "invalid colors are rejected");
         Check(await controller.Create(new("Rol", "#123456\n"), default) is BadRequestObjectResult, "colors cannot contain trailing characters");
+        Check(await controller.Create(new("Admin", "#123456"), default) is BadRequestObjectResult, "the system role name is reserved");
+        Check(await controller.SetAccountRoles(member, new([oldNamedAdmin]), default) is NoContentResult &&
+              !await moderation.IsAdministratorAsync(member), "an older custom role named Admin does not grant admin identity");
+        var roleList = (CustomRole[])((OkObjectResult)await controller.List(default)).Value!;
+        Check(roleList.Single(item => item.Id == RoleAuthorizationStore.AdminRoleId).IsSystem &&
+              !roleList.Single(item => item.Id == oldNamedAdmin).IsSystem,
+            "the system Admin role is distinguishable from an older custom role with the same name");
 
         var created = (OkObjectResult)await controller.Create(new("  Destek  ", "#abcdef"), default);
         var role = (CustomRole)created.Value!;
@@ -64,6 +77,45 @@ internal static class CustomRoleTests
         Check(await controller.SetAccountRoles(Guid.NewGuid(), new([role.Id]), default) is NotFoundObjectResult, "missing accounts are rejected");
         Check(await controller.SetAccountRoles(member, new([role.Id]), default) is NoContentResult, "role can be assigned");
         Check(await controller.SetAccountRoles(guest, new([role.Id]), default) is NoContentResult, "guest can receive a role");
+        Check(await controller.SetAccountRoles(guest, new([RoleAuthorizationStore.AdminRoleId]), default) is BadRequestObjectResult,
+            "guest cannot receive the system admin role");
+        Check(await controller.SetMenus(role.Id, new(["members", "public-rooms"]), default) is OkObjectResult,
+            "primary admin can configure role menus");
+        Check(await controller.SetMenus(role.Id, new(["administrators"]), default) is BadRequestObjectResult &&
+              await unauthorized.SetMenus(role.Id, new(["members"]), default) is ForbidResult,
+            "primary-only menus and unauthorized edits are rejected");
+        Check(!await moderation.IsAdministratorAsync(member) &&
+              await moderation.CanAccessAdminMenuAsync(member, "members") &&
+              (await moderation.GetAccountsWithMenuAsync("members")).Contains(member) &&
+              !await moderation.CanAccessAdminRoomMenuAsync(member, "public-rooms"),
+            "role menus grant panel access without admin identity or admin room access");
+        var memberAccessController = new ModerationController(db, null!, moderation, null!, null!, null!, null!)
+        {
+            ControllerContext = Controller(member).ControllerContext
+        };
+        var memberAccess = (ModerationAccessDto)((OkObjectResult)(await memberAccessController.Me(default)).Result!).Value!;
+        Check(!memberAccess.IsAdmin && memberAccess.Menus.Contains("members") && !memberAccess.CanViewGameRooms,
+            "menu permissions are exposed without granting admin identity or game-room access");
+        var team = (CustomRole)((OkObjectResult)concurrent.Single(result => result is OkObjectResult)).Value!;
+        Check(await controller.SetMenus(team.Id, new(["avatars"]), default) is OkObjectResult &&
+              await controller.SetAccountRoles(member, new([role.Id, team.Id]), default) is NoContentResult &&
+              await moderation.CanAccessAdminMenuAsync(member, "members") &&
+              await moderation.CanAccessAdminMenuAsync(member, "avatars") &&
+              !await moderation.IsAdministratorAsync(member),
+            "multiple ordinary roles combine menu permissions without granting admin identity");
+        Check(await controller.SetAccountRoles(member, new([role.Id]), default) is NoContentResult &&
+              !await moderation.CanAccessAdminMenuAsync(member, "avatars") &&
+              await moderation.CanAccessAdminMenuAsync(member, "members"),
+            "removing one role revokes only its menus");
+        Check(await controller.SetMenus(RoleAuthorizationStore.AdminRoleId, new(["avatars"]), default) is OkObjectResult &&
+              await controller.SetAccountRoles(delegated, new([role.Id, RoleAuthorizationStore.AdminRoleId]), default) is NoContentResult,
+            "the system admin role and another role can be assigned together");
+        Check(await moderation.IsAdministratorAsync(delegated) &&
+              await moderation.CanAccessAdminMenuAsync(delegated, "members") &&
+              await moderation.CanAccessAdminMenuAsync(delegated, "avatars") &&
+              !await moderation.CanAccessAdminMenuAsync(delegated, "gold") &&
+              (await moderation.GetAccountsWithMenuAsync("members")).Contains(delegated),
+            "admin receives the union of assigned role menus");
         var persisted = (OkObjectResult)await Controller(admin).GetAccountRoles(member, default);
         Check(((Guid[])persisted.Value!).SequenceEqual([role.Id]), "assignment persists across controller instances");
         Check(!await moderation.IsAdministratorAsync(member), "a custom role does not grant admin access");
@@ -74,8 +126,21 @@ internal static class CustomRoleTests
         var membersResult = (OkObjectResult)await membersController.Members(null, cancellationToken: default);
         var memberRows = (AdminMemberDto[])membersResult.Value!.GetType().GetProperty("members")!.GetValue(membersResult.Value)!;
         var listedMember = memberRows.Single(item => item.Id == member);
-        Check(listedMember.AvatarId == "fox" && listedMember.Roles.Single() == role,
+        Check(listedMember.AvatarId == "fox" &&
+              listedMember.Roles.Single() is { } listedRole && listedRole.Id == role.Id &&
+              listedRole.Name == role.Name && listedRole.Color == role.Color,
             "member listing includes the persisted avatar and colored role for delegated administrators");
+        Check(memberRows.Single(item => item.Id == delegated).Roles.Any(item => item.Id == RoleAuthorizationStore.AdminRoleId),
+            "member listing includes the system admin role");
+        Check(await controller.SetMenus(role.Id, new([]), default) is OkObjectResult &&
+              !await moderation.CanAccessAdminMenuAsync(delegated, "members") &&
+              !(await moderation.GetAccountsWithMenuAsync("members")).Contains(delegated) &&
+              !await moderation.CanAccessAdminMenuAsync(member, "members"),
+            "changing a role immediately revokes its menus");
+        Check(await controller.SetAccountRoles(delegated, new([role.Id]), default) is NoContentResult &&
+              !await moderation.IsAdministratorAsync(delegated) &&
+              (await moderation.GetProtectedAdminAccountsAsync()).Contains(delegated),
+            "removing the admin role revokes access and preserves audit privacy");
 
         handler.FailNextPatch = true;
         try

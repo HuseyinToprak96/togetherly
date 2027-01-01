@@ -26,11 +26,11 @@ test('root sees all menus while delegated administrators see only assigned menus
   assert.equal(canAccessAdminSection({ ...delegated, menus: [] }, 'members'), false)
 })
 
-test('legacy ban moderators retain only the ban menu and missing access grants nothing', () => {
+test('role menus work without admin identity and missing menus grant no panel access', () => {
   for (const [section] of ADMIN_SECTIONS) {
-    assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false, canBan: true }, section), section === 'ban')
+    assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false }, section), delegated.menus.includes(section))
     assert.equal(canAccessAdminSection(null, section), false)
-    assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false, canBan: false }, section), false)
+    assert.equal(canAccessAdminSection({ ...delegated, isAdmin: false, menus: [], canBan: true }, section), false)
   }
 })
 

@@ -45,7 +45,7 @@ export function AdminMemberRoles({ member, roles, open, onOpen, onClose, onSaved
           <legend>{member.displayName} rolleri</legend>
           {roles.map((role) => <label key={role.id} className="admin-role-option">
             <input type="checkbox" checked={selected.includes(role.id)}
-              disabled={!selected.includes(role.id) && selected.length >= 20}
+              disabled={member.isGuest && role.isSystem || !selected.includes(role.id) && selected.length >= 20}
               onChange={(event) => setSelected((current) => event.target.checked
                 ? [...current, role.id] : current.filter((id) => id !== role.id))} />
             <RoleBadge role={role} />

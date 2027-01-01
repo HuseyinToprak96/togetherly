@@ -306,7 +306,7 @@ public sealed partial class RoomHub(
             throw new HubException("Odaya katılmak için üye ol veya giriş yap.");
         if (forceVisibleAdmin &&
             (!Guid.TryParse(Context.User?.FindFirstValue(ClaimTypes.NameIdentifier), out var adminAccountId) ||
-             !await moderation.CanAccessAdminMenuAsync(adminAccountId, "public-rooms", Context.ConnectionAborted)))
+             !await moderation.CanAccessAdminRoomMenuAsync(adminAccountId, "public-rooms", Context.ConnectionAborted)))
             throw new HubException("Görünür oda izleme için public oda yönetimi yetkisi gerekir.");
         await socialFeatures.ChangeGate.WaitAsync(Context.ConnectionAborted);
         try
@@ -331,7 +331,7 @@ public sealed partial class RoomHub(
                 var controlRoom = await rooms.GetByCodeForAdminControlRoomAsync(code ?? "", controlRoomAdmin);
                 if (controlRoom is not null)
                 {
-                    if (!await moderation.CanAccessAdminMenuAsync(controlRoomAdmin, "public-rooms", Context.ConnectionAborted))
+                    if (!await moderation.CanAccessAdminRoomMenuAsync(controlRoomAdmin, "public-rooms", Context.ConnectionAborted))
                         return null;
                     hasAdminJoinGrant = true;
                     return controlRoom;
