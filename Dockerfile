@@ -9,6 +9,7 @@ RUN npm run build
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
 WORKDIR /src
 COPY backend/ backend/
+COPY --from=web /src/frontend/src/lib/newYearWishes.json frontend/src/lib/newYearWishes.json
 COPY --from=web /src/backend/WatchTogether.Api/wwwroot backend/WatchTogether.Api/wwwroot
 RUN dotnet publish backend/WatchTogether.Api -c Release -o /app
 

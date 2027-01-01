@@ -94,6 +94,7 @@ export function AdminActivity() {
             </span>
           </div>
           <strong>{entry.description}</strong>
+          {entry.wishText && <p><b>Dilek:</b> {entry.wishText}</p>}
           <p><b>Kullanıcı:</b> {entry.accountName ?? 'Kaydedilmedi'}</p>
           <p><b>Yer:</b> {entry.roomName ?? (entry.roomId ? 'Oda adı kaydedilmedi' : entry.source === 'ui' ? 'Ekran bilgisi yukarıda' : 'Oda bilgisi yok')}</p>
           {entry.outcome === 'observed' && <p className="admin-log-note">Bu hareketin sonucu doğrulanmadı.</p>}

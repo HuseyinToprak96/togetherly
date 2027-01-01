@@ -86,6 +86,30 @@ Check(await uiController.Record(new UiActivityRequest("room", "game-okey101", nu
     "client receives an explicit failure when its event cannot be saved");
 Check(await uiController.Record(new UiActivityRequest("room", "arbitrary-sensitive-text", null)) is BadRequestResult,
     "client event labels are allowlisted");
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, "arbitrary-sensitive-text", primary)) is BadRequestResult &&
+      await uiController.RecordWish(new NewYearWishViewRequest(100, "invalid", primary)) is BadRequestResult,
+    "wish events reject unknown catalog entries and arbitrary text");
+var firstWish = "Yeni yılda kalbinin istediği güzellikler birer birer kapını çalsın.";
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, other)) is ConflictResult &&
+      await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, null)) is ConflictResult,
+    "wish events cannot be attributed to a different or anonymous account");
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is StatusCodeResult { StatusCode: 503 },
+    "failed wish audit writes return an explicit failure");
+handler.FailWrites = false;
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is NoContentResult,
+    "a signed-in user's wish view is recorded");
+var wishAudit = await audit.QueryAsync(day, primary, null, false, null, default);
+Check(wishAudit.Entries.Any(entry => entry.Action == "lobby.new-year-wish" && entry.WishText == firstWish &&
+      entry.AccountId == primary), "wish audit entries preserve the authenticated user and exact wish");
+uiController.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, primary)) is ConflictResult,
+    "a signed-in user's failed wish cannot be retried anonymously");
+Check(await uiController.RecordWish(new NewYearWishViewRequest(0, firstWish, null)) is NoContentResult,
+    "anonymous wish views are recorded without inventing an account");
+var anonymousAudit = await audit.QueryAsync(day, null, null, false, null, default);
+Check(anonymousAudit.Entries.Any(entry => entry.Action == "lobby.new-year-wish" && entry.AccountId is null &&
+      entry.AccountName == "Oturum açılmamış ziyaretçi" && entry.WishText == firstWish),
+    "anonymous wish records are labeled and include their wish");
 var controller = new AdminActivityController(audit, new ModerationService(db, config), db)
 {
     ControllerContext = new ControllerContext

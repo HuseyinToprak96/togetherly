@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -7,12 +8,23 @@ using WatchTogether.Api.Realtime;
 namespace WatchTogether.Api.Controllers;
 
 public sealed record UiActivityRequest(string Screen, string Action, Guid? RoomId);
+public sealed record NewYearWishViewRequest(int Index, string Text, Guid? AccountId);
 
 [ApiController]
 [Authorize]
 [Route("api/activity/ui")]
 public sealed class ActivityEventsController(ActivityAuditService audit, RoomPresence presence) : ControllerBase
 {
+    private sealed record Wish(string Icon, string Text);
+    private static readonly Wish[] Wishes = LoadWishes();
+    private static Wish[] LoadWishes()
+    {
+        using var stream = typeof(ActivityEventsController).Assembly.GetManifestResourceStream("NewYearWishes.json")
+            ?? throw new InvalidOperationException("Yeni yıl dilekleri yüklenemedi.");
+        return JsonSerializer.Deserialize<Wish[]>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+            ?? throw new InvalidOperationException("Yeni yıl dilekleri okunamadı.");
+    }
+
     private static readonly HashSet<string> Screens = ["lobby", "room", "admin"];
     private static readonly HashSet<string> Actions =
         ["screen", "button", "link", "select", "checkbox", "input", "room-entry", "seat", "settings", "game", "notifications", "error",
@@ -45,6 +57,21 @@ public sealed class ActivityEventsController(ActivityAuditService audit, RoomPre
         }
         var written = await audit.RecordAsync(account, User.FindFirstValue(ClaimTypes.Name), live?.Id, live?.Name,
             "ui", $"{request.Screen}.{request.Action}", request.Action == "error" ? "error" : "observed");
+        return written ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [HttpPost("new-year-wish")]
+    [AllowAnonymous]
+    [EnableRateLimiting("ui-activity")]
+    public async Task<IActionResult> RecordWish(NewYearWishViewRequest request)
+    {
+        if (request.Index < 0 || request.Index >= Wishes.Length ||
+            request.Text != Wishes[request.Index].Text) return BadRequest();
+        Guid? account = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
+        if (request.AccountId != account) return Conflict();
+        var name = account is null ? "Oturum açılmamış ziyaretçi" : User.FindFirstValue(ClaimTypes.Name);
+        var written = await audit.RecordAsync(account, name, null, null, "ui", "lobby.new-year-wish",
+            "observed", wishText: Wishes[request.Index].Text);
         return written ? NoContent() : StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 }

@@ -6,7 +6,7 @@ namespace WatchTogether.Api.Realtime;
 
 public sealed record ActivityAuditEntry(
     string Id, long Timestamp, Guid? AccountId, string? AccountName, Guid? RoomId,
-    string? RoomName, string Source, string Action, string Outcome, int? StatusCode)
+    string? RoomName, string Source, string Action, string Outcome, int? StatusCode, string? WishText = null)
 {
     public string Description => ActivityAuditDescriptions.Describe(Source, Action);
 }
@@ -16,6 +16,7 @@ public static class ActivityAuditDescriptions
     private static readonly Dictionary<string, string> UiActions = new(StringComparer.Ordinal)
     {
         ["screen"] = "Ekran açıldı", ["button"] = "Arayüzde genel işlem yaptı",
+        ["new-year-wish"] = "Yeni yıl dileğini görüntüledi",
         ["link"] = "Bağlantıya basıldı", ["select"] = "Seçim değiştirildi", ["checkbox"] = "Onay seçimi değiştirildi",
         ["input"] = "Giriş alanı değiştirildi", ["room-entry"] = "Oda seçildi", ["seat"] = "Koltuk seçildi",
         ["settings"] = "Oda ayarlarında işlem", ["game"] = "Oyun alanında işlem", ["notifications"] = "Bildirimlerde işlem",
@@ -166,12 +167,12 @@ public sealed class ActivityAuditService(FirebaseRealtimeDatabase database, ILog
     public long WriteFailures => Interlocked.Read(ref _writeFailures);
 
     public async Task<bool> RecordAsync(Guid? accountId, string? accountName, Guid? roomId, string? roomName,
-        string source, string action, string outcome, int? statusCode = null)
+        string source, string action, string outcome, int? statusCode = null, string? wishText = null)
     {
         var now = DateTimeOffset.UtcNow;
         var key = $"{now.ToUnixTimeMilliseconds():D13}-{Guid.NewGuid():N}";
         var entry = new ActivityAuditEntry(key, now.ToUnixTimeMilliseconds(), accountId,
-            Trim(accountName, 100), roomId, Trim(roomName, 100), source, action, outcome, statusCode);
+            Trim(accountName, 100), roomId, Trim(roomName, 100), source, action, outcome, statusCode, wishText);
         var day = now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var updates = new Dictionary<string, object?>();
         foreach (var index in Indexes(accountId, roomId))

@@ -18,6 +18,10 @@ npm run lint
 
 Ortam değişkenleri: `VITE_API_URL` (API farklı bir adresteyse), `VITE_API_PROXY` (dev proxy hedefi).
 
+### Yeni yıl dilekleri
+
+Yeni yıl dileği penceresi 100 dilekten rastgele seçim yapar; kullanıcı yeni dilek isteyebilir veya pencereyi yeniden açabilir. Her görüntüleme, dilek metniyle birlikte işlem günlüğüne bildirilir. Oturum açmış hesaplar hesap kimliğiyle, oturum açmamış ziyaretçiler anonim olarak görünür. Kaydedilemeyen bildirim için pencerede tekrar deneme sunulur; yeniden deneme aynı hesabı gerektirir. Başarısız bildirimler yalnızca açık sayfanın belleğinde tutulur ve yanıtı kaybolan bir istek tekrarlandığında çift kayıt oluşabilir.
+
 ### Buluşma Noktası önizlemesi
 
 `npm run dev` çalışırken `/meeting-point-preview.html` adresi örnek kullanıcılar, örnek bakiye, yerel kahve siparişleri ve örnek masa sahipliğiyle 3D tasarımı gösterir. Sahiplik teklifi oturma sırasıyla 30 saniyeliğine sunulur; kabul 5 örnek altın harcar ve örnek masa sahibinin masadan kişi çıkarmasına izin verir. Bu yalnızca geliştirme önizlemesidir: gerçek oda, yönetici izni, ses bağlantısı veya altın ödemesi oluşturmaz. Örnek veriler sayfa yenilenince sıfırlanır.

@@ -1071,8 +1071,10 @@ export const getGameAnalytics = (
 export type ActivityAuditEntry = {
   id: string; timestamp: number; accountId: string | null; accountName: string | null
   roomId: string | null; roomName: string | null; source: string; action: string; description: string
-  outcome: string; statusCode: number | null
+  outcome: string; statusCode: number | null; wishText?: string | null
 }
+export const recordNewYearWish = (index: number, text: string, accountId: string | null) =>
+  request<void>('/api/activity/ui/new-year-wish', { method: 'POST', body: JSON.stringify({ index, text, accountId }), keepalive: true })
 export type ServiceRequestEntry = {
   id: string; timestamp: number; direction: 'inbound' | 'outbound'; service: string; operation: string; description: string
   outcome: 'success' | 'error' | 'redirect'; statusCode: number | null; reason: string | null; durationMs: number

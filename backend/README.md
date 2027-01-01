@@ -138,3 +138,4 @@ Arama süresi dolduğunda sunucu sinyallemeyi durdurur ve istemcilere aramayı k
 Başlık/küçük resim YouTube, Spotify, SoundCloud ve Vimeo'nun anahtarsız oEmbed uç noktalarından alınır; ulaşılamazsa varsayılan başlık kullanılır.
 
 YouTube araması için API anahtarı sunucuya `YouTube__ApiKey` ortam değişkeniyle verilir; anahtar tarayıcıya gönderilmez. Ücretsiz kota ve kurulum için kök README'ye bakın.
+Yeni yıl dileği görüntülemeleri mevcut işlem günlüğüne, sunucunun doğruladığı dilek metni ve oturum kimliğiyle kaydedilir. Giriş yapmamış ziyaretçiler anonimdir; istek hesabı mevcut oturumla eşleşmezse kayıt reddedilir. Dilek kataloğu frontend ve API tarafından aynı JSON kaynağından kullanılır; kayıtlar mevcut işlem günlüğünün erişim ve saklama kurallarına tabidir.

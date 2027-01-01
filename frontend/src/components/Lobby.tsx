@@ -45,6 +45,7 @@ import {
   removeFriend,
   registerAccount,
   recoverAccount,
+  recordNewYearWish,
   rejectFriendRequest,
   purchaseAvatar,
   sendFriendPoke,
@@ -438,6 +439,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const createDialogRef = useRef<HTMLDialogElement>(null)
   const newYearWishDialogRef = useRef<HTMLDialogElement>(null)
   const [newYearWishIndex, setNewYearWishIndex] = useState(0)
+  const newYearWishIndexRef = useRef(0)
+  const wishRequestRef = useRef(0)
+  const [failedWishViews, setFailedWishViews] = useState<{ id: number; index: number; accountId: string | null }[]>([])
+  const [wishRetryBusy, setWishRetryBusy] = useState(false)
   const creationRequestRef = useRef(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
@@ -490,10 +495,42 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [selectedGoldPackage, setSelectedGoldPackage] = useState<GoldPackage | null>(null)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   const [buyer, setBuyer] = useState({ firstName: '', lastName: '', identityNumber: '', phone: '', address: '', city: '' })
+  const logNewYearWish = (index: number) => {
+    const requestId = ++wishRequestRef.current
+    const accountId = account?.id ?? null
+    void recordNewYearWish(index, NEW_YEAR_WISHES[index].text, accountId).catch((error: unknown) => {
+      console.error('Dilek görüntüleme günlüğe kaydedilemedi:', error)
+      setFailedWishViews((current) => [...current, { id: requestId, index, accountId }])
+    })
+  }
+  const retryWishViews = async () => {
+    if (wishRetryBusy) return
+    setWishRetryBusy(true)
+    try {
+      for (const wish of failedWishViews) {
+        try {
+          await recordNewYearWish(wish.index, NEW_YEAR_WISHES[wish.index].text, wish.accountId)
+          setFailedWishViews((current) => current.filter((entry) => entry.id !== wish.id))
+        } catch (error) {
+          console.error('Dilek görüntüleme kaydı yeniden gönderilemedi:', error)
+        }
+      }
+    } finally {
+      setWishRetryBusy(false)
+    }
+  }
+  const chooseNewYearWish = () => {
+    const index = randomNewYearWishIndex(newYearWishIndexRef.current)
+    newYearWishIndexRef.current = index
+    setNewYearWishIndex(index)
+    logNewYearWish(index)
+  }
   const showNewYearWish = () => {
-    setNewYearWishIndex((current) => randomNewYearWishIndex(current))
     const dialog = newYearWishDialogRef.current
-    if (dialog && !dialog.open) dialog.showModal()
+    if (dialog && !dialog.open) {
+      dialog.showModal()
+      chooseNewYearWish()
+    }
   }
   const loadRoomRights = useCallback((accountId: string, revision: number) =>
     getRoomRights().then((rights) => {
@@ -1998,7 +2035,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                 <div className="public-rooms-tools">
                   <div className="public-rooms-live-group">
                     {publicRooms.length > 0 && <span className="public-rooms-live"><i aria-hidden="true" />{publicActiveCount} kişi aktif</span>}
-                    <button type="button" className="new-year-wish-trigger" onClick={showNewYearWish}>
+                    <button type="button" className="new-year-wish-trigger" disabled={accountLoading} onClick={showNewYearWish}>
                       <span className="new-year-wish-trigger-icon" aria-hidden="true">✦</span>
                       <span><strong>Yeni yıl dileğin</strong><small>Sana özel güzel bir dilek aç</small></span>
                       <span className="new-year-wish-trigger-arrow" aria-hidden="true">↗</span>
@@ -2020,9 +2057,10 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                   <span className="new-year-wish-icon" aria-hidden="true">{NEW_YEAR_WISHES[newYearWishIndex].icon}</span>
                   <h2 id="new-year-wish-title">Yeni yıl dileğin</h2>
                   <p className="new-year-wish-message" aria-live="polite">{NEW_YEAR_WISHES[newYearWishIndex].text}</p>
+                  <small>Dilek görüntülemeleri işlem günlüğüne kaydedilir.</small>
+                  {failedWishViews.length > 0 && <p role="status">{failedWishViews.length} dilek görüntüleme kaydı gönderilemedi. Tekrar denemek için aynı hesap açık olmalı. <button type="button" disabled={wishRetryBusy} onClick={() => void retryWishViews()}>Tekrar dene</button></p>}
                   <div className="new-year-wish-actions">
-                    <button type="button" className="new-year-wish-again" onClick={() =>
-                      setNewYearWishIndex((current) => randomNewYearWishIndex(current))}>
+                    <button type="button" className="new-year-wish-again" onClick={chooseNewYearWish}>
                       Başka bir dilek
                     </button>
                     <button type="button" className="new-year-wish-done" onClick={() => newYearWishDialogRef.current?.close()}>
