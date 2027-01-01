@@ -25,6 +25,13 @@ const compiled = ts.transpileModule(source, {
   .replace("from '../lib/useExtension'", `from '${extension}'`)
 const { Player } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
+test('music room admin permission controls both the player and minimized controls', async () => {
+  const room = await readFile(new URL('../src/components/Room.tsx', import.meta.url), 'utf8')
+  assert.match(room, /const canControlPlayback = Boolean\(state && \(state\.listenerOnly\s*\? adminAccess\?\.isAdmin/)
+  assert.match(room, /canToggle: canControlPlayback/)
+  assert.match(room, /canPause=\{canControlPlayback\}/)
+})
+
 function harness(t, initial = {}) {
   let now = 100000
   t.mock.method(Date, 'now', () => now)
@@ -162,11 +169,11 @@ test('public song mode renders its own controls and seeks only in the permitted 
   assert.doesNotMatch(player.tree.props.className, /song-mode/)
 })
 
-test('only an administrator can pause playback in song-listening mode', (t) => {
+test('only an administrator can pause or resume playback in song-listening mode', (t) => {
   const listener = harness(t, { songMode: true, canPause: false })
   const control = () => findNodes(listener.tree, (node) => node.props?.className === 'song-mode-play')[0]
   assert.equal(control().props.disabled, true)
-  assert.match(control().props.title, /yalnızca yönetici duraklatabilir/)
+  assert.match(control().props.title, /yalnızca yönetici kontrol edebilir/)
 
   const plays = listener.adapter.plays
   listener.adapter.isPaused = true
@@ -175,12 +182,41 @@ test('only an administrator can pause playback in song-listening mode', (t) => {
   assert.equal(listener.adapter.plays, plays + 1)
   assert.deepEqual(listener.changes, [], 'an unauthorized pause must not be sent to the room')
 
+  listener.render({ canPause: false, playback: { itemId: 'song', playing: false, position: 100, updatedAt: 100000 } })
+  assert.equal(control().props.disabled, true)
+  assert.match(control().props['aria-label'], /yalnızca yönetici kontrol edebilir/)
+  const resumes = listener.adapter.plays
+  control().props.onClick()
+  assert.equal(listener.adapter.plays, resumes, 'a paused song cannot be resumed manually')
+  assert.deepEqual(listener.changes, [])
   listener.render({ canPause: true })
   assert.equal(control().props.disabled, false)
+  listener.events.pause()
+  control().props.onClick()
+  assert.equal(listener.adapter.isPaused, false, 'an administrator can resume the song')
+  listener.events.play()
+  assert.deepEqual(listener.changes.at(-1), [true, 100])
+  listener.render({ playback: { itemId: 'song', playing: true, position: 100, updatedAt: 100000 } })
+  listener.events.play()
+  control().props.onClick()
+  listener.events.pause()
+  assert.deepEqual(listener.changes.at(-1), [false, 100])
+})
 
-  listener.render({ canPause: false, playback: { itemId: 'song', playing: false, position: 100, updatedAt: 100000 } })
-  assert.equal(control().props.disabled, false)
-  assert.equal(control().props['aria-label'], 'Oynat')
+test('public room listeners cannot pause the shared player locally', (t) => {
+  const listener = harness(t, { songMode: false, queueOnly: false, canPause: false })
+  const plays = listener.adapter.plays
+  listener.adapter.isPaused = true
+  listener.events.pause()
+  assert.equal(listener.adapter.isPaused, false, 'a public listener pause must be immediately undone locally')
+  assert.equal(listener.adapter.plays, plays + 1)
+  assert.deepEqual(listener.changes, [], 'an unauthorized pause must not be sent to the room')
+
+  listener.render({ playback: { itemId: 'song', playing: false, position: 100, updatedAt: 100000 } })
+  listener.adapter.isPaused = false
+  listener.events.play()
+  assert.equal(listener.adapter.isPaused, true, 'a public listener cannot resume another member-paused song')
+  assert.deepEqual(listener.changes, [], 'an unauthorized resume must not be sent to the room')
 })
 
 test('touch and keyboard seeking do not leave a stale progress preview', (t) => {

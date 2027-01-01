@@ -4420,7 +4420,7 @@ public sealed partial class RoomHub(
     {
         var (live, me) = Current();
         EnsureMediaEnabled(live);
-        var canRewindMusic = live.ListenerOnly && me.AccountId is { } adminId &&
+        var isMusicAdmin = live.ListenerOnly && me.AccountId is { } adminId &&
             await moderation.IsAdministratorAsync(adminId, Context.ConnectionAborted);
         PlaybackState playback;
         lock (live.Sync)
@@ -4433,28 +4433,30 @@ public sealed partial class RoomHub(
             var position = Math.Max(0, update.Position);
             var currentPosition = live.CurrentPosition();
             var difference = position - currentPosition;
+            var canManagePlayback = currentMember.IsRoomOwner || currentMember.CanInvite || currentMember.CanKick ||
+                (live.OwnerAccountId is null && currentMember.AccountId is { } accountId && moderation.IsAdmin(accountId));
             if (live.ListenerOnly)
             {
-                if (live.Playback.Playing && !update.Playing)
+                if (live.Playback.Playing != update.Playing)
                 {
-                    if (!canRewindMusic)
-                        throw new HubException("Şarkı Dinle odasında şarkıyı yalnızca yönetici durdurabilir.");
+                    if (!isMusicAdmin || currentMember.AccountId != me.AccountId)
+                        throw new HubException("Şarkı Dinle odasında oynatmayı yalnızca yönetici kontrol edebilir.");
                     position = currentPosition;
                 }
                 else
                 {
-                    if (difference < -PlaybackPositionTolerance && !canRewindMusic)
+                    if (difference < -PlaybackPositionTolerance && !isMusicAdmin)
                         throw new HubException("Şarkı Dinle odasında geri sarılamaz.");
                     if (difference > PlaybackPositionTolerance &&
                         (me.AccountId is null || live.CurrentItem?.AddedByAccountId != me.AccountId))
                         throw new HubException("Şarkıyı yalnızca sıraya ekleyen kişi ileri sarabilir.");
-                    // Clock drift and network delay must not turn play/pause updates into small seeks.
                     if (Math.Abs(difference) <= PlaybackPositionTolerance) position = currentPosition;
                 }
             }
-            else if (!currentMember.IsRoomOwner && !currentMember.CanInvite && !currentMember.CanKick &&
-                     !(live.OwnerAccountId is null && currentMember.AccountId is { } id && moderation.IsAdmin(id)))
+            else if (!canManagePlayback)
             {
+                if (live.IsPublic && live.Playback.Playing != update.Playing)
+                    throw new HubException("Herkese açık odalarda şarkıyı yalnızca kurucu veya moderatör durdurabilir.");
                 if (Math.Abs(difference) > PlaybackPositionTolerance)
                     throw new HubException("İleri ve geri sarmayı yalnızca kurucu ve moderatörler yapabilir.");
                 position = currentPosition;

@@ -129,7 +129,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     if (maintainBackgroundPlayback()) return
     const playing = !adapter.paused()
     const time = adapter.time()
-    if (latest.current.queueOnly && !playing && !latest.current.canPause) {
+    if (playing !== latest.current.playback.playing && !latest.current.canPause) {
       applyRoomState()
       return
     }
@@ -317,7 +317,9 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     setSongProgressItemId(itemId)
     setSongPosition(target)
     setSeekDraft(null)
-    latest.current.onLocalChange(!adapter.paused(), target)
+    latest.current.onLocalChange(
+      latest.current.canPause ? !adapter.paused() : latest.current.playback.playing,
+      target)
   }
   const finishSeekGesture = (commit: boolean) => {
     const gesture = seekGesture.current
@@ -327,7 +329,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   }
   const toggleSongPlayback = () => {
     const adapter = adapterRef.current
-    if (!adapter || !readyRef.current) return
+    if (!adapter || !readyRef.current || !latest.current.canPause) return
     if (adapter.paused()) adapter.play()
     else adapter.pause()
   }
@@ -380,9 +382,9 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
               <button type="button" className="song-mode-skip" aria-label="10 saniye geri sar" title="10 saniye geri sar"
                 disabled={!canRewind || activeSongDuration <= 0} onClick={() => seekSong(activeSongPosition - 10)}>−10</button>
               <button type="button" className="song-mode-play"
-                aria-label={playback.playing ? canPause ? 'Duraklat' : 'Şarkıyı yalnızca yönetici duraklatabilir' : 'Oynat'}
-                title={playback.playing && !canPause ? 'Şarkıyı yalnızca yönetici duraklatabilir' : undefined}
-                disabled={playback.playing && !canPause}
+                aria-label={canPause ? playback.playing ? 'Duraklat' : 'Oynat' : queueOnly ? 'Oynatmayı yalnızca yönetici kontrol edebilir' : 'Yalnızca kurucu veya moderatör duraklatabilir'}
+                title={!canPause ? queueOnly ? 'Oynatmayı yalnızca yönetici kontrol edebilir' : 'Yalnızca kurucu veya moderatör duraklatabilir' : undefined}
+                disabled={!canPause}
                 onClick={toggleSongPlayback}>{playback.playing ? 'Ⅱ' : '▶'}</button>
               <button type="button" className="song-mode-skip" aria-label="10 saniye ileri sar" title="10 saniye ileri sar"
                 disabled={!canSeekForward || activeSongDuration <= 0} onClick={() => seekSong(activeSongPosition + 10)}>+10</button>

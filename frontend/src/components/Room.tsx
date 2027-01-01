@@ -601,6 +601,12 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const { updatePlayback, playItem, next: nextRoomTrack, setMedia: setRoomMedia } = room
   const isOwner = me?.isRoomOwner === true
   const canManageRoom = isOwner || me?.canKick === true
+  const adminAccess = roomAdmin && me?.accountId && roomAdmin.accountId === me.accountId
+    ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
+    : null
+  const canControlPlayback = Boolean(state && (state.listenerOnly
+    ? adminAccess?.isAdmin
+    : !state.isPublic || isOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema)))
   const tabooActive = gamesEnabled && state?.activeGame === 'taboo'
   const serverNow = state ? clockNow + state.serverOffset : clockNow
   const pairRoomSecondsRemaining = state?.isOneToOne && state.pairRoomExpiresAt != null
@@ -662,7 +668,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     const currentPlayback = state.playback
     return {
       playing: currentPlayback.playing,
-      canToggle: !state.listenerOnly || state.canManageCinema,
+      canToggle: canControlPlayback,
       canPrevious: previousTrackId !== null,
       canNext: hasNextTrack,
       toggle: () => {
@@ -675,7 +681,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       },
       next: () => nextRoomTrack(current.id),
     }
-  }, [state, current, minimizedYouTube, me?.accountId, me?.isRoomOwner, me?.canInvite, me?.canKick, updatePlayback, playItem, nextRoomTrack])
+  }, [state, current, minimizedYouTube, me?.accountId, me?.isRoomOwner, me?.canInvite, me?.canKick, canControlPlayback, updatePlayback, playItem, nextRoomTrack])
   const minimizedMicrophone = useMemo<MinimizedRoomMicrophone | null>(() => {
     if (!state || !me || state.listenerOnly) return null
     return {
@@ -757,9 +763,6 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     ? state.publicGameParticipantAccountIds.length
     : seatedPlayerCount
   const canManageSeats = canManageRoom || me?.canInvite === true
-  const adminAccess = roomAdmin && me?.accountId && roomAdmin.accountId === me.accountId
-    ? { ...roomAdmin.access, isInvisible: me?.isHiddenFromListeners ?? roomAdmin.access.isInvisible }
-    : null
   const publicAdminRoom = Boolean(state?.isPublic && !isGroupRoom)
   const swipeEnabled = Boolean(publicAdminRoom && !state?.isAdminControlRoom && adminAccess?.isAdmin && !backgrounded && status === 'online')
   useLayoutEffect(() => {
@@ -2008,7 +2011,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               canSeekForward={me?.accountId != null && current?.addedByAccountId === me.accountId}
               canRewind={adminAccess?.isAdmin === true}
               canSeek={Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema))}
-              canPause={!state.listenerOnly || adminAccess?.isAdmin === true}
+              canPause={canControlPlayback}
               backgrounded={backgrounded}
             />
             {state.listenerOnly && current && <p className="playback-permissions">

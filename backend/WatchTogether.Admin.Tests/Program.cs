@@ -3493,7 +3493,7 @@ using (var botServices = new ServiceCollection()
         "adding songs to an active queue leaves the current playback state unchanged");
     await realJoin.UpdatePlayback(new(firstSong.Id, true, 60));
     try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 60)); throw new Exception("non-admin music listener paused the song"); }
-    catch (HubException exception) when (exception.Message.Contains("yalnızca yönetici durdurabilir")) { }
+    catch (HubException exception) when (exception.Message.Contains("oynatmayı yalnızca yönetici kontrol edebilir")) { }
     Check(musicLive.Playback.Playing, "non-admin listeners cannot pause music-room playback");
     var beforeBlockedSeek = musicLive.Playback;
     try { await otherMusicHub.UpdatePlayback(new(firstSong.Id, true, 90)); throw new Exception("another listener sought forward"); }
@@ -3522,37 +3522,48 @@ using (var botServices = new ServiceCollection()
     var beforeAdminPause = musicLive.CurrentPosition();
     await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, beforeAdminPause + 10));
     Check(!musicLive.Playback.Playing && Math.Abs(musicLive.Playback.Position - beforeAdminPause) < 0.1,
-        "an administrator can pause music-room playback without seeking");
+        "primary administrators can pause music-room playback without seeking");
+    try { await realJoin.UpdatePlayback(new(firstSong.Id, true, beforeAdminPause)); throw new Exception("listener resumed music-room playback"); }
+    catch (HubException exception) when (exception.Message.Contains("oynatmayı yalnızca yönetici kontrol edebilir")) { }
+    Check(!musicLive.Playback.Playing, "non-admin listeners cannot resume music-room playback");
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, beforeAdminPause + 10));
+    Check(musicLive.Playback.Playing && Math.Abs(musicLive.Playback.Position - beforeAdminPause) < 0.1,
+        "primary administrators can resume without seeking");
     var delegatedMusicAdmin = Guid.NewGuid();
     await database.PatchRootAsync(new Dictionary<string, object?>
     {
         [$"moderation/admins/{delegatedMusicAdmin:N}"] = new FirebaseDelegatedAdminRecord(delegatedMusicAdmin, admin, 0, [])
     });
-    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 40));
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, 40));
     musicLive.Members["music-admin"] = musicLive.Members["music-admin"] with { AccountId = delegatedMusicAdmin };
-    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 20));
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, 20));
     Check(musicLive.Playback.Position == 20, "primary and delegated administrators may rewind the music room");
-    try { await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 60)); throw new Exception("admin sought forward without adding song"); }
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, 20));
+    Check(!musicLive.Playback.Playing, "delegated administrators can pause music-room playback");
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, 20));
+    Check(musicLive.Playback.Playing, "delegated administrators can resume music-room playback");
+    try { await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, 60)); throw new Exception("admin sought forward without adding song"); }
     catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
-    await realJoin.UpdatePlayback(new(firstSong.Id, false, 60));
-    await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 60.75));
-    await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, 59.25));
+    await realJoin.UpdatePlayback(new(firstSong.Id, true, 60));
+    await otherMusicHub.UpdatePlayback(new(firstSong.Id, true, 60.75));
+    await otherMusicHub.UpdatePlayback(new(firstSong.Id, true, 59.25));
     Check(musicLive.Playback.Position == 60,
         "small clock differences are normalized instead of accumulating unauthorized forward or backward seeks");
     await realJoin.UpdatePlayback(new(firstSong.Id, true, 60));
     try { await otherMusicHub.UpdatePlayback(new(firstSong.Id, false, musicLive.CurrentPosition())); throw new Exception("non-admin listener paused the song"); }
-    catch (HubException exception) when (exception.Message.Contains("yalnızca yönetici durdurabilir")) { }
+    catch (HubException exception) when (exception.Message.Contains("oynatmayı yalnızca yönetici kontrol edebilir")) { }
     Check(musicLive.Playback.Playing, "non-admin listeners cannot pause a song after resuming it");
     await musicAdminHub.UpdatePlayback(new(firstSong.Id, false, musicLive.CurrentPosition()));
     Check(!musicLive.Playback.Playing && musicLive.Playback.Position >= 60,
-        "the administrator can pause playback without changing the song position");
+        "delegated administrators can pause playback without changing the song position");
+    await musicAdminHub.UpdatePlayback(new(firstSong.Id, true, musicLive.CurrentPosition()));
     botPresence.Untrack("music-admin");
     musicLive.Members.Remove("music-admin");
     var beforeStaleSeek = musicLive.Playback;
     await otherMusicHub.UpdatePlayback(new(secondSong.Id, true, 120));
     Check(musicLive.Playback == beforeStaleSeek, "stale song playback updates cannot modify the current song");
     musicLive.CurrentItem = firstSong with { AddedByAccountId = null };
-    try { await realJoin.UpdatePlayback(new(firstSong.Id, false, 120)); throw new Exception("legacy song allowed a forward seek"); }
+    try { await realJoin.UpdatePlayback(new(firstSong.Id, true, 120)); throw new Exception("legacy song allowed a forward seek"); }
     catch (HubException exception) when (exception.Message.Contains("yalnızca sıraya ekleyen")) { }
     musicLive.CurrentItem = firstSong;
     var blockedActions = 0;
@@ -8236,22 +8247,29 @@ catch (HubException exception) when (exception.Message.Contains("yönetici taraf
 await socialFeatures.SetAsync(SocialFeatureSettings.RoomCinemaMode, true);
 var permissionTrack = Guid.NewGuid();
 cinemaRoom.Playback = new PlaybackState(permissionTrack, false, 60, LiveRoom.Now());
+await cinemaOwnerHub.UpdatePlayback(new(permissionTrack, true, 60));
 foreach (var target in new[] { 30d, 90d })
 {
-    try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, target)); throw new Exception("ordinary member sought playback"); }
+    try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, true, target)); throw new Exception("ordinary member sought playback"); }
     catch (HubException exception) when (exception.Message.Contains("kurucu ve moderatörler")) { }
 }
-await cinemaGuestHub.UpdatePlayback(new(permissionTrack, true, 60.5));
-await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, cinemaRoom.CurrentPosition()));
-Check(cinemaRoom.Playback.Position is >= 60 and < 60.5 && !cinemaRoom.Playback.Playing,
-    "ordinary room members may play or pause but cannot change playback position, including through small drift");
+try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, cinemaRoom.CurrentPosition())); throw new Exception("ordinary member paused public playback"); }
+catch (HubException exception) when (exception.Message.Contains("yalnızca kurucu veya moderatör durdurabilir")) { }
+Check(cinemaRoom.Playback is { Playing: true, Position: 60 },
+    "ordinary room members cannot pause public playback or change its position");
 cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = true };
 await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 25));
-cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = false, CanKick = true };
-await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 80));
+Check(!cinemaRoom.Playback.Playing && cinemaRoom.Playback.Position == 25,
+    "an invite moderator can pause public playback and seek");
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanInvite = false, CanKick = false };
+try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, true, 25)); throw new Exception("ordinary member resumed public playback"); }
+catch (HubException exception) when (exception.Message.Contains("yalnızca kurucu veya moderatör durdurabilir")) { }
+cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanKick = true };
+await cinemaGuestHub.UpdatePlayback(new(permissionTrack, true, 80));
 cinemaRoom.Members["cinema-1"] = cinemaRoom.Members["cinema-1"] with { CanKick = false };
 await cinemaOwnerHub.UpdatePlayback(new(permissionTrack, false, 15));
-Check(cinemaRoom.Playback.Position == 15, "founder and both kinds of room moderator can seek in either direction");
+Check(cinemaRoom.Playback is { Playing: false, Position: 15 },
+    "founder can pause public playback and seek in either direction");
 try { await cinemaGuestHub.UpdatePlayback(new(permissionTrack, false, 90)); throw new Exception("revoked moderator sought playback"); }
 catch (HubException exception) when (exception.Message.Contains("kurucu ve moderatörler")) { }
 try { await cinemaGuestHub.SetCinemaMode(true); throw new Exception("guest changed cinema mode"); }
