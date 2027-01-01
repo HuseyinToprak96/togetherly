@@ -4,7 +4,7 @@ import { displayErrorMessage } from '../lib/errorPresentation'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Avatar } from '../lib/Avatar'
 import { DEFAULT_AVATAR_ID, avatarIdForDisplay, useAvatarSettings } from '../lib/avatars'
-import { listenerAccountId, privateMemberName } from '../lib/roomMembers'
+import { listenerAccountId, privateMemberName, privateMemberRole } from '../lib/roomMembers'
 import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import type { GiftTariff, RoomRights } from '../lib/api'
 import type { Member, RoomGiftEffect, RoomLikeEffect, RoomListener } from '../lib/types'
@@ -465,6 +465,7 @@ export function RoomPeopleGrid({
   }))
   const selectedMember = [...members, ...additionalMembers].find((member) =>
     member.connectionId === selectedMemberId && !member.isHiddenFromListeners)
+  const isPrivateRoom = videoStreams !== undefined
   const selectedRemainingSeconds = !hideVoiceTimers && selectedMember?.expiresAt != null
     ? Math.max(0, Math.ceil((selectedMember.expiresAt - currentTime) / 1000))
     : null
@@ -571,7 +572,7 @@ export function RoomPeopleGrid({
                   <RoomGiftEffects effects={roomGiftEffects} targetConnectionId={member.connectionId} />
                 </span>}
                 <span className="room-person-copy">
-                  <strong>{restricted || reportedListener ? 'Raporlu kişi' : privateRoom ? member.displayName : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
+                  <strong>{restricted || reportedListener ? 'Raporlu kişi' : privateRoom ? privateMemberName(member) : `${member.displayName}${isMe ? ' (sen)' : ''}`}</strong>
                   {privateRoom && showMemberMicrophoneStatus && <span className={`room-seat-mic-indicator${member.mic ? ' is-open' : ''}`} role="img" aria-label={member.mic ? 'Mikrofon açık' : 'Mikrofon kapalı'}><MemberActionIcon name={member.mic ? 'microphone' : 'microphone-off'} /></span>}
                   {!privateRoom && <small>
                     {member.isRoomOwner ? 'Oda kurucusu' : member.canInvite || member.canKick ? 'Moderatör' : member.isHost ? 'Oturum sunucusu' : 'Odada'}
@@ -662,7 +663,8 @@ export function RoomPeopleGrid({
                   </div>
                 )}
                 <small>
-                  {isSelectedMemberReportedListener ? 'Raporlu kişi' : selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? (isOneToOne ? 'Oda yöneticisi' : 'Moderatör') : 'Odada'}
+                  {isSelectedMemberReportedListener ? 'Raporlu kişi' : isPrivateRoom ? privateMemberRole(selectedMember)
+                    : selectedMember.isRoomOwner ? 'Oda kurucusu' : selectedMember.canInvite || selectedMember.canKick ? 'Moderatör' : 'Odada'}
                 </small>
                 <div className="room-person-sheet-like-line">
                   <small className="room-person-sheet-like-count">❤️ {likeCounts[selectedMember.connectionId] ?? 0} beğeni</small>

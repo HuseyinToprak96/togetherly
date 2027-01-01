@@ -52,7 +52,7 @@ test('voice mutes persist per account, mute matching audio streams, and can be l
 
 test('reported listeners are anonymized in listener cards and owner reports can be removed per room', () => {
   assert.match(callPanel, /isRoomReportedByOwner \|\| member\.accountId && reportedAccountIds\?\.has\(member\.accountId\)/)
-  assert.match(callPanel, /reportedListener \? 'Raporlu kişi' : privateRoom \? member\.displayName/)
+  assert.match(callPanel, /reportedListener \? 'Raporlu kişi' : privateRoom \? privateMemberName\(member\)/)
   assert.match(callPanel, /onWithdrawOwnerReport\?\.\(selectedMember\.accountId\)/)
   assert.match(api, /withdrawOwnerRoomReport[\s\S]*?reports\/rooms\/\$\{encodeURIComponent\(roomId\)\}\/members/)
   assert.match(roomComponent, /onWithdrawOwnerReport=\{\(accountId\) => void withdrawOwnerReport\(accountId\)\}/)

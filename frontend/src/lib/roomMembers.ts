@@ -1,8 +1,12 @@
 import type { Member, RoomSnapshot } from './types'
 
 export function privateMemberName(member: Member) {
-  const role = member.isRoomOwner ? null : member.canInvite || member.canKick ? 'Moderatör' : null
-  return `${member.displayName}${role ? ` (${role})` : ''}`
+  return `${member.displayName} (${privateMemberRole(member)})`
+}
+
+export function privateMemberRole(member: Member) {
+  if (member.isRoomOwner) return 'Kurucu'
+  return member.canInvite || member.canKick ? 'Moderatör' : 'Misafir'
 }
 
 export function listenerAccountId(id: string) {

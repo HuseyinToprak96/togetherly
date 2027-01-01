@@ -24,7 +24,7 @@ const errorCompiled = ts.transpileModule(errorSource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const errorModule = `data:text/javascript;base64,${Buffer.from(errorCompiled).toString('base64')}`
-const { listenerAccountId, privateMemberName } = await import(memberModule)
+const { listenerAccountId, privateMemberName, privateMemberRole } = await import(memberModule)
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
@@ -82,9 +82,13 @@ test('reported and locally muted public seat profiles show independent status in
   assert.match(render(true, true), /aria-label="Raporlanan kişi, Susturdun"/)
 })
 
-test('room founder label is kept in room details and omitted from member names', () => {
-  assert.equal(privateMemberName({ displayName: 'Kurucu', isRoomOwner: true, canKick: true }), 'Kurucu')
+test('private rooms show guest, moderator, and founder roles', () => {
+  assert.equal(privateMemberName({ displayName: 'Kurucu', isRoomOwner: true, canKick: true }), 'Kurucu (Kurucu)')
   assert.equal(privateMemberName({ displayName: 'Elif', isRoomOwner: false, canKick: true }), 'Elif (Moderatör)')
+  assert.equal(privateMemberName({ displayName: 'Deniz' }), 'Deniz (Misafir)')
+  assert.equal(privateMemberRole({ isRoomOwner: true }), 'Kurucu')
+  assert.equal(privateMemberRole({ canInvite: true }), 'Moderatör')
+  assert.equal(privateMemberRole({}), 'Misafir')
 })
 
 test('profile gold tip is one gold, reuses an operation on retry, and confirms without hiding the profile', () => {
@@ -375,9 +379,9 @@ test('cinema-seated members do not appear in voice cards but keep their occupied
   assert.doesNotMatch(markup, /Koltuklar <span>2\/2/)
   assert.match(markup, /Film koltuğunda/)
   assert.doesNotMatch(markup, /Ben, mikrofon kapalı/)
-  assert.match(markup, /Diğer, mikrofon kapalı/)
+  assert.match(markup, /Diğer \(Misafir\), mikrofon kapalı/)
   assert.doesNotMatch(markup, /Otur<\/button>/)
-  assert.match(renderToStaticMarkup(createElement(RoomSeats, props)), /Ben, mikrofon kapalı/)
+  assert.match(renderToStaticMarkup(createElement(RoomSeats, props)), /Ben \(Misafir\), mikrofon kapalı/)
 })
 
 function render(overrides = {}) {
@@ -438,13 +442,14 @@ test('public group participant control opens a responsive listener-only list wit
   assert.doesNotMatch(markup.slice(popupStart, popupEnd), /room-person-visual/)
 })
 
-test('pair participants cannot revoke each other’s media or management permissions', () => {
+test('pair participants show the existing moderator role and cannot revoke each other’s permissions', () => {
   const markup = render({
     isOwner: true, isOneToOne: true, canKick: true, canModerate: true, microphoneLocked: true,
     members: [me, { ...other, canKick: true, canUseCamera: true }],
     onToggleCameraPermission: noop, onToggleMicrophonePermission: noop, onSetMuted: noop,
   })
-  assert.match(markup, /Oda yöneticisi/)
+  assert.match(markup, /Moderatör/)
+  assert.doesNotMatch(markup, /Oda yöneticisi/)
   assert.doesNotMatch(markup, /Moderatör yetkisini kaldır|Kamera iznini kaldır|Mikrofon kilit izni|Sustur/)
 })
 
@@ -461,6 +466,20 @@ test('room participant cards remain visible without the heading and guidance', (
   assert.match(markup, /Diğer, mikrofon kapalı/)
   assert.doesNotMatch(markup, /<h2>Odada olanlar|Diğer seçenekleri görmek için bir kişiye tıkla/)
   assert.doesNotMatch(render({ visibleMembers: [other] }), /<h2>Konuşanlar/)
+})
+
+test('private-room cards visibly identify guest, moderator, and founder roles', () => {
+  const markup = render({
+    videoStreams: {},
+    members: [
+      { ...me, displayName: 'Ece', isRoomOwner: true },
+      { ...other, canKick: true },
+      { connectionId: 'guest', accountId: 'guest', displayName: 'Deniz', mic: false, cam: false, isHost: false },
+    ],
+  })
+  assert.match(markup, /Ece \(Kurucu\)/)
+  assert.match(markup, /Diğer \(Moderatör\)/)
+  assert.match(markup, /Deniz \(Misafir\)/)
 })
 
 test('listeners do not show a closed microphone status', () => {
