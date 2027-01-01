@@ -790,7 +790,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     })
       .finally(() => { swipeBusy.current = false })
   }
-  const canAdminSeats = publicAdminRoom && canAccessAdminSection(adminAccess, 'public-rooms')
+  const canAdminSeats = publicAdminRoom && (adminAccess?.isAdmin === true || canAccessAdminSection(adminAccess, 'public-rooms'))
   const canAdminBan = publicAdminRoom && adminAccess?.isAdmin === true && canAccessAdminSection(adminAccess, 'ban')
   const canAdminKick = canAdminSeats || canAdminBan
   const canSendGifts = Boolean(socialFeatures?.gold && me?.accountId && !me.isGuest)
@@ -819,8 +819,8 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
     if (!state || !canAdminSeats || publicSeatBusy || status !== 'online') return
     const count = publicSeatDraft ?? state.microphoneSeats
     setSocialError(null)
-    if (!Number.isInteger(count) || count < 2 || count > 20) {
-      setSocialError('Koltuk sayısı 2 ile 20 arasında olmalı.')
+    if (!Number.isInteger(count) || count < 1 || count > 20) {
+      setSocialError('Koltuk sayısı 1 ile 20 arasında olmalı.')
       return
     }
     setPublicSeatBusy(true)
@@ -1712,7 +1712,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
             <form className="room-settings-name-form" onSubmit={(event) => void savePublicSeats(event)}>
               <label htmlFor="public-room-seat-count">Koltuk sayısı</label>
               <div>
-                <input id="public-room-seat-count" type="number" min={2} max={20} step={1} required
+                <input id="public-room-seat-count" type="number" min={1} max={20} step={1} required
                   value={publicSeatDraft ?? state.microphoneSeats} onChange={(event) => setPublicSeatDraft(Number(event.target.value))}
                   disabled={publicSeatBusy || status !== 'online'} />
                 <button className="secondary-button" disabled={publicSeatBusy || status !== 'online' || (publicSeatDraft ?? state.microphoneSeats) === state.microphoneSeats}>

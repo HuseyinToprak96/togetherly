@@ -112,8 +112,8 @@ public sealed class AdminPublicRoomsController(
             return BadRequest(new { detail = "Oda adı 1 ile 60 karakter arasında olmalı." });
         if (!IsCategoryValid(request.Category))
             return BadRequest(new { detail = "Geçerli bir oda kategorisi seç." });
-        if (request.SeatCount is null or < 2 or > 20)
-            return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
+        if (request.SeatCount is null or < 1 or > 20)
+            return BadRequest(new { detail = "Koltuk sayısı 1 ile 20 arasında olmalı." });
         if (request.Activity is not ("chat" or "game" or "youtube"))
             return BadRequest(new { detail = "Oda etkinliği sohbet, oyun veya YouTube olmalı." });
         if (request.Activity == "game" &&
@@ -454,10 +454,12 @@ public sealed class AdminPublicRoomsController(
     [HttpPut("{roomId:guid}/seats")]
     public async Task<IActionResult> SetSeats(Guid roomId, SetAdminPublicRoomSeatsRequest request, CancellationToken cancellationToken)
     {
-        if (!await IsAdmin(cancellationToken)) return Forbid();
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            (!await moderation.IsAdministratorAsync(accountId, cancellationToken) && !await IsAdmin(cancellationToken)))
+            return Forbid();
         if (roomId == MeetingPoint.RoomId) return Conflict(new { detail = "Buluşma Noktası'nda masa koltukları sabittir." });
-        if (request.SeatCount is null or < 2 or > 20)
-            return BadRequest(new { detail = "Koltuk sayısı 2 ile 20 arasında olmalı." });
+        if (request.SeatCount is null or < 1 or > 20)
+            return BadRequest(new { detail = "Koltuk sayısı 1 ile 20 arasında olmalı." });
         await presence.AdminRoomChange.WaitAsync(cancellationToken);
         LiveRoom? lockedRoom = null;
         try

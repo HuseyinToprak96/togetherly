@@ -108,6 +108,7 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
     }
 
     public async Task<bool> CanManagePublicMembersAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        await IsAdministratorAsync(accountId, cancellationToken) ||
         await CanAccessAdminMenuAsync(accountId, "public-rooms", cancellationToken) ||
         await CanAccessAdminMenuAsync(accountId, "ban", cancellationToken);
 

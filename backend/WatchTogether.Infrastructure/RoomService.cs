@@ -200,8 +200,8 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
     {
         if (request.PublicCategory is not null && (!request.IsPublic || request.OwnerAccountId is not null))
             throw new ArgumentException("Kategori yalnızca yönetici public odalarında ayarlanabilir.");
-        if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 2 or > 20))
-            throw new ArgumentException("Koltuk sayısı 2 ile 20 arasında olmalı.");
+        if (request.PublicSeatCount is { } seatCount && (!request.IsPublic || seatCount is < 1 or > 20))
+            throw new ArgumentException("Koltuk sayısı 1 ile 20 arasında olmalı.");
         if (request.IsPublic && request.IsOneToOne)
             throw new ArgumentException("Herkese açık oda tek kişilik özel oda olarak oluşturulamaz.");
         if ((request.ActiveGame is not null || request.PublicYouTubeEnabled) && !request.IsPublic)
@@ -270,7 +270,7 @@ public sealed class RoomService(FirebaseRealtimeDatabase db, IEnumerable<IMediaP
             Category = request.PublicCategory,
             IsOneToOne = request.IsOneToOne,
             RoomIcon = request.RoomIcon,
-            MicrophoneSeats = request.PublicSeatCount ?? 10,
+            MicrophoneSeats = request.PublicSeatCount ?? (request.IsPublic ? 4 : 10),
             SeatsRequired = request.PublicSeatsRequired ?? true,
             ActiveGame = request.ActiveGame,
             YouTubeEnabled = request.PublicYouTubeEnabled,

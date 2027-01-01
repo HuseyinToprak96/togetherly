@@ -1,5 +1,6 @@
 import { TransientError } from './TransientError'
 import { MobileAppsComingSoon } from './MobileAppsComingSoon'
+import { SeatCountSelect } from './SeatCountSelect'
 import { Capacitor } from '@capacitor/core'
 import { useAppName } from '../lib/appIdentity'
 import { directMessageText } from '../lib/roomCardGift'
@@ -427,7 +428,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [pairDurationOption, setPairDurationOption] = useState<'short' | 'long'>('short')
   const [pairDurationError, setPairDurationError] = useState<string | null>(null)
   const [roomIcon, setRoomIcon] = useState<RoomIconId>('friends')
-  const [publicSeatCount, setPublicSeatCount] = useState(10)
+  const [publicSeatCount, setPublicSeatCount] = useState(4)
   const [selectedFriendId, setSelectedFriendId] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
   const loadPairDurations = useCallback(async () => {
@@ -1232,8 +1233,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       const access = moderationAccess ?? await getModerationAccess()
       if (createType === 'oneToOne' && !selectedFriendId) throw new Error('Özel oda için arkadaşlarından birini seç.')
       if (createType === 'oneToOne' && !access.isAdmin && !pairDurations) throw new Error('İkili oda süreleri alınamadı.')
-      if (createType === 'open' && (!Number.isInteger(publicSeatCount) || publicSeatCount < 2 || publicSeatCount > 20))
-        throw new Error('Koltuk sayısı 2 ile 20 arasında olmalı.')
+      if (createType === 'open' && (!Number.isInteger(publicSeatCount) || publicSeatCount < 1 || publicSeatCount > 20))
+        throw new Error('Koltuk sayısı 1 ile 20 arasında olmalı.')
       const confirmedFrom = onConfirmRoomCreation()
       if (confirmedFrom === false) return
       const options = createType === 'open'
@@ -1985,14 +1986,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                     {createType === 'open' && (
                       <label>
                         Koltuk sayısı
-                        <input
-                          type="number"
-                          min="2"
-                          max="20"
-                          required
-                          value={publicSeatCount}
-                          onChange={(event) => setPublicSeatCount(Number(event.target.value))}
-                        />
+                        <SeatCountSelect value={publicSeatCount} onChange={setPublicSeatCount} />
                       </label>
                     )}
                     <label>

@@ -20,14 +20,16 @@ const permissionsSource = await readFile(new URL('../src/lib/adminPermissions.ts
 const permissionsCode = ts.transpileModule(permissionsSource, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText
 const { canAccessAdminSection } = await import(`data:text/javascript;base64,${Buffer.from(permissionsCode).toString('base64')}`)
 
-test('room moderation preserves root, delegated menu and ordinary moderator boundaries and excludes private rooms', () => {
+test('admin roles manage public room seats and removals without changing ban or private-room permissions', () => {
   for (const [access, seats, ban] of [
     [null, false, false],
     [{ isAdmin: false, canBan: true, menus: [] }, false, false],
     [{ isAdmin: true, isPrimaryAdmin: true, menus: [] }, true, true],
     [{ isAdmin: true, menus: ['public-rooms'] }, true, false],
-    [{ isAdmin: true, menus: ['ban'] }, false, true],
-    [{ isAdmin: true, menus: ['bans'] }, false, false],
+    [{ isAdmin: true, menus: ['ban'] }, true, true],
+    [{ isAdmin: true, menus: ['bans'] }, true, false],
+    [{ isAdmin: true, menus: [] }, true, false],
+    [{ isAdmin: false, menus: ['public-rooms'] }, true, false],
   ]) {
     for (const publicAdminRoom of [true, false]) {
       const actual = vm.runInNewContext(compile(`
@@ -100,7 +102,10 @@ test('public seat changes use the existing room endpoint and preserve its valida
   const success = harness()
   await success.handler('savePublicSeats')(event)
   assert.deepEqual(success.requests[0], ['public-room', 6])
-  for (const overrides of [{ canAdminSeats: false }, { status: 'reconnecting' }, { publicSeatDraft: 1 }, { publicSeatDraft: 21 }]) {
+  const minimum = harness({ publicSeatDraft: 1 })
+  await minimum.handler('savePublicSeats')(event)
+  assert.deepEqual(minimum.requests[0], ['public-room', 1])
+  for (const overrides of [{ canAdminSeats: false }, { status: 'reconnecting' }, { publicSeatDraft: 0 }, { publicSeatDraft: 21 }]) {
     const h = harness(overrides)
     await h.handler('savePublicSeats')(event)
     assert.equal(h.requests.length, 0)

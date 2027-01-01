@@ -4,6 +4,7 @@ import { createAdminPublicRoom, getAdminPublicRooms, getGameRoomAccessMembers, g
 import { Avatar } from '../lib/Avatar'
 import { GAMES } from '../lib/games'
 import { RoomSeats } from './RoomSeats'
+import { SeatCountSelect } from './SeatCountSelect'
 import { AdminPrivateBotRooms } from './AdminPrivateBotRooms'
 import { AdminAllRooms } from './AdminAllRooms'
 import { AdminControlRoom } from './AdminControlRoom'
@@ -315,7 +316,7 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
   const [rooms, setRooms] = useState<AdminPublicRoom[] | null>(null)
   const [name, setName] = useState('')
   const [category, setCategory] = useState('')
-  const [seatCount, setSeatCount] = useState(10)
+  const [seatCount, setSeatCount] = useState(4)
   const [seatsRequired, setSeatsRequired] = useState(true)
   const [activity, setActivity] = useState<'chat' | 'game' | 'youtube'>('chat')
   const [game, setGame] = useState('backgammon')
@@ -347,7 +348,7 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
       setError('Oda adı boş olamaz.')
       return
     }
-    const minimumSeats = activity === 'game' && game === 'taboo' ? 4 : 2
+    const minimumSeats = activity === 'game' && game === 'taboo' ? 4 : 1
     if (!Number.isInteger(seatCount) || seatCount < minimumSeats || seatCount > 20) {
       setError(`Koltuk sayısı ${minimumSeats} ile 20 arasında olmalı.`)
       return
@@ -368,7 +369,7 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
       setRooms((current) => [...(current ?? []), room].sort((a, b) => a.name.localeCompare(b.name, 'tr')))
       setName('')
       setCategory('')
-      setSeatCount(10)
+      setSeatCount(4)
       setSeatsRequired(true)
       setActivity('chat')
       setGame('backgammon')
@@ -423,8 +424,8 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
   const saveSeats = async (room: AdminPublicRoom) => {
     if (room.canManage === false) return
     const count = seatDrafts[room.id] ?? room.seatCount
-    if (!Number.isInteger(count) || count < 2 || count > 20) {
-      setError('Koltuk sayısı 2 ile 20 arasında olmalı.')
+    if (!Number.isInteger(count) || count < 1 || count > 20) {
+      setError('Koltuk sayısı 1 ile 20 arasında olmalı.')
       return
     }
 
@@ -493,9 +494,14 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
             const selected = event.target.value as typeof activity
             setActivity(selected)
             if (selected === 'game') setSeatsRequired(true)
+            if (selected === 'game' && game === 'taboo') setSeatCount((count) => Math.max(count, 4))
           }}><option value="chat">Sohbet</option><option value="game">Oyun</option><option value="youtube">YouTube</option></select></label>
           {activity === 'game' && (
-            <label>Oyun<select value={game} onChange={(event) => setGame(event.target.value)}>
+            <label>Oyun<select value={game} onChange={(event) => {
+              const selected = event.target.value
+              setGame(selected)
+              if (selected === 'taboo') setSeatCount((count) => Math.max(count, 4))
+            }}>
               {GAMES.filter((item) => item.id !== 'element-parkour' &&
                 !['batak', 'team-ludo', 'word-chain'].includes(item.id) &&
                 gameVisibility?.[item.id]).map((item) => (
@@ -508,7 +514,8 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
             : game === 'pisti' ? 'Koltuktaki iki veya dört oyuncu Pişti oynayabilir.'
             : 'Yalnızca koltukta oturan iki oyuncu oyuna katılabilir; diğerleri dinleyici olur.'}</p>}
           <label>Ses modu<select value={seatsRequired ? 'seats' : 'everyone'} disabled={activity === 'game'} onChange={(event) => setSeatsRequired(event.target.value === 'seats')}><option value="seats">Yalnızca koltuktakiler konuşabilir</option><option value="everyone">Herkes konuşabilir</option></select></label>
-          {seatsRequired && <label>Koltuk sayısı<input type="number" min={activity === 'game' && game === 'taboo' ? 4 : 2} max="20" required value={seatCount} onChange={(event) => setSeatCount(Number(event.target.value))} /></label>}
+          {seatsRequired && <label>Koltuk sayısı<SeatCountSelect value={seatCount} onChange={setSeatCount}
+            minimum={activity === 'game' && game === 'taboo' ? 4 : 1} /></label>}
           <button className="secondary-button" disabled={busy !== null || !rooms}>Odayı önizle</button>
         </form>
       ) : (
@@ -588,7 +595,7 @@ export function AdminPublicRooms({ isAdmin, isPrimaryAdmin, canViewReports, onEn
               </label>}
               {!room.listenerOnly && room.seatsRequired && <>
               <label className="admin-seat-input">Koltuk
-                <input type="number" min="2" max="20" value={seatDrafts[room.id] ?? room.seatCount}
+                <input type="number" min="1" max="20" value={seatDrafts[room.id] ?? room.seatCount}
                   disabled={busy !== null} onChange={(event) => setSeatDrafts((current) => ({ ...current, [room.id]: Number(event.target.value) }))} />
               </label>
               <button type="button" className="secondary-button" disabled={busy !== null || (seatDrafts[room.id] ?? room.seatCount) === room.seatCount}

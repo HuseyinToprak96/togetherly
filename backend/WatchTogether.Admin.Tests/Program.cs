@@ -4715,7 +4715,7 @@ await socialFeatures.SetOperationTariffsAsync(new OperationTariffs());
 var invalidCardOperationId = Guid.NewGuid();
 var invalidCardRequest = cardRequest with
 {
-    OperationId = invalidCardOperationId, RoomCardDay = $"m{unlimitedGrant:N}", PublicSeatCount = 1
+    OperationId = invalidCardOperationId, RoomCardDay = $"m{unlimitedGrant:N}", PublicSeatCount = 0
 };
 Check((await creationController.Create(invalidCardRequest)).Result is ConflictObjectResult &&
       (await roomCards.AvailableAsync(cardOwner)).Length == 1,
@@ -5363,7 +5363,32 @@ Check(await roomsController.SetDetails(Guid.NewGuid(), new("Forbidden", "Müzik"
 Check(await roomsController.SetFeatured(Guid.NewGuid(), new(true), default) is ForbidResult,
     "non-admin cannot select a featured public room");
 As(roomsController, admin);
-Check(await roomsController.Create(new("Test room", 1)) is BadRequestObjectResult, "invalid seat count rejected");
+Check(await roomsController.Create(new("Test room", 0)) is BadRequestObjectResult &&
+      await roomsController.Create(new("Test room", 21)) is BadRequestObjectResult,
+    "seat counts outside one through twenty are rejected");
+var oneSeatRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("One seat", 1))).Value!;
+Check(oneSeatRoom.SeatCount == 1 &&
+      (await rooms.GetAsync(oneSeatRoom.Id))!.MicrophoneSeats == 1 &&
+      await roomsController.SetSeats(oneSeatRoom.Id, new(2), default) is NoContentResult &&
+      await roomsController.SetSeats(oneSeatRoom.Id, new(1), default) is NoContentResult,
+    "a public room can be created with one seat and later restored to one seat");
+Check(await roomsController.Create(new("Taboo", 3, true, "game", "taboo")) is BadRequestObjectResult,
+    "Taboo room creation still requires four seats");
+{
+    var isolatedDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+        GoogleCredential.FromAccessToken("test"), config);
+    var isolatedRooms = new RoomService(isolatedDatabase, Array.Empty<IMediaProvider>());
+    var defaultRoom = await isolatedRooms.CreateAsync(new CreateRoomRequest("Default seats", "Owner", IsPublic: true));
+    var maximumRoom = await isolatedRooms.CreateAsync(new CreateRoomRequest("Maximum seats", "Owner", IsPublic: true, PublicSeatCount: 20));
+    var groupRoom = await isolatedRooms.CreateAsync(new CreateRoomRequest("One-seat group", "Owner",
+        OwnerAccountId: Guid.NewGuid(), IsPublic: true, PublicSeatCount: 1));
+    Check(defaultRoom.MicrophoneSeats == 4 && maximumRoom.MicrophoneSeats == 20 && groupRoom.MicrophoneSeats == 1,
+        "public room creation defaults to four seats and accepts one or twenty");
+    try { await isolatedRooms.CreateAsync(new CreateRoomRequest("Invalid seats", "Owner", IsPublic: true, PublicSeatCount: 0)); throw new Exception("zero seats accepted"); }
+    catch (ArgumentException) { }
+    try { await isolatedRooms.CreateAsync(new CreateRoomRequest("Invalid seats", "Owner", IsPublic: true, PublicSeatCount: 21)); throw new Exception("twenty-one seats accepted"); }
+    catch (ArgumentException) { }
+}
 Check(await roomsController.Create(new("Invalid category", 10, Category: "Invalid")) is BadRequestObjectResult,
     "admin cannot create a room with an unknown category");
 var openMicRoom = (AdminPublicRoom)((OkObjectResult)await roomsController.Create(new("Open microphone", 10, false, Category: "Müzik"))).Value!;
@@ -7942,7 +7967,7 @@ Check(timeNoticeClients.ClientEvents.Count(item => item.Method == "memberTimeExt
 var managedOwner = Guid.NewGuid();
 var managedModerator = Guid.NewGuid();
 var managedGuest = Guid.NewGuid();
-var managedRoom = await rooms.CreateAsync(new CreateRoomRequest("Managed", "Owner", IsPublic: true, OwnerAccountId: managedOwner));
+var managedRoom = await rooms.CreateAsync(new CreateRoomRequest("Managed", "Owner", IsPublic: true, OwnerAccountId: managedOwner, PublicSeatCount: 10));
 Check(!(await rooms.GetPublicRoomsAsync()).Any(room => room.Id == managedRoom.Id) &&
       (await rooms.GetGroupRoomsAsync()).Any(room => room.Id == managedRoom.Id),
     "user-created group rooms appear with private rooms rather than public rooms");
@@ -10322,6 +10347,67 @@ async Task CheckPublicAccountModeration()
     try { await TestBanHub("ban-admin", admin).KickMember("ban-other-admin"); throw new Exception("Admin target was kicked"); }
     catch (HubException) { }
     Check(live.Members.ContainsKey("ban-other-admin"), "administrator accounts cannot be kicked from a room");
+
+    var roleAdmin = Guid.NewGuid();
+    var roleTarget = Guid.NewGuid();
+    await SetAdminFixtureAsync(database, roleAdmin);
+    Check(await moderation.IsAdministratorAsync(roleAdmin) &&
+          !await moderation.CanAccessAdminMenuAsync(roleAdmin, "public-rooms") &&
+          !await moderation.CanAccessAdminMenuAsync(roleAdmin, "ban"),
+        "admin role fixture has no public room or ban menu");
+    var publicAdminController = new AdminPublicRoomsController(rooms, database, moderation, testPresence, hub, games);
+    As(publicAdminController, roleAdmin);
+    Check(await publicAdminController.SetSeats(room.Id, new(5), default) is NoContentResult &&
+          live.MicrophoneSeats == 5 &&
+          (await database.GetAsync<FirebaseRoomRecord>($"rooms/{room.Id:N}"))!.MicrophoneSeats == 5,
+        "admin role can update public room seats without a menu permission");
+    var groupId = Guid.NewGuid();
+    await database.TryCreateAsync($"rooms/{groupId:N}", new FirebaseRoomRecord
+    {
+        Id = groupId, Name = "Group", JoinCode = $"T{groupId:N}"[..8], IsPublic = true, OwnerAccountId = target
+    });
+    Check(await publicAdminController.SetSeats(groupId, new(5), default) is NotFoundResult,
+        "admin role seat changes do not extend to user-owned group rooms");
+    As(publicAdminController, unaffected);
+    Check(await publicAdminController.SetSeats(room.Id, new(6), default) is ForbidResult,
+        "ordinary members cannot update public room seats");
+
+    live.Members["role-admin"] = new LiveMember("role-admin", "Role admin", false, false, false, roleAdmin);
+    live.Members["role-target"] = new LiveMember("role-target", "Target", false, false, false, roleTarget);
+    testPresence.Track("role-admin", live.Id);
+    testPresence.Track("role-target", live.Id);
+    try { await TestBanHub("role-admin", roleAdmin).BanPublicMember("role-target", 1, null, "Test reason"); throw new Exception("Admin without ban menu banned a user"); }
+    catch (HubException) { }
+    await TestBanHub("role-admin", roleAdmin).KickMember("role-target");
+    Check(!live.Members.ContainsKey("role-target") && !await moderation.IsBannedAsync(roleTarget),
+        "admin role can remove a public room member without creating a ban");
+    try { await TestBanHub("role-admin", roleAdmin).KickMember("ban-other-admin"); throw new Exception("Admin target was kicked"); }
+    catch (HubException) { }
+    var groupLive = testPresence.GetOrCreate(groupId, true, false, target, false);
+    groupLive.Members["role-group-admin"] = new LiveMember("role-group-admin", "Role admin", false, false, false, roleAdmin);
+    groupLive.Members["role-group-target"] = new LiveMember("role-group-target", "Target", false, false, false, roleTarget);
+    testPresence.Track("role-group-admin", groupId);
+    testPresence.Track("role-group-target", groupId);
+    try { await TestBanHub("role-group-admin", roleAdmin).KickMember("role-group-target"); throw new Exception("Admin role kicked a group member"); }
+    catch (HubException) { }
+    Check(groupLive.Members.ContainsKey("role-group-target"), "admin role does not grant group room kick rights");
+    await database.TryCreateAsync($"rooms/{privateLive.Id:N}", new FirebaseRoomRecord
+    {
+        Id = privateLive.Id, Name = "Private", JoinCode = $"T{privateLive.Id:N}"[..8], IsPublic = false, OwnerAccountId = target
+    });
+    privateLive.Members["role-private-admin"] = new LiveMember("role-private-admin", "Role admin", false, false, false, roleAdmin);
+    privateLive.Members["role-private-target"] = new LiveMember("role-private-target", "Target", false, false, false, roleTarget);
+    testPresence.Track("role-private-admin", privateLive.Id);
+    testPresence.Track("role-private-target", privateLive.Id);
+    try { await TestBanHub("role-private-admin", roleAdmin).KickMember("role-private-target"); throw new Exception("Admin role kicked a private room member"); }
+    catch (HubException) { }
+    Check(privateLive.Members.ContainsKey("role-private-target"), "admin role does not grant private room kick rights");
+    await database.DeleteAsync($"customRoles/accounts/{roleAdmin:N}");
+    As(publicAdminController, roleAdmin);
+    Check(await publicAdminController.SetSeats(room.Id, new(6), default) is ForbidResult,
+        "removing the admin role revokes public room seat management");
+    try { await TestBanHub("role-admin", roleAdmin).KickMember("ban-target"); throw new Exception("Former admin kicked a public member"); }
+    catch (HubException) { }
     await database.DeleteAsync($"moderation/bans/{target:N}");
     Check(!await moderation.IsBannedAsync(target), "existing account-ban removal lifts the new public ban");
 }
