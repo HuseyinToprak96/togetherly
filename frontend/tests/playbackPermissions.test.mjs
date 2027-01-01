@@ -30,6 +30,7 @@ test('music room admin permission controls both the player and minimized control
   assert.match(room, /const canControlPlayback = Boolean\(state && \(state\.listenerOnly\s*\? adminAccess\?\.isAdmin/)
   assert.match(room, /canToggle: canControlPlayback/)
   assert.match(room, /canPause=\{canControlPlayback\}/)
+  assert.match(room, /passiveYouTube=\{state\.isPublic && !state\.listenerOnly && !canControlPlayback\}/)
 })
 
 function harness(t, initial = {}) {
@@ -217,6 +218,57 @@ test('public room listeners cannot pause the shared player locally', (t) => {
   listener.events.play()
   assert.equal(listener.adapter.isPaused, true, 'a public listener cannot resume another member-paused song')
   assert.deepEqual(listener.changes, [], 'an unauthorized resume must not be sent to the room')
+})
+
+test('passive YouTube viewers retain local volume and autoplay recovery without controlling the player', (t) => {
+  const player = harness(t, { queueOnly: false, canPause: false, canSeek: false, passiveYouTube: true })
+  player.render()
+  const host = () => findNodes(player.tree, (node) => node.props?.className === 'player-host')[0]
+  assert.equal(host().props.inert, true)
+  assert.match(player.tree.props.className, /player-passive/)
+  const volume = findNodes(player.tree, (node) => node.props?.['aria-label'] === 'Video sesi')[0]
+  assert.equal(volume.props.value, 80)
+  volume.props.onChange({ currentTarget: { value: '35' } })
+  assert.equal(player.adapter.volume, 35)
+  assert.deepEqual(player.changes, [], 'volume is local and is not synchronized to the room')
+  player.events.autoplayBlocked()
+  player.render()
+  assert.equal(findNodes(player.tree, (node) => node.props?.className === 'sync-play').length, 1)
+
+  player.render({ passiveYouTube: false, canPause: true, canSeek: true })
+  assert.equal(host().props.inert, undefined)
+  assert.doesNotMatch(player.tree.props.className, /player-passive/)
+  assert.equal(player.created, 1, 'permission changes do not recreate or interrupt the video')
+  player.render({ passiveYouTube: true, canPause: false, canSeek: false })
+  assert.equal(host().props.inert, true)
+  assert.equal(player.created, 1)
+})
+
+test('passive viewers can enter and leave fullscreen without changing room playback', async (t) => {
+  const player = harness(t, { queueOnly: false, canPause: false, canSeek: false, passiveYouTube: true })
+  const document = globalThis.document
+  document.fullscreenEnabled = true
+  const stage = {
+    async requestFullscreen() {
+      document.fullscreenElement = stage
+      document.dispatchEvent(new Event('fullscreenchange'))
+    },
+  }
+  document.exitFullscreen = async () => {
+    document.fullscreenElement = null
+    document.dispatchEvent(new Event('fullscreenchange'))
+  }
+  player.tree.props.ref.current = stage
+  player.render()
+  findNodes(player.tree, (node) => node.props?.['aria-label'] === 'Videoyu tam ekran yap')[0].props.onClick()
+  await Promise.resolve()
+  player.render()
+  assert.equal(document.fullscreenElement, stage)
+  findNodes(player.tree, (node) => node.props?.['aria-label'] === 'Tam ekrandan çık')[0].props.onClick()
+  await Promise.resolve()
+  player.render()
+  assert.equal(document.fullscreenElement, null)
+  assert.deepEqual(player.changes, [])
 })
 
 test('touch and keyboard seeking do not leave a stale progress preview', (t) => {

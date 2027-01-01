@@ -21,6 +21,7 @@ type Props = {
   canRewind?: boolean
   canSeek?: boolean
   canPause?: boolean
+  passiveYouTube?: boolean
   backgrounded?: boolean
 }
 
@@ -36,10 +37,11 @@ function formatSongTime(seconds: number) {
     : `${minutes}:${remaining}`
 }
 
-export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, karaokeMode = false, karaokeVolume = 25, canSeekForward = false, canRewind = false, canSeek = true, canPause = true, backgrounded = false }: Props) {
+export function Player({ item, playback, serverOffset, onLocalChange, onEnded, onCountdown, queueOnly = false, songMode = false, karaokeMode = false, karaokeVolume = 25, canSeekForward = false, canRewind = false, canSeek = true, canPause = true, passiveYouTube = false, backgrounded = false }: Props) {
   const itemUrl = item?.url
   const itemId = item?.id
   const hostRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<PlayerAdapter | null>(null)
   const karaokeVolumeControl = useRef(createKaraokeVolume())
   const karaokeSettings = useRef({ karaokeMode, karaokeVolume })
@@ -51,6 +53,9 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const backgroundResumeAttempted = useRef(false)
   const [needsClickForItem, setNeedsClickForItem] = useState<string | null>(null)
   const [playerError, setPlayerError] = useState<{ itemId: string; message: string } | null>(null)
+  const [localVolume, setLocalVolume] = useState(100)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [fullscreenError, setFullscreenError] = useState<string | null>(null)
   const [songPosition, setSongPosition] = useState(playback.position)
   const [songDuration, setSongDuration] = useState(0)
   const [seekDraft, setSeekDraft] = useState<{ itemId: string | undefined; value: number } | null>(null)
@@ -72,6 +77,17 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     latest.current = { playback, serverOffset, onLocalChange, onEnded, itemId, queueOnly, songMode, canSeekForward, canRewind, canSeek, canPause, backgrounded }
     playerErrorRef.current = playerError && playerError.itemId === itemId ? playerError.message : null
   })
+
+  useEffect(() => {
+    if (passiveYouTube && readyRef.current && adapterRef.current?.getVolume)
+      setLocalVolume(adapterRef.current.getVolume())
+  }, [passiveYouTube, itemId])
+
+  useEffect(() => {
+    const update = () => setFullscreen(stageRef.current !== null && document.fullscreenElement === stageRef.current)
+    document.addEventListener('fullscreenchange', update)
+    return () => document.removeEventListener('fullscreenchange', update)
+  }, [])
 
   const expected = () => {
     const { playback: p, serverOffset: offset } = latest.current
@@ -153,6 +169,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
         readyRef.current = true
         setPlayerError(null)
         applyKaraokeVolume()
+        if (adapterRef.current?.getVolume) setLocalVolume(adapterRef.current.getVolume())
         applyRoomState()
       },
       play: () => {
@@ -291,6 +308,7 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
   const needsClick = Boolean(itemId && needsClickForItem === itemId)
   const currentPlayerError = playerError && playerError.itemId === itemId ? playerError.message : null
   const showSongMode = songMode && media.kind === 'youtube'
+  const passivePlayer = media.kind === 'youtube' && passiveYouTube && !showSongMode
   const progressIsCurrent = songProgressItemId === itemId
   const activeSongPosition = progressIsCurrent ? songPosition : playback.position
   const activeSongDuration = progressIsCurrent ? songDuration : 0
@@ -333,9 +351,36 @@ export function Player({ item, playback, serverOffset, onLocalChange, onEnded, o
     if (adapter.paused()) adapter.play()
     else adapter.pause()
   }
+  const toggleFullscreen = async () => {
+    try {
+      if (!stageRef.current) throw new Error('Video ekranı bulunamadı.')
+      if (document.fullscreenElement === stageRef.current) await document.exitFullscreen()
+      else await stageRef.current.requestFullscreen()
+      setFullscreenError(null)
+    } catch (error) {
+      setFullscreenError(error instanceof Error ? error.message : 'Tam ekran açılamadı.')
+    }
+  }
   return (
-    <div className={`player-stage ${media.kind} ${media.audioOnly ? 'audio' : ''}${showSongMode ? ' song-mode' : ''}`}>
-      <div ref={hostRef} className="player-host" />
+    <div ref={stageRef} className={`player-stage ${media.kind} ${media.audioOnly ? 'audio' : ''}${showSongMode ? ' song-mode' : ''}${passivePlayer ? ' player-passive' : ''}`}>
+      <div ref={hostRef} className="player-host" inert={passivePlayer || undefined} />
+      {passivePlayer && <div className="player-passive-controls">
+        <label>
+          <span>Ses</span>
+          <input type="range" min={0} max={100} value={localVolume} aria-label="Video sesi"
+            onChange={(event) => {
+              const volume = Number(event.currentTarget.value)
+              setLocalVolume(volume)
+              adapterRef.current?.setVolume?.(volume)
+            }} />
+        </label>
+        <button type="button" className="secondary-button" disabled={!fullscreen && !document.fullscreenEnabled}
+          aria-label={fullscreen ? 'Tam ekrandan çık' : 'Videoyu tam ekran yap'}
+          onClick={() => void toggleFullscreen()}>{fullscreen ? 'Tam ekrandan çık' : 'Tam ekran'}</button>
+        {fullscreenError && <TransientError message={fullscreenError} onDismiss={() => setFullscreenError(null)}>
+          <p className="form-error" role="alert">{fullscreenError}</p>
+        </TransientError>}
+      </div>}
       {showSongMode && (
         <div className="song-mode-overlay" role="group" aria-label="Şarkı oynatıcısı">
           <div className="song-mode-cover" aria-hidden="true">

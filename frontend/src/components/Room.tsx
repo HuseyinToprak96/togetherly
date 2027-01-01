@@ -2012,6 +2012,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
               canRewind={adminAccess?.isAdmin === true}
               canSeek={Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema))}
               canPause={canControlPlayback}
+              passiveYouTube={state.isPublic && !state.listenerOnly && !canControlPlayback}
               backgrounded={backgrounded}
             />
             {state.listenerOnly && current && <p className="playback-permissions">

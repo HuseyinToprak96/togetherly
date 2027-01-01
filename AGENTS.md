@@ -23,6 +23,7 @@ Bu dosyadaki kurallar tüm depoda geçerlidir. Geliştirme sırasında ürün da
 - Asıl ve atanmış adminler Public odalarda iki yana kaydırarak listedeki önceki veya sonraki Public odaya onaysız geçebilir; etkileşimli oyun ve yatay kaydırma alanları korunur.
 - YouTube açık özel odalarda Karaoke modu oda genelinde senkronize edilir ve film modu koltuklarını kullanır; yönetici tek şarkıcı seçer, diğer kişiler de konuşabilir ve müzik sesi her kullanıcı için ayrı ayarlanır.
 - YouTube bitiş bildirimleri sunucudaki oynatma konumu ve doğrulanmış video süresiyle kontrol edilir; yerel oynatıcıyı sona sürüklemek ortak kuyruğu erken ilerletmemeli. Normal public odalarda oynatmayı duraklatma/devam ettirme ve manuel sonraki şarkı kurucu/moderatör yetkisi ister; Şarkı Dinle odasında yalnızca admin duraklatıp devam ettirebilir, şarkıyı ekleyen kişinin geçiş yetkisi korunur.
+- Normal public odalarda oynatma yetkisi olmayanlar YouTube videosunu pasif izler; yerel ses, tam ekran ve otomatik oynatma kurtarma erişilebilir kalır. Şarkı Dinle odasının şarkıyı ekleyene tanıdığı ileri sarma yetkisi korunur.
 - Görsel/etkileşim değişikliklerinde mümkünse uygulama önizlemesini kontrol et; masaüstü ve dar ekran davranışını doğrula.
 - Günlük Sayı Örgüsü ve İz Rotası için yardım beklemesi ve bitirme süresi cezası yönetim panelinden ayrı ayrı ayarlanır. Varsayılan bekleme 15 saniye, cezalar sırasıyla 5 ve 2 saniyedir. Sayaç cezayı anında gösterir ve resmi sıralama cezalı süreyi kullanır. İz Rotası yardımı çizgiyi değiştirmeden sonraki en fazla üç kareyi sırasıyla işaretler.
 
