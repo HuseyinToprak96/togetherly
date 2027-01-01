@@ -656,7 +656,9 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
   const minimizedPlayback = useMemo<MinimizedRoomPlayback | null>(() => {
     if (!state || !current || !minimizedYouTube) return null
     const { previousTrackId, hasNextTrack } = minimizedPlaybackNavigation(
-      state.queue, current.position, state.listenerOnly, canManageRoom, me?.accountId, current.addedByAccountId)
+      state.queue, current.position, state.listenerOnly,
+      Boolean(me?.isRoomOwner || me?.canInvite || me?.canKick || (!state.ownerAccountId && state.canManageCinema)),
+      me?.accountId, current.addedByAccountId, state.isPublic)
     const currentPlayback = state.playback
     return {
       playing: currentPlayback.playing,
@@ -673,7 +675,7 @@ export function Room({ code, name, backgrounded = false, returnToAdmin = false, 
       },
       next: () => nextRoomTrack(current.id),
     }
-  }, [state, current, minimizedYouTube, me?.accountId, canManageRoom, updatePlayback, playItem, nextRoomTrack])
+  }, [state, current, minimizedYouTube, me?.accountId, me?.isRoomOwner, me?.canInvite, me?.canKick, updatePlayback, playItem, nextRoomTrack])
   const minimizedMicrophone = useMemo<MinimizedRoomMicrophone | null>(() => {
     if (!state || !me || state.listenerOnly) return null
     return {

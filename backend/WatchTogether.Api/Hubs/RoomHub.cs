@@ -4470,6 +4470,9 @@ public sealed partial class RoomHub(
     {
         var (live, me) = Current();
         EnsureMediaEnabled(live);
+        if (live.IsPublic && !live.ListenerOnly && !me.IsRoomOwner && !me.CanInvite && !me.CanKick &&
+            !(live.OwnerAccountId is null && me.AccountId is { } adminId && moderation.IsAdmin(adminId)))
+            throw new HubException("Sonraki şarkıya yalnızca kurucu ve moderatörler geçebilir.");
         await TrackEndedCore(live, currentItemId, live.ListenerOnly ? me : null);
     }
 
@@ -4477,15 +4480,24 @@ public sealed partial class RoomHub(
     {
         var (live, _) = Current();
         EnsureMediaEnabled(live);
-        await TrackEndedCore(live, currentItemId);
+        await TrackEndedCore(live, currentItemId, requireNaturalEnd: true);
     }
 
-    private async Task TrackEndedCore(LiveRoom live, Guid currentItemId, LiveMember? skipRequester = null)
+    private async Task TrackEndedCore(
+        LiveRoom live, Guid currentItemId, LiveMember? skipRequester = null, bool requireNaturalEnd = false)
     {
         await live.QueueChange.WaitAsync(Context.ConnectionAborted);
         try
         {
             if (live.Playback.ItemId != currentItemId) return;
+            if (requireNaturalEnd && live.CurrentItem is { } currentItem)
+            {
+                var duration = await youTubeDurationPolicy.GetDurationAsync(currentItem.Url, Context.ConnectionAborted);
+                if (duration is null && string.Equals(currentItem.Provider, "YouTube", StringComparison.OrdinalIgnoreCase) ||
+                    duration is { } knownDuration && (!live.Playback.Playing ||
+                    live.CurrentPosition() < knownDuration.TotalSeconds - 2))
+                    throw new HubException("Şarkı henüz bitmedi.");
+            }
             if (skipRequester is not null &&
                 (skipRequester.AccountId is null || live.CurrentItem?.AddedByAccountId != skipRequester.AccountId))
                 throw new HubException("Sonraki şarkıya yalnızca çalan şarkıyı sıraya ekleyen kişi geçebilir.");

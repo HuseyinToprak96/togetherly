@@ -19,6 +19,14 @@ public sealed class YouTubeDurationPolicy(
         return result.Rejection is null ? result.Duration : null;
     }
 
+    public async Task<TimeSpan?> GetDurationAsync(string url, CancellationToken cancellationToken)
+    {
+        var result = await CheckAsync(url, cancellationToken);
+        if (result.Duration is null && result.Rejection is { } rejection)
+            throw new HubException(rejection);
+        return result.Duration;
+    }
+
     private async Task<(TimeSpan? Duration, string? Rejection)> CheckAsync(string url, CancellationToken cancellationToken)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||

@@ -33,3 +33,9 @@ test('minimized playback respects music-room skip permissions and played tracks'
     previousTrackId: null, hasNextTrack: true,
   })
 })
+
+test('ordinary public room members cannot skip but moderators and private members can', () => {
+  assert.equal(minimizedPlaybackNavigation(queue, 2, false, false, null, null, true).hasNextTrack, false)
+  assert.equal(minimizedPlaybackNavigation(queue, 2, false, true, null, null, true).hasNextTrack, true)
+  assert.equal(minimizedPlaybackNavigation(queue, 2, false, false, null, null, false).hasNextTrack, true)
+})

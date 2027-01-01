@@ -3507,6 +3507,9 @@ using (var botServices = new ServiceCollection()
     }
     Check(musicLive.Playback == beforeBlockedSeek && musicLive.Playback.Playing,
         "only the contributor can seek forward and rejected backwards, unauthorized or invalid seeks leave playback unchanged");
+    try { await otherMusicHub.TrackEnded(firstSong.Id); throw new Exception("music listener ended a song early"); }
+    catch (HubException exception) when (exception.Message.Contains("henüz bitmedi")) { }
+    Check(musicLive.Playback.ItemId == firstSong.Id, "early end notifications leave music-room playback unchanged");
     var musicAdminHub = new RoomHub(botRooms, botPresence, usage, wallet, moderation, games, tabooCards, avatars,
         privateCalls, socialFeatures, activityPayments, botOkey101Settings, botOkey101Matchmaking, durationPolicy)
     {
@@ -3578,10 +3581,12 @@ using (var botServices = new ServiceCollection()
         "skipping advances past old long videos while retaining them in the queue");
     try { await realJoin.Next(secondSong.Id); throw new Exception("another account's song could be skipped"); }
     catch (HubException) { }
+    musicLive.Playback = new PlaybackState(secondSong.Id, true, 420, LiveRoom.Now());
     await Task.WhenAll(realJoin.TrackEnded(secondSong.Id), otherMusicHub.TrackEnded(secondSong.Id));
     Check(musicLive.Playback.ItemId == thirdSong.Id &&
           (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([oldLongSong.Id, thirdSong.Id]),
         "duplicate end notifications remove the finished song and advance the music queue only once");
+    musicLive.Playback = new PlaybackState(thirdSong.Id, true, 420, LiveRoom.Now());
     await realJoin.TrackEnded(thirdSong.Id);
     Check(musicLive.Playback.ItemId is null && !musicLive.Playback.Playing &&
           (await botRooms.GetQueueAsync(musicSnapshot.RoomId)).Select(item => item.Id).SequenceEqual([oldLongSong.Id]),
@@ -3594,6 +3599,7 @@ using (var botServices = new ServiceCollection()
     await otherMusicHub.TrackEnded(legacySong.Id);
     Check(musicLive.Playback.ItemId == fourthSong.Id,
         "legacy songs advance automatically without granting skip permission by display name");
+    musicLive.Playback = new PlaybackState(fourthSong.Id, true, 420, LiveRoom.Now());
     await otherMusicHub.TrackEnded(fourthSong.Id);
     var unavailableSong = await botRooms.AddQueueAsync(musicSnapshot.RoomId,
         new("https://youtube.com/watch?v=error000001", null, null, "Human"))
@@ -3638,6 +3644,15 @@ using (var botServices = new ServiceCollection()
     var ordinaryRoom = (AdminPublicRoom)((OkObjectResult)await botRoomsAdmin.Create(new("Ordinary YouTube", 4, true, "youtube"))).Value!;
     await realJoin.JoinRoom(ordinaryRoom.JoinCode, "Human");
     var ordinarySong = await realJoin.AddToQueue("https://www.youtube.com/watch?v=longlonglng");
+    try { await realJoin.TrackEnded(ordinarySong.Id); throw new Exception("public room song ended early"); }
+    catch (HubException exception) when (exception.Message.Contains("henüz bitmedi")) { }
+    try { await realJoin.Next(ordinarySong.Id); throw new Exception("ordinary listener skipped a public room song"); }
+    catch (HubException exception) when (exception.Message.Contains("kurucu ve moderatörler")) { }
+    var ordinaryLive = botPresence.Rooms.Single(room => room.Id == ordinaryRoom.Id);
+    ordinaryLive.Playback = new PlaybackState(ordinarySong.Id, false, 421, LiveRoom.Now());
+    try { await realJoin.TrackEnded(ordinarySong.Id); throw new Exception("paused public room song ended"); }
+    catch (HubException exception) when (exception.Message.Contains("henüz bitmedi")) { }
+    ordinaryLive.Playback = new PlaybackState(ordinarySong.Id, true, 421, LiveRoom.Now());
     await realJoin.TrackEnded(ordinarySong.Id);
     Check((await botRooms.GetQueueAsync(ordinaryRoom.Id)).Single(item => item.Id == ordinarySong.Id).Played,
         "other YouTube rooms continue keeping played queue entries");
