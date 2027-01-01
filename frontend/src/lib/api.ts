@@ -549,6 +549,9 @@ export type AdminNewMemberNotificationPage = {
   unreadCount: number
   notifications: AdminDailyLoginNotification[]
 }
+export type IpBanRecord = { address: string; targetAccountId: string; createdBy: string; reason: string; createdAt: number }
+export type IpAccountBanRecord = { accountId: string; address: string; reason: string; createdAt: number; fromBannedIp: boolean }
+export type IpBanList = { ips: IpBanRecord[]; accounts: IpAccountBanRecord[] }
 
 export class ApiError extends Error {
   readonly status: number
@@ -571,6 +574,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!response.ok) {
     const body: unknown = isJson ? await response.json().catch(() => null) : null
     const detail = typeof body === 'object' && body !== null && 'detail' in body && typeof body.detail === 'string' ? body.detail : null
+    if (typeof body === 'object' && body !== null && 'code' in body && body.code === 'access_blocked')
+      window.dispatchEvent(new CustomEvent('togetherly:access-blocked', { detail }))
     const fallback = response.status === 401
       ? 'Bu işlem için üye girişi yapmalısın.'
       : response.status === 403
@@ -590,6 +595,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return response.json() as Promise<T>
 }
+
+export const getIpBans = () => request<IpBanList>('/api/admin/ip-bans', { cache: 'no-store' })
+export const getMemberIpAddresses = (accountId: string) =>
+  request<string[]>(`/api/admin/ip-bans/accounts/${encodeURIComponent(accountId)}/addresses`, { cache: 'no-store' })
+export const createIpBan = (targetAccountId: string, address: string, reason: string) =>
+  request<void>('/api/admin/ip-bans', { method: 'POST', body: JSON.stringify({ targetAccountId, address, reason }) })
+export const removeIpBan = (address: string) =>
+  request<void>(`/api/admin/ip-bans/addresses/${encodeURIComponent(address)}`, { method: 'DELETE' })
+export const removeIpAccountBan = (accountId: string) =>
+  request<void>(`/api/admin/ip-bans/accounts/${encodeURIComponent(accountId)}`, { method: 'DELETE' })
 
 export const createRoom = (hostName: string, name?: string, options: RoomCreateOptions = {}) =>
   request<RoomInfo>('/api/rooms', {

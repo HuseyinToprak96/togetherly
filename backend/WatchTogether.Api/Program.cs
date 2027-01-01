@@ -32,9 +32,11 @@ builder.Services.AddSignalR(o =>
     o.MaximumReceiveMessageSize = 256 * 1024;
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
     o.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    o.AddFilter<IpBanHubFilter>();
     o.AddFilter<ActivityAuditHubFilter>();
 });
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<IpBanService>();
 builder.Services.AddSingleton<ServiceRequestLog>();
 builder.Services.AddSingleton<ServiceRequestStore>();
 builder.Services.AddHostedService<ServiceRequestLogWorker>();
@@ -217,6 +219,43 @@ var app = builder.Build();
 app.UseRouting();
 app.UseCors();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    var bans = context.RequestServices.GetRequiredService<IpBanService>();
+    if (!bans.Enabled || (!context.Request.Path.StartsWithSegments("/api") &&
+        !context.Request.Path.StartsWithSegments("/hubs")))
+    {
+        await next();
+        return;
+    }
+    var address = bans.ResolveAddress(context);
+    if (address is null)
+    {
+        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+        await context.Response.WriteAsJsonAsync(new { detail = "Bağlantı adresi doğrulanamadı." });
+        return;
+    }
+    var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+    if (action is { ControllerName: "Auth", ActionName: "Login" })
+    {
+        await next();
+        return;
+    }
+    if (context.Items.ContainsKey(IpBanService.AccountBlockedItem))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response.WriteAsJsonAsync(new { code = "access_blocked", detail = "Bu hesabın uygulamaya erişimi engellendi." });
+        return;
+    }
+    var accountId = Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+    if (await bans.CheckIpAsync(address, accountId, context.RequestAborted))
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await context.Response.WriteAsJsonAsync(new { code = "access_blocked", detail = "Bu ağdan uygulamaya erişim engellendi." });
+        return;
+    }
+    await next();
+});
 app.Use(async (context, next) =>
 {
     var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();

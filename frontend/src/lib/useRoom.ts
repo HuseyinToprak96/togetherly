@@ -118,6 +118,8 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Warning)
       .build()
+    connection.on('accessBlocked', (detail: string) =>
+      window.dispatchEvent(new CustomEvent('togetherly:access-blocked', { detail })))
     connectionRef.current = connection
 
     const update = (fn: (r: RoomState) => RoomState) => setRoom((r) => (r ? fn(r) : r))

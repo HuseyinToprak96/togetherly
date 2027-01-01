@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
+using WatchTogether.Api.Moderation;
 using WatchTogether.Infrastructure.Persistence;
 
 namespace WatchTogether.Api.Authentication;
@@ -19,7 +20,8 @@ public sealed class SessionAuthenticationHandler(
     ILoggerFactory logger,
     UrlEncoder encoder,
     FirebaseRealtimeDatabase db,
-    UsernameRegistry usernames)
+    UsernameRegistry usernames,
+    IpBanService ipBans)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -47,6 +49,11 @@ public sealed class SessionAuthenticationHandler(
             return AuthenticateResult.Fail("Misafir profilleri artık kullanılamıyor. Üye ol veya giriş yap.");
         if (session.SessionVersion != account.SessionVersion)
             return AuthenticateResult.Fail("Oturum sona ermiş. Yeniden giriş yap.");
+        if (await ipBans.IsAccountBannedAsync(account.Id, Context.RequestAborted))
+        {
+            Context.Items[IpBanService.AccountBlockedItem] = true;
+            return AuthenticateResult.Fail("Bu hesabın uygulamaya erişimi engellendi.");
+        }
         var usernameUnique = await usernames.IsClaimedByAsync(account.DisplayName, account.Id, Context.RequestAborted);
 
         var claims = new[]

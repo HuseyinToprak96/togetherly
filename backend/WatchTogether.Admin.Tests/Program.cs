@@ -35,6 +35,7 @@ using WatchTogether.Infrastructure;
 using WatchTogether.Infrastructure.Persistence;
 
 await CustomRoleTests.Run();
+await IpBanTests.Run();
 GoldWheelRulesTests.Run();
 
 foreach (var playerCount in Enumerable.Range(3, 14))
@@ -10092,8 +10093,9 @@ try { await publicPlayerHub.SetAvatar("mushroom"); throw new Exception("removed 
 catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selected in a room"); }
 var authDailyLoginNotifications = new AdminDailyLoginNotifications(database, moderation, testPushQueue,
     NullLogger<AdminDailyLoginNotifications>.Instance);
+var disabledIpBans = new IpBanService(database, config, hub, new TestPrivateCallHubContext(), NullLogger<IpBanService>.Instance);
 var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet,
-    avatars, socialFeatures, moderation, authDailyLoginNotifications);
+    avatars, socialFeatures, moderation, authDailyLoginNotifications, disabledIpBans);
 Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
     "guest profile creation is disabled");
 Check((await authController.Register(new RegisterRequest(
@@ -10112,6 +10114,32 @@ Check((await authDailyLoginNotifications.GetCurrentAsync(admin, default)).Notifi
 Check(emailFreeResponse.Account.Email == "" &&
       (await authController.Login(new LoginRequest("noemailuser123", "long-test-password"))).Result is OkObjectResult,
     "members can register without email and sign in with a case-insensitive username");
+var ipLoginConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["IpBans:Enabled"] = "true", ["IpBans:TrustedProxies:0"] = "10.1.1.1"
+}).Build();
+var blockedAddress = IPAddress.Parse("8.8.8.8");
+var ipBanKey = Convert.ToHexString(blockedAddress.GetAddressBytes());
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/ipBans/{ipBanKey}"] = new IpBanRecord(blockedAddress.ToString(), Guid.NewGuid(), admin, "test ban", 1)
+});
+var loginBans = new IpBanService(database, ipLoginConfig, new TestHubContext(), new TestPrivateCallHubContext(), NullLogger<IpBanService>.Instance);
+var ipAuth = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet,
+    avatars, socialFeatures, moderation, authDailyLoginNotifications, loginBans)
+{
+    ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+};
+ipAuth.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse("10.1.1.1");
+ipAuth.HttpContext.Request.Headers["X-Forwarded-For"] = blockedAddress.ToString();
+Check((await ipAuth.Login(new LoginRequest("noemailuser123", "incorrect-password"))).Result is UnauthorizedObjectResult &&
+      !await loginBans.IsAccountBannedAsync(emailFreeResponse.Account.Id),
+    "incorrect credentials from a banned IP cannot ban the claimed account");
+Check((await ipAuth.Login(new LoginRequest("noemailuser123", "long-test-password"))).Result is ObjectResult { StatusCode: 403 } &&
+      await loginBans.IsAccountBannedAsync(emailFreeResponse.Account.Id),
+    "valid credentials from a banned IP cause an independent account ban");
+await loginBans.RemoveIpAsync(blockedAddress, default);
+await loginBans.RemoveAccountAsync(emailFreeResponse.Account.Id, default);
 Check((await authDailyLoginNotifications.GetCurrentAsync(admin, default)).Notifications
         .Count(notification => notification.AccountId == emailFreeResponse.Account.Id) == 1,
     "a repeated login in the same notification period does not create another member badge");
@@ -10119,7 +10147,7 @@ var sessionClock = new TestClock { Now = new DateTimeOffset(2001, 1, 2, 8, 59, 0
 var sessionNotifications = new AdminDailyLoginNotifications(database, moderation, testPushQueue,
     NullLogger<AdminDailyLoginNotifications>.Instance, sessionClock);
 var sessionAuthController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database),
-    wallet, avatars, socialFeatures, moderation, sessionNotifications);
+    wallet, avatars, socialFeatures, moderation, sessionNotifications, disabledIpBans);
 As(sessionAuthController, emailFreeResponse.Account.Id);
 await sessionAuthController.Me();
 await sessionAuthController.Me();
@@ -10424,6 +10452,7 @@ var authenticationServices = new ServiceCollection();
 authenticationServices.AddLogging();
 authenticationServices.AddSingleton(database);
 authenticationServices.AddSingleton(new UsernameRegistry(database));
+authenticationServices.AddSingleton(disabledIpBans);
 authenticationServices.AddAuthentication("Session").AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>("Session", _ => { });
 using (var authenticationProvider = authenticationServices.BuildServiceProvider())
 {
@@ -10471,6 +10500,29 @@ using (var authenticationProvider = authenticationServices.BuildServiceProvider(
     Check(!await usernameRegistry.TryClaimAsync(legacyMemberName, duplicateUsernameId) &&
           handler.AccountsRootReads == readsBeforeAuthentication,
         "legacy duplicate usernames cannot take an existing claim and do not scan accounts");
+}
+await database.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"moderation/ipAccountBans/{registeredResponse.Account.Id:N}"] =
+        new IpAccountBanRecord(registeredResponse.Account.Id, "8.8.8.8", "test ban", 1, true)
+});
+var sessionBans = new IpBanService(database, ipLoginConfig, new TestHubContext(), new TestPrivateCallHubContext(), NullLogger<IpBanService>.Instance);
+authenticationServices.AddSingleton(sessionBans);
+using (var authenticationProvider = authenticationServices.BuildServiceProvider())
+{
+    using var scope = authenticationProvider.CreateScope();
+    var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+    context.Request.Headers.Authorization = $"Bearer {registeredResponse.Token}";
+    Check(!(await context.AuthenticateAsync("Session")).Succeeded && context.Items.ContainsKey(IpBanService.AccountBlockedItem),
+        "an existing session for an IP-banned account is rejected and marked for the blocked UI");
+}
+await sessionBans.RemoveAccountAsync(registeredResponse.Account.Id, default);
+using (var authenticationProvider = authenticationServices.BuildServiceProvider())
+{
+    using var scope = authenticationProvider.CreateScope();
+    var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+    context.Request.Headers.Authorization = $"Bearer {registeredResponse.Token}";
+    Check((await context.AuthenticateAsync("Session")).Succeeded, "removing an account ban restores its existing session");
 }
 As(authController, affectedAvatarAccount);
 Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&

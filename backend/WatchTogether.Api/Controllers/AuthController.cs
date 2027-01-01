@@ -26,7 +26,8 @@ public sealed class AuthController(
     AvatarVisibilityService avatars,
     SocialFeatureSettings features,
     ModerationService moderation,
-    AdminDailyLoginNotifications dailyLoginNotifications) : ControllerBase
+    AdminDailyLoginNotifications dailyLoginNotifications,
+    IpBanService ipBans) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -120,6 +121,14 @@ public sealed class AuthController(
         if (account is null || account.IsGuest || account.IsBot || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "Kullanıcı adı, e-posta veya şifre hatalı." });
 
+        if (ipBans.Enabled)
+        {
+            var address = ipBans.ResolveAddress(HttpContext);
+            if (address is null) return StatusCode(503, new { detail = "Bağlantı adresi doğrulanamadı." });
+            if (await ipBans.CheckIpAsync(address, account.Id, HttpContext.RequestAborted) ||
+                await ipBans.IsAccountBannedAsync(account.Id, HttpContext.RequestAborted))
+                return StatusCode(403, new { code = "access_blocked", detail = "Uygulamaya erişimin engellendi." });
+        }
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);
         await SettleReferralRewardAsync(account);
         await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, CancellationToken.None);

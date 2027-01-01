@@ -230,6 +230,8 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000])
       .configureLogging(LogLevel.Error)
       .build()
+    hub.on('accessBlocked', (detail: string) =>
+      window.dispatchEvent(new CustomEvent('togetherly:access-blocked', { detail })))
     connection.current = hub
     const incoming = (event: { callId: string; friendId: string; friendName: string; avatarId?: string | null; durationMinutes?: number | null; invitationId?: string }) => {
       if (!event?.callId || !event.friendId || !event.friendName || current.current) return

@@ -38,6 +38,15 @@ function App() {
   const appearance = useAppearance(appearanceEnabled)
   useEffect(() => observeAppViewportHeight(document.documentElement, window), [])
   const [welcomePopupActive, setWelcomePopupActive] = useState(true)
+  const [accessBlocked, setAccessBlocked] = useState<string | null>(null)
+  useEffect(() => {
+    const handleBlocked = (event: Event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : null
+      setAccessBlocked(typeof detail === 'string' && detail ? detail : 'Uygulamaya erişimin engellendi.')
+    }
+    window.addEventListener('togetherly:access-blocked', handleBlocked)
+    return () => window.removeEventListener('togetherly:access-blocked', handleBlocked)
+  }, [])
   const [session, setSession] = useState<Session | null>(null)
   const [inviteCode, setInviteCode] = useState(codeFromUrl)
   const [adminPage, setAdminPage] = useState(() => location.pathname === '/admin')
@@ -266,6 +275,11 @@ function App() {
     }
   }
 
+  if (accessBlocked) return <main className="account-form">
+    <h1>Erişim engellendi</h1>
+    <p role="alert">{accessBlocked}</p>
+    <button className="secondary-button" onClick={() => location.reload()}>Tekrar dene</button>
+  </main>
   return (
     <>
       <WelcomePopup onVisibilityChange={setWelcomePopupActive} />

@@ -726,6 +726,8 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Error)
       .build()
+    connection.on('accessBlocked', (detail: string) =>
+      window.dispatchEvent(new CustomEvent('togetherly:access-blocked', { detail })))
     const likeConnection = connection
     const likeTransport = {
       token: sessionToken,
