@@ -166,14 +166,16 @@ test('incoming requests show avatars and offer a block action with profile unblo
 
 test('registration and profile username fields enforce the 15-character alphanumeric rule', () => {
   assert.equal((lobby.match(/maxLength=\{15\} minLength=\{2\} pattern=\{USERNAME_PATTERN\}/g) ?? []).length, 2)
-  assert.match(lobby, /if \(accountMode === 'register' && !isValidUsername\(accountName\)\)/)
-  assert.match(lobby, /if \(!isValidUsername\(newUsername\)\)/)
+  assert.match(lobby, /accountMode === 'register'.*containsDisallowedUsernameText/)
+  assert.match(lobby, /normalizeUsername\(newUsername\)/)
   assert.match(usernameValidation, /\\p\{L\}\\p\{Nd\}\]\{2,15\}/)
+  assert.match(usernameValidation, /toLocaleLowerCase\('tr-TR'\)/)
+  assert.match(usernameValidation, /normalized\.includes\('admin'\)/)
 })
 
 test('wallet displays referral details and all documented gold earning paths', () => {
   assert.match(lobby, /Referans kodu \(isteğe bağlı\)/)
-  assert.match(lobby, /registerAccount\(password, accountName, confirmPassword, isAdultConfirmed, referralCode\.trim\(\)\)/)
+  assert.match(lobby, /registerAccount\(password, normalizeUsername\(accountName\), confirmPassword, isAdultConfirmed, referralCode\.trim\(\)\)/)
   assert.match(lobby, /walletOverview\?\.referralCode \|\| account\.friendCode/)
   assert.match(lobby, /walletOverview\?\.referralReward \?\? 25/)
   assert.match(lobby, /Her yeni üyeye \+25 altın/)

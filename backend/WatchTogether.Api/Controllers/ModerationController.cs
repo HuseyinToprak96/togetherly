@@ -49,6 +49,75 @@ public sealed class ModerationController(
             canViewGameRooms));
     }
 
+    [HttpGet("username-changes")]
+    public async Task<IActionResult> UsernameChanges(CancellationToken cancellationToken)
+    {
+        if (!await HasMenuAsync("members", cancellationToken)) return Forbid();
+        var changes = await db.GetAsync<Dictionary<string, Dictionary<string, UsernameChangeRequestRecord>>>(
+            "usernameChanges", cancellationToken) ?? [];
+        var pending = changes
+            .SelectMany(account => account.Value.Values)
+            .Where(change => change.Status == "pending")
+            .OrderByDescending(change => change.CreatedAt)
+            .Select(change => new UsernameChangeDto(change.Id, change.AccountId,
+                change.PreviousName, change.NewName, change.CreatedAt))
+            .ToArray();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(pending);
+    }
+
+    [HttpPut("username-changes/{accountId:guid}/{changeId:guid}/approve")]
+    public async Task<IActionResult> ApproveUsernameChange(Guid accountId, Guid changeId, CancellationToken cancellationToken)
+    {
+        if (!await HasMenuAsync("members", cancellationToken)) return Forbid();
+        if (!TryGetAccount(out var reviewerId)) return Unauthorized();
+        var path = $"usernameChanges/{accountId:N}/{changeId:N}";
+        var change = await db.GetAsync<UsernameChangeRequestRecord>(path, cancellationToken);
+        if (change is null || change.Status != "pending") return NotFound();
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        if (account is null || !UsernameRegistry.AreEquivalent(account.DisplayName, change.NewName))
+            return Conflict(new { detail = "Bu kullanıcı adı değişikliği artık geçerli değil." });
+        await db.UpdateAsync<UsernameChangeRequestRecord>(path, current =>
+            current with { Status = "approved", ReviewedBy = reviewerId,
+                ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, cancellationToken);
+        return NoContent();
+    }
+
+    [HttpPut("username-changes/{accountId:guid}/{changeId:guid}/inappropriate")]
+    public async Task<IActionResult> MarkUsernameChangeInappropriate(Guid accountId, Guid changeId, CancellationToken cancellationToken)
+    {
+        if (!await HasMenuAsync("members", cancellationToken)) return Forbid();
+        if (!TryGetAccount(out var reviewerId)) return Unauthorized();
+        var path = $"usernameChanges/{accountId:N}/{changeId:N}";
+        var change = await db.GetAsync<UsernameChangeRequestRecord>(path, cancellationToken);
+        if (change is null || change.Status != "pending") return NotFound();
+
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        if (account is not null && UsernameRegistry.AreEquivalent(account.DisplayName, change.NewName))
+        {
+            await usernames.ReleaseAsync(change.NewName, accountId, cancellationToken);
+            string temporaryName;
+            do
+            {
+                temporaryName = $"Uygunsuz{RandomNumberGenerator.GetInt32(10000, 100000)}";
+            } while (!await usernames.TryClaimAsync(temporaryName, accountId, cancellationToken));
+
+            var policy = await db.GetAsync<UsernameChangePolicy>("settings/usernameChangePolicy", cancellationToken) ?? new();
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await db.UpdateAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", current =>
+                current with
+                {
+                    DisplayName = temporaryName,
+                    UsernameChangeAvailableAt = now + checked((long)policy.CooldownHours * 3600 * 1000),
+                    UsernameWasInappropriate = policy.CooldownHours > 0
+                }, cancellationToken);
+        }
+        await db.UpdateAsync<UsernameChangeRequestRecord>(path, current =>
+            current with { Status = "inappropriate", ReviewedBy = reviewerId,
+                ReviewedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, cancellationToken);
+        return NoContent();
+    }
+
     [HttpPut("invisible-mode")]
     public async Task<ActionResult<SetAdminInvisibleModeResponse>> SetInvisibleMode(
         SetAdminInvisibleModeRequest request, CancellationToken cancellationToken)
@@ -588,6 +657,8 @@ public sealed record ModerationReportDto(
     Guid Id, string ReporterDisplayName, Guid TargetAccountId, string TargetDisplayName,
     Guid? RoomId, string Reason, long CreatedAt, string Status);
 public sealed record ReportedAccountDto(Guid AccountId, string DisplayName);
+public sealed record UsernameChangeDto(
+    Guid Id, Guid AccountId, string PreviousName, string NewName, long CreatedAt);
 public sealed record ModerationBanDto(Guid AccountId, string DisplayName, string Reason, long CreatedAt, long ExpiresAt);
 public sealed record BanModeratorDto(Guid AccountId, string DisplayName, string Email, long CreatedAt);
 public sealed record CreateUserReportRequest(Guid TargetAccountId, Guid RoomId, string Reason);

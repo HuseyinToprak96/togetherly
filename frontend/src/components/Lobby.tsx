@@ -88,7 +88,7 @@ import { roomThemeStyle, useRoomThemes } from '../lib/roomThemes'
 import { GOLD_PARTY_ROOM_ID, publicRoomTheme } from '../lib/publicRoomThemes'
 import { NEW_YEAR_WISHES, randomNewYearWishIndex } from '../lib/newYearWishes'
 import { ROOM_ICONS, type RoomIconId } from '../lib/roomIcons'
-import { isValidUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
+import { containsDisallowedUsernameText, isValidUsername, normalizeUsername, USERNAME_PATTERN, USERNAME_VALIDATION_MESSAGE } from '../lib/usernameValidation'
 import { ADMIN_SECTIONS, canAccessAdminSection, canAccessGameRooms } from '../lib/adminPermissions'
 import { oneToOneRoomsForAccount } from '../lib/roomLists'
 import { messageAccessStatus } from '../lib/messageAccess'
@@ -1281,18 +1281,19 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     e.preventDefault()
     setSocialError(null)
     setSocialMessage(null)
-    if (!isValidUsername(newUsername)) {
+    const normalized = normalizeUsername(newUsername)
+    if (!isValidUsername(normalized) || containsDisallowedUsernameText(normalized)) {
       setSocialError(USERNAME_VALIDATION_MESSAGE)
       return
     }
     setSocialBusy('username')
-    void changeUsername(newUsername.trim())
+    void changeUsername(normalized)
       .then((updated) => {
         setAccount(updated)
         localStorage.setItem(NAME_KEY, updated.displayName)
         setNewUsername(updated.displayName)
         setEditingUsername(false)
-        setSocialMessage('Kullanıcı adın güncellendi.')
+        setSocialMessage('Kullanıcı adın güncellendi ve admin onayı bekleniyor.')
       })
       .catch((e: unknown) => setSocialError(e instanceof Error ? e.message : 'Kullanıcı adı değiştirilemedi.'))
       .finally(() => setSocialBusy(null))
@@ -1418,7 +1419,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     e.preventDefault()
     setAuthError(null)
     setAuthMessage(null)
-    if (accountMode === 'register' && !isValidUsername(accountName)) {
+    if (accountMode === 'register' && (!isValidUsername(normalizeUsername(accountName)) || containsDisallowedUsernameText(normalizeUsername(accountName)))) {
       setAuthError(USERNAME_VALIDATION_MESSAGE)
       return
     }
@@ -1446,7 +1447,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       return
     }
     const action = accountMode === 'register'
-      ? registerAccount(password, accountName, confirmPassword, isAdultConfirmed, referralCode.trim())
+      ? registerAccount(password, normalizeUsername(accountName), confirmPassword, isAdultConfirmed, referralCode.trim())
       : loginAccount(email, password)
     void action
       .then(async (result) => {
@@ -1648,7 +1649,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           <label>
             Kullanıcı adın (benzersiz)
             <input value={accountName} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
-              title={USERNAME_VALIDATION_MESSAGE} required onChange={(e) => setAccountName(e.target.value)} placeholder="ör. Ayşe123" />
+              title={USERNAME_VALIDATION_MESSAGE} required onChange={(e) => setAccountName(normalizeUsername(e.target.value))} placeholder="ör. Ayşe123" />
           </label>
         )}
         {accountMode === 'register' && (
@@ -2396,7 +2397,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
                       <form className="profile-username-form" onSubmit={updateUsername}>
                         <input value={newUsername} maxLength={15} minLength={2} pattern={USERNAME_PATTERN}
                           title={USERNAME_VALIDATION_MESSAGE} required autoFocus
-                          onChange={(e) => setNewUsername(e.target.value)} aria-label="Kullanıcı adı" />
+                          onChange={(e) => setNewUsername(normalizeUsername(e.target.value))} aria-label="Kullanıcı adı" />
                         <button className="profile-icon-button" type="submit" data-audit-action="profile-save-name" aria-label="Kullanıcı adını kaydet" title="Kaydet"
                           disabled={socialBusy !== null || newUsername.trim().length < 2}><ActionIcon name="save" /></button>
                         <button className="profile-icon-button" type="button" aria-label="Kullanıcı adı düzenlemesini iptal et" title="İptal"

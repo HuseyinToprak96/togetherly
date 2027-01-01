@@ -9,6 +9,7 @@ public sealed record DailyRoomUsageLimits(int VoiceJoins = 10, int TimeExtension
 public sealed record PairRoomDurationOption(int Hours, int Price);
 public sealed record PairRoomDurationSettings(PairRoomDurationOption Short, PairRoomDurationOption Long);
 public sealed record WelcomePopupSettings(bool Enabled, string Title, string Message, long Revision);
+public sealed record UsernameChangePolicy(int CooldownHours = 0, int InappropriatePrice = 0);
 public sealed record OperationTariffs(
     int Camera = 0,
     int CallInvitation = 0,
@@ -243,6 +244,20 @@ public sealed class SocialFeatureSettings(FirebaseRealtimeDatabase database)
     {
         if (!ValidOperationTariffs(tariff)) throw new ArgumentException("İşlem ücret ayarları geçersiz.");
         return database.PatchRootAsync(new Dictionary<string, object?> { ["settings/operationTariffs"] = tariff });
+    }
+
+    public async Task<UsernameChangePolicy> GetUsernameChangePolicyAsync(CancellationToken cancellationToken = default) =>
+        await database.GetAsync<UsernameChangePolicy>("settings/usernameChangePolicy", cancellationToken) ?? new();
+
+    public Task SetUsernameChangePolicyAsync(UsernameChangePolicy policy, CancellationToken cancellationToken = default)
+    {
+        if (policy.CooldownHours is < 0 or > 87600 ||
+            policy.InappropriatePrice is < 0 or > 1000000)
+            throw new ArgumentException("Geçersiz kullanıcı adı değiştirme ayarları.", nameof(policy));
+        return database.PatchRootAsync(new Dictionary<string, object?>
+        {
+            ["settings/usernameChangePolicy"] = policy
+        }, cancellationToken);
     }
 
     public async Task<WelcomePopupSettings> GetWelcomePopupAsync(CancellationToken cancellationToken = default)

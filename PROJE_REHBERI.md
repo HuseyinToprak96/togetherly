@@ -63,6 +63,8 @@ Bu ayrımı yeni özellik tasarımında göz önünde bulundurun: sunucu belleğ
 
 Asıl Admin, Admin yönetiminde renkli roller oluşturup her rolün erişebileceği yönetim menülerini seçebilir; Üyeler bölümünden bir kullanıcıya birden fazla rol atanabilir. Kullanıcı listesinde avatar, kullanıcı adı, e-posta ve renkli rol rozetleri görünür. Kullanıcının rol menüleri birleşir; bir yönetim menüsü yetkisi varsa panelde yalnızca yetkili olduğu bölümleri görür. Admin'e özgü özellikler ayrıca sistem Admin rolünü gerektirir; oda giriş yetkileri bu ayrımı korur. Eski kişiye bağlı admin atamaları ve menü izinleri otomatik aktarılmaz. Botlara rol, misafirlere Admin rolü atanamaz; rol yönetimi yalnızca Asıl Admin'e açıktır.
 
+Kullanıcı adları ilk harf büyük, kalan harfler küçük olacak biçimde tutulur. Admin kelimesi ve küfürlü ifadeler kullanıcı adı olarak kabul edilmez. Bir kullanıcı adını değiştirdiğinde ad hemen güncellenir ve değişiklik Asıl Admin'in veya Üyeler menüsüne yetkili yöneticinin "Güncellenen kullanıcı adları" listesine düşer. Admin onay vermeden yeni ad kullanılmaya devam eder; "Uygunsuz" işaretlenen kullanıcıya `Uygunsuz` + 5 haneli sayı biçiminde geçici ad atanır. Bu geçici ad için bekleme süresi ve uygunsuz isimle süreden önce yeni ad seçmeye izin veren ayrı altın ücreti Sosyal özellikler ayarlarından yönetilir; varsayılan bekleme süresi 0 saattir.
+
 - `main.tsx` React uygulamasını başlatır.
 - `App.tsx` Lobby, Room, mesaj/profil ve `/admin` ekranları arasındaki üst düzey geçişi yönetir.
 - `components/Lobby.tsx` oda seçimi ve oluşturma akışını, `components/Room.tsx` oda içeriğini oluşturur.

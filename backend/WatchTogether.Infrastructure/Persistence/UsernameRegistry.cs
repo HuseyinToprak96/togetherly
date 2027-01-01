@@ -1,9 +1,13 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Globalization;
 
 namespace WatchTogether.Infrastructure.Persistence;
 
 public sealed record UsernameLookupResult(FirebaseAccountRecord? Account, bool IsAmbiguous);
+public sealed record UsernameChangeRequestRecord(
+    Guid Id, Guid AccountId, string PreviousName, string NewName, long CreatedAt,
+    string Status = "pending", Guid? ReviewedBy = null, long? ReviewedAt = null);
 
 public sealed class UsernameRegistry(FirebaseRealtimeDatabase db)
 {
@@ -32,7 +36,31 @@ public sealed class UsernameRegistry(FirebaseRealtimeDatabase db)
             if (!Rune.IsLetterOrDigit(rune))
                 return false;
 
-        return true;
+        return !ContainsDisallowedText(trimmed);
+    }
+
+    public static string NormalizeNewUsername(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName)) return "";
+        var trimmed = displayName.Trim();
+        if (trimmed.Length == 0) return "";
+        var culture = CultureInfo.GetCultureInfo("tr-TR");
+        return culture.TextInfo.ToTitleCase(trimmed.ToLower(culture));
+    }
+
+    public static bool ContainsDisallowedText(string? displayName)
+    {
+        if (string.IsNullOrWhiteSpace(displayName)) return false;
+        var normalized = displayName.Trim().Normalize(NormalizationForm.FormKC).ToLower(CultureInfo.GetCultureInfo("tr-TR"));
+        if (normalized.Contains("admin", StringComparison.Ordinal)) return true;
+        string[] prohibited =
+        [
+            "amk", "aq", "amq", "anan", "siktir", "sik", "göt", "got",
+            "orospu", "kahbe", "kahpe", "piç", "pic", "ibne", "gavat",
+            "yarrak", "yarak", "salak", "aptal", "gerizekal", "gerzek",
+            "mal", "bok", "kıç", "kic", "orospu"
+        ];
+        return prohibited.Any(word => normalized.Contains(word, StringComparison.Ordinal));
     }
 
     public static bool AreEquivalent(string first, string second) =>

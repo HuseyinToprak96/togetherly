@@ -1,8 +1,9 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState, type FormEvent } from 'react'
 import {
-  getAdminDailyLoginNotifications, getAdminMembers, getCustomRoles, grantRoomCard,
-  type AdminDailyLoginNotification, type AdminDailyLoginNotificationPage, type AdminMember, type AdminMembersPage, type CustomRole,
+  approveUsernameChange, getAdminDailyLoginNotifications, getAdminMembers, getCustomRoles,
+  getUsernameChanges, grantRoomCard, markUsernameChangeInappropriate,
+  type AdminDailyLoginNotification, type AdminDailyLoginNotificationPage, type AdminMember, type AdminMembersPage, type CustomRole, type UsernameChange,
 } from '../lib/api'
 import { useSocialFeatures } from '../lib/socialFeatures'
 import { AdminBulkRights } from './AdminBulkRights'
@@ -36,6 +37,8 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
   const [cardOperationId, setCardOperationId] = useState<string | null>(null)
   const [dailyLogins, setDailyLogins] = useState<AdminDailyLoginNotificationPage | null>(null)
   const [dailyLoginsError, setDailyLoginsError] = useState<string | null>(null)
+  const [usernameChanges, setUsernameChanges] = useState<UsernameChange[]>([])
+  const [usernameChangeBusy, setUsernameChangeBusy] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
     const loadMembers = isPrimaryAdmin
@@ -59,6 +62,14 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
       })
     return () => { cancelled = true }
   }, [isPrimaryAdmin])
+  useEffect(() => {
+    if (!isPrimaryAdmin) return
+    let cancelled = false
+    getUsernameChanges()
+      .then((changes) => { if (!cancelled) setUsernameChanges(changes) })
+      .catch(() => undefined)
+    return () => { cancelled = true }
+  }, [isPrimaryAdmin, revision])
   const submit = (event: FormEvent) => {
     event.preventDefault()
     const next = input.trim()
@@ -93,6 +104,39 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
           : <ul>{newMemberNotifications.map((notification) => (
             <li key={notification.accountId}>
               <strong>{notification.displayName}</strong> · {new Date(notification.timestamp).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}
+            </li>
+          ))}</ul>}
+      </section>}
+      {isPrimaryAdmin && <section className="admin-chart">
+        <h3>Güncellenen kullanıcı adları</h3>
+        <p className="account-empty">Yeni ad hemen gösterilir. Onayla veya uygunsuz işaretleyerek eski ada döndür.</p>
+        {usernameChanges.length === 0
+          ? <p className="account-empty">Bekleyen kullanıcı adı değişikliği yok.</p>
+          : <ul>{usernameChanges.map((change) => (
+            <li key={change.id}>
+              <strong>{change.previousName}</strong> → <strong>{change.newName}</strong>
+              <small> · {new Date(change.createdAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}</small>
+              <div className="admin-member-actions">
+                <button type="button" className="secondary-button" disabled={usernameChangeBusy !== null} onClick={async () => {
+                  setUsernameChangeBusy(change.id)
+                  setError(null)
+                  try {
+                    await approveUsernameChange(change.accountId, change.id)
+                    setUsernameChanges((current) => current.filter((item) => item.id !== change.id))
+                  } catch (reason) { setError(reason instanceof Error ? reason.message : 'Kullanıcı adı onaylanamadı.') }
+                  finally { setUsernameChangeBusy(null) }
+                }}>Onayla</button>
+                <button type="button" className="delete-room-button" disabled={usernameChangeBusy !== null} onClick={async () => {
+                  setUsernameChangeBusy(change.id)
+                  setError(null)
+                  try {
+                    await markUsernameChangeInappropriate(change.accountId, change.id)
+                    setUsernameChanges((current) => current.filter((item) => item.id !== change.id))
+                    setRevision((value) => value + 1)
+                  } catch (reason) { setError(reason instanceof Error ? reason.message : 'Uygunsuz ad işaretlenemedi.') }
+                  finally { setUsernameChangeBusy(null) }
+                }}>Uygunsuz</button>
+              </div>
             </li>
           ))}</ul>}
       </section>}

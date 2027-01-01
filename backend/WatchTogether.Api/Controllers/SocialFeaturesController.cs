@@ -306,6 +306,32 @@ public sealed class SocialFeaturesController(
     }
 
     [Authorize]
+    [HttpGet("api/admin/username-change-policy")]
+    public async Task<IActionResult> GetUsernameChangePolicy(CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
+            return Forbid();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await features.GetUsernameChangePolicyAsync(cancellationToken));
+    }
+
+    [Authorize]
+    [HttpPut("api/admin/username-change-policy")]
+    public async Task<IActionResult> SetUsernameChangePolicy(UsernameChangePolicyRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId) ||
+            !await moderation.CanAccessAdminMenuAsync(accountId, "social", cancellationToken))
+            return Forbid();
+        if (request.CooldownHours is null || request.InappropriatePrice is null)
+            return BadRequest(new { detail = "Değiştirme süresi ve uygunsuz ad ücreti belirtilmeli." });
+        var policy = new UsernameChangePolicy(request.CooldownHours.Value, request.InappropriatePrice.Value);
+        await features.SetUsernameChangePolicyAsync(policy, cancellationToken);
+        await roomHub.Clients.All.SendAsync("socialFeaturesChanged", cancellationToken);
+        return Ok(policy);
+    }
+
+    [Authorize]
     [HttpPut("api/admin/social/tariffs/{feature}")]
     public async Task<IActionResult> SetTariff(string feature, SocialTariffRequest request, CancellationToken cancellationToken)
     {
@@ -574,3 +600,4 @@ public sealed record OperationTariffsRequest(int? Camera, int? CallInvitation, i
     int? PrivateTaboo = null, int? PrivateOkey101 = null, int? Okey101Flag = null, int? Okey101Match = null,
     int? PrivateBatak = null, int? PrivatePisti = null, int? PrivateDrawGuess = null, int? PrivateTeamQuiz = null,
     int? PrivateTeamLudo = null, int? PrivateWordChain = null);
+public sealed record UsernameChangePolicyRequest(int? CooldownHours, int? InappropriatePrice);

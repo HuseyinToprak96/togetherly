@@ -52,7 +52,7 @@ public sealed class AuthController(
         }
 
         var email = request.Email?.Trim().ToLowerInvariant() ?? "";
-        var displayName = request.DisplayName.Trim();
+        var displayName = UsernameRegistry.NormalizeNewUsername(request.DisplayName);
         if (email.Length > 0 && (email.Length > 254 || !new EmailAddressAttribute().IsValid(email)))
             return BadRequest(new { detail = "Geçerli bir e-posta adresi gir." });
         if (request.Password.Length is < 10 or > 128)
@@ -235,7 +235,7 @@ public sealed class AuthController(
     [HttpPut("username")]
     public async Task<ActionResult<AccountDto>> ChangeUsername(ChangeUsernameRequest request)
     {
-        var displayName = request.DisplayName.Trim();
+        var displayName = UsernameRegistry.NormalizeNewUsername(request.DisplayName);
         if (!UsernameRegistry.IsValidNewUsername(displayName))
             return BadRequest(new { detail = "Kullanıcı adı 2-15 karakter olmalı; yalnızca harf ve rakam içerebilir." });
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
@@ -244,6 +244,28 @@ public sealed class AuthController(
         var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}");
         if (account is null) return Unauthorized();
         if (!account.IsGuest) await wallet.EnsureWalletAsync(accountId);
+        var policy = await features.GetUsernameChangePolicyAsync();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (account.UsernameChangeAvailableAt > now)
+        {
+            var remaining = TimeSpan.FromMilliseconds(account.UsernameChangeAvailableAt - now);
+            if (!account.UsernameWasInappropriate)
+                return Conflict(new { detail = $"Kullanıcı adını değiştirmek için {Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes))} dakika beklemelisin." });
+            var inappropriatePrice = await features.IsEnabledAsync(SocialFeatureSettings.Gold)
+                ? policy.InappropriatePrice : 0;
+            if (inappropriatePrice > 0)
+            {
+                try
+                {
+                    await wallet.DebitAsync(accountId, inappropriatePrice,
+                        $"username-change:{Guid.NewGuid():N}", "Uygunsuz kullanıcı adını erkenden değiştirme");
+                }
+                catch (GoldWalletInsufficientFundsException exception)
+                {
+                    return StatusCode(402, new { detail = exception.Message });
+                }
+            }
+        }
         if (!await usernames.TryClaimAsync(displayName, accountId))
             return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
 
@@ -251,7 +273,12 @@ public sealed class AuthController(
         try
         {
             updated = await db.UpdateAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", current =>
-                current with { DisplayName = displayName });
+                current with
+                {
+                    DisplayName = displayName,
+                    UsernameChangeAvailableAt = now + checked((long)policy.CooldownHours * 3600 * 1000),
+                    UsernameWasInappropriate = false
+                });
         }
         catch
         {
@@ -261,6 +288,15 @@ public sealed class AuthController(
 
         if (!UsernameRegistry.AreEquivalent(account.DisplayName, displayName))
             await usernames.ReleaseAsync(account.DisplayName, accountId);
+
+        if (!UsernameRegistry.AreEquivalent(account.DisplayName, displayName))
+        {
+            var changeId = Guid.NewGuid();
+            await db.TryCreateAsync($"usernameChanges/{accountId:N}/{changeId:N}",
+                new UsernameChangeRequestRecord(changeId, accountId, account.DisplayName, displayName,
+                    DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+                cancellationToken: default);
+        }
         return Ok(ToDto(updated, goldBalance: await wallet.GetBalanceAsync(accountId)));
     }
 

@@ -1,6 +1,6 @@
 import { TransientError } from './TransientError'
 import { useEffect, useState } from 'react'
-import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getPairRoomDurations, getRoomCardSettings, getRoomPollSettings, getSocialFeatures, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setPairRoomDurations, setRoomCardSettings, setRoomPollSettings, setSocialFeature, setSocialTariff, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type PairRoomDurationSettings as PairDurationSettings, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type WelcomePopupSettings } from '../lib/api'
+import { getAdminOperationTariffs, getAdminSocialTariffs, getDailyRoomUsageLimits, getFriendRequestLimit, getGifts, getPairRoomDurations, getRoomCardSettings, getRoomPollSettings, getSocialFeatures, getUsernameChangePolicy, getWelcomePopup, setDailyRoomUsageLimits, setFriendRequestLimit, setGifts, setOperationTariffs, setPairRoomDurations, setRoomCardSettings, setRoomPollSettings, setSocialFeature, setSocialTariff, setUsernameChangePolicy, setWelcomePopup, type GiftTariff, type NotificationFeatureId, type OperationTariffs, type PairRoomDurationSettings as PairDurationSettings, type RoomCreationFeatureId, type RoomFeatureId, type SocialFeatureId, type SocialFeatures, type SocialTariffs, type UsernameChangePolicy, type WelcomePopupSettings } from '../lib/api'
 
 const SOCIAL_FEATURES: { id: SocialFeatureId; name: string }[] = [
   { id: 'private-calls', name: 'Bire bir arama' },
@@ -572,6 +572,53 @@ function GiftSettings() {
   </section>
 }
 
+function UsernameChangePolicySettings() {
+  const [policy, setPolicy] = useState<UsernameChangePolicy>({ cooldownHours: 0, inappropriatePrice: 0 })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    let active = true
+    getUsernameChangePolicy()
+      .then((value) => { if (active) setPolicy(value) })
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : 'Kullanıcı adı ayarları alınamadı.') })
+    return () => { active = false }
+  }, [])
+  const save = async () => {
+    if (!Number.isInteger(policy.cooldownHours) || policy.cooldownHours < 0 || policy.cooldownHours > 87600 ||
+        !Number.isInteger(policy.inappropriatePrice) || policy.inappropriatePrice < 0 || policy.inappropriatePrice > 1000000) {
+      setError('Süre 0 ile 87600 saat, ücret 0 ile 1000000 altın arasında olmalı.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    setSaved(false)
+    try {
+      setPolicy(await setUsernameChangePolicy(policy))
+      setSaved(true)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Kullanıcı adı ayarları kaydedilemedi.')
+    } finally { setBusy(false) }
+  }
+  return <section className="admin-section">
+    <h2>Kullanıcı adı değişikliği</h2>
+    <p className="account-empty">Uygunsuz değişiklikte kullanıcıya Uygunsuz + 5 haneli sayı atanır. Süre dolmadan tekrar değişiklikte ayrı ücret uygulanır.</p>
+    {error && <TransientError message={error}><p className="form-error">{error}</p></TransientError>}
+    <div className="admin-social-tariff">
+      <label htmlFor="username-change-cooldown">Değiştirme bekleme süresi (saat)</label>
+      <input id="username-change-cooldown" type="number" min="0" max="87600" step="1" value={policy.cooldownHours}
+        onChange={(event) => { setSaved(false); setPolicy((current) => ({ ...current, cooldownHours: Number(event.target.value) })) }} />
+      <label htmlFor="username-inappropriate-price">Uygunsuz isim için erken değişiklik ücreti (altın)</label>
+      <input id="username-inappropriate-price" type="number" min="0" max="1000000" step="1" value={policy.inappropriatePrice}
+        onChange={(event) => { setSaved(false); setPolicy((current) => ({ ...current, inappropriatePrice: Number(event.target.value) })) }} />
+    </div>
+    <button type="button" className="secondary-button" disabled={busy} onClick={() => void save()}>
+      {busy ? 'Kaydediliyor…' : 'Ayarları kaydet'}
+    </button>
+    {saved && <p role="status">Kullanıcı adı ayarları kaydedildi.</p>}
+  </section>
+}
+
 export function AdminSocialFeatures() {
   const [features, setFeatures] = useState<SocialFeatures | null>(null)
   const [prices, setPrices] = useState<Partial<Record<SocialFeatureId, string>>>({})
@@ -726,6 +773,7 @@ export function AdminSocialFeatures() {
         </article>
       ))}
     </section>
+    <UsernameChangePolicySettings />
     <OperationTariffSettings />
     <GiftSettings />
     </>

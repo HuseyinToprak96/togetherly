@@ -330,6 +330,7 @@ export type OperationTariffs = {
   privateTeamLudo: number
   privateWordChain: number
 }
+export type UsernameChangePolicy = { cooldownHours: number; inappropriatePrice: number }
 export type Okey101Ruleset = {
   openingPoints: number
   openingPairs: number
@@ -443,6 +444,7 @@ export type ModerationReport = {
 }
 export type ModerationBan = { accountId: string; displayName: string; reason: string; createdAt: number; expiresAt: number }
 export type BanModerator = { accountId: string; displayName: string; email: string; createdAt: number }
+export type UsernameChange = { id: string; accountId: string; previousName: string; newName: string; createdAt: number }
 export type AdminMember = { id: string; displayName: string; email: string; isGuest: boolean; createdAt: number; avatarId: string | null; roles: CustomRole[] }
 export type AdminMembersPage = { members: AdminMember[]; total: number; page: number; pageSize: number }
 export type AdminPublicRoomParticipant = {
@@ -761,6 +763,10 @@ export const setGifts = (gifts: GiftTariff[]) =>
 export const getAdminOperationTariffs = () => request<OperationTariffs>('/api/admin/operation-tariffs', { cache: 'no-store' })
 export const setOperationTariffs = (tariffs: OperationTariffs) =>
   request<OperationTariffs>('/api/admin/operation-tariffs', { method: 'PUT', body: JSON.stringify(tariffs) })
+export const getUsernameChangePolicy = () =>
+  request<UsernameChangePolicy>('/api/admin/username-change-policy', { cache: 'no-store' })
+export const setUsernameChangePolicy = (policy: UsernameChangePolicy) =>
+  request<UsernameChangePolicy>('/api/admin/username-change-policy', { method: 'PUT', body: JSON.stringify(policy) })
 export const setSocialTariff = (feature: SocialFeatureId, tariff: SocialTariff) =>
   request<SocialTariffs>(`/api/admin/social/tariffs/${encodeURIComponent(feature)}`, {
     method: 'PUT',
@@ -1282,6 +1288,13 @@ export const setBanModerator = (email: string, enabled: boolean) =>
     method: 'PUT',
     body: JSON.stringify({ email, enabled }),
   })
+
+export const getUsernameChanges = () =>
+  request<UsernameChange[]>('/api/moderation/username-changes', { cache: 'no-store' })
+export const approveUsernameChange = (accountId: string, changeId: string) =>
+  request<void>(`/api/moderation/username-changes/${encodeURIComponent(accountId)}/${encodeURIComponent(changeId)}/approve`, { method: 'PUT' })
+export const markUsernameChangeInappropriate = (accountId: string, changeId: string) =>
+  request<void>(`/api/moderation/username-changes/${encodeURIComponent(accountId)}/${encodeURIComponent(changeId)}/inappropriate`, { method: 'PUT' })
 
 export const registerAccount = (
   password: string, displayName: string, confirmPassword: string, isAdultConfirmed: boolean, referralCode?: string,

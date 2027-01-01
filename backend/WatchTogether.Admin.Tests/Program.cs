@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using System.Text.Json;
 using Google.Apis.Auth.OAuth2;
@@ -328,10 +329,67 @@ DailyTaskRules.Apply(taskProgress, taskDefinitions, new("friend-message", "messa
 Check(taskProgress.Completed == 2 && taskProgress.Gold == 3 && taskProgress.Current == 0,
     "message tasks count each person and event once and award ordered gold only once");
 Check(UsernameRegistry.IsValidNewUsername("Ayşe123"), "new usernames accept Unicode letters and digits");
+Check(UsernameRegistry.NormalizeNewUsername("AYŞE123") == "Ayşe123",
+    "new usernames start with a capital letter and rest are lowercase");
+Check(!UsernameRegistry.IsValidNewUsername("Admin123") &&
+      !UsernameRegistry.IsValidNewUsername("Götüzel123") &&
+      !UsernameRegistry.IsValidNewUsername("Siktir123"),
+    "admin and profanity usernames are rejected");
 Check(UsernameRegistry.IsValidNewUsername("Abcdefghijk1234"), "new usernames allow exactly 15 characters");
 Check(!UsernameRegistry.IsValidNewUsername("Abcdefghijk12345"), "new usernames reject more than 15 characters");
 Check(!UsernameRegistry.IsValidNewUsername("Name 123") && !UsernameRegistry.IsValidNewUsername("Name_123"),
     "new usernames reject spaces and punctuation");
+var usernamePolicyConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["Firebase:DatabaseUrl"] = "https://example.test"
+}).Build();
+var usernamePolicyDatabase = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), usernamePolicyConfig);
+var usernamePolicyFeatures = new SocialFeatureSettings(usernamePolicyDatabase);
+await usernamePolicyFeatures.SetUsernameChangePolicyAsync(new UsernameChangePolicy(24, 50));
+Check(await usernamePolicyFeatures.GetUsernameChangePolicyAsync() == new UsernameChangePolicy(24, 50),
+    "username change cooldown and inappropriate-name price are configurable");
+var inappropriateAccountId = Guid.NewGuid();
+var inappropriateChangeId = Guid.NewGuid();
+var inappropriateActorId = Guid.NewGuid();
+var inappropriatePolicyConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["Firebase:DatabaseUrl"] = "https://example.test",
+    ["Moderation:AdminAccountIds:0"] = inappropriateActorId.ToString()
+}).Build();
+var inappropriateDb = new FirebaseRealtimeDatabase(new HttpClient(new FakeFirebase()),
+    GoogleCredential.FromAccessToken("test"), inappropriatePolicyConfig);
+var inappropriateModeration = new ModerationService(inappropriateDb, inappropriatePolicyConfig);
+var inappropriateUsernames = new UsernameRegistry(inappropriateDb);
+await new SocialFeatureSettings(inappropriateDb).SetUsernameChangePolicyAsync(new UsernameChangePolicy(24, 50));
+await inappropriateDb.PatchRootAsync(new Dictionary<string, object?>
+{
+    [$"accounts/{inappropriateAccountId:N}"] = new FirebaseAccountRecord(
+        inappropriateAccountId, "", "", "Kotuad", "", 0),
+    [$"usernameChanges/{inappropriateAccountId:N}/{inappropriateChangeId:N}"] =
+        new UsernameChangeRequestRecord(inappropriateChangeId, inappropriateAccountId,
+            "Eskiad", "KotuAd", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+});
+await usernamePolicyFeatures.SetUsernameChangePolicyAsync(new UsernameChangePolicy(24, 50));
+var inappropriateController = new ModerationController(inappropriateDb, null!, inappropriateModeration,
+    new RoomPresence(), null!, inappropriateUsernames, new TestHubContext())
+{
+    ControllerContext = new ControllerContext
+    {
+        HttpContext = new DefaultHttpContext
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, inappropriateActorId.ToString())], "test"))
+        }
+    }
+};
+Check(await inappropriateController.MarkUsernameChangeInappropriate(
+    inappropriateAccountId, inappropriateChangeId, default) is NoContentResult,
+    "inappropriate username changes receive an admin review result");
+var inappropriateAccount = await inappropriateDb.GetAsync<FirebaseAccountRecord>($"accounts/{inappropriateAccountId:N}");
+Check(inappropriateAccount is { UsernameWasInappropriate: true, UsernameChangeAvailableAt: > 0 } &&
+      Regex.IsMatch(inappropriateAccount.DisplayName, @"\AUygunsuz\d{5}\z"),
+    "inappropriate usernames become Uygunsuz plus a five-digit temporary name");
 Check(UsernameRegistry.IsValid("Legacy User Name"), "legacy usernames remain valid for existing account lookup");
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {
