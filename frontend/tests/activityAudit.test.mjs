@@ -6,7 +6,7 @@ import ts from 'typescript'
 const source = await readFile(new URL('../src/lib/activityAudit.ts', import.meta.url), 'utf8')
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText.replace("import { API_BASE, AUTH_TOKEN_KEY } from './api';", "const API_BASE = ''; const AUTH_TOKEN_KEY = 'token';")
+}).outputText.replace("import { API_BASE, AUTH_TOKEN_KEY, getDeviceId } from './api';", "const API_BASE = ''; const AUTH_TOKEN_KEY = 'token'; const getDeviceId = () => 'test';")
 const { activityAction } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 
 function control({ tag = 'BUTTON', annotation = null, label = null, matches = [], container = null } = {}) {

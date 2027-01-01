@@ -22,7 +22,7 @@ const signalr = moduleUrl(`
 `)
 const { HttpError } = await import(signalr)
 const api = moduleUrl(`
-  export const API_BASE='',AUTH_TOKEN_KEY='token',errorMessage=e=>e.message,
+  export const API_BASE='',AUTH_TOKEN_KEY='token',deviceHubUrl=url=>url,errorMessage=e=>e.message,
     getCurrentAccount=()=>globalThis.authProbe(),getMyLikeCount=async()=>({count:0}),
     getGameVisibility=async()=>({}),getPrivateGamesRoomVisibility=async()=>({}),getOperationTariffs=async()=>({})
   export class ApiError extends Error {constructor(message,status){super(message);this.status=status}}

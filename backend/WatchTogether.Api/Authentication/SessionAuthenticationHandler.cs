@@ -21,7 +21,7 @@ public sealed class SessionAuthenticationHandler(
     UrlEncoder encoder,
     FirebaseRealtimeDatabase db,
     UsernameRegistry usernames,
-    IpBanService ipBans)
+    DeviceBanService deviceBans)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
@@ -49,10 +49,13 @@ public sealed class SessionAuthenticationHandler(
             return AuthenticateResult.Fail("Misafir profilleri artık kullanılamıyor. Üye ol veya giriş yap.");
         if (session.SessionVersion != account.SessionVersion)
             return AuthenticateResult.Fail("Oturum sona ermiş. Yeniden giriş yap.");
-        if (await ipBans.IsAccountBannedAsync(account.Id, Context.RequestAborted))
+        var device = DeviceBanService.DeviceHash(Context);
+        if (device is null || session.DeviceHash != device)
+            return AuthenticateResult.Fail("Oturum bu cihaza ait değil. Yeniden giriş yap.");
+        if (await deviceBans.AccountBlockedAsync(account.Id, Context.RequestAborted))
         {
-            Context.Items[IpBanService.AccountBlockedItem] = true;
-            return AuthenticateResult.Fail("Bu hesabın uygulamaya erişimi engellendi.");
+            Context.Items[DeviceBanService.BlockedItem] = true;
+            return AuthenticateResult.Fail("Bu hesap engellendi.");
         }
         var usernameUnique = await usernames.IsClaimedByAsync(account.DisplayName, account.Id, Context.RequestAborted);
 

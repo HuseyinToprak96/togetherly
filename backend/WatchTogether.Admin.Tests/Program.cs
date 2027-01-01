@@ -36,6 +36,7 @@ using WatchTogether.Infrastructure.Persistence;
 
 await CustomRoleTests.Run();
 await IpBanTests.Run();
+await DeviceBanTests.Run();
 GoldWheelRulesTests.Run();
 
 foreach (var playerCount in Enumerable.Range(3, 14))
@@ -10094,8 +10095,12 @@ catch (HubException) { Console.WriteLine("PASS removed avatars cannot be selecte
 var authDailyLoginNotifications = new AdminDailyLoginNotifications(database, moderation, testPushQueue,
     NullLogger<AdminDailyLoginNotifications>.Instance);
 var disabledIpBans = new IpBanService(database, config, hub, new TestPrivateCallHubContext(), NullLogger<IpBanService>.Instance);
+var deviceBans = new DeviceBanService(database, config, hub, new TestPrivateCallHubContext(), NullLogger<DeviceBanService>.Instance);
+var testDevice = new string('a', 64);
 var authController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet,
-    avatars, socialFeatures, moderation, authDailyLoginNotifications, disabledIpBans);
+    avatars, socialFeatures, moderation, authDailyLoginNotifications, deviceBans)
+{ ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+authController.HttpContext.Request.Headers["X-Device-Id"] = testDevice;
 Check(authController.CreateGuestSession() is ObjectResult { StatusCode: 410 },
     "guest profile creation is disabled");
 Check((await authController.Register(new RegisterRequest(
@@ -10114,32 +10119,11 @@ Check((await authDailyLoginNotifications.GetCurrentAsync(admin, default)).Notifi
 Check(emailFreeResponse.Account.Email == "" &&
       (await authController.Login(new LoginRequest("noemailuser123", "long-test-password"))).Result is OkObjectResult,
     "members can register without email and sign in with a case-insensitive username");
-var ipLoginConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-{
-    ["IpBans:Enabled"] = "true", ["IpBans:TrustedProxies:0"] = "10.1.1.1"
-}).Build();
-var blockedAddress = IPAddress.Parse("8.8.8.8");
-var ipBanKey = Convert.ToHexString(blockedAddress.GetAddressBytes());
-await database.PatchRootAsync(new Dictionary<string, object?>
-{
-    [$"moderation/ipBans/{ipBanKey}"] = new IpBanRecord(blockedAddress.ToString(), Guid.NewGuid(), admin, "test ban", 1)
-});
-var loginBans = new IpBanService(database, ipLoginConfig, new TestHubContext(), new TestPrivateCallHubContext(), NullLogger<IpBanService>.Instance);
-var ipAuth = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database), wallet,
-    avatars, socialFeatures, moderation, authDailyLoginNotifications, loginBans)
-{
-    ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
-};
-ipAuth.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse("10.1.1.1");
-ipAuth.HttpContext.Request.Headers["X-Forwarded-For"] = blockedAddress.ToString();
-Check((await ipAuth.Login(new LoginRequest("noemailuser123", "incorrect-password"))).Result is UnauthorizedObjectResult &&
-      !await loginBans.IsAccountBannedAsync(emailFreeResponse.Account.Id),
-    "incorrect credentials from a banned IP cannot ban the claimed account");
-Check((await ipAuth.Login(new LoginRequest("noemailuser123", "long-test-password"))).Result is ObjectResult { StatusCode: 403 } &&
-      await loginBans.IsAccountBannedAsync(emailFreeResponse.Account.Id),
-    "valid credentials from a banned IP cause an independent account ban");
-await loginBans.RemoveIpAsync(blockedAddress, default);
-await loginBans.RemoveAccountAsync(emailFreeResponse.Account.Id, default);
+var verifiedLogin = (AuthResponse)((OkObjectResult)(await authController.Login(
+    new LoginRequest("noemailuser123", "long-test-password"))).Result!).Value!;
+var verifiedSession = await database.GetAsync<FirebaseSessionRecord>($"sessions/{SessionTokens.Hash(verifiedLogin.Token)}");
+Check(verifiedSession?.DeviceHash == SessionTokens.Hash(testDevice),
+    "successful login stores the installation identifier hash in the session");
 Check((await authDailyLoginNotifications.GetCurrentAsync(admin, default)).Notifications
         .Count(notification => notification.AccountId == emailFreeResponse.Account.Id) == 1,
     "a repeated login in the same notification period does not create another member badge");
@@ -10147,7 +10131,7 @@ var sessionClock = new TestClock { Now = new DateTimeOffset(2001, 1, 2, 8, 59, 0
 var sessionNotifications = new AdminDailyLoginNotifications(database, moderation, testPushQueue,
     NullLogger<AdminDailyLoginNotifications>.Instance, sessionClock);
 var sessionAuthController = new AuthController(database, new PasswordHasher<Account>(), new UsernameRegistry(database),
-    wallet, avatars, socialFeatures, moderation, sessionNotifications, disabledIpBans);
+    wallet, avatars, socialFeatures, moderation, sessionNotifications, deviceBans);
 As(sessionAuthController, emailFreeResponse.Account.Id);
 await sessionAuthController.Me();
 await sessionAuthController.Me();
@@ -10165,6 +10149,21 @@ Check((await authController.Register(emailFreeRequest)).Result is ConflictObject
     "email-free registration rejects duplicate usernames");
 var registeredResponse = (AuthResponse)((OkObjectResult)(await authController.Register(
     new RegisterRequest("registration-test@example.invalid", "long-test-password", "TestUser123", true, "long-test-password"))).Result!).Value!;
+var deviceLastLogin = (await deviceBans.LastDeviceAsync(emailFreeResponse.Account.Id, default))!;
+await deviceBans.CreateAsync(admin, emailFreeResponse.Account.Id, SessionTokens.Hash(new string('b', 64)),
+    deviceLastLogin.SessionId, "device test", default);
+Check((await authController.Login(new LoginRequest("registration-test@example.invalid", "wrong-password"))).Result is UnauthorizedObjectResult &&
+      !await deviceBans.AccountBlockedAsync(registeredResponse.Account.Id, default),
+    "incorrect credentials from a banned device cannot ban another account");
+Check((await authController.Login(new LoginRequest("registration-test@example.invalid", "long-test-password"))).Result is ObjectResult { StatusCode: 403 } &&
+      await deviceBans.AccountBlockedAsync(registeredResponse.Account.Id, default),
+    "valid credentials from a banned device ban the other account");
+await deviceBans.RemoveAccountAsync(registeredResponse.Account.Id, default);
+Check(await deviceBans.DeviceBlockedAsync(SessionTokens.Hash(testDevice), default),
+    "unbanning an account affected by a device leaves that device banned");
+await deviceBans.RemoveAccountAsync(emailFreeResponse.Account.Id, default);
+Check(!await deviceBans.DeviceBlockedAsync(SessionTokens.Hash(testDevice), default),
+    "unbanning the original target also unbans the device");
 Check((await authController.Register(new RegisterRequest(
     "invalid-referral@example.invalid", "long-test-password", "InvalidReferral1", true, "long-test-password", "NOTACODE"))).Result is BadRequestObjectResult,
     "registration rejects unknown referral codes");
@@ -10453,6 +10452,7 @@ authenticationServices.AddLogging();
 authenticationServices.AddSingleton(database);
 authenticationServices.AddSingleton(new UsernameRegistry(database));
 authenticationServices.AddSingleton(disabledIpBans);
+authenticationServices.AddSingleton(deviceBans);
 authenticationServices.AddAuthentication("Session").AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>("Session", _ => { });
 using (var authenticationProvider = authenticationServices.BuildServiceProvider())
 {
@@ -10461,10 +10461,19 @@ using (var authenticationProvider = authenticationServices.BuildServiceProvider(
         using var scope = authenticationProvider.CreateScope();
         var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
         context.Request.Headers.Authorization = $"Bearer {token}";
+        context.Request.Headers["X-Device-Id"] = testDevice;
         return await context.AuthenticateAsync("Session");
     }
     Check(!(await AuthenticateToken(legacyGuestToken)).Succeeded, "legacy guest session is rejected");
     Check((await AuthenticateToken(registeredResponse.Token)).Succeeded, "member session remains valid");
+    using (var differentScope = authenticationProvider.CreateScope())
+    {
+        var differentContext = new DefaultHttpContext { RequestServices = differentScope.ServiceProvider };
+        differentContext.Request.Headers.Authorization = $"Bearer {registeredResponse.Token}";
+        differentContext.Request.Headers["X-Device-Id"] = new string('b', 64);
+        Check(!(await differentContext.AuthenticateAsync("Session")).Succeeded,
+            "a session token cannot be used with a different installation identifier");
+    }
     Check((await database.GetAsync<FirebaseAccountRecord>($"accounts/{legacyGuestId:N}"))?.IsGuest == true,
         "legacy guest data remains stored");
     Check((await authController.Login(new LoginRequest("legacy@example.invalid", "long-test-password"))).Result is UnauthorizedObjectResult,
@@ -10476,7 +10485,7 @@ using (var authenticationProvider = authenticationServices.BuildServiceProvider(
     {
         [$"accounts/{legacyMemberId:N}"] = new FirebaseAccountRecord(legacyMemberId, "", "", legacyMemberName, "", 0),
         [$"sessions/{SessionTokens.Hash(legacyMemberToken)}"] = new FirebaseSessionRecord(
-            legacyMemberId, DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds())
+            legacyMemberId, DateTimeOffset.UtcNow.AddDays(1).ToUnixTimeMilliseconds(), DeviceHash: SessionTokens.Hash(testDevice))
     });
     var readsBeforeAuthentication = handler.AccountsRootReads;
     var legacyAuthentication = await AuthenticateToken(legacyMemberToken);
@@ -10506,24 +10515,16 @@ await database.PatchRootAsync(new Dictionary<string, object?>
     [$"moderation/ipAccountBans/{registeredResponse.Account.Id:N}"] =
         new IpAccountBanRecord(registeredResponse.Account.Id, "8.8.8.8", "test ban", 1, true)
 });
-var sessionBans = new IpBanService(database, ipLoginConfig, new TestHubContext(), new TestPrivateCallHubContext(), NullLogger<IpBanService>.Instance);
-authenticationServices.AddSingleton(sessionBans);
 using (var authenticationProvider = authenticationServices.BuildServiceProvider())
 {
     using var scope = authenticationProvider.CreateScope();
     var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
     context.Request.Headers.Authorization = $"Bearer {registeredResponse.Token}";
-    Check(!(await context.AuthenticateAsync("Session")).Succeeded && context.Items.ContainsKey(IpBanService.AccountBlockedItem),
-        "an existing session for an IP-banned account is rejected and marked for the blocked UI");
+    context.Request.Headers["X-Device-Id"] = testDevice;
+    Check((await context.AuthenticateAsync("Session")).Succeeded,
+        "a legacy IP account ban no longer blocks the session");
 }
-await sessionBans.RemoveAccountAsync(registeredResponse.Account.Id, default);
-using (var authenticationProvider = authenticationServices.BuildServiceProvider())
-{
-    using var scope = authenticationProvider.CreateScope();
-    var context = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
-    context.Request.Headers.Authorization = $"Bearer {registeredResponse.Token}";
-    Check((await context.AuthenticateAsync("Session")).Succeeded, "removing an account ban restores its existing session");
-}
+await database.DeleteAsync($"moderation/ipAccountBans/{registeredResponse.Account.Id:N}");
 As(authController, affectedAvatarAccount);
 Check((await authController.ChangeAvatar(new("mushroom"), default)).Result is BadRequestObjectResult &&
       (await authController.ChangeAvatar(new("default-profile"), default)).Result is BadRequestObjectResult,

@@ -4,6 +4,16 @@ import type { ActivePairGame, GoldWheelSettings } from './types'
 
 export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? ''
 export const AUTH_TOKEN_KEY = 'togetherly:token'
+const DEVICE_KEY = 'togetherly:installation-id'
+export function getDeviceId(): string {
+  const saved = localStorage.getItem(DEVICE_KEY)
+  if (saved && /^[0-9a-f]{64}$/.test(saved)) return saved
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const id = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  localStorage.setItem(DEVICE_KEY, id)
+  return id
+}
+export const deviceHubUrl = (url: string) => `${url}?device=${getDeviceId()}`
 
 export const getAppIdentity = () => request<{ name: string }>('/api/app-identity', { cache: 'no-store' })
 export const setAppIdentity = (name: string) =>
@@ -564,6 +574,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers)
+  headers.set('X-Device-Id', getDeviceId())
   const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData
   if (!headers.has('Content-Type') && !isFormData) headers.set('Content-Type', 'application/json')
   const token = localStorage.getItem(AUTH_TOKEN_KEY)
@@ -599,6 +610,19 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const getIpBans = () => request<IpBanList>('/api/admin/ip-bans', { cache: 'no-store' })
 export const getMemberIpAddresses = (accountId: string) =>
   request<string[]>(`/api/admin/ip-bans/accounts/${encodeURIComponent(accountId)}/addresses`, { cache: 'no-store' })
+export type DeviceBanList = {
+  devices: { deviceHash: string; targetAccountId: string; reason: string; createdAt: number }[]
+  accounts: { accountId: string; reason: string; fromBannedDevice: boolean }[]
+}
+export const getDeviceBans = () => request<DeviceBanList>('/api/admin/device-bans', { cache: 'no-store' })
+export const getMemberLastDevice = (accountId: string) =>
+  request<{ session: { sessionId: string; createdAt: number } | null }>(`/api/admin/device-bans/accounts/${encodeURIComponent(accountId)}/last-device`)
+export const createDeviceBan = (targetAccountId: string, sessionId: string, reason: string) =>
+  request<void>('/api/admin/device-bans', { method: 'POST', body: JSON.stringify({ targetAccountId, sessionId, reason }) })
+export const removeDeviceBan = (hash: string) =>
+  request<void>(`/api/admin/device-bans/devices/${encodeURIComponent(hash)}`, { method: 'DELETE' })
+export const removeDeviceAccountBan = (account: string) =>
+  request<void>(`/api/admin/device-bans/accounts/${encodeURIComponent(account)}`, { method: 'DELETE' })
 export const createIpBan = (targetAccountId: string, address: string, reason: string) =>
   request<void>('/api/admin/ip-bans', { method: 'POST', body: JSON.stringify({ targetAccountId, address, reason }) })
 export const removeIpBan = (address: string) =>
@@ -1342,7 +1366,9 @@ export type YouTubeSearchResult = {
 }
 
 export async function searchYouTube(query: string): Promise<YouTubeSearchResult[]> {
-  const response = await fetch(`${API_BASE}/api/youtube/search?q=${encodeURIComponent(query)}`)
+  const response = await fetch(`${API_BASE}/api/youtube/search?q=${encodeURIComponent(query)}`, {
+    headers: { 'X-Device-Id': getDeviceId() },
+  })
   const body: unknown = await response.json()
   if (!response.ok) {
     const detail =
@@ -1351,6 +1377,8 @@ export async function searchYouTube(query: string): Promise<YouTubeSearchResult[
         : response.status === 429
           ? 'Çok sık arama yaptın. Biraz bekleyip tekrar dene.'
           : 'YouTube araması başarısız oldu.'
+    if (typeof body === 'object' && body !== null && 'code' in body && body.code === 'access_blocked')
+      window.dispatchEvent(new CustomEvent('togetherly:access-blocked', { detail }))
     throw new Error(detail)
   }
   return body as YouTubeSearchResult[]

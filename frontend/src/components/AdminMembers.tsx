@@ -10,7 +10,7 @@ import { AdminBulkRights } from './AdminBulkRights'
 import { AdminMemberRoles } from './AdminMemberRoles'
 import { Avatar } from '../lib/Avatar'
 import { RoleBadge } from './RoleBadge'
-import { AdminIpBans } from './AdminIpBans'
+import { AdminDeviceBans } from './AdminDeviceBans'
 
 type MemberAction = 'gold' | 'recovery' | 'ban'
 
@@ -98,7 +98,7 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
     <section className="admin-section">
       <h2>Üyeler</h2>
       <p className="account-empty">Kayıtlı üyeleri ve misafir profillerini kullanıcı adı, e-posta veya hesap ID’si ile ara.</p>
-      {isPrimaryAdmin && <AdminIpBans key={ipBanTarget?.id ?? 'none'} target={ipBanTarget} onClose={() => setIpBanTarget(null)} />}
+      {isPrimaryAdmin && <AdminDeviceBans key={ipBanTarget?.id ?? 'none'} target={ipBanTarget} onClose={() => setIpBanTarget(null)} />}
       {isPrimaryAdmin && <section className="admin-chart">
         <h3>Yeni üyeler</h3>
         <p className="account-empty">Üyeler menüsünü açana kadar bildirim sayacı korunur.</p>
@@ -186,8 +186,8 @@ export function AdminMembers({ onAction, allowedActions, accountId, isPrimaryAdm
                   <td><div className="admin-member-actions">
                     {isPrimaryAdmin && <button className="secondary-button" onClick={() => {
                       setIpBanTarget(member)
-                      document.getElementById('admin-ip-bans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    }}>IP ban</button>}
+                      document.getElementById('admin-device-bans')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    }}>Cihaz banı</button>}
                     {isPrimaryAdmin && <AdminMemberRoles key={`${member.id}:${member.roles.map((role) => role.id).join(',')}`}
                       member={member} roles={roleCatalog} open={roleTarget === member.id}
                       onOpen={() => setRoleTarget(member.id)} onClose={() => setRoleTarget(null)}

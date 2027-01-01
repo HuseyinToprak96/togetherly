@@ -32,11 +32,12 @@ builder.Services.AddSignalR(o =>
     o.MaximumReceiveMessageSize = 256 * 1024;
     o.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
     o.KeepAliveInterval = TimeSpan.FromSeconds(15);
-    o.AddFilter<IpBanHubFilter>();
+    o.AddFilter<DeviceBanHubFilter>();
     o.AddFilter<ActivityAuditHubFilter>();
 });
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<IpBanService>();
+builder.Services.AddSingleton<DeviceBanService>();
 builder.Services.AddSingleton<ServiceRequestLog>();
 builder.Services.AddSingleton<ServiceRequestStore>();
 builder.Services.AddHostedService<ServiceRequestLogWorker>();
@@ -221,37 +222,27 @@ app.UseCors();
 app.UseAuthentication();
 app.Use(async (context, next) =>
 {
-    var bans = context.RequestServices.GetRequiredService<IpBanService>();
-    if (!bans.Enabled || (!context.Request.Path.StartsWithSegments("/api") &&
-        !context.Request.Path.StartsWithSegments("/hubs")))
+    if (!context.Request.Path.StartsWithSegments("/api") && !context.Request.Path.StartsWithSegments("/hubs"))
     {
         await next();
-        return;
-    }
-    var address = bans.ResolveAddress(context);
-    if (address is null)
-    {
-        context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
-        await context.Response.WriteAsJsonAsync(new { detail = "Bağlantı adresi doğrulanamadı." });
         return;
     }
     var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
-    if (action is { ControllerName: "Auth", ActionName: "Login" })
+    var loginAction = action is { ControllerName: "Auth", ActionName: "Login" };
+    var authAction = action is { ControllerName: "Auth", ActionName: "Login" or "Register" };
+    var hash = DeviceBanService.DeviceHash(context);
+    if ((authAction || context.Request.Path.StartsWithSegments("/hubs")) && hash is null)
     {
-        await next();
+        context.Response.StatusCode = 426;
+        await context.Response.WriteAsJsonAsync(new { detail = "Uygulamayı güncelle ve tekrar dene." });
         return;
     }
-    if (context.Items.ContainsKey(IpBanService.AccountBlockedItem))
+    var account = Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
+    if ((!loginAction && context.Items.ContainsKey(DeviceBanService.BlockedItem)) ||
+        (!loginAction && hash is not null && await context.RequestServices.GetRequiredService<DeviceBanService>().DeviceBlockedAsync(hash, context.RequestAborted, account)))
     {
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await context.Response.WriteAsJsonAsync(new { code = "access_blocked", detail = "Bu hesabın uygulamaya erişimi engellendi." });
-        return;
-    }
-    var accountId = Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
-    if (await bans.CheckIpAsync(address, accountId, context.RequestAborted))
-    {
-        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await context.Response.WriteAsJsonAsync(new { code = "access_blocked", detail = "Bu ağdan uygulamaya erişim engellendi." });
+        await context.Response.WriteAsJsonAsync(new { code = "access_blocked", detail = "Cihazın veya hesabın engellendi." });
         return;
     }
     await next();

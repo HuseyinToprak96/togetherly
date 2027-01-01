@@ -1,7 +1,7 @@
 import { TransientError } from './TransientError'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getTargetSocialTariffs, getWallet, type Friend } from '../lib/api'
+import { API_BASE, AUTH_TOKEN_KEY, deviceHubUrl, errorMessage, getCurrentAccount, getFriends, getOperationTariffs, getTargetSocialTariffs, getWallet, type Friend } from '../lib/api'
 import { displayErrorMessage } from '../lib/errorPresentation'
 import { Avatar } from '../lib/Avatar'
 import { DEFAULT_AVATAR_ID } from '../lib/avatars'
@@ -226,7 +226,7 @@ export function PrivateCall({ onCallStatusChange, onBeforeAccept }: {
     // oxlint-disable-next-line react/set-state-in-effect -- Reset connection readiness before opening a new hub.
     setCallConnectionReady(false)
     const hub = new HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/private-call`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
+      .withUrl(deviceHubUrl(`${API_BASE}/hubs/private-call`), { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000])
       .configureLogging(LogLevel.Error)
       .build()

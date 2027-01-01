@@ -1541,6 +1541,8 @@ button.group-member-profile { cursor: pointer; }
 .admin-chart { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: #1d1f24; }
 .admin-chart#admin-ip-bans { overflow-wrap: anywhere; }
 .admin-chart#admin-ip-bans select, .admin-chart#admin-ip-bans textarea { min-width: 0; max-width: 100%; }
+.admin-chart#admin-device-bans { overflow-wrap: anywhere; }
+.admin-chart#admin-device-bans textarea { min-width: 0; max-width: 100%; }
 .admin-chart h3 { font-size: 15px; }
 .admin-chart details { margin-top: 12px; color: var(--muted); font-size: 12px; }
 .admin-chart summary { cursor: pointer; }

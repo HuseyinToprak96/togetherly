@@ -25,6 +25,7 @@ const signalr = moduleUrl(`
 `)
 const api = moduleUrl(`
   export const API_BASE = "", AUTH_TOKEN_KEY = "token"
+  export const deviceHubUrl = url => url
   export const errorMessage = String
   export class ApiError extends Error { constructor(status) { super(String(status)); this.status = status } }
   export async function getCurrentAccount() {}

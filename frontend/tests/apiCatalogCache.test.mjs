@@ -17,7 +17,7 @@ test('catalog requests share in-flight data, expire after 15 seconds, and invali
   const originalNow = Date.now
   let now = 1000
   const requests = []
-  globalThis.localStorage = { getItem: () => null }
+  globalThis.localStorage = { getItem: (key) => key === 'togetherly:installation-id' ? 'a'.repeat(64) : null }
   globalThis.fetch = async (url) => {
     requests.push(String(url))
     return new Response(JSON.stringify({ value: requests.length }), {
@@ -62,7 +62,7 @@ test('failed catalog requests are not retained in the cache', async () => {
   const originalStorage = globalThis.localStorage
   let shouldFail = true
   let requests = 0
-  globalThis.localStorage = { getItem: () => null }
+  globalThis.localStorage = { getItem: (key) => key === 'togetherly:installation-id' ? 'a'.repeat(64) : null }
   globalThis.fetch = async () => {
     requests++
     if (shouldFail) throw new Error('network unavailable')
@@ -87,7 +87,7 @@ test('failed catalog requests are not retained in the cache', async () => {
 test('server errors are distinguished from network failures', async () => {
   const originalFetch = globalThis.fetch
   const originalStorage = globalThis.localStorage
-  globalThis.localStorage = { getItem: () => null }
+  globalThis.localStorage = { getItem: (key) => key === 'togetherly:installation-id' ? 'a'.repeat(64) : null }
   globalThis.fetch = async () => new Response('', { status: 500 })
 
   try {
@@ -105,7 +105,7 @@ test('invalidating while a request is pending prevents its stale response from r
   const originalFetch = globalThis.fetch
   const originalStorage = globalThis.localStorage
   const resolvers = []
-  globalThis.localStorage = { getItem: () => null }
+  globalThis.localStorage = { getItem: (key) => key === 'togetherly:installation-id' ? 'a'.repeat(64) : null }
   globalThis.fetch = () => new Promise((resolve) => resolvers.push(resolve))
   const response = (value) => new Response(JSON.stringify({ value }), {
     headers: { 'Content-Type': 'application/json' },

@@ -148,7 +148,7 @@ test('a failed message does not block different text, and retrying the original 
   assert.notEqual(h.sends[1].operationId, originalId)
   await api.sendDirectMessage('friend', 'First message')
   assert.equal(h.sends[2].operationId, originalId)
-  assert.equal(h.storage.size, 1, 'only the session remains after both requests are acknowledged')
+  assert.equal(h.storage.size, 2, 'only the session and installation ID remain after both requests are acknowledged')
 })
 
 test('legacy pending messages do not block new text and retain their confirmed paid terms on retry', async () => {
@@ -170,7 +170,7 @@ test('legacy pending messages do not block new text and retain their confirmed p
   assert.equal(h.sends[1].expectedPrice, 3)
   assert.equal(h.sends[1].expectedDurationMinutes, 30)
   assert.equal(h.confirmations.length, 1, 'the pending paid operation is not confirmed or charged as a new request')
-  assert.equal(h.storage.size, 1)
+  assert.equal(h.storage.size, 2)
 })
 
 test('sending identical text again after success creates a new message, not a replay', async () => {

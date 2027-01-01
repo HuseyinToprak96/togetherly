@@ -1,4 +1,4 @@
-import { API_BASE, AUTH_TOKEN_KEY } from './api'
+import { API_BASE, AUTH_TOKEN_KEY, getDeviceId } from './api'
 
 type Screen = 'lobby' | 'room' | 'admin'
 const allowedActions = [
@@ -30,7 +30,7 @@ export function recordUiActivity(screen: Screen, action: Action, roomId: string 
   if (!token) return
   void fetch(`${API_BASE}/api/activity/ui`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'X-Device-Id': getDeviceId() },
     body: JSON.stringify({ screen, action, roomId: screen === 'room' ? roomId : null }),
     keepalive: true,
   }).then((response) => {

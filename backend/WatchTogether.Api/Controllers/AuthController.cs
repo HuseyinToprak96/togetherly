@@ -27,7 +27,7 @@ public sealed class AuthController(
     SocialFeatureSettings features,
     ModerationService moderation,
     AdminDailyLoginNotifications dailyLoginNotifications,
-    IpBanService ipBans) : ControllerBase
+    DeviceBanService deviceBans) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -93,7 +93,7 @@ public sealed class AuthController(
         await SettleReferralRewardAsync(accountRecord);
         await dailyLoginNotifications.RecordNewMemberAsync(account.Id, account.DisplayName, cancellationToken);
         await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, cancellationToken);
-        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord)));
+        return await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord));
     }
 
     [HttpPost("guest")]
@@ -121,19 +121,11 @@ public sealed class AuthController(
         if (account is null || account.IsGuest || account.IsBot || model is null || passwordHasher.VerifyHashedPassword(model, account.PasswordHash, request.Password) == PasswordVerificationResult.Failed)
             return Unauthorized(new { detail = "Kullanıcı adı, e-posta veya şifre hatalı." });
 
-        if (ipBans.Enabled)
-        {
-            var address = ipBans.ResolveAddress(HttpContext);
-            if (address is null) return StatusCode(503, new { detail = "Bağlantı adresi doğrulanamadı." });
-            if (await ipBans.CheckIpAsync(address, account.Id, HttpContext.RequestAborted) ||
-                await ipBans.IsAccountBannedAsync(account.Id, HttpContext.RequestAborted))
-                return StatusCode(403, new { code = "access_blocked", detail = "Uygulamaya erişimin engellendi." });
-        }
         if (!account.IsGuest) await wallet.EnsureWalletAsync(account.Id);
         await SettleReferralRewardAsync(account);
         await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, CancellationToken.None);
         var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
-        return Ok(await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique));
+        return await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique);
     }
 
     [HttpPost("recover")]
@@ -447,18 +439,26 @@ public sealed class AuthController(
         return NoContent();
     }
 
-    private async Task<AuthResponse> CreateSessionAsync(FirebaseAccountRecord account, bool usernameUnique = true)
+    private async Task<ActionResult<AuthResponse>> CreateSessionAsync(FirebaseAccountRecord account, bool usernameUnique = true)
     {
+        var device = DeviceBanService.DeviceHash(ControllerContext.HttpContext);
+        if (device is null) return StatusCode(426, new { detail = "Uygulamayı güncelle ve tekrar dene." });
         var balance = await wallet.GetBalanceAsync(account.Id);
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
-        await db.PatchRootAsync(new Dictionary<string, object?>
-        {
-            [$"sessions/{SessionTokens.Hash(token)}"] = new FirebaseSessionRecord(
-                account.Id,
-                DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds(),
-                account.SessionVersion)
-        });
-        return new AuthResponse(token, ToDto(account, usernameUnique, balance));
+        var ct = HttpContext.RequestAborted;
+        if (!await deviceBans.CreateSessionAsync(account.Id, device,
+                async () =>
+                {
+                    await db.PatchRootAsync(new Dictionary<string, object?>
+                    {
+                        [$"sessions/{SessionTokens.Hash(token)}"] = new FirebaseSessionRecord(
+                            account.Id, DateTimeOffset.UtcNow.AddDays(30).ToUnixTimeMilliseconds(),
+                            account.SessionVersion, DeviceHash: device)
+                    }, ct);
+                    return true;
+                }, ct))
+            return StatusCode(403, new { code = "access_blocked", detail = "Uygulamaya erişimin engellendi." });
+        return Ok(new AuthResponse(token, ToDto(account, usernameUnique, balance)));
     }
 
     private async Task SettleReferralRewardAsync(FirebaseAccountRecord account)

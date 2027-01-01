@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import {
   API_BASE,
   AUTH_TOKEN_KEY,
+  deviceHubUrl,
   acceptFriendRequest,
   acceptRoomInvitation,
   createAdminRoomJoinAccess,
@@ -722,7 +723,7 @@ export function Notifications({ host, onEnterRoom, onUnreadSendersChanged, onUnr
     schedulePoll()
 
     connection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
+      .withUrl(deviceHubUrl(`${API_BASE}/hubs/room`), { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Error)
       .build()

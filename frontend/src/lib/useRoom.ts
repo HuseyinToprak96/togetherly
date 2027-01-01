@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { HttpError, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
-import { API_BASE, AUTH_TOKEN_KEY, ApiError, errorMessage, getCurrentAccount, getGameVisibility, getPrivateGamesRoomVisibility, getMyLikeCount, getOperationTariffs } from './api'
+import { API_BASE, AUTH_TOKEN_KEY, ApiError, deviceHubUrl, errorMessage, getCurrentAccount, getGameVisibility, getPrivateGamesRoomVisibility, getMyLikeCount, getOperationTariffs } from './api'
 import { PRIVATE_TEAM_GAME_IDS, type GameVisibility, type PrivateGamesRoomVisibility, type PrivateTeamGameId } from './games'
 import type { BackgammonState, ChatMessage, Countdown, GamePlayerState, GamePlayerUpdate, GoldWheelColor, GoldWheelState, Member, MeetingPointView, MemoryMatchState, Okey101Color, Okey101PairQueue, Okey101State, Playback, QueueItem, RoomGiftEffect, RoomLikeEffect, RoomListener, RoomPoll, RoomPollPersonal, RoomSnapshot, ScreenShare, TabooState, TeamGamePairQueue, TeamGameState, TruthOrDareBottleView } from './types'
 import { roomChatUnreadReducer } from './roomChatUnread'
@@ -114,7 +114,7 @@ export function useRoom(code: string, displayName: string, forceVisibleAdmin = f
     let pollVersion = 0
     const visibilityRef = visibilityRequest
     const connection = new HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/room`, { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
+      .withUrl(deviceHubUrl(`${API_BASE}/hubs/room`), { accessTokenFactory: () => localStorage.getItem(AUTH_TOKEN_KEY) ?? '' })
       .withAutomaticReconnect([0, 1000, 3000, 5000, 10000, 20000])
       .configureLogging(LogLevel.Warning)
       .build()

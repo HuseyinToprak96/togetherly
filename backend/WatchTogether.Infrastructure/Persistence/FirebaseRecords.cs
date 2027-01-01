@@ -24,7 +24,8 @@ public sealed record FirebaseAccountRecord(
     long UsernameChangeAvailableAt = 0,
     bool UsernameWasInappropriate = false);
 
-public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null);
+public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null,
+    string? DeviceHash = null);
 public sealed record FirebaseFriendRequestRecord(Guid FromAccountId, string FromDisplayName, long CreatedAt);
 public sealed record FirebaseRoomInviteRecord(
     Guid RoomId,
