@@ -37,6 +37,8 @@ public sealed class RoleAuthorizationStore(FirebaseRealtimeDatabase db)
 
     public async Task<string[]?> GetAdminMenusAsync(Guid accountId, CancellationToken cancellationToken = default)
     {
+        if (await db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{accountId:N}", cancellationToken) is not null)
+            return null;
         var roles = await GetRolesAsync(accountId, cancellationToken);
         return !roles.Any(role => role.Id == AdminRoleId) ? null :
             roles.SelectMany(role => role.Menus ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();

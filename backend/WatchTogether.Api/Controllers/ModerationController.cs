@@ -35,7 +35,7 @@ public sealed class ModerationController(
         var delegated = isPrimaryAdmin ? null : await moderation.GetDelegatedAdminAsync(accountId, cancellationToken);
         var isAdmin = isPrimaryAdmin || delegated is not null;
         var menus = isPrimaryAdmin ? AdminPermissions.Menus.Order().ToArray() :
-            await new RoleAuthorizationStore(db).GetMenusAsync(accountId, cancellationToken);
+            await moderation.GetAccountMenusAsync(accountId, cancellationToken);
         var maximumBanMinutes = await moderation.MaximumBanMinutesAsync(accountId, cancellationToken);
         var isInvisible = isAdmin && await moderation.IsInvisibleModeEnabledAsync(accountId, cancellationToken);
         var goldEnabled = await db.GetAsync<bool?>("settings/socialFeatures/gold", cancellationToken) ?? true;

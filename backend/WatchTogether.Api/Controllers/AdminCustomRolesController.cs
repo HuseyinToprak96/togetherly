@@ -112,9 +112,11 @@ public sealed class AdminCustomRolesController(FirebaseRealtimeDatabase db, Mode
 
         var updates = new Dictionary<string, object?>
         {
-            [$"customRoles/accounts/{accountId:N}"] = request.RoleIds.Length == 0 ? null : new CustomRoleAssignment(request.RoleIds)
+            [$"customRoles/accounts/{accountId:N}"] = request.RoleIds.Length == 0 ? null : new CustomRoleAssignment(request.RoleIds),
+            [$"moderation/admins/{accountId:N}"] = null
         };
-        if (request.RoleIds.Contains(RoleAuthorizationStore.AdminRoleId))
+        var legacyAdmin = await db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{accountId:N}", cancellationToken);
+        if (legacyAdmin is not null || request.RoleIds.Contains(RoleAuthorizationStore.AdminRoleId))
             updates[$"moderation/adminHistory/{accountId:N}"] = true;
         await db.PatchRootAsync(updates, cancellationToken);
         return NoContent();

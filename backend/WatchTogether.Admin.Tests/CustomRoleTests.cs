@@ -81,6 +81,28 @@ internal static class CustomRoleTests
             "guest cannot receive the system admin role");
         Check(await controller.SetMenus(role.Id, new(["members", "public-rooms"]), default) is OkObjectResult,
             "primary admin can configure role menus");
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"customRoles/accounts/{delegated:N}"] = new CustomRoleAssignment([role.Id])
+        });
+        Check(await moderation.GetAccountMenusAsync(delegated) is { Length: 0 } &&
+              !await moderation.IsAdministratorAsync(delegated) &&
+              !await moderation.CanAccessAdminMenuAsync(delegated, "members") &&
+              !(await moderation.GetAccountsWithMenuAsync("members")).Contains(delegated),
+            "old personal admin assignments block legacy role access until roles are explicitly reassigned");
+        await db.PatchRootAsync(new Dictionary<string, object?>
+        {
+            [$"customRoles/accounts/{delegated:N}"] = new CustomRoleAssignment([role.Id, RoleAuthorizationStore.AdminRoleId])
+        });
+        Check(await new RoleAuthorizationStore(db).GetAdminMenusAsync(delegated) is null,
+            "legacy admin records also block role-based special room access");
+        var legacyAccessController = new ModerationController(db, null!, moderation, null!, null!, null!, null!)
+        {
+            ControllerContext = Controller(delegated).ControllerContext
+        };
+        var legacyAccess = (ModerationAccessDto)((OkObjectResult)(await legacyAccessController.Me(default)).Result!).Value!;
+        Check(!legacyAccess.IsAdmin && legacyAccess.Menus.Length == 0,
+            "legacy administrators receive no panel menus from the access endpoint");
         Check(await controller.SetMenus(role.Id, new(["administrators"]), default) is BadRequestObjectResult &&
               await unauthorized.SetMenus(role.Id, new(["members"]), default) is ForbidResult,
             "primary-only menus and unauthorized edits are rejected");
@@ -109,8 +131,9 @@ internal static class CustomRoleTests
             "removing one role revokes only its menus");
         Check(await controller.SetMenus(RoleAuthorizationStore.AdminRoleId, new(["avatars"]), default) is OkObjectResult &&
               await controller.SetAccountRoles(delegated, new([role.Id, RoleAuthorizationStore.AdminRoleId]), default) is NoContentResult,
-            "the system admin role and another role can be assigned together");
+            "explicit role assignment clears legacy admin state and allows the new roles to take effect");
         Check(await moderation.IsAdministratorAsync(delegated) &&
+              !await moderation.HasLegacyAdminAssignmentAsync(delegated) &&
               await moderation.CanAccessAdminMenuAsync(delegated, "members") &&
               await moderation.CanAccessAdminMenuAsync(delegated, "avatars") &&
               !await moderation.CanAccessAdminMenuAsync(delegated, "gold") &&

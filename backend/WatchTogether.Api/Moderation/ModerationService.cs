@@ -23,9 +23,19 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
 
     public async Task<FirebaseDelegatedAdminRecord?> GetDelegatedAdminAsync(Guid accountId, CancellationToken cancellationToken = default)
     {
+        if (IsAdmin(accountId) || await HasLegacyAdminAssignmentAsync(accountId, cancellationToken)) return null;
         var menus = await new RoleAuthorizationStore(db).GetAdminMenusAsync(accountId, cancellationToken);
         return menus is null ? null : new FirebaseDelegatedAdminRecord(accountId, Guid.Empty, 0, menus);
     }
+
+    public async Task<string[]> GetAccountMenusAsync(Guid accountId, CancellationToken cancellationToken = default)
+    {
+        if (!IsAdmin(accountId) && await HasLegacyAdminAssignmentAsync(accountId, cancellationToken)) return [];
+        return await new RoleAuthorizationStore(db).GetMenusAsync(accountId, cancellationToken);
+    }
+
+    public async Task<bool> HasLegacyAdminAssignmentAsync(Guid accountId, CancellationToken cancellationToken = default) =>
+        await db.GetAsync<FirebaseDelegatedAdminRecord>($"moderation/admins/{accountId:N}", cancellationToken) is not null;
 
     public async Task<HashSet<Guid>> GetProtectedAdminAccountsAsync(CancellationToken cancellationToken = default)
     {
@@ -53,7 +63,7 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
 
     public async Task<bool> CanAccessAdminMenuAsync(Guid accountId, string menu, CancellationToken cancellationToken = default) =>
         AdminPermissions.Menus.Contains(menu) && (IsAdmin(accountId) ||
-            (await new RoleAuthorizationStore(db).GetMenusAsync(accountId, cancellationToken)).Contains(menu, StringComparer.Ordinal));
+            (await GetAccountMenusAsync(accountId, cancellationToken)).Contains(menu, StringComparer.Ordinal));
 
     public async Task<bool> CanAccessAdminRoomMenuAsync(Guid accountId, string menu, CancellationToken cancellationToken = default) =>
         await IsAdministratorAsync(accountId, cancellationToken) &&
@@ -64,12 +74,14 @@ public sealed class ModerationService(FirebaseRealtimeDatabase db, IConfiguratio
         if (!AdminPermissions.Menus.Contains(menu)) throw new ArgumentException("Bilinmeyen yönetim menüsü.", nameof(menu));
         var store = new RoleAuthorizationStore(db);
         var assignments = await db.GetAsync<Dictionary<string, CustomRoleAssignment>>("customRoles/accounts", cancellationToken);
+        var legacyAdmins = await db.GetAsync<Dictionary<string, FirebaseDelegatedAdminRecord>>("moderation/admins", cancellationToken);
         var catalog = await store.GetCatalogAsync(cancellationToken);
         var accountIds = _adminAccountIds.ToHashSet();
         if (assignments is not null)
             foreach (var (key, assignment) in assignments)
                 if (assignment?.RoleIds is not null &&
                     Guid.TryParse(key, out var accountId) &&
+                    (legacyAdmins is null || !legacyAdmins.ContainsKey(key)) &&
                     assignment.RoleIds.Any(id => catalog.GetValueOrDefault(id.ToString("N"))?.Menus?.Contains(menu, StringComparer.Ordinal) == true))
                     accountIds.Add(accountId);
         return accountIds.ToArray();
