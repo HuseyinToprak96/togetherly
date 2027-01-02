@@ -19,7 +19,7 @@
       "run_at": "document_idle"
     },
     {
-      "matches": ["http://localhost/*", "http://127.0.0.1/*", "https://*.onrender.com/*", "https://*.azurewebsites.net/*", "https://gathermates.com/*", "https://www.gathermates.com/*"],
+      "matches": ["http://localhost/*", "http://127.0.0.1/*", "https://*.onrender.com/*", "https://*.azurewebsites.net/*", "https://mimoa.io/*", "https://www.mimoa.io/*", "https://gathermates.com/*", "https://www.gathermates.com/*"],
       "js": ["app-bridge.js"],
       "run_at": "document_start"
     }

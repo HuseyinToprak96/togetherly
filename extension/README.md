@@ -25,4 +25,4 @@ Eklentiyi daha önce yüklediysen güncel dosyaları aldıktan sonra eklentiler 
 - `netflix-main.js` — Netflix'te ileri sarma için Netflix'in kendi oynatıcı API'sini kullanır (doğrudan `currentTime` değiştirmek Netflix'te hata verir).
 - `background.js` — GatherMates sekmeleri ile yayın sekmeleri arasında mesajları aktarır.
 
-Eklenti `gathermates.com`, `www.gathermates.com`, localhost, `*.onrender.com` ve `*.azurewebsites.net` adreslerinde çalışacak şekilde yapılandırılmıştır. Başka bir alan adı kullanıyorsanız `manifest.json` içindeki `app-bridge.js` eşleşmelerine (`matches`) onu da ekleyin.
+Eklenti `mimoa.io`, `www.mimoa.io`, `gathermates.com`, `www.gathermates.com`, localhost, `*.onrender.com` ve `*.azurewebsites.net` adreslerinde çalışacak şekilde yapılandırılmıştır. Başka bir alan adı kullanıyorsanız `manifest.json` içindeki `app-bridge.js` eşleşmelerine (`matches`) onu da ekleyin.

@@ -14,6 +14,8 @@ services:
         sync: false
       - key: YouTube__ApiKey
         sync: false
+      - key: Google__ClientId
+        value: 312831963887-7mava3kpqhdo15pamvtdsvoqs6828kou.apps.googleusercontent.com
       - key: Iyzico__ApiKey
         sync: false
       - key: Iyzico__SecretKey

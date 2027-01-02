@@ -220,7 +220,7 @@ Kök dizindeki `render.yaml`, frontend + API'yi tek Docker web servisi olarak ya
 - Yönetim panelinde üyeler aranabilir; işlemler ve analizler ayrı bölümlerdedir. Analizler mevcut hesap, açık oda ve cüzdan kayıtlarından hesaplanır; son 30 günlük grafikler UTC günlerini kullanır. Silinen kayıtlar ve kaydedilmeyen geçmiş giriş/aktif kullanıcı verileri gösterilmez. Oda doluluğu anlık bağlantı sayısıdır, benzersiz kullanıcı sayısı değildir. Altın kaynakları para geliri değildir.
 - Admin, kimliğini doğruladığı bir üye için kullanıcı adıyla 15 dakika geçerli tek kullanımlık kurtarma kodu oluşturabilir. Kodu yalnızca hesap sahibine güvenli şekilde ilet; kullanıcı giriş ekranında **Kurtarma kodum var** ile yeni şifresini belirler. Yeni kod önceki kodu geçersiz kılar; şifre yenilendiğinde eski oturumlar sonraki kimlik doğrulamada geçersizleşir. Misafir hesapları kurtarma kodunu kullanamaz.
 - Render servisi uygulamayı HTTPS üzerinden sunar; mikrofon/kamera erişimi için HTTPS gerekir.
-- Tarayıcı oturumları alan adına bağlıdır. `onrender.com` adresinden `gathermates.com` adresine geçildiğinde üyelerin yeniden giriş yapması gerekir.
+- Tarayıcı oturumları alan adına bağlıdır. `onrender.com` adresinden `mimoa.io` adresine geçildiğinde üyelerin yeniden giriş yapması gerekir.
 - YouTube araması için Google Cloud'da YouTube Data API v3'ü etkinleştirip API anahtarı oluştur. Render panelinde servisin `YouTube__ApiKey` ortam değişkenine ekle. Anahtarı yalnızca YouTube Data API için kısıtla.
 
 ### TURN sunucusu (güvenilir ses bağlantısı için önerilir)
@@ -251,7 +251,7 @@ Arama API'si anahtarı tarayıcıya göndermez; IP başına dakikada 20 istekle 
 
 ## SEO ve Search Console
 
-Ana sayfa başlığı, açıklaması, canonical URL ve yapılandırılmış veriler `frontend/index.html` içinde tanımlıdır. `frontend/public/robots.txt` API ve SignalR yollarını dışarıda tutar; yönetim sayfası `X-Robots-Tag` ile indeks dışı bırakılır. `frontend/public/sitemap.xml` ana sayfayı listeler. Yayından sonra `https://gathermates.com/sitemap.xml` adresini Google Search Console'da gönderip alan adı sahipliğini doğrulayın. Teknik SEO düzenlemeleri arama sonuçlarında belirli bir sıra veya birincilik garantisi vermez.
+Ana sayfa başlığı, açıklaması, canonical URL ve yapılandırılmış veriler `frontend/index.html` içinde tanımlıdır. `frontend/public/robots.txt` API ve SignalR yollarını dışarıda tutar; yönetim sayfası `X-Robots-Tag` ile indeks dışı bırakılır. `frontend/public/sitemap.xml` ana sayfayı listeler. Yayından sonra `https://mimoa.io/sitemap.xml` adresini Google Search Console'da gönderip alan adı sahipliğini doğrulayın. Teknik SEO düzenlemeleri arama sonuçlarında belirli bir sıra veya birincilik garantisi vermez.
 
 ## Yapı
 

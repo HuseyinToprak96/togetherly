@@ -146,7 +146,7 @@ public sealed class WebPushQueue(
                     var keys = await service.GetKeysAsync(stoppingToken);
                     using var authentication = new VapidAuthentication(keys.PublicKey, keys.PrivateKey)
                     {
-                        Subject = configuration["WebPush:Subject"] ?? "https://gathermates.com"
+                        Subject = configuration["WebPush:Subject"] ?? "https://mimoa.io"
                     };
                     using var http = clients.CreateClient("web-push");
                     var client = new PushServiceClient(http) { AutoRetryAfter = false };
