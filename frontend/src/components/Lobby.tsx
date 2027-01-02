@@ -365,7 +365,7 @@ function CallHistory() {
 
 function GoogleAuthButton({ clientId, text, onCredential }: {
   clientId: string
-  text: 'signin_with' | 'signup_with'
+  text: 'continue_with'
   onCredential: (credential: string) => void
 }) {
   const buttonRef = useRef<HTMLDivElement>(null)
@@ -1511,19 +1511,21 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const handleGoogleCredential = useCallback((credential: string) => {
     setGoogleCredential(credential)
     setAuthError(null)
-    if (accountMode === 'login') {
-      setAuthBusy(true)
-      void loginAccountWithGoogle(credential)
-        .then(finishAuthSession)
-        .catch(() => {
+    setAuthMessage(null)
+    setAuthBusy(true)
+    void loginAccountWithGoogle(credential)
+      .then(finishAuthSession)
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) {
           setAccountMode('register')
-          setAuthMessage('Bu Google hesabıyla henüz üye değilsin. Kullanıcı adını seçip üye olabilirsin.')
-        })
-        .finally(() => setAuthBusy(false))
-    } else {
-      setAuthMessage('Google doğrulandı. Kullanıcı adı ve 18 yaş onayından sonra üye olabilirsin.')
-    }
-  }, [accountMode, finishAuthSession])
+          setAuthMessage('Bu Google hesabıyla henüz üye değilsin. Kullanıcı adını belirleyip üyeliği tamamlayabilirsin.')
+          return
+        }
+        setGoogleCredential('')
+        setAuthError(error instanceof Error ? error.message : 'Google ile giriş yapılamadı.')
+      })
+      .finally(() => setAuthBusy(false))
+  }, [finishAuthSession])
 
   const authenticate = (e: FormEvent) => {
     e.preventDefault()
@@ -1728,7 +1730,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         <div className="google-auth">
           <GoogleAuthButton
             clientId={googleClientId}
-            text={accountMode === 'register' ? 'signup_with' : 'signin_with'}
+            text="continue_with"
             onCredential={handleGoogleCredential}
           />
           <div className="google-auth-divider"><span>veya</span></div>
