@@ -104,6 +104,14 @@ public record ChangeUsernameRequest(string DisplayName);
 public record ChangeAvatarRequest(string? AvatarId);
 public record ChangeAboutRequest(string? About);
 public record LoginRequest(string Email, string Password);
+public record GoogleLoginRequest(string Credential);
+public record GoogleLinkRequest(string Credential);
+public record GoogleRegisterRequest(
+    string Credential,
+    string DisplayName,
+    bool IsAdultConfirmed,
+    string? ReferralCode = null);
+public record GoogleAuthConfigDto(string ClientId);
 public record RecoverAccountRequest(string Code, string Password);
 public record UpdateNotesSeenRequest(string Version);
 public record UpdateNotesStatusDto(bool Seen);

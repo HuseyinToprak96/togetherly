@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Google.Apis.Auth;
 using WatchTogether.Api.Authentication;
 using WatchTogether.Api.Moderation;
 using WatchTogether.Api.Realtime;
@@ -27,9 +28,168 @@ public sealed class AuthController(
     SocialFeatureSettings features,
     ModerationService moderation,
     AdminDailyLoginNotifications dailyLoginNotifications,
-    DeviceBanService deviceBans) : ControllerBase
+    DeviceBanService deviceBans,
+    IConfiguration configuration) : ControllerBase
 {
     private const string FriendCodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+    [AllowAnonymous]
+    [HttpGet("google/config")]
+    public ActionResult<GoogleAuthConfigDto> GetGoogleAuthConfig()
+    {
+        var clientId = configuration["Google:ClientId"]?.Trim() ?? "";
+        return string.IsNullOrWhiteSpace(clientId)
+            ? Ok(new GoogleAuthConfigDto(""))
+            : Ok(new GoogleAuthConfigDto(clientId));
+    }
+
+    [HttpPost("google/login")]
+    public async Task<ActionResult<AuthResponse>> GoogleLogin(GoogleLoginRequest request, CancellationToken cancellationToken)
+    {
+        var google = await VerifyGoogleCredentialAsync(request.Credential);
+        if (google is null)
+            return Unauthorized(new { detail = "Google oturumu doğrulanamadı." });
+
+        FirebaseAccountRecord? account = null;
+        if (!string.IsNullOrWhiteSpace(google.Subject))
+        {
+            var linkedAccountId = await db.GetAsync<string>($"googleSubjects/{google.Subject}", cancellationToken);
+            if (Guid.TryParseExact(linkedAccountId, "N", out var id))
+                account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{id:N}", cancellationToken);
+        }
+        if (account is null || account.IsGuest || account.IsBot)
+            return NotFound(new { detail = "Google hesabı henüz üye değil." });
+
+        await wallet.EnsureWalletAsync(account.Id);
+        await SettleReferralRewardAsync(account);
+        await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, cancellationToken);
+        var usernameUnique = await usernames.TryClaimAsync(account.DisplayName, account.Id);
+        return await CreateSessionAsync(await EnsureFriendCodeAsync(account), usernameUnique);
+    }
+
+    [Authorize]
+    [HttpPost("google/link")]
+    public async Task<IActionResult> GoogleLink(GoogleLinkRequest request, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var accountId))
+            return Unauthorized();
+
+        var google = await VerifyGoogleCredentialAsync(request.Credential);
+        if (google is null)
+            return Unauthorized(new { detail = "Google oturumu doğrulanamadı." });
+
+        var account = await db.GetAsync<FirebaseAccountRecord>($"accounts/{accountId:N}", cancellationToken);
+        if (account is null || account.IsGuest || account.IsBot)
+            return Unauthorized();
+        if (!string.IsNullOrWhiteSpace(account.GoogleSubject) &&
+            !string.Equals(account.GoogleSubject, google.Subject, StringComparison.Ordinal))
+            return Conflict(new { detail = "Bu hesap zaten başka bir Google hesabına bağlı." });
+
+        var subjectAccountId = await db.GetAsync<string>($"googleSubjects/{google.Subject}", cancellationToken);
+        if (Guid.TryParseExact(subjectAccountId, "N", out var linkedId) && linkedId != accountId)
+            return Conflict(new { detail = "Bu Google hesabı başka bir üyeyle bağlı." });
+
+        await db.UpdateAsync<FirebaseAccountRecord>($"accounts/{account.Id:N}", current =>
+            current.GoogleSubject == google.Subject
+                ? current
+                : current with { GoogleSubject = google.Subject }, cancellationToken);
+        await db.TryCreateAsync($"googleSubjects/{google.Subject}", account.Id.ToString("N"));
+        return NoContent();
+    }
+
+    [HttpPost("google/register")]
+    public async Task<ActionResult<AuthResponse>> GoogleRegister(GoogleRegisterRequest request, CancellationToken cancellationToken)
+    {
+        if (!request.IsAdultConfirmed)
+            return BadRequest(new { detail = "Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın." });
+
+        var google = await VerifyGoogleCredentialAsync(request.Credential);
+        if (google is null)
+            return Unauthorized(new { detail = "Google oturumu doğrulanamadı." });
+
+        var linkedAccountId = await db.GetAsync<string>($"googleSubjects/{google.Subject}", cancellationToken);
+        if (Guid.TryParseExact(linkedAccountId, "N", out var linkedId))
+        {
+            var linked = await db.GetAsync<FirebaseAccountRecord>($"accounts/{linkedId:N}", cancellationToken);
+            if (linked is not null)
+                return await CreateSessionAsync(await EnsureFriendCodeAsync(linked));
+        }
+
+        var normalizedEmail = google.Email.ToUpperInvariant();
+        var existingId = await db.GetAsync<string>($"emailLookup/{HashEmail(normalizedEmail)}", cancellationToken);
+        if (Guid.TryParseExact(existingId, "N", out var existingAccountId))
+        {
+            var existing = await db.GetAsync<FirebaseAccountRecord>($"accounts/{existingAccountId:N}", cancellationToken);
+            if (existing is not null)
+                return Conflict(new { detail = "Bu e-posta adresiyle kayıtlı bir hesap var. Şifreyle giriş yapıp Google hesabını bağla." });
+        }
+
+        Guid? referrerAccountId = null;
+        if (!string.IsNullOrWhiteSpace(request.ReferralCode))
+        {
+            var referralCode = request.ReferralCode.Trim().ToUpperInvariant();
+            if (referralCode.Length != 8 || referralCode.Any(character => !FriendCodeAlphabet.Contains(character)))
+                return BadRequest(new { detail = "Referans kodu geçersiz." });
+            var owner = await db.GetAsync<string>($"friendCodes/{referralCode}", cancellationToken);
+            if (!Guid.TryParseExact(owner, "N", out var ownerId))
+                return BadRequest(new { detail = "Referans kodu bulunamadı." });
+            var referrer = await db.GetAsync<FirebaseAccountRecord>($"accounts/{ownerId:N}", cancellationToken);
+            if (referrer is null || referrer.IsGuest || referrer.IsBot || referrer.FriendCode != referralCode)
+                return BadRequest(new { detail = "Referans kodu geçersiz." });
+            referrerAccountId = ownerId;
+        }
+
+        var displayName = UsernameRegistry.NormalizeNewUsername(request.DisplayName);
+        if (!UsernameRegistry.IsValidNewUsername(displayName))
+            return BadRequest(new { detail = "Kullanıcı adı 2-15 karakter olmalı; yalnızca harf ve rakam içerebilir." });
+
+        var account = new Account
+        {
+            Email = google.Email,
+            NormalizedEmail = normalizedEmail,
+            DisplayName = displayName
+        };
+        account.PasswordHash = passwordHasher.HashPassword(account, RandomNumberGenerator.GetHexString(32));
+        var accountRecord = ToRecord(account) with
+        {
+            ReferredByAccountId = referrerAccountId,
+            GoogleSubject = google.Subject
+        };
+        var emailPath = $"emailLookup/{HashEmail(normalizedEmail)}";
+        if (!await db.TryCreateAsync(emailPath, account.Id.ToString("N")))
+            return Conflict(new { detail = "Bu e-posta adresi zaten kayıtlı." });
+        if (!await usernames.TryClaimAsync(displayName, account.Id))
+        {
+            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            return Conflict(new { detail = "Bu kullanıcı adı zaten kullanılıyor. Başka bir ad seç." });
+        }
+        if (!await db.TryCreateAsync($"googleSubjects/{google.Subject}", account.Id.ToString("N")))
+        {
+            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            await usernames.ReleaseAsync(displayName, account.Id);
+            return Conflict(new { detail = "Bu Google hesabı başka bir üyeyle bağlı." });
+        }
+
+        try
+        {
+            await db.PatchRootAsync(new Dictionary<string, object?>
+            {
+                [$"accounts/{account.Id:N}"] = accountRecord,
+                [$"wallets/{account.Id:N}"] = GoldWalletService.CreateWelcomeWallet()
+            }, cancellationToken);
+        }
+        catch
+        {
+            await db.DeleteIfEqualAsync($"googleSubjects/{google.Subject}", account.Id.ToString("N"));
+            await db.DeleteIfEqualAsync(emailPath, account.Id.ToString("N"));
+            await usernames.ReleaseAsync(displayName, account.Id);
+            throw;
+        }
+        await SettleReferralRewardAsync(accountRecord);
+        await dailyLoginNotifications.RecordNewMemberAsync(account.Id, account.DisplayName, cancellationToken);
+        await dailyLoginNotifications.RecordFirstLoginAsync(account.Id, account.DisplayName, cancellationToken);
+        return await CreateSessionAsync(await EnsureFriendCodeAsync(accountRecord));
+    }
 
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(RegisterRequest request, CancellationToken cancellationToken = default)
@@ -523,6 +683,29 @@ public sealed class AuthController(
 
     private static AccountDto ToDto(FirebaseAccountRecord account, bool usernameUnique = true, int goldBalance = 0) =>
         new(account.Id, account.Email, account.DisplayName, account.FriendCode, account.IsGuest, usernameUnique, goldBalance, account.AvatarId, account.About);
+
+    private async Task<VerifiedGoogleAccount?> VerifyGoogleCredentialAsync(string credential)
+    {
+        var clientId = configuration["Google:ClientId"]?.Trim() ?? "";
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(credential))
+            return null;
+        try
+        {
+            var payload = await GoogleJsonWebSignature.ValidateAsync(credential,
+                new GoogleJsonWebSignature.ValidationSettings { Audience = [clientId] });
+            if (!payload.EmailVerified ||
+                string.IsNullOrWhiteSpace(payload.Email) ||
+                string.IsNullOrWhiteSpace(payload.Subject))
+                return null;
+            return new VerifiedGoogleAccount(payload.Subject, payload.Email.Trim().ToLowerInvariant());
+        }
+        catch (InvalidJwtException)
+        {
+            return null;
+        }
+    }
+
+    private sealed record VerifiedGoogleAccount(string Subject, string Email);
 
     private static string HashEmail(string email) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(email)));

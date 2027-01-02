@@ -1355,6 +1355,32 @@ export const changeAbout = (about: string) =>
 export const loginAccount = (identifier: string, password: string) =>
   request<AuthResponse>('/api/auth/login', { method: 'POST', body: JSON.stringify({ email: identifier, password }) })
 
+export const getGoogleAuthConfig = () =>
+  request<{ clientId: string }>('/api/auth/google/config', { cache: 'no-store' })
+
+export const loginAccountWithGoogle = (credential: string) =>
+  request<AuthResponse>('/api/auth/google/login', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  })
+
+export const linkAccountWithGoogle = (credential: string) =>
+  request<void>('/api/auth/google/link', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  })
+
+export const registerAccountWithGoogle = (
+  credential: string,
+  displayName: string,
+  isAdultConfirmed: boolean,
+  referralCode?: string,
+) =>
+  request<AuthResponse>('/api/auth/google/register', {
+    method: 'POST',
+    body: JSON.stringify({ credential, displayName, isAdultConfirmed, referralCode }),
+  })
+
 export const recoverAccount = (code: string, password: string) =>
   request<{ email: string; displayName: string }>('/api/auth/recover', { method: 'POST', body: JSON.stringify({ code, password }) })
 

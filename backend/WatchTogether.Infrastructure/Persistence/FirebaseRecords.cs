@@ -22,7 +22,8 @@ public sealed record FirebaseAccountRecord(
     Dictionary<string, bool>? SeenUpdateNotesVersions = null,
     Guid? ReferredByAccountId = null,
     long UsernameChangeAvailableAt = 0,
-    bool UsernameWasInappropriate = false);
+    bool UsernameWasInappropriate = false,
+    string? GoogleSubject = null);
 
 public sealed record FirebaseSessionRecord(Guid AccountId, long ExpiresAt, string? SessionVersion = null,
     string? DeviceHash = null);

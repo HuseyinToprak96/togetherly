@@ -41,6 +41,9 @@ import {
   getRoomRights,
   getWallet,
   getWalletHistory,
+  getGoogleAuthConfig,
+  loginAccountWithGoogle,
+  registerAccountWithGoogle,
   loginAccount,
   logoutAccount,
   removeFriend,
@@ -55,6 +58,7 @@ import {
   unlockMyRoom,
   unblockFriendRequester,
   type Account,
+  type AuthResponse,
   type AdminPublicRoom,
   type Friend,
   type FriendCallHistory,
@@ -210,6 +214,7 @@ function toPairGameMatchListItem(match: ActivePairGame): PairGameMatchListItem {
 
 function ActionMenu({ label, children }: { label: string; children: ReactNode }) {
   const menuRef = useRef<HTMLDetailsElement>(null)
+
   useEffect(() => {
     const closeOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !menuRef.current?.contains(event.target) && menuRef.current)
@@ -358,6 +363,43 @@ function CallHistory() {
   )
 }
 
+function GoogleAuthButton({ clientId, text, onCredential }: {
+  clientId: string
+  text: 'signin_with' | 'signup_with'
+  onCredential: (credential: string) => void
+}) {
+  const buttonRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let cancelled = false
+    let attempts = 0
+    const initialize = () => {
+      if (cancelled) return
+      if (!window.google?.accounts?.id) {
+        if (++attempts < 40) window.setTimeout(initialize, 100)
+        return
+      }
+      buttonRef.current?.replaceChildren()
+      window.google.accounts.id.initialize({
+        client_id: clientId,
+        callback: (response) => onCredential(response.credential),
+      })
+      if (buttonRef.current) {
+        window.google.accounts.id.renderButton(buttonRef.current, {
+          theme: 'outline',
+          size: 'large',
+          text,
+          shape: 'pill',
+          width: 260,
+          locale: 'tr',
+        })
+      }
+    }
+    initialize()
+    return () => { cancelled = true }
+  }, [clientId, text, onCredential])
+  return <div ref={buttonRef} />
+}
+
 export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCreation, unreadMessageSenders, unreadMessageError, unreadRoomChatCount, hasMinimizedRoom, onRestoreRoom, notificationHostRef, displayHostRef, appearanceAvailable, modernAppearance, appearanceError, onChooseAppearance }: Props) {
   const appName = useAppName()
   const { reportedAccountIds, error: reportedAccountsError, ready: reportedAccountsReady } = useReportedAccounts(Boolean(localStorage.getItem(AUTH_TOKEN_KEY)))
@@ -419,6 +461,8 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
   const [recoveryCode, setRecoveryCode] = useState('')
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [accountName, setAccountName] = useState('')
+  const [googleClientId, setGoogleClientId] = useState('')
+  const [googleCredential, setGoogleCredential] = useState('')
   const [isAdultConfirmed, setIsAdultConfirmed] = useState(false)
   const [newUsername, setNewUsername] = useState('')
   const [editingUsername, setEditingUsername] = useState(false)
@@ -1125,12 +1169,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     return () => window.removeEventListener('togetherly:notifications-updated', handleNotificationsUpdated)
   }, [])
 
-  const refreshSocial = async () => {
+  const refreshSocial = useCallback(async () => {
     const friendOverview = await getFriends()
     setFriends(friendOverview.friends)
     setIncomingRequests(friendOverview.incomingRequests)
     setOutgoingRequests(friendOverview.outgoingRequests)
-  }
+  }, [])
 
   const run = async (action: () => Promise<void>) => {
     setError(null)
@@ -1416,6 +1460,71 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     }
   }
 
+  const finishAuthSession = useCallback(async (result: AuthResponse) => {
+    localStorage.setItem(AUTH_TOKEN_KEY, result.token)
+    window.dispatchEvent(new Event('togetherly:session-changed'))
+    localStorage.setItem(NAME_KEY, result.account.displayName)
+    setAccount(result.account)
+    setAboutDraft(result.account.about ?? '')
+    setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
+    setGoogleCredential('')
+    setPassword('')
+    setConfirmPassword('')
+    const targetRoom = pendingRoomRef.current
+    if (targetRoom) {
+      try {
+        const room = await getRoom(targetRoom.joinCode)
+        pendingRoomRef.current = null
+        setPendingRoom(null)
+        setAuthDialogOpen(false)
+        await onEnter(room.joinCode, result.account.displayName)
+        return
+      } catch (e) {
+        pendingRoomRef.current = null
+        setError(e instanceof Error ? e.message : 'Odaya katılınamadı.')
+        setPendingRoom(null)
+        setAuthDialogOpen(false)
+      }
+    }
+    setAuthDialogOpen(false)
+    if (!authDialogOpen) setActiveTab('rooms')
+    try {
+      setOwnedRooms(await getMyRooms())
+      await refreshSocial()
+    } catch (e) {
+      setSocialError(e instanceof Error ? e.message : 'Hesap bilgileri alınamadı.')
+    }
+  }, [authDialogOpen, onEnter, refreshSocial])
+
+  useEffect(() => {
+    let cancelled = false
+    void getGoogleAuthConfig()
+      .then(({ clientId }) => {
+        if (!cancelled) setGoogleClientId(clientId)
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleClientId('')
+      })
+    return () => { cancelled = true }
+  }, [])
+
+  const handleGoogleCredential = useCallback((credential: string) => {
+    setGoogleCredential(credential)
+    setAuthError(null)
+    if (accountMode === 'login') {
+      setAuthBusy(true)
+      void loginAccountWithGoogle(credential)
+        .then(finishAuthSession)
+        .catch(() => {
+          setAccountMode('register')
+          setAuthMessage('Bu Google hesabıyla henüz üye değilsin. Kullanıcı adını seçip üye olabilirsin.')
+        })
+        .finally(() => setAuthBusy(false))
+    } else {
+      setAuthMessage('Google doğrulandı. Kullanıcı adı ve 18 yaş onayından sonra üye olabilirsin.')
+    }
+  }, [accountMode, finishAuthSession])
+
   const authenticate = (e: FormEvent) => {
     e.preventDefault()
     setAuthError(null)
@@ -1428,7 +1537,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       setAuthError('Üye olmak için 18 yaşında veya daha büyük olduğunu onaylamalısın.')
       return
     }
-    if (accountMode === 'register' && password !== confirmPassword) {
+    if (accountMode === 'register' && !googleCredential && password !== confirmPassword) {
       setAuthError('Şifre tekrarı eşleşmiyor.')
       return
     }
@@ -1448,43 +1557,12 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
       return
     }
     const action = accountMode === 'register'
-      ? registerAccount(password, normalizeUsername(accountName), confirmPassword, isAdultConfirmed, referralCode.trim())
+      ? googleCredential
+        ? registerAccountWithGoogle(googleCredential, normalizeUsername(accountName), isAdultConfirmed, referralCode.trim())
+        : registerAccount(password, normalizeUsername(accountName), confirmPassword, isAdultConfirmed, referralCode.trim())
       : loginAccount(email, password)
     void action
-      .then(async (result) => {
-        localStorage.setItem(AUTH_TOKEN_KEY, result.token)
-        window.dispatchEvent(new Event('togetherly:session-changed'))
-        localStorage.setItem(NAME_KEY, result.account.displayName)
-        setAccount(result.account)
-        setAboutDraft(result.account.about ?? '')
-        setNewUsername(result.account.usernameUnique ? '' : result.account.displayName)
-        setPassword('')
-        setConfirmPassword('')
-        const targetRoom = pendingRoomRef.current
-        if (targetRoom) {
-          try {
-            const room = await getRoom(targetRoom.joinCode)
-            pendingRoomRef.current = null
-            setPendingRoom(null)
-            setAuthDialogOpen(false)
-            await onEnter(room.joinCode, result.account.displayName)
-            return
-          } catch (e) {
-            pendingRoomRef.current = null
-            setError(e instanceof Error ? e.message : 'Odaya katılınamadı.')
-            setPendingRoom(null)
-            setAuthDialogOpen(false)
-          }
-        }
-        setAuthDialogOpen(false)
-        if (!authDialogOpen) setActiveTab('rooms')
-        try {
-          setOwnedRooms(await getMyRooms())
-          await refreshSocial()
-        } catch (e) {
-          setSocialError(e instanceof Error ? e.message : 'Hesap bilgileri alınamadı.')
-        }
-      })
+      .then(finishAuthSession)
       .catch((e: unknown) => setAuthError(e instanceof Error ? e.message : 'Hesap işlemi başarısız oldu.'))
       .finally(() => setAuthBusy(false))
   }
@@ -1493,6 +1571,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
     pendingRoomRef.current = null
     setAuthDialogOpen(false)
     setPendingRoom(null)
+    setGoogleCredential('')
     setAuthError(null)
     setAuthMessage(null)
   }
@@ -1645,6 +1724,16 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
 
   const authForm = (
     <>
+      {googleClientId && (
+        <div className="google-auth">
+          <GoogleAuthButton
+            clientId={googleClientId}
+            text={accountMode === 'register' ? 'signup_with' : 'signin_with'}
+            onCredential={handleGoogleCredential}
+          />
+          <div className="google-auth-divider"><span>veya</span></div>
+        </div>
+      )}
       <form className="account-form" onSubmit={authenticate}>
         {accountMode === 'register' && (
           <label>
@@ -1672,7 +1761,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
             <input autoFocus={authDialogOpen} autoComplete="off" value={recoveryCode} required onChange={(e) => setRecoveryCode(e.target.value)} />
           </label>
         )}
-        {accountMode !== 'recover' && (
+        {accountMode !== 'recover' && !googleCredential && (
           <label>
             Şifre
             <input type="password" autoComplete={accountMode === 'login' ? 'current-password' : 'new-password'} value={password} minLength={accountMode === 'login' ? undefined : 10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder={accountMode === 'login' ? 'Şifren' : 'En az 10 karakter'} />
@@ -1681,7 +1770,7 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
         {accountMode === 'recover' && <label>Yeni şifre
           <input type="password" autoComplete="new-password" value={password} minLength={10} maxLength={128} required onChange={(e) => setPassword(e.target.value)} placeholder="En az 10 karakter" />
         </label>}
-        {accountMode === 'register' && <label>Şifre tekrarı
+        {accountMode === 'register' && !googleCredential && <label>Şifre tekrarı
           <input type="password" autoComplete="new-password" value={confirmPassword} minLength={10} maxLength={128} required
             onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Şifreni tekrar yaz" />
         </label>}
@@ -1693,11 +1782,11 @@ export function Lobby({ initialCode, roomEntryBlocked, onEnter, onConfirmRoomCre
           </label>
         )}
         <button className="primary-button" disabled={authBusy}>
-          {authBusy ? 'Bekle…' : accountMode === 'register' ? 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
+          {authBusy ? 'Bekle…' : accountMode === 'register' ? googleCredential ? 'Google ile üye ol' : 'Ücretsiz üye ol' : accountMode === 'recover' ? 'Şifreyi yenile' : 'Giriş yap'}
         </button>
       </form>
       <div className="account-auth-links">
-        <button type="button" className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode(''); setReferralCode('') }}>
+        <button type="button" className="link-button" onClick={() => { setAccountMode(accountMode === 'register' ? 'login' : 'register'); setGoogleCredential(''); setIsAdultConfirmed(false); setAuthError(null); setAuthMessage(null); setPassword(''); setConfirmPassword(''); setRecoveryCode(''); setReferralCode('') }}>
           {accountMode === 'register' ? 'Zaten üye misin? Giriş yap' : 'Hesabın yok mu? Üye ol'}
         </button>
         {accountMode !== 'recover' && <button type="button" className="link-button" onClick={() => { setAccountMode('recover'); setAuthError(null); setAuthMessage(null); setPassword('') }}>Kurtarma kodum var</button>}
